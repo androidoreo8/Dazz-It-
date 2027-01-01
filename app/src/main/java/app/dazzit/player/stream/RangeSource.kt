@@ -18,8 +18,11 @@ internal class RangeSource(
     }
 }
 
-private fun range(url: String, start: Long, count: Int, open: StreamConnection): Pair<Long, ByteArray>? {
-    val c = open(url)
+internal class ExpiredStreamLink : IOException("Stream link expired")
+
+private fun range(stream: Stream, start: Long, count: Int, open: StreamConnection, nowMs: Long): Pair<Long, ByteArray>? {
+    if (stream.expired(nowMs)) throw ExpiredStreamLink()
+    val c = open(stream.url)
     try {
         c.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
         c.setRequestProperty("Accept-Encoding", "identity")
@@ -47,8 +50,9 @@ internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =
 internal class StreamIntro(val url: String, val length: Long, val bytes: ByteArray, val cueMs: Long)
 
 internal fun warmIntro(stream: Stream, open: StreamConnection = ::connect): StreamIntro? =
-    range(stream.url, 0, 8 * BLOCK, open)?.let { (length, bytes) ->
-        val cue = runCatching { uniffi.dazzit_core.analyzeStreamIntro(bytes)?.toLong() }.getOrNull()
+    range(stream, 0, 8 * BLOCK, open, System.currentTimeMillis())?.let { (length, bytes) ->
+        val cue = runCatching { uniffi.dazzit_core.analyzeStreamIntro(bytes)?.toLong() }
+            .onFailure { it.throwIfCancelledOrRefused() }.getOrNull()
         StreamIntro(stream.url, length, bytes, cue ?: 0L)
     }
 
@@ -59,15 +63,16 @@ internal fun openRanges(
     targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
     intro: StreamIntro? = null,
     open: StreamConnection = ::connect,
+    nowMs: () -> Long = System::currentTimeMillis,
 ): ReadAhead? {
     if (mode == CacheMode.FULL) return null
     val before = System.nanoTime()
     val warm = intro?.takeIf { it.url == stream.url }
-    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream.url, 0, BLOCK, open) ?: return null
+    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream, 0, BLOCK, open, nowMs()) ?: return null
     val window = BufferWindow(mode, stream.kbps, targetBufferSeconds)
     if (warm == null) window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
-        val response = range(stream.url, start, count, open)
+        val response = range(stream, start, count, open, nowMs())
         if (response == null || response.first != length) throw IOException("Range unavailable")
         response.second
     }, { temp.deleteRecursively() }).also { it.introCueMs = warm?.cueMs ?: 0L }

@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** Only safe display messages survive an automatic attempt. Replaced on account change. */
 internal class StreamPreloads {
     val scope = Any()
+    val running = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     val refusals = java.util.concurrent.ConcurrentHashMap<String, String>()
 }
 
@@ -31,6 +32,23 @@ internal class StreamDeck(
  * between decoder startup and the main-thread track change. */
 internal class MixStreamClaims {
     private val readers = mutableMapOf<Long, ReadAhead>()
+    private var committed: StreamDeck? = null
+
+    // Decoder open is speculative. Only the final handoff owns the reader and title.
+    @Synchronized fun commit(deck: StreamDeck): Boolean {
+        if (deck.progressive && readers[deck.token] == null) return false
+        committed = deck
+        return true
+    }
+
+    @Synchronized fun committedTrack(token: Long): LibraryTrack? =
+        committed?.takeIf { it.token == token }?.track
+
+    @Synchronized fun discardPending(token: Long? = null) {
+        for (key in readers.keys.toList()) {
+            if (key != committed?.token && (token == null || key == token)) release(key)
+        }
+    }
 
     @Synchronized fun claim(deck: StreamDeck, allowed: () -> Boolean): ReadAhead? {
         if (!allowed()) return null
@@ -40,11 +58,13 @@ internal class MixStreamClaims {
     @Synchronized fun reader(token: Long): ReadAhead? = readers[token]
 
     @Synchronized fun release(token: Long) {
+        if (committed?.token == token) committed = null
         readers.remove(token)?.close()
     }
 
     @Synchronized fun revoke() {
         readers.values.forEach { it.close() }
         readers.clear()
+        committed = null
     }
 }

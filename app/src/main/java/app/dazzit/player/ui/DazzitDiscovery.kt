@@ -26,7 +26,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
     onlineScope.launch(Dispatchers.IO) {
         val online = runCatching {
             catalogue("${seedTrack.artist} ${seedTrack.title} mix", musicLogin.session)
-        }.getOrDefault(emptyList())
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(emptyList())
             .filter { it.id != seedTrack.id }
             .take(10)
         ensureActive()
@@ -51,7 +51,8 @@ internal fun DazzitViewModel.startArtistRadioImpl(artistName: String, adventurou
         if (st.localOnly) return
         _uiState.update { it.copy(statusEvent = statusMessage("Starting $clean Radio…")) }
         onlineScope.launch(Dispatchers.IO) {
-            val online = runCatching { catalogue(clean, musicLogin.session) }.getOrDefault(emptyList())
+            val online = runCatching { catalogue(clean, musicLogin.session) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(emptyList())
             val first = online.firstOrNull()
             if (first != null) {
                 withContext(Dispatchers.Main) {

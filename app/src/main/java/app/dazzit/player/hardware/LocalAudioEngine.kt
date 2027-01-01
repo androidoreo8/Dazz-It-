@@ -79,6 +79,7 @@ interface GaplessQueueBridge {
     fun claimStream(candidate: GaplessTrackCandidate): android.media.MediaDataSource? = null
     fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate?
     fun streamAllowed(token: Long): Boolean = false
+    fun commitStream(candidate: GaplessTrackCandidate): Boolean = false
     fun onGaplessTransitioned(candidate: GaplessTrackCandidate, durationMs: Long, positionMs: Long = 0L)
 }
 
@@ -1116,7 +1117,7 @@ class LocalAudioEngine(
                     !strictRelockNow && usbRoute.sink == null && tierABitPerfectEncoding == null
                 val pending = preloaded
                 val revoked = pending?.candidate?.let {
-                    it.progressive && gaplessBridge?.streamAllowed(it.streamToken) != true
+                    it.streamed && gaplessBridge?.streamAllowed(it.streamToken) != true
                 } == true
                 val checkQueue = pending != null && mixPosMs >= nextQueueCheck
                 if (checkQueue) nextQueueCheck = mixPosMs + 500L
@@ -1259,7 +1260,8 @@ class LocalAudioEngine(
             }
 
             while (!stopRequested.get()) {
-                if (activeStreamToken != 0L && gaplessBridge?.streamAllowed(activeStreamToken) != true) break
+                if (activeStreamToken != 0L && gaplessBridge?.streamAllowed(activeStreamToken) != true)
+                    error("Stream stopped")
                 val job = opening
                 if (job != null && openingFile && sawOutputEos && !hasPendingDeck2()) {
                     // A song's last buffers can beat a decoder that was only just asked for.
@@ -1368,6 +1370,7 @@ class LocalAudioEngine(
                             nextOutputEos = false
                         }
 
+                        if (ready.candidate.streamed && gaplessBridge?.commitStream(ready.candidate) != true) break
                         if (!wasMixing || ready.channels != channels) endHold()
                         preloaded = null
                         // Closing a decoder can take longer than the output's buffer lasts.
@@ -1727,7 +1730,7 @@ class LocalAudioEngine(
                             // Seamless single-file CUE transition without reopening USB DAC or AudioTrack
                             if (activeCueEnd > 0L && gaplessEnabledRef.get()) {
                                 val nextCandidate = gaplessBridge?.peekNextCandidate(activeTrackId)
-                                if (nextCandidate != null &&
+                                if (nextCandidate != null && !nextCandidate.streamed &&
                                     nextCandidate.uri == activeUri &&
                                     kotlin.math.abs(nextCandidate.cueStartMs - activeCueEnd) <= 250L &&
                                     GaplessPolicy.canStreamGaplessly(activeSourceFormat, nextCandidate.format)

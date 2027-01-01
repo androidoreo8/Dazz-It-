@@ -61,6 +61,19 @@ internal class ReadAhead(
     private var requested = -1
     @Volatile private var closed = false
     private var failure: Exception? = null
+    private var refusalListener: ((Exception) -> Unit)? = null
+
+    fun refusal(): Exception? = synchronized(lock) { failure?.takeIf { it.isTerminalProviderRefusal() } }
+
+    // The worker starts in init and may already have failed by the time a listener attaches.
+    fun onRefusal(listener: (Exception) -> Unit) {
+        val past = synchronized(lock) {
+            if (failure == null) refusalListener = listener
+            failure
+        }
+        if (past?.isTerminalProviderRefusal() == true) listener(past)
+    }
+
     private var publish: (() -> Unit)? = null
 
     init {
@@ -142,7 +155,7 @@ internal class ReadAhead(
                     fetch(start, count)
                 } catch (e: IOException) {
                     // Explicit provider refusals are terminal: no range retry.
-                    if (e.isTerminalProviderRefusal()) throw e
+                    if (e.isTerminalProviderRefusal() || e is ExpiredStreamLink) throw e
                     synchronized(lock) { if (closed) return }
                     fetch(start, count)
                 }
@@ -162,9 +175,17 @@ internal class ReadAhead(
                 }
             }
         } catch (e: Exception) {
-            synchronized(lock) { failure = e; lock.notifyAll() }
+            val listener = synchronized(lock) {
+                failure = e
+                lock.notifyAll()
+                refusalListener.also { refusalListener = null }
+            }
+            if (e.isTerminalProviderRefusal()) listener?.invoke(e)
         } finally {
-            val commit = synchronized(lock) { if (filled == ready.size) publish else null }
+            val commit = synchronized(lock) {
+                refusalListener = null
+                if (filled == ready.size) publish else null
+            }
             try {
                 commit?.invoke()
             } catch (_: Exception) {

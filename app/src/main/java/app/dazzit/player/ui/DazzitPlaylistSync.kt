@@ -64,7 +64,12 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
                     )
                 }
             }.onFailure { err ->
-                val msg = "YouTube Music sync failed: ${err.message?.take(80) ?: "error"}"
+                if (err is kotlinx.coroutines.CancellationException) {
+                    _uiState.update { it.copy(isSyncingYoutubePlaylists = false) }
+                    throw err
+                }
+                val msg = if (err.isTerminalProviderRefusal()) "YouTube declined the request."
+                    else "YouTube Music sync failed. Check your playlists."
                 _uiState.update {
                     it.copy(
                         isSyncingYoutubePlaylists = false,
@@ -106,7 +111,12 @@ internal fun DazzitViewModel.exportPlaylistsToYoutubeMusicImpl(silent: Boolean) 
                     )
                 }
             }.onFailure { err ->
-                val msg = "YouTube Music export failed: ${err.message?.take(80) ?: "error"}"
+                if (err is kotlinx.coroutines.CancellationException) {
+                    _uiState.update { it.copy(isSyncingYoutubePlaylists = false) }
+                    throw err
+                }
+                val msg = if (err.isTerminalProviderRefusal()) "YouTube declined the request."
+                    else "YouTube Music export failed. Check your playlists."
                 _uiState.update {
                     it.copy(
                         isSyncingYoutubePlaylists = false,

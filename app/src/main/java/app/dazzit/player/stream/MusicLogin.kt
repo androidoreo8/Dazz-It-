@@ -29,12 +29,17 @@ internal class MusicLogin(
     var session by mutableStateOf<InnerTubeSession?>(store.loadSession())
         private set
 
+    @Volatile internal var playbackGeneration = Any()
+        private set
     internal var onPlaybackSessionChanged: () -> Unit = {}
 
     private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
         val changed = newLogin || playbackSessionStale(session, next)
         session = next
-        if (changed) onPlaybackSessionChanged()
+        if (changed) {
+            playbackGeneration = Any()
+            onPlaybackSessionChanged()
+        }
     }
 
     var error by mutableStateOf<String?>(null)
@@ -117,11 +122,15 @@ internal class MusicLogin(
         val attempt = generation
         isFetchingProfile = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { fetchProfile(current) }
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    runCatching { fetchProfile(current) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                }
+            } finally {
+                if (generation == attempt) isFetchingProfile = false
             }
             if (generation != attempt) return@launch
-            isFetchingProfile = false
             result.onSuccess { profile ->
                 val updated = current.copy(
                     accountName = profile.accountName ?: current.accountName,

@@ -2,6 +2,9 @@ package app.dazzit.player.ui
 
 import app.dazzit.player.stream.ReadAhead
 import app.dazzit.player.stream.StreamDeck
+import app.dazzit.player.stream.StreamPreloads
+import app.dazzit.player.stream.playbackFailureMessage
+import app.dazzit.player.stream.PlaybackAuthOutcome
 import app.dazzit.player.stream.streamCueDue
 import app.dazzit.player.stream.isTerminalProviderRefusal
 import app.dazzit.player.stream.playbackSessionStale
@@ -545,31 +548,49 @@ internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded() {
 
 }
 
-internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, duration: Long) {
+internal fun DazzitViewModel.readerRefusal(
+    preloads: StreamPreloads, id: String, source: String = id,
+): (Exception) -> Unit = { failure ->
+    // Media range requests do not send an account. Never retain credentials in the reader.
+    val message = playbackFailureMessage(failure, PlaybackAuthOutcome.GUEST)
+    synchronized(this) {
+        preloads.refusals[id] = message
+        preloads.refusals[source] = message
+        if (streamPreloads !== preloads) return@synchronized
+        val deck = streamDeck.get() ?: return@synchronized
+        if (deck.track.videoId != id || !streamDeck.compareAndSet(deck, null)) return@synchronized
+        deck.close()
+        mixClaims.discardPending(deck.token)
+    }
+}
+
+internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, duration: Long): Unit = synchronized(this) {
     val st = _uiState.value
-    if (st.localOnly) return
-    val current = st.activeTrack?.id ?: return
+    if (st.localOnly) return@synchronized
+    val current = st.activeTrack?.id ?: return@synchronized
     if (position != 0L && (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
-        !streamCueDue(position, duration))) return
-    if (st.stopAfterTrackId == current) return cancelStreamDeck()
-    val next = transitionPreview.peek(st, current, smartMemory) ?: return cancelStreamDeck()
-    if (next.canPlayOffline()) return cancelStreamDeck()
-    val id = next.videoId?.takeIf { it.isNotBlank() } ?: return cancelStreamDeck()
+        !streamCueDue(position, duration))) return@synchronized
+    if (st.stopAfterTrackId == current) return@synchronized cancelStreamDeck()
+    val next = transitionPreview.peek(st, current, smartMemory) ?: return@synchronized cancelStreamDeck()
+    val replacement = savedMatchId(next)
+    if (replacement == null && next.canPlayOffline()) return@synchronized cancelStreamDeck()
+    val id = effectiveVideoId(next, replacement)?.takeIf { it.isNotBlank() } ?: return@synchronized cancelStreamDeck()
     val preloads = streamPreloads
-    if (preloads.refusals.containsKey(id)) return cancelStreamDeck()
+    if (preloads.refusals.containsKey(id)) return@synchronized cancelStreamDeck()
+    if (preloads.running.containsKey(id)) return@synchronized
     val session = musicLogin.session
     val opts = st.streaming
     val request = current to id
-    if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return
-    if (position != 0L && introRequest == request && position - lastIntroAttempt < 5_000L) return
+    if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return@synchronized
+    if (position != 0L && introRequest == request && position - lastIntroAttempt < 5_000L) return@synchronized
     lastIntroAttempt = if (position == 0L) -5_000L else position
     introRequest = request
     introJob?.cancel()
     clearStreamDeck()
-    introJob = onlineScope.launch(Dispatchers.IO) {
+    val job = onlineScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
         var reader: ReadAhead? = null
         try {
-            if (opts.preferLocal && localMatch(next) != null) return@launch
+            if (replacement == null && opts.preferLocal && localMatch(next) != null) return@launch
             if (position == 0L) {
                 songs.prefetchStream(id, opts, session)
                 return@launch
@@ -577,11 +598,15 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
             songs.prefetchStream(id, opts, session, bufferIntro = true)
             if (st.settings.playerUiStyle.isMechanicalGateStyle || next.id == current ||
                 coroutineContext[Job]?.isActive != true) return@launch
-            val ready = songs.prepare(next, opts, coroutineContext, session, preCue = true) { reader = it }
+            val ready = songs.prepare(
+                next.copy(videoId = id), opts, coroutineContext, session,
+                preCue = true, onRefusal = readerRefusal(preloads, id),
+            ) { reader = it }
             synchronized(this@prefetchUpcomingStreamTrackImpl) {
                 val live = _uiState.value
                 if (streamPreloads === preloads && !playbackSessionStale(session, musicLogin.session) &&
                     !live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
+                    !preloads.refusals.containsKey(id) && effectiveVideoId(next) == id &&
                     live.automixStatus.enabled && transitionPreview.peek(live, current, smartMemory)?.id == next.id) {
                     streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader, preloads.scope))
                     reader = null
@@ -598,6 +623,11 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
             reader?.close()
         }
     }
+    introJob = job
+    preloads.running[id] = job
+    job.invokeOnCompletion { preloads.running.remove(id, job) }
+    job.start()
+    Unit
 }
 
 internal fun DazzitViewModel.setPlayerDockButtonScaleImpl(scale: Float) {

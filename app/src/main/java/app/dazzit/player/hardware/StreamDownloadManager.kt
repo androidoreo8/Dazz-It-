@@ -20,12 +20,14 @@ import app.dazzit.player.sandbox.ModuleNetworkInterceptor
 import app.dazzit.player.stream.InnerTubeSession
 import app.dazzit.player.stream.SongCache
 import app.dazzit.player.stream.StreamSettings
-import app.dazzit.player.stream.catalogue
+import app.dazzit.player.stream.StreamConnection
+import app.dazzit.player.stream.YouTubeAccessDenied
+import app.dazzit.player.stream.throwIfCancelledOrRefused
+import app.dazzit.player.stream.searchCatalogueRanked
 import app.dazzit.player.stream.connect
 import app.dazzit.player.stream.resolveStream
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.LibraryTrack
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -51,7 +53,11 @@ data class StreamDownloadCandidate(
     val fileExtension: String,
     val moduleId: String? = null,
     val headers: Map<String, String> = emptyMap(),
-)
+) {
+    override fun toString() = "StreamDownloadCandidate(codec=$codec, bitrateKbps=$bitrateKbps)"
+}
+
+private class DownloadDenied : IOException("Provider declined the download")
 
 data class StorageLocationsSummary(
     val visibilityMode: StorageVisibilityMode,
@@ -245,7 +251,10 @@ object StreamDownloadManager {
         ensureActive()
         val result = runCatching(block)
         ensureActive()
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        result.exceptionOrNull()?.let {
+            if (it is DownloadDenied) throw it
+            it.throwIfCancelledOrRefused()
+        }
         return result
     }
 
@@ -261,6 +270,7 @@ object StreamDownloadManager {
         innerTubeSession: InnerTubeSession?,
         securityRepository: ModuleSecurityRepository,
         folder: DownloadFolder? = null,
+        open: StreamConnection = ::connect,
     ): DownloadTrackResult = withContext(Dispatchers.IO) {
         downloadAttempt {
             val candidates = collectDownloadCandidates(
@@ -269,6 +279,7 @@ object StreamDownloadManager {
                 streamSettings = streamSettings,
                 innerTubeSession = innerTubeSession,
                 securityRepository = securityRepository,
+                open = open,
             )
             val best = selectBestDownloadCandidate(candidates, settings.preferCdQuality)
                 ?: return@withContext DownloadTrackResult(
@@ -280,6 +291,7 @@ object StreamDownloadManager {
                 downloadBytesToFile(
                     candidate = best,
                     destFile = tempAudio,
+                    open = open,
                     securityRepository = securityRepository,
                     allowLocalHttp = settings.allowLocalHttpForModules,
                 )
@@ -376,11 +388,8 @@ object StreamDownloadManager {
                     message = "Downloaded ${track.title} ($qualityBadge) -> $destinationDisplay",
                 )
             }
-        }.getOrElse { err ->
-            DownloadTrackResult(
-                succeeded = false,
-                message = "Download failed: ${err.message?.take(90) ?: "unknown error"}",
-            )
+        }.getOrElse {
+            DownloadTrackResult(succeeded = false, message = "Download failed. Try again.")
         }
     }
 
@@ -400,6 +409,7 @@ object StreamDownloadManager {
         streamSettings: StreamSettings,
         innerTubeSession: InnerTubeSession?,
         securityRepository: ModuleSecurityRepository,
+        open: StreamConnection,
     ): List<StreamDownloadCandidate> {
         val out = mutableListOf<StreamDownloadCandidate>()
 
@@ -425,14 +435,14 @@ object StreamDownloadManager {
             ?: downloadAttempt {
                 val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
                 if (query.isBlank()) null
-                else catalogue(query, innerTubeSession).firstOrNull()?.videoId
+                else searchCatalogueRanked(query, innerTubeSession, open = open).tracks.firstOrNull()?.videoId
             }.getOrNull()
 
         if (!resolvedVideoId.isNullOrBlank()) {
             downloadAttempt {
                 val stream = streamSettings.resolve { resolver ->
                     ensureActive()
-                    resolveStream(resolvedVideoId, resolver, innerTubeSession)
+                    resolveStream(resolvedVideoId, resolver, innerTubeSession, open)
                 }
                 val isOpus = stream.codec == LocalCodec.OPUS
                 out += StreamDownloadCandidate(
@@ -496,6 +506,7 @@ object StreamDownloadManager {
             .header("User-Agent", "DazzIt/1.0")
             .build()
         val bodyText = client.newCall(req).useCancellableResponse { resp ->
+            if (resp.code == 401 || resp.code == 403) throw DownloadDenied()
             if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
         }
         if (bodyText.isBlank()) return emptyList()
@@ -566,6 +577,7 @@ object StreamDownloadManager {
     private fun CoroutineScope.downloadBytesToFile(
         candidate: StreamDownloadCandidate,
         destFile: File,
+        open: StreamConnection,
         securityRepository: ModuleSecurityRepository,
         allowLocalHttp: Boolean,
     ) {
@@ -585,6 +597,7 @@ object StreamDownloadManager {
                 .header("User-Agent", "DazzIt/1.0")
             candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
             client.newCall(reqBuilder.build()).useCancellableResponse { resp ->
+                if (resp.code == 401 || resp.code == 403) throw DownloadDenied()
                 if (!resp.isSuccessful) throw IOException("Module download HTTP ${resp.code}")
                 val body = resp.body ?: throw IOException("Empty download body")
                 body.byteStream().use { src ->
@@ -604,9 +617,11 @@ object StreamDownloadManager {
                 }
             }
         } else {
-            val conn = connect(candidate.url)
+            val conn = open(candidate.url)
             try {
-                if (conn.responseCode !in 200..299) throw IOException("Stream HTTP ${conn.responseCode}")
+                val code = conn.responseCode
+                if (code == 401 || code == 403) throw YouTubeAccessDenied(code, false)
+                if (code !in 200..299) throw IOException("Stream HTTP $code")
                 conn.inputStream.use { src ->
                     destFile.outputStream().use { dst ->
                         val buf = ByteArray(65536)

@@ -358,8 +358,8 @@ internal fun searchCatalogueRanked(
 internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> =
     searchCatalogueRanked(query, session).tracks
 
-internal fun likedMusic(session: InnerTubeSession): List<LibraryTrack> {
-    val data = request("browse", JSONObject().put("browseId", "FEmusic_liked_videos"), session)
+internal fun likedMusic(session: InnerTubeSession, open: StreamConnection = ::connect): List<LibraryTrack> {
+    val data = request("browse", JSONObject().put("browseId", "FEmusic_liked_videos"), session, open)
     return parseTrackNodes(data)
 }
 
@@ -597,7 +597,12 @@ private data class CachedResolvedStream(
 )
 
 private const val STREAM_URL_CACHE_TTL_MS = 12 * 60 * 1000L
-private val resolvedStreamCache = ConcurrentHashMap<String, CachedResolvedStream>()
+@Volatile private var resolvedStreamCache = ConcurrentHashMap<String, CachedResolvedStream>()
+
+internal fun resetResolvedStreams() {
+    // A request that finishes after sign-out can only publish into its old map.
+    resolvedStreamCache = ConcurrentHashMap()
+}
 
 private val deviceSupportsOpus: Boolean by lazy {
     runCatching {
@@ -606,8 +611,11 @@ private val deviceSupportsOpus: Boolean by lazy {
     }.getOrDefault(true)
 }
 
-internal fun invalidateResolvedStreamCache(id: String) {
-    resolvedStreamCache.keys.filter { it.startsWith("$id:") }.forEach { resolvedStreamCache.remove(it) }
+internal fun invalidateResolvedStreamCache(id: String, stream: Stream? = null) {
+    val cache = resolvedStreamCache
+    for ((key, value) in cache) {
+        if (key.startsWith("$id:") && (stream == null || value.stream === stream)) cache.remove(key, value)
+    }
 }
 
 /** Map untrusted provider text to fixed labels. Never include the raw response in an exception. */
@@ -631,6 +639,9 @@ internal fun playerPlayabilityError(response: JSONObject, usedSavedSession: Bool
     return PlayerRefusal("YouTube player: $label $detail".trimEnd(), usedSavedSession)
 }
 
+internal fun Stream.expired(nowMs: Long): Boolean =
+    (url.toHttpUrlOrNull()?.linkExpiryMs() ?: 0L) <= nowMs
+
 private fun okhttp3.HttpUrl.linkExpiryMs(): Long {
     return queryParameterValues("expire").mapNotNull { it?.toLongOrNull() }
         .minOrNull()?.coerceIn(0L, Long.MAX_VALUE / 1000L)?.times(1000L) ?: Long.MAX_VALUE
@@ -644,12 +655,13 @@ internal fun resolveStream(
     nowMs: () -> Long = System::currentTimeMillis,
 ): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    val cache = resolvedStreamCache
     val cacheKey = "$id:${resolver.name}"
     val scope = session?.playbackScope
     val now = nowMs()
-    resolvedStreamCache[cacheKey]?.let { cached ->
+    cache[cacheKey]?.let { cached ->
         if (cached.scope === scope && cached.expiresAtMs > now) return cached.stream
-        resolvedStreamCache.remove(cacheKey, cached)
+        cache.remove(cacheKey, cached)
     }
     var sawCipherOnly = false
     val formats = if (resolver == Resolver.InnerTubeAlt) {
@@ -694,9 +706,9 @@ internal fun resolveStream(
     }.maxByOrNull { it.stream.kbps } ?: throw IOException(
         if (sawCipherOnly) "No playable stream (cipher-protected formats only)" else "No playable stream",
     )
-    if (resolvedStreamCache.size > 48) {
-        resolvedStreamCache.entries.removeIf { it.value.expiresAtMs <= now }
+    if (cache.size > 48) {
+        cache.entries.removeIf { it.value.expiresAtMs <= now }
     }
-    resolvedStreamCache[cacheKey] = selected
+    cache[cacheKey] = selected
     return selected.stream
 }

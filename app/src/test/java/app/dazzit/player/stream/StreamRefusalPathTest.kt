@@ -1,10 +1,18 @@
 package app.dazzit.player.stream
 
 import android.app.Application
+import android.net.Uri
+import app.dazzit.player.hardware.StreamDownloadCandidate
+import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.ui.readerRefusal
+import app.dazzit.player.ui.skipUnreadable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.test.core.app.ApplicationProvider
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.UnavailableTracksStore
+import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.DazzitViewModel
@@ -230,16 +238,21 @@ class StreamRefusalPathTest {
         }
     }
 
+    private fun cachedSong(): File {
+        val dir = File(app.cacheDir, "songs/$id")
+        dir.mkdirs()
+        File(dir, "audio").writeBytes(byteArrayOf(1))
+        File(dir, "track.json").writeText(
+            """{"title":"Song","artist":"Artist","album":"Album","codec":"AAC","rate":44100,"duration":100000,"kbps":128}""",
+        )
+        return dir
+    }
+
     @Test fun accountChangeDiscardsAPreparedCrossfade() {
         val vm = player(Replies { error("Expected a cache hit") })
         signInOffline(vm)
-        val dir = File(app.cacheDir, "songs/$id")
-        dir.mkdirs()
+        val dir = cachedSong()
         try {
-            File(dir, "audio").writeBytes(byteArrayOf(1))
-            File(dir, "track.json").writeText(
-                """{"title":"Song","artist":"Artist","album":"Album","codec":"AAC","rate":44100,"duration":100000,"kbps":128}""",
-            )
             vm.prefetchUpcomingStreamTrack(70_000L, 100_000L)
             await { vm.introJob?.isCompleted == true }
             val candidate = requireNotNull(vm.gaplessBridge.peekNextCandidate("current"))
@@ -250,6 +263,266 @@ class StreamRefusalPathTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test fun cachedReplacementKeepsItsTitleAfterCommitAndSignOut() {
+        val vm = player(Replies { error("Expected a cache hit") })
+        signInOffline(vm)
+        val dir = cachedSong()
+        try {
+            val source = track.copy(id = "spotify:original", videoId = null)
+            vm.saveMatch(source, track, play = false)
+            vm._uiState.update { it.copy(upNextQueue = listOf(source)) }
+            vm.prefetchUpcomingStreamTrack(70_000L, 100_000L)
+            await { vm.introJob?.isCompleted == true }
+            val candidate = requireNotNull(vm.gaplessBridge.peekNextCandidate("current"))
+            assertTrue(vm.gaplessBridge.commitStream(candidate))
+            vm.musicLogin.signOut(clearWebViewCookies = false)
+            val committed = requireNotNull(vm.mixClaims.committedTrack(candidate.streamToken))
+            assertEquals(source.id, committed.id)
+            assertEquals(id, committed.videoId)
+            assertEquals("Song", committed.title)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun signOutWhileMatchingDiscardsPreparedAudioAndRestoresQueue() {
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val http = Replies {
+            started.countDown()
+            check(resume.await(5, TimeUnit.SECONDS))
+            200 to results
+        }
+        val vm = player(http)
+        signInOffline(vm)
+        val dir = cachedSong()
+        val original = track.copy(id = "spotify:pending", videoId = null)
+        try {
+            vm._uiState.update { it.copy(upNextQueue = listOf(original), smartDjUpcoming = listOf(original)) }
+            vm.playFromUpNext(0)
+            await { started.count == 0L }
+            vm.musicLogin.signOut(clearWebViewCookies = false)
+            resume.countDown()
+            await { vm.streamJob?.isCompleted == true }
+            assertEquals("current", vm.uiState.value.activeTrack?.id)
+            assertEquals(listOf(original), vm.uiState.value.upNextQueue)
+            assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("changed"))
+            assertEquals(listOf(true), http.authorized)
+        } finally {
+            resume.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun signOutBeforeDirectCacheHandoffRestoresTheConsumedSong() {
+        val vm = player(Replies { error("Expected a cache hit") })
+        signInOffline(vm)
+        val dir = cachedSong()
+        try {
+            // IO can finish, but its main-thread continuation has not yet run.
+            vm.playFromUpNext(0)
+            vm.musicLogin.signOut(clearWebViewCookies = false)
+            await { vm.streamJob?.isCompleted == true }
+            assertEquals("current", vm.uiState.value.activeTrack?.id)
+            assertEquals(listOf(track), vm.uiState.value.upNextQueue)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun savedReplacementUsesOneVideoForPreviewAndAutomaticSelection() {
+        val http = Replies { 403 to "" }
+        val vm = player(http)
+        val source = track.copy(id = "deezer:replacement", videoId = null)
+        vm.saveMatch(source, track, play = false)
+        vm._uiState.update { it.copy(upNextQueue = listOf(source), smartDjUpcoming = listOf(source)) }
+        vm.prefetchUpcomingStreamTrack()
+        await { vm.introJob?.isCompleted == true }
+        assertTrue(vm.streamPreloads.refusals.containsKey(id))
+        vm.advancePlayback(manual = false)
+        await { vm.streamJob?.isCompleted == true }
+        assertEquals(1, http.authorized.size)
+        assertEquals(listOf(source), vm.uiState.value.upNextQueue)
+        assertFalse(vm.uiState.value.isPlaying)
+    }
+
+    @Test fun decoderRecoveryDoesNotCountAsPressingPlay() {
+        val http = Replies { 403 to "" }
+        val vm = player(http)
+        vm.prefetchUpcomingStreamTrack()
+        await { vm.introJob?.isCompleted == true }
+        vm._uiState.update { it.copy(isPlaying = true) }
+        vm.skipUnreadable(requireNotNull(vm.uiState.value.activeTrack))
+        await { vm.streamJob?.isCompleted == true }
+        assertEquals(1, http.authorized.size)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(listOf(track), vm.uiState.value.upNextQueue)
+        assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("403"))
+    }
+
+    @Test fun slowPreloadCannotBlockAdvanceOrStartADuplicate() {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val http = Replies {
+            started.countDown()
+            check(finish.await(10, TimeUnit.SECONDS))
+            403 to ""
+        }
+        val vm = player(http)
+        try {
+            vm.prefetchUpcomingStreamTrack()
+            await { started.count == 0L }
+            vm.advancePlayback(manual = false)
+            await { vm.streamJob?.isCompleted == true }
+            assertEquals(1, http.authorized.size)
+            assertEquals(listOf(track), vm.uiState.value.upNextQueue)
+            assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("Still loading"))
+        } finally {
+            finish.countDown()
+        }
+        await { vm.introJob?.isCompleted == true }
+        assertTrue(vm.streamPreloads.refusals.containsKey(id))
+    }
+
+    @Test fun accountSwitchClosesOnlyUncommittedClaimsAndPreservesThePlayingTitle() {
+        val vm = player(Replies { error("All bytes are warm") })
+        for (commit in listOf(false, true)) {
+            signInOffline(vm)
+            val temp = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "claim").toFile()
+            val stream = Stream("https://media.googlevideo.com/file", LocalCodec.AAC, 128, 44100)
+            val reader = requireNotNull(vm.songs.openReader(id, stream, StreamSettings(), temp,
+                StreamIntro(stream.url, 3L, byteArrayOf(1, 2, 3), 0L), vm.readerRefusal(vm.streamPreloads, id)))
+            val prepared = track.copy(uri = Uri.fromFile(File(temp, "audio")))
+            vm.streamDeck.set(StreamDeck("current", prepared, reader, vm.streamPreloads.scope))
+            val candidate = requireNotNull(vm.gaplessBridge.peekNextCandidate("current"))
+            val source = requireNotNull(vm.gaplessBridge.claimStream(candidate))
+            try {
+                if (commit) assertTrue(vm.gaplessBridge.commitStream(candidate))
+                vm.musicLogin.signOut(clearWebViewCookies = false)
+                assertEquals(commit, vm.gaplessBridge.streamAllowed(candidate.streamToken))
+                assertEquals(if (commit) 3 else -1, source.readAt(0, ByteArray(3), 0, 3))
+                assertEquals(if (commit) prepared else null, vm.mixClaims.committedTrack(candidate.streamToken))
+                assertFalse(vm.gaplessBridge.commitStream(candidate))
+            } finally {
+                source.close()
+            }
+        }
+    }
+
+    @Test fun lateRange403EvictsTheDeckAndTheLinkAndReportsOnce() {
+        val release = CountDownLatch(1)
+        val http = Replies {
+            if (it == 2) {
+                check(release.await(5, TimeUnit.SECONDS))
+                403 to ""
+            } else 200 to playable()
+        }
+        val vm = player(http)
+        val stream = resolveStream(id, Resolver.InnerTube, open = http)
+        val temp = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "later").toFile()
+        val reports = AtomicInteger()
+        val report = vm.readerRefusal(vm.streamPreloads, id)
+        val reader = requireNotNull(vm.songs.openReader(id, stream, StreamSettings(), temp,
+            StreamIntro(stream.url, BLOCK * 2L, ByteArray(BLOCK), 0L)) {
+            report(it)
+            reports.incrementAndGet()
+        })
+        reader.use {
+            vm.streamDeck.set(StreamDeck("current", track.copy(uri = Uri.fromFile(File(temp, "audio"))),
+                reader, vm.streamPreloads.scope))
+            release.countDown()
+            await { reports.get() > 0 }
+            assertEquals(1, reports.get())
+            assertNull(vm.streamDeck.get())
+            assertTrue(vm.streamPreloads.refusals[id].orEmpty().contains("403"))
+            vm.prefetchUpcomingStreamTrack()
+            assertEquals(2, http.authorized.size)
+            assertTrue(stream !== resolveStream(id, Resolver.InnerTube, open = http))
+            assertEquals(3, http.authorized.size)
+        }
+    }
+
+    @Test fun guestLinksDoNotSurviveSignInAndSignOut() {
+        val http = Replies { 200 to playable() }
+        val vm = player(http)
+        val first = resolveStream(id, Resolver.InnerTube, open = http)
+        signInOffline(vm)
+        vm.musicLogin.signOut(clearWebViewCookies = false)
+        assertTrue(first !== resolveStream(id, Resolver.InnerTube, open = http))
+        assertEquals(listOf(false, false), http.authorized)
+    }
+
+    @Test fun retainedReaderDoesNotSendAnExpiredLink() {
+        val http = Replies { 200 to playable(101L) }
+        val stream = resolveStream(id, Resolver.InnerTube, open = http) { 100_000L }
+        val temp = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "expired").toFile()
+        val reader = requireNotNull(openRanges(stream, CacheMode.AUTO, temp,
+            intro = StreamIntro(stream.url, BLOCK * 2L, ByteArray(BLOCK), 0L), open = http) { 101_000L })
+        reader.use {
+            val failure = assertThrows(IOException::class.java) {
+                reader.read(BLOCK.toLong(), ByteArray(1), 0, 1)
+            }
+            assertTrue(failure.cause is ExpiredStreamLink)
+            assertEquals(1, http.authorized.size)
+        }
+    }
+
+    @Test fun signOutDuringDownloadMatchingStopsBeforeTheNextRequest() {
+        val started = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val http = Replies {
+            started.countDown()
+            check(resume.await(5, TimeUnit.SECONDS))
+            200 to results
+        }
+        val vm = player(http)
+        signInOffline(vm)
+        val source = track.copy(id = "deezer:pending", videoId = null)
+        try {
+            vm.downloadStreamTrack(source)
+            await { started.count == 0L }
+            vm.musicLogin.signOut(clearWebViewCookies = false)
+        } finally {
+            resume.countDown()
+        }
+        await { vm.failedDownloads.value.any { it.id == source.id } }
+        assertEquals(listOf(true), http.authorized)
+    }
+
+    @Test fun downloadRefusalEscapesCandidateCollectionWithoutLeakingDetails() {
+        val http = Replies { 403 to "" }
+        val vm = player(http)
+        assertThrows(YouTubeAccessDenied::class.java) {
+            runBlocking {
+                StreamDownloadManager.downloadTrack(app, track, vm.uiState.value.settings.copy(webModulesEnabled = false),
+                    StreamSettings(), signedIn, vm.moduleSecurityRepo, open = http)
+            }
+        }
+        assertEquals(listOf(true), http.authorized)
+        val candidate = StreamDownloadCandidate("music", "https://example.org/PRIVATE", LocalCodec.AAC,
+            44100, 16, 128, "audio/mp4", "m4a", headers = mapOf("Authorization" to "PRIVATE"))
+        assertFalse(candidate.toString().contains("PRIVATE"))
+        assertFalse(signedIn.toString().contains("fixture"))
+        assertFalse(InnerTubeCookieParser.validate("SAPISID=fixture").toString().contains("fixture"))
+    }
+
+    @Test fun playlistRefusalsStopBrowsingAndCannotBecomeUnmatchedSongs() {
+        val browse = Replies { if (it == 1) 200 to "{}" else 403 to "" }
+        assertThrows(YouTubeAccessDenied::class.java) {
+            runBlocking { YoutubeMusicPlaylistSync.importPlaylists(signedIn, open = browse) }
+        }
+        assertEquals(listOf(true, true), browse.authorized)
+        val export = Replies { if (it == 1) 200 to """{"gridRenderer":{"items":[]}}""" else 403 to "" }
+        val playlist = CustomPlaylist("p", "Offline", listOf("local"))
+        assertThrows(YouTubeAccessDenied::class.java) {
+            runBlocking {
+                YoutubeMusicPlaylistSync.exportPlaylists(signedIn, listOf(playlist),
+                    mapOf("local" to track.copy(id = "local", videoId = null)), open = export)
+            }
+        }
+        assertEquals(listOf(true, true), export.authorized)
     }
 
     @Test fun matchingRefusalRestoresOriginalQueueAndNeverMarksSourceUnavailable() {

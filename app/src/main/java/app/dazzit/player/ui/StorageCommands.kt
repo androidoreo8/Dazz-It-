@@ -147,14 +147,20 @@ internal class StorageCommands(
         if (_uiState.value.localOnly) throw CancellationException("Stopped downloads in Local mode")
     }
 
-    private fun CoroutineScope.matchForDownload(track: LibraryTrack): LibraryTrack? {
+    private fun CoroutineScope.checkDownloadSession(generation: Any) {
         checkDownloadActive()
+        if (generation !== musicLogin.playbackGeneration) throw java.io.IOException("Account changed")
+    }
+
+    private fun CoroutineScope.matchForDownload(
+        track: LibraryTrack, session: InnerTubeSession?, generation: Any,
+    ): LibraryTrack? {
+        checkDownloadSession(generation)
         if (!app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) || !track.videoId.isNullOrBlank()) return track
-        val session = musicLogin.session
         val candidates = searchCatalogueRanked(
             "${track.title} ${track.artist}".trim(), session, open = songs.openConnection,
         ).tracks
-        val match = songs.verifiedMatch(track, candidates, songs.settings, session) { checkDownloadActive() }
+        val match = songs.verifiedMatch(track, candidates, songs.settings, session) { checkDownloadSession(generation) }
             ?: return null
         return recoveryDownloadTarget(track, match.videoId)
     }
@@ -175,6 +181,8 @@ internal class StorageCommands(
     ) {
         val targets = tracks.asSequence().filterNot { it.isReferenceTone }.distinctBy { it.videoId ?: it.id }.toList()
         if (targets.isEmpty() || _uiState.value.localOnly) return
+        val generation = musicLogin.playbackGeneration
+        val session = musicLogin.session
         onlineScope.launchDownload {
             checkDownloadActive()
             val alreadyDownloaded = runCatching {
@@ -230,22 +238,25 @@ internal class StorageCommands(
                     }
                 }
                 val result = try {
-                    val matched = matchForDownload(track)
-                    checkDownloadActive()
+                    val matched = matchForDownload(track, session, generation)
+                    checkDownloadSession(generation)
                     if (matched == null) DownloadTrackResult(false, message = "No verified match for ${track.title}")
                     else StreamDownloadManager.downloadTrack(
                         context = application,
                         track = matched,
                         settings = _uiState.value.settings,
                         streamSettings = songs.settings,
-                        innerTubeSession = musicLogin.session,
+                        innerTubeSession = session,
+                        open = songs.openConnection,
                         securityRepository = moduleSecurityRepo,
                         folder = folder,
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                    DownloadTrackResult(false, message = "Download failed for ${track.title}")
+                } catch (e: Exception) {
+                    val message = if (e.isTerminalProviderRefusal()) "YouTube declined the download."
+                        else "Download failed. Try again."
+                    DownloadTrackResult(false, message = message)
                 }
                 checkDownloadActive()
                 lastMessage = result.message

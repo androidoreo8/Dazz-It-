@@ -687,6 +687,8 @@ class DazzitViewModel internal constructor(
     }
 
     internal fun savedMatchId(track: LibraryTrack): String? = replacements.getString(track.id, null)
+    internal fun effectiveVideoId(track: LibraryTrack, replacement: String? = savedMatchId(track)): String? =
+        if (track.isOfflineDownload()) null else replacement ?: track.videoId
     internal val failedDownloads get() = storageCommands.failedDownloads
     private fun downloadTarget(track: LibraryTrack) =
         app.dazzit.player.stream.recoveryDownloadTarget(track, savedMatchId(track))
@@ -1008,7 +1010,8 @@ class DazzitViewModel internal constructor(
     private fun resetStreamSession() {
         streamPreloads = StreamPreloads()
         cancelStreamDeck()
-        mixClaims.revoke()
+        mixClaims.discardPending()
+        songs.resetSession()
     }
 
     @Synchronized
@@ -1720,15 +1723,19 @@ class DazzitViewModel internal constructor(
             } else if (!manual) markQueueStopped()
             return
         }
-        if (!manual && !_uiState.value.localOnly && next.origin == Origin.QUEUED && next.track.videoId != null) markQueueStopped()
+        // Decoder recovery uses manual queue policy to escape repeat-one, without a user retry.
+        val userRequested = manual && failedTrack == null
+        if (!userRequested && !_uiState.value.localOnly && (effectiveVideoId(next.track) != null ||
+            (next.track.uri == null && app.dazzit.player.stream.isCatalogOnlyTrackId(next.track.id)))
+        ) markQueueStopped()
+        if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
         emitTrackTransition(
             direction = 1,
-            reason = if (manual) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
+            reason = if (userRequested) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
         )
         choose(next.track, history = next.origin != Origin.REPEAT, switching = false,
             bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT,
-            consumed = consumed, automatic = !manual)
-        if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
+            consumed = consumed, automatic = !userRequested)
     }
 
     internal fun markQueueStopped() {

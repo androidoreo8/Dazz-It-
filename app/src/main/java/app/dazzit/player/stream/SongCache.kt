@@ -54,6 +54,12 @@ class SongCache internal constructor(
                 .putInt("buffer_seconds", normalized.bufferSeconds).apply()
         }
 
+    @Synchronized internal fun resetSession() {
+        epoch++
+        intro = null
+        resetResolvedStreams()
+    }
+
     private fun entries() = root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
         .sortedByDescending { it.lastModified() }
 
@@ -120,15 +126,15 @@ class SongCache internal constructor(
     internal fun prefetchStream(videoId: String, options: StreamSettings, session: InnerTubeSession? = null, bufferIntro: Boolean = false) {
         if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
+        val generation = epoch
         try {
-            val generation = epoch
             val stream = options.resolve { resolver -> resolveStream(videoId, resolver, session, openConnection) }
             if (bufferIntro && options.mode != CacheMode.FULL) {
                 val bytes = warmIntro(stream, openConnection)
                 synchronized(this) { if (generation == epoch) intro = bytes?.let { session?.playbackScope to it } }
             }
         } catch (e: Exception) {
-            if (e.isTerminalProviderRefusal()) invalidateResolvedStreamCache(videoId)
+            if (generation == epoch && e.isTerminalProviderRefusal()) invalidateResolvedStreamCache(videoId)
             e.throwIfCancelledOrRefused()
         }
     }
@@ -158,9 +164,22 @@ class SongCache internal constructor(
         } finally { c.disconnect() }
     }
 
+    internal fun openReader(
+        id: String, stream: Stream, options: StreamSettings, temp: File, warm: StreamIntro?,
+        onRefusal: (Exception) -> Unit,
+    ): ReadAhead? {
+        val reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm, openConnection)
+        reader?.onRefusal { failure ->
+            invalidateResolvedStreamCache(id, stream)
+            onRefusal(failure)
+        }
+        return reader
+    }
+
     internal fun prepare(track: LibraryTrack, options: StreamSettings, job: CoroutineContext,
                          session: InnerTubeSession? = null,
                          preCue: Boolean = false,
+                         onRefusal: (Exception) -> Unit = {},
                          attach: (ReadAhead) -> Unit): LibraryTrack {
         val id = requireNotNull(track.videoId)
         require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
@@ -184,7 +203,7 @@ class SongCache internal constructor(
                     intro?.takeIf { it.first === session?.playbackScope && it.second.url == stream.url }
                         ?.second?.also { intro = null }
                 }
-                reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm, openConnection)
+                reader = openReader(id, stream, options, temp, warm, onRefusal)
                 if (preCue && reader == null) throw IOException("Progressive buffering unavailable")
                 if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
                 val extractor = MediaExtractor()
@@ -238,6 +257,10 @@ class SongCache internal constructor(
                     handedOff = true
                     ready
                 }
+            } catch (e: Exception) {
+                // MediaExtractor may convert the underlying range error to a generic exception.
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                throw (reader?.refusal() ?: e)
             } finally {
                 if (reader == null) temp.deleteRecursively()
                 else if (!handedOff) reader.close()
@@ -246,7 +269,7 @@ class SongCache internal constructor(
         } catch (e: Exception) {
             // A resolved URL can go stale before its cache TTL. Drop it so the
             // next attempt re-resolves instead of replaying the dead URL.
-            if (e !is kotlinx.coroutines.CancellationException) invalidateResolvedStreamCache(id)
+            if (generation == epoch && e !is kotlinx.coroutines.CancellationException) invalidateResolvedStreamCache(id)
             throw e
         }
     }
