@@ -1,5 +1,9 @@
 # Status
 
+## candidate — one settling sweep for confirmed missing artwork (review only)
+
+Based on `892d1924` (201). Tiles with confirmed missing artwork now get one subtle bounded shimmer sweep in the shared placeholder, then settle to the original static note/gradient. Ongoing loading keeps its continuous sweep, so the two states stay distinct; ready/cached art is untouched. Reduced motion, Deep Performance Mode and weak DAPs stay fully static, and the sweep runs only in the draw phase, never recomposing the tile. Focused effect tests added but not run here (no Android SDK on this machine). No version number assigned.
+
 ## 2.0.5-nightly.3 · candidate 201 — interrupted work recovery
 
 Build 200 (`0f4b3a24`) passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560) with both debug APKs. Nightly 198 remains public. Candidate 201 (`cfe87f1c`) passed [CI 53070657516](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516) including Rust, both Android jobs and Kotlin tests. Verified debug artifacts [ARMv8](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516/artifacts/18373822756) and [ARMv7](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516/artifacts/18372719759). No release tag or deployment. Main 1 reviewed the final cache fix and found no further blocker. Preserve this checkpoint for owner review.

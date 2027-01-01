@@ -1,7 +1,10 @@
 package app.dazzit.player
 
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.components.ArtworkPlaceholderEffect
 import app.dazzit.player.ui.components.CornerDockMargins
+import app.dazzit.player.ui.components.artworkPlaceholderEffect
+import app.dazzit.player.ui.components.artworkSweepBandVisible
 import app.dazzit.player.ui.components.computePortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.shouldAnimateArtworkShimmer
 import org.junit.Assert.assertEquals
@@ -39,5 +42,46 @@ class ChromeLayoutAndShimmerTest {
                 shouldAnimateArtworkShimmer(loading, missing, motion, deepPerf),
             )
         }
+    }
+
+    @Test
+    fun placeholderEffectDistinguishesReadyLoadingMissingAndStaticModes() {
+        val flags = listOf(false, true)
+        for (loading in flags) for (missing in flags) for (motion in flags) for (deepPerf in flags) for (weak in flags) {
+            val state = "loading=$loading missing=$missing motion=$motion deepPerf=$deepPerf weak=$weak"
+            val expected = when {
+                !loading && !missing -> ArtworkPlaceholderEffect.NONE
+                !motion || deepPerf || weak -> ArtworkPlaceholderEffect.STATIC
+                missing -> ArtworkPlaceholderEffect.MISSING_SWEEP_ONCE
+                else -> ArtworkPlaceholderEffect.LOADING_SWEEP
+            }
+            assertEquals(state, expected, artworkPlaceholderEffect(loading, missing, motion, deepPerf, weak))
+        }
+    }
+
+    @Test
+    fun confirmedMissSweepsOnceWhileLoadingKeepsSweeping() {
+        // Motion allowed, strong device: the two live states stay visually distinct.
+        assertEquals(
+            ArtworkPlaceholderEffect.LOADING_SWEEP,
+            artworkPlaceholderEffect(loading = true, artMissing = false, motionEnabled = true, deepPerf = false),
+        )
+        assertEquals(
+            ArtworkPlaceholderEffect.MISSING_SWEEP_ONCE,
+            artworkPlaceholderEffect(loading = false, artMissing = true, motionEnabled = true, deepPerf = false),
+        )
+        // If both flags were ever set together, the confirmed miss wins and settles.
+        assertEquals(
+            ArtworkPlaceholderEffect.MISSING_SWEEP_ONCE,
+            artworkPlaceholderEffect(loading = true, artMissing = true, motionEnabled = true, deepPerf = false),
+        )
+    }
+
+    @Test
+    fun settledMissingSweepLeavesNoVisibleBand() {
+        assertEquals(true, artworkSweepBandVisible(0f))
+        assertEquals(true, artworkSweepBandVisible(0.5f))
+        assertEquals(false, artworkSweepBandVisible(1f))
+        assertEquals(false, artworkSweepBandVisible(1.2f))
     }
 }
