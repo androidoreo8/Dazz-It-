@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      quick:
+        description: 64-bit APK and tests only, without release lint
+        type: boolean
+        default: false
 
 jobs:
   rust:
@@ -34,15 +39,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: Build APK
-            abi: arm64-v8a
-            target: aarch64-linux-android
-            artifact: dazzit-debug-apk
-          - label: Build ARMv7 APK
-            abi: armeabi-v7a
-            target: armv7-linux-androideabi
-            artifact: dazzit-debug-armv7
+        # Releases, pull requests and ordinary runs always build both.
+        include: >-
+          ${{ fromJSON(inputs.quick
+          && '[{"label":"Build APK","abi":"arm64-v8a","target":"aarch64-linux-android","artifact":"dazzit-debug-apk"}]'
+          || '[{"label":"Build APK","abi":"arm64-v8a","target":"aarch64-linux-android","artifact":"dazzit-debug-apk"},
+          {"label":"Build ARMv7 APK","abi":"armeabi-v7a","target":"armv7-linux-androideabi","artifact":"dazzit-debug-armv7"}]') }}
     env:
       DAZZIT_ABI: ${{ matrix.abi }}
     runs-on: ubuntu-latest
@@ -127,9 +129,11 @@ jobs:
         id: assemble_apk
         env:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
+          # Lint reads the same source for both APKs and competes with the shrinker, so one job runs it.
+          SKIP_LINT: ${{ (inputs.quick || matrix.abi != 'arm64-v8a') && '-x :app:lintVitalCompact' || '' }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assemblePlayer --profile --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
+          ./gradlew :app:assemblePlayer $SKIP_LINT --profile --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
 
       - name: Report Compact APK size and 20 largest entries
         run: |
