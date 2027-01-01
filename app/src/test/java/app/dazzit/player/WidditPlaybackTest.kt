@@ -112,9 +112,19 @@ class WidditPlaybackTest {
         assertSame(saved, WidditPlayback.SOLO.tuning(saved))
     }
 
+    @Test fun disconnectingReceiverRestoresThePersonalSongPaused() {
+        val saved = WidditPersonalQueue(state.copy(positionMs = 7000, durationMs = a.durationMs))
+        val restored = saved.restore(state.copy(activeTrack = b.copy(id = "peer:widdit:track"),
+            widditPlayback = WidditPlayback.OFFLINE_GUEST, isPlaying = true))
+        assertEquals(a, restored.activeTrack)
+        assertEquals(PlaybackState.Paused(7000), restored.playbackState)
+        assertFalse(restored.isPlaying)
+    }
+
     @Test fun leaveRestoresSeparateDjAndRepeatListsWithoutUndoingNewPlayback() {
         val saved = WidditPersonalQueue(state)
-        val restored = saved.restore(DazzitUiState(activeTrack = b, widditPlayback = WidditPlayback.GUEST))
+        val restored = saved.restore(state.copy(activeTrack = b, widditPlayback = WidditPlayback.GUEST,
+            playOrder = emptyList(), smartDjActive = false, upNextQueue = emptyList(), smartDjUpcoming = emptyList()))
         assertEquals(state.copy(activeTrack = b), restored)
     }
 }

@@ -163,8 +163,8 @@ internal fun DazzitViewModel.sendDacItImpl(track: LibraryTrack?, options: DacItO
 internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
     if (_uiState.value.widditPlayback.joined || castActive) return false
     if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return false
-    stopAndReset()
     if (options.room != null) setWidditPlayback(WidditPlayback.OFFLINE_GUEST)
+    stopAndReset()
     lateinit var rx: DacItReceiver
     rx = DacItReceiver(receiverListener, { label ->
         if (rx.wasConnected) mainHandler.post {
@@ -278,9 +278,9 @@ internal fun DazzitViewModel.stopDacIt(lost: Boolean = false) {
     val rx = dacItRx.getAndSet(null) ?: return
     if (!lost) reconnect.cancel()
     rx.close()
-    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) setWidditPlayback(WidditPlayback.SOLO)
     pcmReceiverOutput.resetVolume()
     if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) setWidditPlayback(WidditPlayback.SOLO)
     _uiState.update { it.copy(offlineRoom = null, dacItStatus = null, muteHost = false, guestControl = false) }
     syncMediaSession(force = true)
 }
@@ -353,11 +353,8 @@ private fun DazzitViewModel.sendFiles(
     if (!playerRoute && (track == null || !DacSession.supports(track))) return false
     val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
         state.positionMs.coerceAtLeast(0L) else 0L
+    if (route?.options?.room != null) setWidditPlayback(WidditPlayback.OFFLINE_HOST)
     stopAndReset()
-    if (route?.options?.room != null) {
-        setWidditPlayback(WidditPlayback.OFFLINE_HOST)
-        widditPlays.reset(state.activeTrack?.id?.takeIf { state.isPlaying || state.playbackState is PlaybackState.Paused })
-    }
     val session = DacSession(persistent, includeQueue, playerRoute)
     outgoing.set(session)
     senderRoute = route

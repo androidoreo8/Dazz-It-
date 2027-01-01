@@ -1811,7 +1811,10 @@ class DazzitViewModel internal constructor(
     internal fun onTrackFinished() {
         listening.flush()
         val st = _uiState.value
-        if (st.widditPlayback.onlineGuest) return markQueueStopped()
+        if (st.widditPlayback.onlineGuest) {
+            if (st.stopAfterTrackId != null && st.stopAfterTrackId == st.activeTrack?.id) widditController.leaveOrEndRoom()
+            return markQueueStopped()
+        }
         val activeId = st.activeTrack?.id
         if (st.stopAfterTrackId != null && activeId != null && st.stopAfterTrackId == activeId) {
             _uiState.update { it.copy(stopAfterTrackId = null, statusEvent = statusMessage("Stopped after track")) }
@@ -1915,7 +1918,10 @@ class DazzitViewModel internal constructor(
     fun setTrebleDb(trebleDb: Float) = equalizer.setTrebleDb(trebleDb)
     fun setDitherMode(mode: DitherMode) = equalizer.setDitherMode(mode)
     fun setDitherSettings(dither: DitherSettings) = equalizer.setDitherSettings(dither)
-    fun setTuning432(tuning: Tuning432Settings) = equalizer.setTuning432(tuning)
+    fun setTuning432(tuning: Tuning432Settings) {
+        if (_uiState.value.widditPlayback.joined) return setTransientStatus("Widdit uses normal speed and pitch")
+        equalizer.setTuning432(tuning)
+    }
     fun setTubeAmp(tubeAmp: TubeAmpSettings) = equalizer.setTubeAmp(tubeAmp)
     fun setR2rDac(r2rDac: app.dazzit.player.core.dsp.R2rDacSettings) = equalizer.setR2rDac(r2rDac)
     fun setPureMode(enabled: Boolean) = equalizer.setPureMode(enabled)

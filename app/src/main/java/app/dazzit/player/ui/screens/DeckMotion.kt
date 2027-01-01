@@ -17,6 +17,7 @@ internal data class DeckPlaybackState(
     val gate: Long? = null,
     val loadingResume: Boolean? = null,
     val revision: Long = 0L,
+    val followsHost: Boolean = false,
 )
 
 internal class DeckPlayback(
@@ -54,7 +55,7 @@ internal fun rememberDeckSwapCoordinator(
             read = {
                 val live = vm?.uiState?.value ?: latest
                 DeckPlaybackState(live.isPlaying, live.mechanicalGateToken.takeIf { live.isMechanicalGatePending },
-                    vm?.pendingDeckLoad?.resume, vm?.transportRevision ?: 0L)
+                    vm?.pendingDeckLoad?.resume, vm?.transportRevision ?: 0L, live.widditPlayback.followsHost)
             },
             skip = { delta, resume ->
                 if (vm != null) vm.skipFromDeck(delta, resume)
@@ -205,7 +206,7 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
             dir = normalizedDir,
             wasAlreadySwapping = already,
             resumeAfterSwap = resume,
-            shouldPauseAudioNow = live.playing && (unmountedSwipe || (!already && !waitingForLoad)),
+            shouldPauseAudioNow = live.playing && (unmountedSwipe || (!live.followsHost && !already && !waitingForLoad)),
             cancelOnly = cancelOnly,
         )
     }

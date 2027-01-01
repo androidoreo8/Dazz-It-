@@ -76,7 +76,15 @@ internal fun DazzitViewModel.startPreparedTrack(
     val currentSettings = _uiState.value.settings
     // A paused skip must load silently even if preparation outlives the deck or the screen.
     val keepPaused = deckLoad?.resume == false
-    deckLoad?.startPositionMs?.let { resumeSource = if (it > 0L) track.id to it else null }
+    val room = if (deckLoad?.roomSync == true && _uiState.value.widditPlayback.joined)
+        widditController.state.value.room else null
+    // Stream resolution and output negotiation can take several seconds.
+    val start = room?.let {
+        app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
+            it.positionMs, it.playbackEpochMs, it.playing, it.trackDurationMs,
+        )
+    } ?: deckLoad?.startPositionMs
+    start?.let { resumeSource = if (it > 0L) track.id to it else null }
     deckLoad = null
     val requestPlay = !keepPaused && deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
     val shouldGatePlayback = keepPaused || requestPlay
@@ -435,7 +443,7 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     }
     // Account for every delta, even between background position updates.
     scrobbleManager.onPositionProgress(track, position, duration)
-    if (skipHiddenPosition(st, position, duration)) return
+    if (!sharedStartPending && !guestStartPending && skipHiddenPosition(st, position, duration)) return
     if (position > 0) {
         if (st.widditPlayback.joined && widditPlays.heard(track.id)) countPlay(track)
         continueWithStation()

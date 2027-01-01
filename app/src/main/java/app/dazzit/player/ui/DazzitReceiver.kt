@@ -221,7 +221,14 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
 
     override fun onTrackEnd() {
-        if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) widditPlays.reset()
+        val state = _uiState.value
+        if (state.widditPlayback == WidditPlayback.OFFLINE_GUEST) {
+            widditPlays.reset()
+            if (state.stopAfterTrackId != null && state.stopAfterTrackId == state.activeTrack?.id) {
+                val receiver = dacItRx.get()
+                mainHandler.post { if (receiver === dacItRx.get()) stopDacIt() }
+            }
+        }
         pcmReceiverOutput.markTrackEnd()
     }
 

@@ -231,7 +231,7 @@ internal fun DazzitViewModel.lineUpSmartDj() {
     viewModelScope.launch {
         val djSet = withContext(Dispatchers.Default) { smartDjSet(before, null) } ?: return@launch
         _uiState.update {
-            if (it.playbackMode != PlaybackMode.SMART_DJ || !it.smartDjActive || it.upNextQueue.isNotEmpty() ||
+            if (it.widditPlayback.followsHost || it.playbackMode != PlaybackMode.SMART_DJ || !it.smartDjActive || it.upNextQueue.isNotEmpty() ||
                 it.activeTrack?.id != before.activeTrack?.id
             ) return@update it
             upNextEdited = true

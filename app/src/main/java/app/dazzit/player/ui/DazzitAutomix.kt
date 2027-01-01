@@ -200,7 +200,7 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
         }
     }
 
-    override fun streamAllowed(token: Long) = !_uiState.value.localOnly &&
+    override fun streamAllowed(token: Long) = _uiState.value.widditPlayback.canPreload && !_uiState.value.localOnly &&
         (mixClaims.reader(token) != null || mixClaims.committedTrack(token) != null ||
             currentStreamDeck()?.let { it.token == token && !it.progressive } == true)
 

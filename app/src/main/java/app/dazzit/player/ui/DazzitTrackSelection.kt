@@ -27,6 +27,7 @@ internal class DeckLoad(
     val forward: Boolean = true,
     var startPositionMs: Long? = null,
     val shared: Boolean = false,
+    val roomSync: Boolean = false,
     val guestRequest: app.dazzit.player.integrations.widdit.WidditQueueItem? = null,
 ) {
     private val requested = androidx.compose.runtime.mutableStateOf(resume)
@@ -271,7 +272,7 @@ internal fun DazzitViewModel.choose(
                     val message = playbackRefusalMessage(e, playbackSession, musicLogin.session)
                     preloads.refusals[streamKey] = message
                     playbackQueue.onStreamFailure(track, consumed)
-                    if (automatic) localOrStop(message) else setTransientStatus(message)
+                    if (automatic || deckLoad?.shared == true) localOrStop(message) else setTransientStatus(message)
                     return@launch
                 }
                 failures.record(e)

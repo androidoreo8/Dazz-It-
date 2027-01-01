@@ -28,9 +28,15 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         durationMs = room.trackDurationMs,
     )
     guestSelection = null
+    guestRequest = null
     guestStartPending = false
     val cur = _uiState.value
     val match = cur.widditTrack(room)
+    if (cur.widditPlayback.onlineGuest && cur.stopAfterTrackId != null &&
+        cur.stopAfterTrackId == cur.activeTrack?.id && match?.id != cur.activeTrack?.id) {
+        pauseForSleepTimer()
+        return
+    }
     if (match == null) {
         if (cur.widditPlayback.onlineGuest) {
             stopAndReset()
@@ -45,10 +51,14 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
     }
     if (match.id != cur.activeTrack?.id || cur.playbackState == PlaybackState.Stopped && room.playing ||
         pendingDeckLoad != null || streamJob?.isActive == true) {
+        // A failed remote stream must never leave the previous song audible.
+        if (cur.widditPlayback.onlineGuest && cur.isPlaying && match.id != cur.activeTrack?.id) {
+            cur.activeTrack?.let { pauseMain(it, cur) }
+        }
         // A selection may load asynchronously. Seeking or toggling here could affect the previous song.
         unreadable.reset()
         choose(match, history = true, switching = false, bypassMechanicalGate = true,
-            deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos))
+            deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos, roomSync = true))
         return
     }
     if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos)) {
