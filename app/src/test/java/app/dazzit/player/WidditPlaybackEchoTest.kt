@@ -43,6 +43,20 @@ class WidditPlaybackEchoTest {
         echo.sample(song("a", true, 0), 0, false)
         echo.received(song("missing", true, 0), 100)
         for (t in 500L..40_000L step 500) assertFalse(echo.sample(song("a", true, t), t, false))
+        assertFalse(echo.sample(song("a", false, 40_000), 40_500, false))
+        assertFalse(echo.sample(song("a", false, 40_000), 41_000, false))
+        assertFalse(echo.sample(song("b", true, 0), 41_500, false))
+        assertFalse(echo.sample(song("b", true, 500), 42_000, false))
+    }
+
+    @Test fun emptyRoomSendsTheHostsFirstSongAndSameNamedLocalSkips() {
+        val echo = WidditPlaybackEcho()
+        echo.received(WidditLocalPlayback("", "", "", false, 0), 0)
+        val first = song("a", true, 0)
+        assertFalse(echo.sample(first, 20_000, true))
+        assertTrue(echo.sample(first.copy(positionMs = 500), 20_500, true))
+        assertFalse(echo.sample(first.copy(id = "b"), 21_000, true))
+        assertTrue(echo.sample(first.copy(id = "b", positionMs = 500), 21_500, true))
     }
 
     @Test fun aBufferingGuestStaysQuietButTheHostResyncs() {

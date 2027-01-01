@@ -65,7 +65,6 @@ class WidditSessionController(
     init {
         scope.launch {
             _state.map { it.active }.distinctUntilChanged().collectLatest { active ->
-                echo.reset()
                 while (active) {
                     sharePlayback()
                     delay(500)
@@ -137,6 +136,8 @@ class WidditSessionController(
                 sharedQueue = emptyList(),
             )
             capturePersonalQueueIfNeeded()
+            echo.received(WidditLocalPlayback(initialRoom.trackId, initialRoom.trackTitle, initialRoom.trackArtist,
+                playing, posMs), SystemClock.elapsedRealtime())
             val version = ++relayVersion
             _state.update {
                 it.copy(
@@ -395,10 +396,10 @@ class WidditSessionController(
         }
         if (!canControl) return
 
-        val trackId = track?.id.orEmpty()
-        val sig = "$trackId|$playing|${positionMs / 1000L}"
-        if (sig == lastSyncedSignature) return
-        lastSyncedSignature = sig
+        val trackId = track?.id.orEmpty().take(160)
+        val epoch = System.currentTimeMillis()
+        val position = positionMs.coerceIn(0L, 86_400_000L)
+        lastSyncedSignature = "$trackId|$playing|$position|$epoch"
 
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
             val updated = room.copy(
@@ -410,8 +411,8 @@ class WidditSessionController(
                 trackDurationMs = track?.durationMs ?: 0L,
                 trackSource = if (track == null) "none" else if (!track.videoId.isNullOrBlank()) "stream" else "local",
                 playing = playing,
-                positionMs = positionMs.coerceAtLeast(0L),
-                playbackEpochMs = System.currentTimeMillis(),
+                positionMs = position,
+                playbackEpochMs = epoch,
             )
             _state.update { it.copy(room = updated) }
             wsRelay.sendPlaybackUpdate(updated)
@@ -429,7 +430,8 @@ class WidditSessionController(
                 trackDurationMs = track?.durationMs ?: 0L,
                 trackSource = if (track == null) "none" else if (!track.videoId.isNullOrBlank()) "stream" else "local",
                 playing = playing,
-                positionMs = positionMs.coerceAtLeast(0L),
+                positionMs = position,
+                playbackEpochMs = epoch,
             )
         }
     }
@@ -618,7 +620,8 @@ class WidditSessionController(
     }
 
     private fun applyRemoteSyncIfNew(room: WidditRoom) {
-        val sig = "${room.trackId}|${room.playing}|${room.positionMs / 1000L}"
+        // Restarting the same song or seeking to the same timestamp again is a new command.
+        val sig = "${room.trackId}|${room.playing}|${room.positionMs}|${room.playbackEpochMs}"
         if (sig == lastSyncedSignature) return
         lastSyncedSignature = sig
         val position = WidditProtocol.computeExpectedPositionMs(
@@ -646,6 +649,8 @@ class WidditSessionController(
 
     private fun detachAllListeners() {
         relayVersion++
+        // Reset synchronously here: the active collector can start after the first room snapshot.
+        echo.reset()
         lastSyncedSignature = ""
         roomJob?.cancel()
         roomJob = null

@@ -279,6 +279,7 @@ class WidditFirestoreRepository(
         trackSource: String,
         playing: Boolean,
         positionMs: Long,
+        playbackEpochMs: Long = System.currentTimeMillis(),
     ): Result<Unit> {
         val activePath = "widdit_rooms/$roomCode"
         return try {
@@ -295,7 +296,7 @@ class WidditFirestoreRepository(
                     "trackSource" to safeSource,
                     "playing" to playing,
                     "positionMs" to positionMs.coerceIn(0L, 86_400_000L),
-                    "playbackEpochMs" to System.currentTimeMillis().coerceAtLeast(0L),
+                    "playbackEpochMs" to playbackEpochMs.coerceAtLeast(0L),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             ).await()
