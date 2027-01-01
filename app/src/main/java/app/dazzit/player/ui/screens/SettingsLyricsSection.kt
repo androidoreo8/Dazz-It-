@@ -98,8 +98,7 @@ internal fun LyricsFontScaleSliderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -116,7 +115,7 @@ internal fun LyricsFontScaleSliderCard(
             )
             Text(
                 text = "Lyrics Size",
-                style = MaterialTheme.typography.titleMedium,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -157,8 +156,7 @@ internal fun UiSoundVolumeSliderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .alpha(contentAlpha),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -176,7 +174,7 @@ internal fun UiSoundVolumeSliderCard(
             )
             Text(
                 text = "Sound Volume",
-                style = MaterialTheme.typography.titleMedium,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -293,55 +291,57 @@ internal fun LyricsCustomizationSection(
         }
         val effect = settings.lyricsWindowStyle.displayEffect(settings.lyricsAnimationStyle, behavior)
         LyricsStyleControls(settings, tagPrefix, onSetLyricsWindowStyle, onSetLyricsAnimationStyle, onSetLyricsBehavior)
-        SettingsSwitchRow(
-            icon = Icons.Outlined.AutoAwesome,
-            title = "Canvas Backdrop",
-            checked = settings.lyricsCanvasBackdrop,
-            tag = "${tagPrefix}lyrics_canvas_backdrop",
-            onToggle = onSetLyricsCanvasBackdrop,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.CloudDownload,
-            title = "Online Lyrics",
-            checked = settings.onlineLyricsEnabled,
-            tag = "${tagPrefix}lyrics_online",
-            onToggle = onSetOnlineLyricsEnabled,
-        )
-
-        if (!effect.ownsLayout && !settings.lyricsWindowStyle.classic && settings.lyricsWindowStyle !in listOf(
-                LyricsWindowStyle.CINEMA, LyricsWindowStyle.KARAOKE_STAGE, LyricsWindowStyle.MINIMAL_SINGLE_LINE,
-            )) {
+        SettingsGroup("Display") {
             SettingsSwitchRow(
-                icon = Icons.Outlined.VisibilityOff,
-                title = "Line Disappear (Past Lines)",
-                checked = behavior.lineDisappearPast,
-                tag = "${tagPrefix}lyrics_behavior_line_disappear",
-                onToggle = { onSetLyricsBehavior(behavior.copy(lineDisappearPast = it)) },
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Canvas Backdrop",
+                checked = settings.lyricsCanvasBackdrop,
+                tag = "${tagPrefix}lyrics_canvas_backdrop",
+                onToggle = onSetLyricsCanvasBackdrop,
             )
             SettingsSwitchRow(
-                icon = Icons.Outlined.BlurOn,
-                title = "Progressive Line Fade",
-                checked = behavior.progressiveLineFade,
-                tag = "${tagPrefix}lyrics_behavior_progressive_fade",
-                onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
-            )
-            SettingsSwitchRow(
-                icon = Icons.Outlined.Subtitles,
-                title = "Only One Line",
-                checked = behavior.singleLineOnly,
-                tag = "${tagPrefix}lyrics_behavior_single_line",
-                onToggle = { onSetLyricsBehavior(behavior.copy(singleLineOnly = it)) },
-            )
-            if (settings.lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
-                settings.lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
-            ) SettingsSwitchRow(
-                icon = Icons.Outlined.BlurOn,
-                title = "Blur Inactive Lines",
-                checked = behavior.blurInactiveLines,
-                tag = "${tagPrefix}lyrics_behavior_blur_inactive",
-                onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
+                icon = Icons.Outlined.CloudDownload,
+                title = "Online Lyrics",
+                checked = settings.onlineLyricsEnabled,
+                tag = "${tagPrefix}lyrics_online",
+                onToggle = onSetOnlineLyricsEnabled,
             )
 
+            if (!effect.ownsLayout && !settings.lyricsWindowStyle.classic && settings.lyricsWindowStyle !in listOf(
+                    LyricsWindowStyle.CINEMA, LyricsWindowStyle.KARAOKE_STAGE, LyricsWindowStyle.MINIMAL_SINGLE_LINE,
+                )) {
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.VisibilityOff,
+                    title = "Line Disappear (Past Lines)",
+                    checked = behavior.lineDisappearPast,
+                    tag = "${tagPrefix}lyrics_behavior_line_disappear",
+                    onToggle = { onSetLyricsBehavior(behavior.copy(lineDisappearPast = it)) },
+                )
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.BlurOn,
+                    title = "Progressive Line Fade",
+                    checked = behavior.progressiveLineFade,
+                    tag = "${tagPrefix}lyrics_behavior_progressive_fade",
+                    onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
+                )
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.Subtitles,
+                    title = "Only One Line",
+                    checked = behavior.singleLineOnly,
+                    tag = "${tagPrefix}lyrics_behavior_single_line",
+                    onToggle = { onSetLyricsBehavior(behavior.copy(singleLineOnly = it)) },
+                )
+                if (settings.lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+                    settings.lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
+                ) SettingsSwitchRow(
+                    icon = Icons.Outlined.BlurOn,
+                    title = "Blur Inactive Lines",
+                    checked = behavior.blurInactiveLines,
+                    tag = "${tagPrefix}lyrics_behavior_blur_inactive",
+                    onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
+                )
+
+            }
         }
         SectionHeader("Lyrics Offset", modifier = Modifier.padding(top = 6.dp))
         Column(
@@ -369,7 +369,7 @@ internal fun LyricsCustomizationSection(
                     )
                     Text(
                         text = "Offset",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = HigType.body,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -454,7 +454,7 @@ internal fun LyricsCustomizationSection(
             ) {
                 Text(
                     text = "Global Offset",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = HigType.body,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
@@ -543,7 +543,7 @@ internal fun LyricsCustomizationSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("dazu! Offset", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("dazu! Offset", style = HigType.body, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text = if (dazuOffsetMs >= 0) "+$dazuOffsetMs ms" else "$dazuOffsetMs ms",
                     style = MonoSmStyle,
@@ -568,7 +568,7 @@ internal fun LyricsCustomizationSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("dazhu Offset", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("dazhu Offset", style = HigType.body, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text = if (dazhuOffsetMs >= 0) "+$dazhuOffsetMs ms" else "$dazhuOffsetMs ms",
                     style = MonoSmStyle,
@@ -590,18 +590,19 @@ internal fun LyricsCustomizationSection(
             )
         }
 
-        if (!settings.lyricsWindowStyle.classic) SettingsSwitchRow(
-            icon = Icons.Outlined.FormatAlignCenter,
-            title = "Center Align",
-            checked = settings.lyricsCenterAligned,
-            tag = "${tagPrefix}lyrics_center_align",
-            onToggle = onSetLyricsCenterAligned,
-        )
-        LyricsFontScaleSliderCard(
-            fontScale = settings.lyricsFontScale,
-            onScaleChange = onSetLyricsFontScale,
-        )
-
+        SettingsGroup("Text") {
+            if (!settings.lyricsWindowStyle.classic) SettingsSwitchRow(
+                icon = Icons.Outlined.FormatAlignCenter,
+                title = "Center Align",
+                checked = settings.lyricsCenterAligned,
+                tag = "${tagPrefix}lyrics_center_align",
+                onToggle = onSetLyricsCenterAligned,
+            )
+            LyricsFontScaleSliderCard(
+                fontScale = settings.lyricsFontScale,
+                onScaleChange = onSetLyricsFontScale,
+            )
+        }
         SectionHeader("Provider Order", modifier = Modifier.padding(top = 6.dp))
         val customById = remember(normProviders.customProviders) {
             normProviders.customProviders.associateBy { it.id }
@@ -635,7 +636,7 @@ internal fun LyricsCustomizationSection(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = HigType.body,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -680,7 +681,7 @@ internal fun LyricsCustomizationSection(
                 .testTag("${tagPrefix}lyrics_add_provider_card"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Add Custom Lyric Provider URL", style = MaterialTheme.typography.titleMedium)
+            Text("Add Custom Lyric Provider URL", style = HigType.body)
             Text(
                 text = "Supports LRCLIB-compatible base URLs or templates with {title}, {artist}, {album}.",
                 style = MaterialTheme.typography.bodySmall,
@@ -735,25 +736,26 @@ internal fun LyricsCustomizationSection(
             }
         }
 
-        SectionHeader("Lyrics Save Location", modifier = Modifier.padding(top = 6.dp))
-        LyricsSaveDestination.entries.forEach { dest ->
-            SelectableOptionCard(
-                icon = Icons.Outlined.Lyrics,
-                title = dest.title,
-                subtitle = dest.subtitle,
-                badge = null,
-                selected = settings.lyricsSaveDestination == dest,
-                tag = "${tagPrefix}lyrics_dest_${dest.name.lowercase(Locale.US)}",
-                onClick = { onSetLyricsSaveDestination(dest) },
+        SettingsGroup("Lyrics Save Location") {
+            LyricsSaveDestination.entries.forEach { dest ->
+                SelectableOptionCard(
+                    icon = Icons.Outlined.Lyrics,
+                    title = dest.title,
+                    subtitle = dest.subtitle,
+                    badge = null,
+                    selected = settings.lyricsSaveDestination == dest,
+                    tag = "${tagPrefix}lyrics_dest_${dest.name.lowercase(Locale.US)}",
+                    onClick = { onSetLyricsSaveDestination(dest) },
+                )
+            }
+            SettingsNavRow(
+                icon = Icons.Outlined.DeleteOutline,
+                title = "Clear Lyrics Cache",
+                value = "Clear",
+                onClick = onClearLyricsCache,
+                tag = "${tagPrefix}clear_lyrics_cache",
             )
         }
-        SettingsNavRow(
-            icon = Icons.Outlined.DeleteOutline,
-            title = "Clear Lyrics Cache",
-            value = "Clear",
-            onClick = onClearLyricsCache,
-            tag = "${tagPrefix}clear_lyrics_cache",
-        )
     }
 }
 
@@ -855,33 +857,32 @@ internal fun StreamQualitySettings(
     onSetStreamQualityWifi: (StreamQuality) -> Unit,
     onSetStreamQualityCellular: (StreamQuality) -> Unit,
 ) {
-    Text(
-        text = "Wi-Fi",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HigSegmentedControl(
-        options = StreamQuality.entries.map { it.label },
-        selectedIndex = settings.streamQualityWifi.ordinal,
-        onSelect = { idx -> onSetStreamQualityWifi(StreamQuality.entries[idx]) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("settings_stream_quality_wifi"),
-    )
-    Text(
-        text = "Cellular",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-    HigSegmentedControl(
-        options = StreamQuality.entries.map { it.label },
-        selectedIndex = settings.streamQualityCellular.ordinal,
-        onSelect = { idx -> onSetStreamQualityCellular(StreamQuality.entries[idx]) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("settings_stream_quality_cellular"),
-    )
+    SettingsGroup(null) {
+        StreamQualityRow("Wi-Fi", Icons.Outlined.Wifi, settings.streamQualityWifi, "settings_stream_quality_wifi", onSetStreamQualityWifi)
+        StreamQualityRow("Cellular", Icons.Outlined.SignalCellularAlt, settings.streamQualityCellular, "settings_stream_quality_cellular", onSetStreamQualityCellular)
+    }
+}
+
+@Composable
+private fun StreamQualityRow(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: StreamQuality,
+    tag: String,
+    onSelect: (StreamQuality) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = HigType.body)
+        }
+        HigSegmentedControl(
+            options = StreamQuality.entries.map { it.label },
+            selectedIndex = selected.ordinal,
+            onSelect = { idx -> onSelect(StreamQuality.entries[idx]) },
+            modifier = Modifier.fillMaxWidth().testTag(tag),
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

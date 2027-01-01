@@ -2,6 +2,7 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Settings sheets group related controls and sliders. Library Indexing and Add & Scan count device tracks only. Build and compact-screen checks pending.
 - Player UI Studio now scales the real music players with saved layouts, artwork and lyrics. Preview controls are silent, rhythm previews stay still. Build and device checks pending.
 - Changing the play order keeps the current song and the listener's queue. Smart DJ lines up its picks behind them.
 - A skip with nowhere to go (first song, a single song with no queue, Repeat One, Repeat All around one song) stays on the song: no random pick and no deck animation. In Repeat One it starts the song again. Tests added; build and device checks pending.

@@ -93,6 +93,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                 )
             }
             SettingsSubmenuGroupCard(
+                groupRows = true,
                 title = "Gapless playback",
                 valueBadge = if (settings.gaplessPlaybackEnabled) "On" else "Off",
                 icon = Icons.Outlined.LinearScale,
@@ -145,34 +146,6 @@ internal fun LazyListScope.settingsAudioDacSection(
                     tag = "settings_group_dac_routing",
                     onClick = { onToggleSubmenu("dac_routing") },
                 ) {
-                    SettingsSwitchRow(
-                        icon = Icons.Outlined.Verified,
-                        title = "Bit-Perfect Mode",
-                        checked = settings.tierABitPerfectEnabled,
-                        tag = "settings_tier_a_toggle",
-                        onToggle = onSetTierABitPerfectEnabled,
-                    )
-                    SettingsSwitchRow(
-                        icon = Icons.Outlined.Apps,
-                        title = "Play Alongside Other Apps",
-                        checked = settings.playAlongsideOtherApps,
-                        tag = "settings_audio_play_alongside_other_apps",
-                        onToggle = onSetPlayAlongsideOtherApps,
-                    )
-                    Text(
-                        text = "Does not work with bit-perfect output.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 50.dp, end = 16.dp, bottom = 6.dp),
-                    )
-                    SettingsSwitchRow(
-                        icon = Icons.Outlined.Usb,
-                        title = "Direct USB",
-                        checked = settings.tierBUsbExclusiveEnabled,
-                        tag = "settings_tier_b_toggle",
-                        onToggle = onSetTierBUsbExclusiveEnabled,
-                    )
-                    if (settings.tierBUsbExclusiveEnabled) DacAppVolumeRow(playerModel())
                     val dapCtx = androidx.compose.ui.platform.LocalContext.current
                     val dapAudioMgr = remember(dapCtx) {
                         dapCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
@@ -183,112 +156,143 @@ internal fun LazyListScope.settingsAudioDacSection(
                     val dapReport = remember(dapCfg.enabled, dapCfg.vendorHint) {
                         app.dazzit.player.hardware.DapDirectOutput.buildReport(dapCtx, dapAudioMgr)
                     }
-                    SettingsSwitchRow(
-                        icon = Icons.Outlined.Usb,
-                        title = "DAP Direct Output",
-                        checked = dapCfg.enabled,
-                        tag = "settings_dap_direct_toggle",
-                        onToggle = { enabled ->
-                            val updated = dapCfg.copy(enabled = enabled)
-                            dapCfg = updated
-                            app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
-                        },
-                    )
-                    app.dazzit.player.ui.components.AudioPathStatusAndControlsCard(
-                        tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
-                        tierBUsbExclusiveEnabled = uiState.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
-                        usbDacConnected = uiState.usbDacName != null,
-                        dapDirectEnabled = dapCfg.enabled,
-                        playAlongsideOtherApps = settings.playAlongsideOtherApps,
-                    )
-                    if (dapCfg.enabled) {
-                        FactLine(
-                            "DAP Status",
-                            "${dapReport.deviceLabel} · ${dapReport.androidVersionLabel} · ${dapReport.activeWiredOutput}",
+                    SettingsGroup("Output") {
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Verified,
+                            title = "Bit-Perfect Mode",
+                            checked = settings.tierABitPerfectEnabled,
+                            tag = "settings_tier_a_toggle",
+                            onToggle = onSetTierABitPerfectEnabled,
                         )
-                        FactLine("Output Truth", dapReport.summary)
-                        var draftHint by remember(dapCfg.vendorHint) { mutableStateOf(dapCfg.vendorHint) }
-                        OutlinedTextField(
-                            value = draftHint,
-                            onValueChange = { draftHint = it },
-                            label = { Text("Vendor HAL hint (optional, e.g. key=value)") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_dap_vendor_hint_input"),
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Apps,
+                            title = "Play Alongside Other Apps",
+                            subtitle = "Does not work with bit-perfect output.",
+                            checked = settings.playAlongsideOtherApps,
+                            tag = "settings_audio_play_alongside_other_apps",
+                            onToggle = onSetPlayAlongsideOtherApps,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val updated = dapCfg.copy(vendorHint = draftHint.trim())
-                                    dapCfg = updated
-                                    app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
-                                    app.dazzit.player.hardware.DapDirectOutput.applyVendorDirectHint(dapAudioMgr, updated)
-                                },
-                                modifier = Modifier.testTag("settings_dap_vendor_hint_apply"),
-                            ) {
-                                Text("Apply Hint")
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Usb,
+                            title = "Direct USB",
+                            checked = settings.tierBUsbExclusiveEnabled,
+                            tag = "settings_tier_b_toggle",
+                            onToggle = onSetTierBUsbExclusiveEnabled,
+                        )
+                        if (settings.tierBUsbExclusiveEnabled) DacAppVolumeRow(playerModel())
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Usb,
+                            title = "DAP Direct Output",
+                            checked = dapCfg.enabled,
+                            tag = "settings_dap_direct_toggle",
+                            onToggle = { enabled ->
+                                val updated = dapCfg.copy(enabled = enabled)
+                                dapCfg = updated
+                                app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
+                            },
+                        )
+                        SettingsSwitchRow(
+                            icon = Icons.Outlined.Usb,
+                            title = androidx.compose.ui.res.stringResource(app.dazzit.player.R.string.usb_open_on_connect),
+                            subtitle = if (!settings.tierBUsbExclusiveEnabled || policy.prompt == app.dazzit.player.data.UsbPrompt.PLAYBACK)
+                                "Auto-open is paused while Direct USB is off or permission waits for playback."
+                            else "Android may show an app chooser on attach. USB access can require permission again after unplugging.",
+                            checked = policy.autoOpen,
+                            tag = "usb_auto_open",
+                            onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
+                        )
+                    }
+                    SettingsGroup("Audio path") {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            app.dazzit.player.ui.components.AudioPathStatusAndControlsCard(
+                                tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
+                                tierBUsbExclusiveEnabled = uiState.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
+                                usbDacConnected = uiState.usbDacName != null,
+                                dapDirectEnabled = dapCfg.enabled,
+                                playAlongsideOtherApps = settings.playAlongsideOtherApps,
+                            )
+                            if (dapCfg.enabled) {
+                                FactLine(
+                                    "DAP Status",
+                                    "${dapReport.deviceLabel} · ${dapReport.androidVersionLabel} · ${dapReport.activeWiredOutput}",
+                                )
+                                FactLine("Output Truth", dapReport.summary)
+                                var draftHint by remember(dapCfg.vendorHint) { mutableStateOf(dapCfg.vendorHint) }
+                                OutlinedTextField(
+                                    value = draftHint,
+                                    onValueChange = { draftHint = it },
+                                    label = { Text("Vendor HAL hint (optional, e.g. key=value)") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_dap_vendor_hint_input"),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val updated = dapCfg.copy(vendorHint = draftHint.trim())
+                                            dapCfg = updated
+                                            app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
+                                            app.dazzit.player.hardware.DapDirectOutput.applyVendorDirectHint(dapAudioMgr, updated)
+                                        },
+                                        modifier = Modifier.testTag("settings_dap_vendor_hint_apply"),
+                                    ) {
+                                        Text("Apply Hint")
+                                    }
+                                }
                             }
                         }
                     }
-                    SettingsSwitchRow(
-                        icon = Icons.Outlined.Usb,
-                        title = androidx.compose.ui.res.stringResource(app.dazzit.player.R.string.usb_open_on_connect),
-                        checked = policy.autoOpen,
-                        tag = "usb_auto_open",
-                        onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
-                    )
-                    Text(
-                        if (!settings.tierBUsbExclusiveEnabled || policy.prompt == app.dazzit.player.data.UsbPrompt.PLAYBACK)
-                            "Auto-open is paused while Direct USB is off or permission waits for playback."
-                        else "Android may show an app chooser on attach. USB access can require permission again after unplugging.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
                     if (settings.tierBUsbExclusiveEnabled) {
-                        SectionHeader("USB Permission")
-                        app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
-                            SelectableOptionCard(
-                                icon = Icons.Outlined.Usb,
-                                title = timing.label,
-                                badge = null,
-                                selected = policy.prompt == timing,
-                                tag = timing.tag,
-                                onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
-                            )
-                        }
-                        SectionHeader("Release USB")
-                        UsbRelease.entries.forEach { rule ->
-                            SelectableOptionCard(
-                                icon = Icons.Outlined.Usb,
-                                title = rule.label,
-                                subtitle = rule.hint,
-                                badge = null,
-                                selected = policy.release == rule,
-                                tag = "usb_release_${rule.name}",
-                                onClick = { onUsbPolicy(policy.copy(release = rule)) },
-                            )
-                        }
-                        if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
-                            var seconds by remember(policy.delaySeconds) {
-                                androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                        SettingsGroup("USB Permission") {
+                            app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
+                                SelectableOptionCard(
+                                    icon = Icons.Outlined.Usb,
+                                    title = timing.label,
+                                    badge = null,
+                                    selected = policy.prompt == timing,
+                                    tag = timing.tag,
+                                    onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
+                                )
                             }
-                            Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            HigSlider(
-                                value = seconds,
-                                onValueChange = { seconds = it },
-                                valueRange = 0f..120f,
-                                steps = 119,
-                                onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) },
-                                modifier = Modifier.fillMaxWidth().padding(end = 36.dp),
-                            )
                         }
-                        androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) {
-                            Text("Release USB")
+                        SettingsGroup("Release USB") {
+                            UsbRelease.entries.forEach { rule ->
+                                SelectableOptionCard(
+                                    icon = Icons.Outlined.Usb,
+                                    title = rule.label,
+                                    subtitle = rule.hint,
+                                    badge = null,
+                                    selected = policy.release == rule,
+                                    tag = "usb_release_${rule.name}",
+                                    onClick = { onUsbPolicy(policy.copy(release = rule)) },
+                                )
+                            }
+                            if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
+                                var seconds by remember(policy.delaySeconds) {
+                                    androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                                }
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                    Text("Delay · ${seconds.roundToInt()} s", style = app.dazzit.player.ui.hig.HigType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    HigSlider(
+                                        value = seconds,
+                                        onValueChange = { seconds = it },
+                                        valueRange = 0f..120f,
+                                        steps = 119,
+                                        onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) },
+                                        modifier = Modifier.fillMaxWidth().padding(end = 36.dp),
+                                    )
+                                }
+                            }
+                            androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text("Release USB")
+                            }
                         }
                     }
                 }
             }
             SettingsSubmenuGroupCard(
+                groupRows = true,
                 title = "DSD Output",
                 valueBadge = settings.dsdOutputMode.badge ?: "DSD",
                 icon = Icons.Outlined.GraphicEq,
@@ -315,12 +319,12 @@ internal fun LazyListScope.settingsAudioDacSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = "PCM → DSD · Saved only, no effect on playback",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = app.dazzit.player.ui.hig.HigType.body,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     app.dazzit.player.ui.hig.HigSegmentedControl(
@@ -361,6 +365,7 @@ internal fun LazyListScope.settingsAudioDacSection(
             run {
                 val facts = uiState.outputFacts
                 SettingsSubmenuGroupCard(
+                    groupRows = true,
                     title = "Audio Facts",
                     valueBadge = facts?.verification?.name ?: "ASSUMED",
                     icon = Icons.Outlined.Analytics,
@@ -545,6 +550,7 @@ internal fun LazyListScope.settingsDspPeqSection(
                     "Off"
                 }
                 SettingsSubmenuGroupCard(
+                    groupRows = true,
                     title = "DSP Chain Status",
                     valueBadge = listOfNotNull(
                         if (settings.tuning432.enabled) settings.tuning432.referenceLabel else null,
