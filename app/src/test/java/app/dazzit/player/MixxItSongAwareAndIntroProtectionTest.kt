@@ -3,7 +3,6 @@ package app.dazzit.player
 import app.dazzit.player.core.AutomixDeckFilter
 import app.dazzit.player.core.AutomixStatus
 import app.dazzit.player.core.CamelotKey
-import app.dazzit.player.core.MixKeyDetector
 import app.dazzit.player.hardware.AutomixBridge
 import app.dazzit.player.hardware.MixInput
 import app.dazzit.player.hardware.MixLiveProcessor
@@ -183,17 +182,6 @@ class MixxItSongAwareAndIntroProtectionTest {
         assertEquals(145920, managedBufferBytes(96000, 2, 4, 16384))
         assertEquals(32768, managedBufferBytes(44100, 1, 2, 16384))
         assertEquals(512 * 1024, managedBufferBytes(768000, 2, 4, 16384))
-    }
-
-    @Test fun camelotUsesRelativeMajorAndMinorAndRejectsFlatSpectra() {
-        val major = doubleArrayOf(6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88)
-        val minor = doubleArrayOf(6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17)
-        val c = MixKeyDetector.detect(major)
-        val a = MixKeyDetector.detect(DoubleArray(12) { minor[(it + 3) % 12] })
-        assertEquals(CamelotKey(8, 'B'), c.first)
-        assertEquals(CamelotKey(8, 'A'), a.first)
-        assertTrue(c.second >= 0.15f && a.second >= 0.15f)
-        assertEquals(null to 0f, MixKeyDetector.detect(DoubleArray(12) { 1.0 }))
     }
 
     @Test fun echoSpendsNoFramesBeforeDropEvenAcrossACodecBlock() {

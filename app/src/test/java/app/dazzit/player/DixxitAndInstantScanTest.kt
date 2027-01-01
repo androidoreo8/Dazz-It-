@@ -2,6 +2,7 @@ package app.dazzit.player
 
 import android.net.Uri
 import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.DecodedWindows
 import app.dazzit.player.core.DetailedAudioAnalyzer
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.SpectrogramChannelMode
@@ -23,8 +24,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.math.PI
-import kotlin.math.sin
+import uniffi.dazzit_core.SampledChannel
+import uniffi.dazzit_core.SampledReport
+import uniffi.dazzit_core.TrackSpectrum
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -160,37 +162,37 @@ class DixxitAndInstantScanTest {
     }
 
     @Test
-    fun detailedAudioAnalyzerBuildsAllLeftRightSpectrogramsAndMagmaColors() {
-        val sr = 44_100
-        val count = 8_192
-        val left = FloatArray(count) { i -> (0.5f * sin(2.0 * PI * 440.0 * i / sr)).toFloat() }
-        val right = FloatArray(count) { i -> (0.25f * sin(2.0 * PI * 4000.0 * i / sr)).toFloat() }
-
-        val analysis = DetailedAudioAnalyzer.analyzeStereoPcm(
-            trackId = "t_test",
-            filePath = "/music/test.flac",
-            codecBadge = "flac",
-            codecLabel = "FLAC, Lossless",
-            isLossless = true,
-            sampleRateHz = sr,
-            bitDepth = 24,
-            decodedFormatLabel = "32 bit integer",
-            bitrateKbps = 1600,
-            channels = 2,
-            durationMs = 18_000L,
-            fileSizeBytes = 3_600_000L,
-            left = left,
-            right = right,
-            columns = 24,
-            freqBins = 32,
+    fun sampledReportMapsChannelMatricesLabelsAndMagmaColors() {
+        // JVM builds don't load the native library. Exercise the actual UI
+        // mapping here. The signal assertions live with the Rust scanner.
+        fun matrix(db: Float) = java.nio.ByteBuffer.allocate(768 * 384 * 4)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(db).array()
+        val report = SampledReport(
+            spectrum = TrackSpectrum(matrix(-12f), null),
+            leftMatrix = matrix(-9f), rightMatrix = matrix(-15f),
+            left = SampledChannel(-6f, -9f, 3f, 1), right = SampledChannel(-12f, -15f, 3f, 1),
+            gaps = emptyList(), leadingSec = 0f, trailingSec = 0f, stereoCorrelation = 0f,
+            balanceDb = -6f, sideMidDb = 0f, subsonicDb = -60f, bassDb = -50f, midDb = -20f,
+            trebleDb = -30f, peakDb = -6f, peakAtMs = 0L, truePeakDbtp = -6f, truePeakAtMs = 0L,
+            dcOffsetPct = 0f, rmsDb = -11f, dynamicRange = 1, integratedLufs = -9f,
+            loudnessRangeLu = 1f, plrDb = 3f, maxMomentaryLufs = -9f, maxMomentaryAtMs = 0L,
+            suggestedTrackGainDb = -9f, headroomDb = 5f, afterSuggestedGainDbtp = -15f,
+            afterTagGainDbtp = null, clippingEvents = 0,
         )
-
+        val analysis = DetailedAudioAnalyzer.buildReport(
+            track("t_test", "Test", "Artist"), "/music/test.flac", 3_600_000L,
+            DecodedWindows(44_100, 2, android.media.AudioFormat.ENCODING_PCM_16BIT, 18_000L),
+            report,
+        )
+        assertEquals(-12f, analysis.getDb(SpectrogramChannelMode.ALL, 0, 0), 0f)
+        assertEquals(-9f, analysis.getDb(SpectrogramChannelMode.LEFT, 0, 0), 0f)
+        assertEquals(-15f, analysis.getDb(SpectrogramChannelMode.RIGHT, 0, 0), 0f)
         assertEquals("Unknown", analysis.copy(spectralCutoffHz = null).spectralCutoffLabel)
         assertEquals("~22.0 kHz", analysis.copy(spectralCutoffHz = 22_000f).spectralCutoffLabel)
         assertEquals(22_050f, analysis.nyquistHz, 1f)
-        assertEquals(24 * 32, analysis.matrixFor(SpectrogramChannelMode.ALL).size)
-        assertEquals(24 * 32, analysis.matrixFor(SpectrogramChannelMode.LEFT).size)
-        assertEquals(24 * 32, analysis.matrixFor(SpectrogramChannelMode.RIGHT).size)
+        assertEquals(768 * 384, analysis.matrixFor(SpectrogramChannelMode.ALL).size)
+        assertEquals(768 * 384, analysis.matrixFor(SpectrogramChannelMode.LEFT).size)
+        assertEquals(768 * 384, analysis.matrixFor(SpectrogramChannelMode.RIGHT).size)
         assertTrue(analysis.leftChannel.rmsDb > analysis.rightChannel.rmsDb)
         assertEquals(0, analysis.clippingEvents)
 
