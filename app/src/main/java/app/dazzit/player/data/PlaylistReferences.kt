@@ -59,6 +59,7 @@ private fun safeLocation(value: String): String? {
     return path.removePrefix("file://").removePrefix("./")
 }
 
+private val YOUTUBE_WATCH = Regex("""https://(?:music\.|www\.)?youtube\.com/watch\?v=([A-Za-z0-9_-]{11})""")
 private val CUE_SUFFIX = Regex("[0-9]+_[0-9]+")
 
 internal fun importM3u(parsed: ParsedPlaylist, library: List<LibraryTrack>) = importPlaylistRows(parsed, library)
@@ -68,7 +69,10 @@ internal fun importPlaylistRows(parsed: ParsedPlaylist, library: List<LibraryTra
     // Previously imported slices share the source URI and must not make it ambiguous.
     val indexed = library.distinctBy { it.id }.filterNot { "#cue_" in it.id && it.id.substringAfterLast("#cue_").matches(CUE_SUFFIX) }
     val servers = indexed.filter { app.dazzit.player.stream.server.ServerLinks.isServerTrack(it.id) }.associateBy { it.id }
-    val paths = indexed.filter { it.canPlayOffline() && !it.isReferenceTone }.mapNotNull { track ->
+    val videos = indexed.filter { it.videoId != null }.groupBy { it.videoId }
+    val local = indexed.filter { it.canPlayOffline() && !it.isReferenceTone }
+    val encoded = local.groupBy { it.uri.toString() }
+    val paths = local.mapNotNull { track ->
         safeLocation(track.uri?.toString() ?: return@mapNotNull null)?.let { it to track }
     }
     val exact = paths.groupBy({ it.first }, { it.second })
@@ -76,9 +80,13 @@ internal fun importPlaylistRows(parsed: ParsedPlaylist, library: List<LibraryTra
     val rows = parsed.entries.mapIndexed { index, entry ->
         val key = UUID.randomUUID().toString()
         val server = servers[entry.location]
-        val path = safeLocation(entry.location)
+        val video = YOUTUBE_WATCH.matchEntire(entry.location)?.groupValues?.get(1)
+        val localMatches = encoded[entry.location]
+        val path = if (localMatches == null) safeLocation(entry.location) else entry.location
         val candidates = when {
             server != null -> listOf(server)
+            video != null -> videos[video].orEmpty()
+            localMatches != null -> localMatches
             path == null -> emptyList()
             path.startsWith('/') || path.startsWith("content://", true) -> exact[path].orEmpty()
             else -> names[path.substringAfterLast('/').lowercase()].orEmpty().filter { track ->
@@ -97,12 +105,12 @@ internal fun importPlaylistRows(parsed: ParsedPlaylist, library: List<LibraryTra
         } else unique
         val issue = when {
             match != null -> ""
-            path == null -> "Unsupported"
+            path == null && video == null -> "Unsupported"
             candidates.isEmpty() -> "Missing"
             else -> "Ambiguous"
         }
-        val title = match?.title ?: if (path == null) "" else
-            entry.title?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
+        val title = match?.title ?: entry.title?.takeIf { it.isNotBlank() }
+            ?: path?.substringAfterLast('/') ?: video.orEmpty()
         PlaylistReference(key, match?.id ?: "unresolved:$key", title.take(160), issue)
     }
     return PlaylistImport(rows, slices)

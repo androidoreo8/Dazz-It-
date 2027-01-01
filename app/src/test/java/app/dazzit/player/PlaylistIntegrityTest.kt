@@ -85,7 +85,20 @@ class PlaylistIntegrityTest {
             "file://remote/a.flac", "//remote/a.flac", "a.flac?secret", "a%00.flac")
         val parsed = PlaylistCodec.parse(lines.joinToString("\n") { "#EXTINF:1,Grid - Tile\n$it" }, "x.m3u")
         val rows = importM3u(parsed, listOf(file("a.flac"))).rows
-        check(rows.size == lines.size && rows.all { it.issue == "Unsupported" && it.title.isEmpty() })
+        check(rows.size == lines.size && rows.all { it.issue == "Unsupported" && it.title == "Tile" })
+    }
+
+    @Test fun exportedLocalEscapesAndYoutubeIdsRoundTripWithoutOpeningExternalLinks() {
+        val online = file("yt:AbCdEf123_-").copy(uri = null, videoId = "AbCdEf123_-", title = "Online")
+        val library = listOf(file("hash%23.flac"), file("percent%25.flac"), online)
+        val exported = PlaylistCodec.export("Mix", library, PlaylistFormat.M3U8)
+        val parsed = PlaylistCodec.parse(exported, "mix.m3u8")
+        check(PlaylistCodec.matchPlaylistTracks(parsed, library) == library)
+        val missing = importM3u(parsed, emptyList()).rows.last()
+        check(missing.issue == "Missing" && missing.title == "Online")
+        val spoof = PlaylistCodec.parse(exported.replace("music.youtube.com", "music.youtube.com.invalid"), "mix.m3u8")
+        val blocked = importM3u(spoof, library).rows.last()
+        check(blocked.issue == "Unsupported" && blocked.title == "Online")
     }
 
     @Test fun queueSnapshotKeepsCurrentAndEveryRepeatedPosition() {
