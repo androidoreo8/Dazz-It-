@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -205,6 +206,8 @@ internal fun AnalogNowPlayingShell(
     onStageSwipe: ((Int) -> Unit)? = null,
     fullScreenWhenControlsFade: Boolean = false,
     unclippedFullScreenStage: Boolean = false,
+    /** Space kept free on both sides of the title when the deck reaches down beside it. */
+    titleSideRoom: androidx.compose.ui.unit.Dp = 0.dp,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -579,7 +582,7 @@ internal fun AnalogNowPlayingShell(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = textAlpha }
-                        .padding(horizontal = hPad, vertical = if (isCompactVertical) 2.dp else 4.dp),
+                        .padding(horizontal = maxOf(hPad, titleSideRoom), vertical = if (isCompactVertical) 2.dp else 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
                 ) {
@@ -631,6 +634,10 @@ internal fun AnalogNowPlayingShell(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
+                            // Less room here, so a long title scrolls past a few times instead of being cut short.
+                            modifier = if (titleSideRoom > 0.dp && motion.enabled &&
+                                !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+                            ) Modifier.basicMarquee() else Modifier,
                         )
                         Text(
                             text = activeTrack?.let {

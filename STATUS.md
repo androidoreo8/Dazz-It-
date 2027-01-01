@@ -17,6 +17,9 @@ Resume here. Not released. Based on nightly.6, and joins the streaming repair (`
 - Small fixes: floating search button over the first Settings tab, "1 play", FLAC heading wrap, Queue artist beside the source tag.
 - Seen on a Galaxy S24 in earlier builds of this branch: full screen button on Edge Vinyl and Open Reel, and the new reels. Everything else here is still unchecked on a device.
 - Seen on the Galaxy S24 with `d029055d`: Open Reel without the metal sheet, and a headset skip where both reels leave and land as an overlapping pair. No crashes.
+- Background wave redrawn on the owner's request: three narrow, folding silk sheets with a bright crest instead of four tall outlined arcs, and it visibly moves. One shaded mesh per layer on Android 10 and up, flat layers below. Not seen on a device yet.
+- Edge Deck: a long title no longer runs over the arm's base. It scrolls past a few times instead (cut short with reduced motion).
+- Seen on the Galaxy S24 with `95c4b7a5` (CI 53121071390, all jobs passed): Home banner fills its frame, search results start at the top, Back returns to Home, Library cards fit, Playback Notes off by default, Edge framing and parked arm, gold and straight tonearm on the deck and in the studio preview.
 - Before release: CI for the newest commit, then on a phone: every player's full screen button, each seek bar style, lower lyrics, held and moving reels, Edge framing, tonearm options, Playback Notes, 480x640 fit, streaming skips.
 - YouTube sign-in: a personal account's own ID was read as a Brand Account page ID and sent with every signed-in request. It is now left out, and a wrong one saved by an older build is dropped. Needs a check with a signed-in account; no claim yet that songs play.
 - YouTube, Galaxy S24, signed out (earlier build of this branch): search works, but a song from YouTube's own Audio Library was refused with "YouTube didn't return a playable stream". Native playback signed out is still broken.

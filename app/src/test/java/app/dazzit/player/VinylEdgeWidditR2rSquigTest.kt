@@ -203,6 +203,13 @@ class VinylEdgeWidditR2rSquigTest {
         assertEquals(-0.236f, (ref.discCenter.y - ref.discRadiusPx) / ref.discRadiusPx, 0.001f)
         assertEquals(0.811f, (ref.discCenter.y + ref.discRadiusPx) / 2000f, 0.01f)
         assertEquals(0.809f, (ref.discCenter.x + ref.discRadiusPx) / 1428f, 0.005f)
+        for ((w, h) in listOf(360f to 780f, 320f to 640f, 384f to 512f)) {
+            val g = app.dazzit.player.ui.screens.computeEdgeTonearmGeometry(w, h)
+            val plateLeft = g.pivot.x - 23f * app.dazzit.player.ui.screens.edgeArmScale(g.discRadiusPx)
+            val room = app.dazzit.player.ui.screens.edgeTitleSideRoomDp(w, h)
+            assertTrue("Title clears the arm base on ${w}x$h", w - room < plateLeft)
+            assertTrue("Title keeps enough width on ${w}x$h", w - 2 * room >= w * 0.4f)
+        }
         val refLeftCrop = -(ref.discCenter.x - ref.discRadiusPx) / (ref.discRadiusPx * 2f)
         assertEquals(0.38f, refLeftCrop, 0.02f)
 

@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
@@ -174,8 +176,6 @@ internal fun computeTargetSplashWaveFactor(
     0.0f
 }
 
-// Multi-harmonic sampleXmbRibbonY removed; all XMB waves use pure single-sine XmbRibbonMath.
-
 /**
  * Sony PS3 / PSP Go XrossMediaBar flowing silk-ribbon wallpaper.
  * Renders canonical Sony gradient backdrops (14 XMB color swatches × 5 canonical gradient styles),
@@ -255,7 +255,7 @@ fun XmbPspGoWallpaper(
                 (targetSplash - waveState.splashSpeedFactor) * (1f - kotlin.math.exp(-splashRate * dt))
             waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
 
-            val baseSpeed = if (isPlaying) 0.48f else 0.22f
+            val baseSpeed = if (isPlaying) 0.90f else 0.55f
             val splashBoostVelocity = 4.25f * waveState.splashSpeedFactor
             val impulse = waveState.directionalVelocity
             waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
@@ -270,7 +270,7 @@ fun XmbPspGoWallpaper(
             darkTheme = darkTheme,
         )
     }
-    val opacityMul = silkOpacity(0.07f) * if (palette.isSoftWhiteMode) 0.95f else 1f
+    val opacityMul = if (palette.isSoftWhiteMode) 0.70f else 0.75f
     val scratch = remember { XmbSilkScratch() }
 
     Box(
@@ -312,15 +312,14 @@ fun XmbPspGoWallpaper(
                 )
             }
             val silkSpec = buildXmbSilkDrawSpec(
+                width = w,
                 height = h,
-                edgeStrokeWidthPx = 1.35.dp.toPx(),
+                dpPx = 1.dp.toPx(),
                 opacityMul = opacityMul,
                 tint = palette.ribbonBody,
             )
             onDrawBehind {
                 drawRect(brush = backdropBrush)
-                // The former header used the same silk geometry at 0.07 opacity.
-                // Draw it once at wallpaper size with the playback/splash clock and active palette.
                 val tSec = waveState.travelPhase.toDouble() + animatedPageOffsetState.value.toDouble() * 1.12
                 drawXmbTwistingSilkRibbonsAndMotes(
                     t = tSec,
@@ -332,27 +331,23 @@ fun XmbPspGoWallpaper(
     )
 }
 
-/**
- * Native Jetpack Compose Canvas recreation of the classic PS3 XrossMediaBar (XMB)
- * silk ribbon background.
- *
- * Strict math constraints:
- * - Zero multi-octave noise, zero Perlin noise, zero Fourier series, zero high harmonics.
- * - Each ribbon uses ONLY a single low-frequency traveling sine wave:
- *   `y = A * sin(k * x - speed * t)`
- * - Wide wavelength (`k` in `0.002..0.004`) so only 1 to 1.5 gentle curves span the width.
- * - 5 overlapping translucent white silk ribbons (`alpha = 0.08`) slightly offset in phase
- *   and amplitude with a soft vertical top-and-bottom linear gradient fade (no sharp edges).
- * - Deep, smooth royal blue radial gradient background.
- * - Freezes cleanly to a single static frame when [LocalDeepPerformanceMode] is active.
- */
-internal data class XmbRibbonLayer(
-    val layerPhase: Double,
+/** One sheet of silk. Lengths are fractions of [XmbRibbonMath.span]; waves and twist count cycles per span. */
+internal data class XmbSilkRibbon(
+    val centerYFrac: Float,
+    val waves: Double,
     val speed: Double,
+    val phase: Double,
+    val amplitude: Double,
+    val rippleWaves: Double,
+    val rippleSpeed: Double,
+    val ripplePhase: Double,
+    val rippleAmplitude: Double,
+    val twistWaves: Double,
+    val twistSpeed: Double,
+    val twistPhase: Double,
+    val thickness: Double,
     val fillAlpha: Float,
-    val edgeAlpha: Float,
-    val amplitudeFrac: Float,
-    val baseTwistRad: Double,
+    val crestAlpha: Float,
 )
 
 internal data class XmbLightMote(
@@ -367,25 +362,39 @@ internal data class XmbLightMote(
 )
 
 /**
- * Pure analytical PS3/PSP XrossMediaBar (XMB) twisting silk ribbon geometry.
- * Uses zero harmonics, zero noise, and zero audio reactivity.
+ * Shape of the flowing silk band. Each sheet hangs from a bright crest made of two slow waves, and its
+ * signed thickness passes through zero, so the sheet narrows, folds over and opens again.
  */
 object XmbRibbonMath {
-    /** Single constant wavenumber shared across all 4 ribbons (strictly in 0.0015..0.003). */
-    const val SHARED_K: Double = 0.0022
-    const val LAYER_COUNT: Int = 4
-    const val LAYER_PHASE_STEP_RAD: Double = 0.3
     const val MOTE_COUNT: Int = 32
 
     val MIDNIGHT_SAPPHIRE = Color(0xFF04153B)
     val DEEP_COBALT = Color(0xFF0A2E73)
 
-    internal val ribbonLayers: List<XmbRibbonLayer> = listOf(
-        XmbRibbonLayer(layerPhase = 0.0, speed = 0.19, fillAlpha = 0.065f, edgeAlpha = 0.18f, amplitudeFrac = 0.175f, baseTwistRad = 0.55),
-        XmbRibbonLayer(layerPhase = 0.3, speed = 0.22, fillAlpha = 0.090f, edgeAlpha = 0.22f, amplitudeFrac = 0.185f, baseTwistRad = 0.85),
-        XmbRibbonLayer(layerPhase = 0.6, speed = 0.25, fillAlpha = 0.115f, edgeAlpha = 0.26f, amplitudeFrac = 0.165f, baseTwistRad = 1.15),
-        XmbRibbonLayer(layerPhase = 0.9, speed = 0.28, fillAlpha = 0.135f, edgeAlpha = 0.30f, amplitudeFrac = 0.195f, baseTwistRad = 1.45),
+    internal val ribbons: List<XmbSilkRibbon> = listOf(
+        XmbSilkRibbon(0.50f, 0.80, 0.45, 0.0, 0.075, 1.35, 0.30, 1.1, 0.028, 0.70, 0.25, 0.4, 0.150, 0.26f, 0.55f),
+        XmbSilkRibbon(0.53f, 0.80, 0.40, 0.7, 0.085, 1.25, 0.35, 2.3, 0.030, 0.85, 0.30, 2.2, 0.130, 0.20f, 0.38f),
+        XmbSilkRibbon(0.56f, 0.65, 0.35, 1.5, 0.070, 1.10, 0.25, 0.2, 0.034, 0.60, 0.20, 4.0, 0.170, 0.15f, 0.26f),
     )
+
+    /** Reference length shared by both orientations, so the curves keep their size when the screen turns. */
+    fun span(width: Float, height: Float): Float = ((width + height) / 2.4f).coerceAtLeast(1f)
+
+    internal fun crestOffset(r: XmbSilkRibbon, x: Float, t: Double, span: Float): Float {
+        val u = x / span * 2.0 * Math.PI
+        return (
+            span * (
+                r.amplitude * kotlin.math.sin(r.waves * u - r.speed * t + r.phase) +
+                    r.rippleAmplitude * kotlin.math.sin(r.rippleWaves * u - r.rippleSpeed * t + r.ripplePhase)
+                )
+            ).toFloat()
+    }
+
+    /** Signed: negative means the sheet has folded above its crest. */
+    internal fun sheetDepth(r: XmbSilkRibbon, x: Float, t: Double, span: Float): Float {
+        val u = x / span * 2.0 * Math.PI
+        return (span * r.thickness * (0.30 + 0.70 * kotlin.math.sin(r.twistWaves * u - r.twistSpeed * t + r.twistPhase))).toFloat()
+    }
 
     internal val motes: List<XmbLightMote> = List(MOTE_COUNT) { idx ->
         val rng = java.util.Random(0x584D42L + idx * 7919L)
@@ -400,40 +409,11 @@ object XmbRibbonMath {
             seedPhase = rng.nextFloat() * (Math.PI * 2.0).toFloat(),
         )
     }
-
-    /** Slowly oscillating twist phase offset so top & bottom edges gently cross over each other. */
-    fun twistPhaseOffset(t: Double, baseTwistRad: Double): Double =
-        baseTwistRad + 0.68 * kotlin.math.sin(0.14 * t + baseTwistRad * 0.5)
-
-    fun sampleTopY(centerY: Float, amplitudePx: Float, x: Float, t: Double, layerPhase: Double, speed: Double): Float =
-        centerY + (amplitudePx * kotlin.math.sin(SHARED_K * x - speed * t + layerPhase)).toFloat()
-
-    fun sampleBottomY(
-        centerY: Float,
-        amplitudePx: Float,
-        x: Float,
-        t: Double,
-        layerPhase: Double,
-        speed: Double,
-        phaseOffset: Double,
-    ): Float = centerY + (amplitudePx * kotlin.math.sin(SHARED_K * x - speed * t + layerPhase + phaseOffset)).toFloat()
 }
 
 /**
- * Clean-slate PS3/PSP XrossMediaBar (XMB) twisting 3D silk ribbon backdrop.
- *
- * - Strictly 4 overlapping ribbon layers sharing identical wavenumber `k = 0.0022`.
- * - Each layer shifts phase by `+0.3 rad` with ultra-slow speed variations.
- * - Pure single-frequency top/bottom sine edges whose animated `phaseOffset` crosses over
- *   to create the illusion of a flat satin sheet twisting in 3D space.
- * - Translucent luminous silk fill (`0.065..0.135`) with specular edge highlights and
- *   additive (`BlendMode.Screen`) overlap glow.
- * - Optional seamless radial atmosphere (`#04153b` midnight sapphire -> `#0a2e73` deep cobalt)
- *   when no dynamic theme overrides the backdrop.
- * - 32 microscopic (`1–2 px`) out-of-focus light motes drifting slowly upward.
- * - At most 60 fps, about 30 on weak chips, resting while the open player covers it
- *   (frozen cleanly under [LocalDeepPerformanceMode]).
- * - Non-interactive background layer (`pointer-events: none` equivalent — zero pointer modifiers).
+ * The silk band as a backdrop for headers and cards: about 30 fps, resting while the open player covers it,
+ * and a still picture under [LocalDeepPerformanceMode] or reduced motion.
  */
 @Composable
 fun XmbSilkWaveBackdrop(
@@ -455,7 +435,7 @@ fun XmbSilkWaveBackdrop(
         runAmbientFrames(relaxed = { true }, hidden = covered) { seconds ->
             waited += seconds
             if (waited >= 0.032f) { // cap ambient backdrop at ~30 fps
-                clockSec.doubleValue += waited
+                clockSec.doubleValue += waited * 0.6
                 waited = 0f
             }
         }
@@ -484,8 +464,9 @@ fun XmbSilkWaveBackdrop(
                 null
             }
             val silkSpec = buildXmbSilkDrawSpec(
+                width = w,
                 height = h,
-                edgeStrokeWidthPx = 1.35.dp.toPx(),
+                dpPx = 1.dp.toPx(),
                 opacityMul = opacityMul,
                 tint = Color.White,
             )
@@ -504,58 +485,73 @@ fun XmbSilkWaveBackdrop(
     )
 }
 
-private const val XMB_RIBBON_SAMPLES = 112
+private const val SILK_SAMPLES = 64
+private const val SILK_COLUMNS = SILK_SAMPLES + 1
 
 private class XmbSilkScratch {
-    val topPath = Path()
-    val bottomPath = Path()
-    val ribbonPath = Path()
-    val bottomYs = FloatArray(XMB_RIBBON_SAMPLES + 1)
+    val crestPath = Path()
+    val hemPath = Path()
+    val sheetPath = Path()
+    val crestYs = FloatArray(SILK_COLUMNS)
+    val depths = FloatArray(SILK_COLUMNS)
+    val strip = FloatArray(SILK_COLUMNS * 4)
+    val paint = android.graphics.Paint().apply {
+        color = android.graphics.Color.WHITE
+        if (android.os.Build.VERSION.SDK_INT >= 29) blendMode = android.graphics.BlendMode.SCREEN
+    }
 }
 
 private class XmbSilkDrawSpec(
     val tint: Color,
     val opacityMul: Float,
-    val edgeStroke: Stroke,
-    val layerAmpPx: FloatArray,
-    val layerEdgeAlphas: FloatArray,
-    val layerBrushes: Array<Brush>,
+    val span: Float,
+    val glowPx: Float,
+    val crestStroke: Stroke,
+    val hemStroke: Stroke,
+    val crestBrushes: List<Brush>,
+    val nearColors: List<IntArray>,
+    val farColors: List<IntArray>,
+    val glowUpColors: List<IntArray>,
+    val glowDownColors: List<IntArray>,
 )
 
+/** Colours of a strip whose upper and lower edges have different strengths. */
+private fun silkStripColors(tint: Color, upper: Float, lower: Float): IntArray {
+    val a = tint.copy(alpha = upper.coerceIn(0f, 1f)).toArgb()
+    val b = tint.copy(alpha = lower.coerceIn(0f, 1f)).toArgb()
+    return IntArray(SILK_COLUMNS * 2) { if (it % 2 == 0) a else b }
+}
+
 private fun buildXmbSilkDrawSpec(
+    width: Float,
     height: Float,
-    edgeStrokeWidthPx: Float,
+    dpPx: Float,
     opacityMul: Float,
     tint: Color,
 ): XmbSilkDrawSpec {
-    val layers = XmbRibbonMath.ribbonLayers
-    val count = layers.size
-    val centerY = height * 0.50f
-    val layerAmpPx = FloatArray(count)
-    val layerEdgeAlphas = FloatArray(count)
-    val layerBrushes = Array(count) { idx ->
-        val layer = layers[idx]
-        val ampPx = (height * layer.amplitudeFrac).coerceAtLeast(18f)
-        layerAmpPx[idx] = ampPx
-        val fillAlpha = (layer.fillAlpha * opacityMul).coerceIn(0.06f, 0.14f)
-        layerEdgeAlphas[idx] = (layer.edgeAlpha * opacityMul).coerceIn(0.08f, 0.34f)
-        val minY = centerY - ampPx
-        val maxY = (centerY + ampPx).coerceAtLeast(minY + 1f)
-        Brush.verticalGradient(
-            0.00f to tint.copy(alpha = fillAlpha * 1.15f),
-            0.50f to tint.copy(alpha = fillAlpha * 0.72f),
-            1.00f to tint.copy(alpha = fillAlpha * 1.10f),
-            startY = minY,
-            endY = maxY,
-        )
-    }
+    val ribbons = XmbRibbonMath.ribbons
     return XmbSilkDrawSpec(
         tint = tint,
         opacityMul = opacityMul,
-        edgeStroke = Stroke(width = edgeStrokeWidthPx, cap = StrokeCap.Round),
-        layerAmpPx = layerAmpPx,
-        layerEdgeAlphas = layerEdgeAlphas,
-        layerBrushes = layerBrushes,
+        span = XmbRibbonMath.span(width, height),
+        glowPx = 7f * dpPx,
+        crestStroke = Stroke(width = 1.2f * dpPx, cap = StrokeCap.Round),
+        hemStroke = Stroke(width = 0.8f * dpPx, cap = StrokeCap.Round),
+        crestBrushes = ribbons.map { r ->
+            // Light catches the crest in two soft places that stay still while the silk moves under them.
+            Brush.horizontalGradient(
+                List(9) { i ->
+                    val glint = kotlin.math.sin(Math.PI * (i / 8.0 * 1.6 + 0.15 + r.phase * 0.2)).toFloat()
+                    tint.copy(alpha = (r.crestAlpha * opacityMul * (0.25f + 0.75f * glint * glint)).coerceIn(0f, 1f))
+                },
+                startX = 0f,
+                endX = width,
+            )
+        },
+        nearColors = ribbons.map { silkStripColors(tint, it.fillAlpha * opacityMul, it.fillAlpha * opacityMul * 0.42f) },
+        farColors = ribbons.map { silkStripColors(tint, it.fillAlpha * opacityMul * 0.42f, 0f) },
+        glowUpColors = ribbons.map { silkStripColors(tint, 0f, it.crestAlpha * opacityMul * 0.22f) },
+        glowDownColors = ribbons.map { silkStripColors(tint, it.crestAlpha * opacityMul * 0.22f, 0f) },
     )
 }
 
@@ -570,66 +566,85 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
     val h = size.height
     if (w <= 0f || h <= 0f) return
 
-    val samples = XMB_RIBBON_SAMPLES
-    val invSamples = 1f / samples.toFloat()
     val startX = -w * 0.03f
-    val spanX = w * 1.06f
-    val centerY = h * 0.50f
-    val bottomYs = scratch.bottomYs
-    val topPath = scratch.topPath
-    val bottomPath = scratch.bottomPath
-    val ribbonPath = scratch.ribbonPath
+    val stepX = w * 1.06f / SILK_SAMPLES
+    val crestYs = scratch.crestYs
+    val depths = scratch.depths
     val tint = spec.tint
-    val edgeStroke = spec.edgeStroke
-    val layers = XmbRibbonMath.ribbonLayers
+    // Hardware canvases draw shaded meshes from Android 10. Older phones get a few flat layers instead.
+    val meshes = android.os.Build.VERSION.SDK_INT >= 29
 
-    for (layerIdx in layers.indices) {
-        val layer = layers[layerIdx]
-        val ampPx = spec.layerAmpPx[layerIdx]
-        val twist = XmbRibbonMath.twistPhaseOffset(t, layer.baseTwistRad)
-        val edgeAlpha = spec.layerEdgeAlphas[layerIdx]
+    fun mesh(colors: IntArray, upper: (Int) -> Float, lower: (Int) -> Float) {
+        val strip = scratch.strip
+        for (i in 0 until SILK_COLUMNS) {
+            val x = startX + stepX * i
+            strip[i * 4] = x
+            strip[i * 4 + 1] = upper(i)
+            strip[i * 4 + 2] = x
+            strip[i * 4 + 3] = lower(i)
+        }
+        drawContext.canvas.nativeCanvas.drawVertices(
+            android.graphics.Canvas.VertexMode.TRIANGLE_STRIP,
+            strip.size, strip, 0, null, 0, colors, 0, null, 0, 0, scratch.paint,
+        )
+    }
 
-        topPath.rewind()
-        bottomPath.rewind()
-        ribbonPath.rewind()
-
-        for (i in 0..samples) {
-            val x = startX + spanX * (i * invSamples)
-            val yTop = XmbRibbonMath.sampleTopY(centerY, ampPx, x, t, layer.layerPhase, layer.speed)
-            val yBot = XmbRibbonMath.sampleBottomY(centerY, ampPx, x, t, layer.layerPhase, layer.speed, twist)
-            bottomYs[i] = yBot
+    XmbRibbonMath.ribbons.forEachIndexed { index, ribbon ->
+        val crestPath = scratch.crestPath
+        val hemPath = scratch.hemPath
+        crestPath.rewind()
+        hemPath.rewind()
+        for (i in 0 until SILK_COLUMNS) {
+            val x = startX + stepX * i
+            val crest = h * ribbon.centerYFrac + XmbRibbonMath.crestOffset(ribbon, x, t, spec.span)
+            val depth = XmbRibbonMath.sheetDepth(ribbon, x, t, spec.span)
+            crestYs[i] = crest
+            depths[i] = depth
             if (i == 0) {
-                topPath.moveTo(x, yTop)
-                bottomPath.moveTo(x, yBot)
-                ribbonPath.moveTo(x, yTop)
+                crestPath.moveTo(x, crest)
+                hemPath.moveTo(x, crest + depth)
             } else {
-                topPath.lineTo(x, yTop)
-                bottomPath.lineTo(x, yBot)
-                ribbonPath.lineTo(x, yTop)
+                crestPath.lineTo(x, crest)
+                hemPath.lineTo(x, crest + depth)
             }
         }
 
-        for (i in samples downTo 0) {
-            val x = startX + spanX * (i * invSamples)
-            ribbonPath.lineTo(x, bottomYs[i])
+        if (meshes) {
+            mesh(spec.nearColors[index], { crestYs[it] }, { crestYs[it] + depths[it] * 0.38f })
+            mesh(spec.farColors[index], { crestYs[it] + depths[it] * 0.38f }, { crestYs[it] + depths[it] })
+            mesh(spec.glowUpColors[index], { crestYs[it] - spec.glowPx }, { crestYs[it] })
+            mesh(spec.glowDownColors[index], { crestYs[it] }, { crestYs[it] + spec.glowPx })
+        } else {
+            val sheet = scratch.sheetPath
+            for (layer in 1..3) {
+                val reach = layer / 3f
+                sheet.rewind()
+                for (i in 0 until SILK_COLUMNS) {
+                    val x = startX + stepX * i
+                    if (i == 0) sheet.moveTo(x, crestYs[i]) else sheet.lineTo(x, crestYs[i])
+                }
+                for (i in SILK_SAMPLES downTo 0) {
+                    sheet.lineTo(startX + stepX * i, crestYs[i] + depths[i] * reach)
+                }
+                sheet.close()
+                drawPath(
+                    path = sheet,
+                    color = tint.copy(alpha = ribbon.fillAlpha * spec.opacityMul * 0.28f),
+                    blendMode = BlendMode.Screen,
+                )
+            }
         }
-        ribbonPath.close()
 
         drawPath(
-            path = ribbonPath,
-            brush = spec.layerBrushes[layerIdx],
+            path = hemPath,
+            color = tint.copy(alpha = ribbon.crestAlpha * spec.opacityMul * 0.25f),
+            style = spec.hemStroke,
             blendMode = BlendMode.Screen,
         )
         drawPath(
-            path = topPath,
-            color = tint.copy(alpha = edgeAlpha),
-            style = edgeStroke,
-            blendMode = BlendMode.Screen,
-        )
-        drawPath(
-            path = bottomPath,
-            color = tint.copy(alpha = edgeAlpha * 0.85f),
-            style = edgeStroke,
+            path = crestPath,
+            brush = spec.crestBrushes[index],
+            style = spec.crestStroke,
             blendMode = BlendMode.Screen,
         )
     }

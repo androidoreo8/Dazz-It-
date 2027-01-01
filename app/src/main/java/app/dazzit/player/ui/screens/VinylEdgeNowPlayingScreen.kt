@@ -185,6 +185,15 @@ internal data class EdgeTonearmGeometry(
     val parkedAngleDeg: Float,
 )
 
+internal fun edgeArmScale(discRadiusDp: Float): Float = (discRadiusDp / 165f).coerceIn(1.12f, 1.6f)
+
+/** Side margin that keeps a centred title clear of the arm's base plate in portrait. */
+internal fun edgeTitleSideRoomDp(widthDp: Float, heightDp: Float): Float {
+    val g = computeEdgeTonearmGeometry(widthDp, heightDp)
+    val plateLeft = g.pivot.x - 23f * edgeArmScale(g.discRadiusPx)
+    return (widthDp - plateLeft + 4f).coerceIn(0f, widthDp * 0.3f)
+}
+
 /**
  * Pure geometry solver for the Vinyl Edge Deck:
  * - Portrait: oversized left-cropped disc filling from y = 0 down to ~84% of height (capped so the
@@ -659,6 +668,9 @@ fun VinylEdgeNowPlayingScreen(
         // Portrait uses full-bleed unclipped stage so the oversized vinyl starts at y = 0;
         // landscape keeps AnalogNowPlayingShell's split layout (left stage + right controls).
         unclippedFullScreenStage = !adaptive.useSplitLandscapeLayout,
+        titleSideRoom = if (adaptive.useSplitLandscapeLayout) 0.dp else {
+            edgeTitleSideRoomDp(adaptive.widthDp.value, adaptive.heightDp.value).dp
+        },
         stageVisual = { _, _, _ ->
             BoxWithConstraints(
                 modifier = Modifier
@@ -1093,7 +1105,7 @@ fun VinylEdgeNowPlayingScreen(
                         app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER -> listOf(Color(0xFF94A0AA), Color(0xFFF3F7FA), Color(0xFF7F8B95))
                     }
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val armUnit = 1.dp.toPx() * (discRadiusPx / 165.dp.toPx()).coerceIn(1.12f, 1.6f)
+                        val armUnit = 1.dp.toPx() * edgeArmScale(discRadiusPx / 1.dp.toPx())
                         val liftScale = if (isTonearmLifted) 1.025f else 1.0f
                         val shadowOffset = if (isTonearmLifted) Offset(12f * armUnit, 16f * armUnit) else Offset(5f * armUnit, 7f * armUnit)
 
