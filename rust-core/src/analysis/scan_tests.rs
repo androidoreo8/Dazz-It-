@@ -109,10 +109,12 @@ fn logarithmic_sweep_rises_in_column_major_card() {
         let result = scan.finish_spectrum().unwrap();
         assert_eq!(result.matrix.len(), 8 * 256 * 4);
         let mut previous = 0;
-        for column in result.matrix.chunks_exact(256 * 4) {
+        for column in result.matrix.as_chunks::<{ 256 * 4 }>().0 {
             let (peak, level) = column
-                .chunks_exact(4)
-                .map(read_sample)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| read_sample(b))
                 .enumerate()
                 .max_by(|a, b| a.1.total_cmp(&b.1))
                 .unwrap();
@@ -136,7 +138,9 @@ fn static_card_averages_channels_and_skips_missing_seeks() {
     let result = scan.finish_spectrum().unwrap();
     assert_eq!(result.matrix.len(), 32 * 48 * 4);
     assert!(result.matrix[..48 * 4]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .all(|v| read_sample(v) == -72.0));
     assert!((result.cutoff_hz.unwrap() - 6000.0).abs() < 150.0);
 
@@ -168,7 +172,11 @@ fn sampled_stereo_levels_and_three_spectra() {
         &result.spectrum.matrix,
     ] {
         assert_eq!(matrix.len(), 24 * 32 * 4);
-        assert!(matrix.chunks_exact(4).any(|b| read_sample(b) > -30.0));
+        assert!(matrix
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|b| read_sample(b) > -30.0));
     }
     assert_ne!(result.left_matrix, result.right_matrix);
     assert!((result.left.rms_db + 9.03).abs() < 0.1);
@@ -214,7 +222,9 @@ fn mono_clips_gaps_and_silence_are_sampled_only() {
     assert!(report
         .spectrum
         .matrix
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .all(|v| (read_sample(v) + 120.0).abs() < 0.001));
 }
 
