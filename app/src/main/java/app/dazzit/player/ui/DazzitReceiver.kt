@@ -47,7 +47,8 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
         corePlayer.updatePlaybackState(PlaybackState.Buffering)
 
         val stSnapshot = _uiState.value
-        playbackDsp.apply(stSnapshot, stSnapshot.settings, peerTrack)
+        // Wait for the receiver's actual output before reattaching a microphone session.
+        playbackDsp.apply(stSnapshot.copy(noiseSession = null), stSnapshot.settings, peerTrack)
 
         _uiState.update {
             it.copy(

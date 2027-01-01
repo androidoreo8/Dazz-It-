@@ -561,6 +561,7 @@ internal fun LazyListScope.settingsDspPeqSection(
                         if (isoStatus.enabled) "Loudness" else null,
                         if (limiterStatus.enabled) "Limiter" else null,
                         if (heard.dazzmosphere.enabled) "Dazzmosphere" else null,
+                        if (heard.dazzhhh != null) "Dazzhhh" else null,
                         if (heard.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
                         if (settings.impulseEnabled) "Correction" else null,
                     ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(", "),
@@ -580,6 +581,7 @@ internal fun LazyListScope.settingsDspPeqSection(
                     FactLine("ISO 226 Loudness", if (isoStatus.enabled) "${isoStatus.referenceDb.toInt()} dB" else "Off")
                     FactLine("Lookahead Limiter", if (limiterStatus.enabled) "${limiterStatus.ceilingDb} dB" else "Off")
                     FactLine("Dazzmosphere", if (heard.dazzmosphere.enabled) "On" else "Off")
+                    FactLine("Dazzhhh", if (heard.dazzhhh != null) "On" else "Off")
                     FactLine("Dither", ditherSummary)
                 }
             }

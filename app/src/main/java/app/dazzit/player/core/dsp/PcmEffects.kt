@@ -33,6 +33,9 @@ internal class PcmEffects(
         var globalDazzmosphere: Dazzmosphere = Dazzmosphere.Off
 
         @Volatile
+        var globalDazzhhh: DazzhhhLive? = null
+
+        @Volatile
         var globalImpulse: ImpulseResponse? = null
 
         @Volatile
@@ -52,7 +55,7 @@ internal class PcmEffects(
         /** True when one of the shared effects is on, so untouched PCM must not be sent straight to the output. */
         fun anyGlobalActive(): Boolean = abs(globalChannelBalance) > 0.005f ||
             globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
-            globalDazzmosphere.enabled || globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
+            globalDazzhhh != null || globalDazzmosphere.enabled || globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
             isIso226Active(globalIso226Loudness) || globalLookaheadLimiter.enabled
     }
 
@@ -95,7 +98,8 @@ internal class PcmEffects(
             return tuning.enabled
         }
         val space = if (allowRoom) globalDazzmosphere else Dazzmosphere.Off
-        if (!missingLibrary && (!shift || space.enabled) && channels in 1..2 && rate in 8_000..768_000) {
+        val noise = if (allowRoom) globalDazzhhh else null
+        if (!missingLibrary && (!shift || space.enabled || noise != null) && channels in 1..2 && rate in 8_000..768_000) {
             if (native == null) {
                 try {
                     native = RustPcmEffects(rate, channels)
@@ -114,7 +118,7 @@ internal class PcmEffects(
                     if (pitchBeforeRoom == null) pitchBeforeRoom = Tuning432Processor(rate, channels)
                     pitchBeforeRoom?.setShiftRatio(tuning.shiftRatio)
                 } else pitchBeforeRoom = null
-                it.update(peq, amp, ladder, space)
+                it.update(peq, amp, ladder, space, noise)
                 return true
             }
         }

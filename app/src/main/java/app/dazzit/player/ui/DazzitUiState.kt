@@ -120,6 +120,7 @@ data class DazzitUiState(
     /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */
     val eqAudition: PeqPreset? = null,
     val roomPreview: Dazzmosphere? = null,
+    val noiseSession: app.dazzit.player.core.dsp.DazzhhhLive? = null,
     val headphoneKey: String? = null,
     val casting: Boolean = false,
     val eqError: String? = null,
@@ -271,6 +272,13 @@ data class DazzitUiState(
                 activeOutputDeviceType == OutputDeviceType.BLUETOOTH ||
                 activeOutputDeviceType == OutputDeviceType.USB_DAC)
 
+    internal fun noiseRoute(): String? {
+        if (!isPlaying || activeTrack == null || !roomAvailable() || settings.pureMode || eqAudition != null ||
+            outputFacts?.deviceType != activeOutputDeviceType || !settings.headphoneRooms[roomKey].compensation.enabled
+        ) return null
+        return roomKey
+    }
+
     internal fun dspExtras(saved: UserSettings, track: LibraryTrack? = activeTrack): DspToneAndGraphicState {
         val settings = saved.audible()
         val room = if (!settings.pureMode && eqAudition == null && roomAvailable(track)) {
@@ -289,6 +297,9 @@ data class DazzitUiState(
             r2rDac = settings.r2rDac,
             replayGain = settings.replayGainProfile(),
             dazzmosphere = room,
+            dazzhhh = noiseSession?.takeIf {
+                it.key == noiseRoute() && roomAvailable(track) && settings.headphoneRooms[it.key].compensation.enabled
+            },
             crossfeed = if (room.enabled) CrossfeedLevel.OFF else crossfeedFor(settings),
             impulseActive = settings.impulseEnabled && settings.impulseName.isNotEmpty(),
         )

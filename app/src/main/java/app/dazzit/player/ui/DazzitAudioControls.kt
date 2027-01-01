@@ -396,7 +396,8 @@ internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
     val settings = _uiState.value.settings
     if ((prevType != info.deviceType || routeChanged) &&
         (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF ||
-            settings.headphoneRooms.outputs.isNotEmpty() || app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled)
+            settings.headphoneRooms.outputs.isNotEmpty() || _uiState.value.noiseSession != null ||
+            app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled)
     ) {
         syncDspChain()
     }
