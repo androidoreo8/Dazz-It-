@@ -384,7 +384,7 @@ private fun StyledLyricRow(
 
     if (windowStyle.classic) {
         val (lead, support) = lyricLines(line.text, romanizedText, swapRomanizationAsMain)
-        val ink = MaterialTheme.colorScheme.onSurface
+        val ink = lyricInk(isMythicPrompt(line.text, line.timeMs, isSynced), MaterialTheme.colorScheme.onSurface)
         val contrast by animateFloatAsState(
             targetValue = if (isActive || !hasActiveLock) 1f else 0.62f,
             animationSpec = if (motion.enabled && !LocalDeepPerformanceMode.current) motion.smoothSpringSpec()
@@ -630,7 +630,8 @@ private fun StyledLyricRow(
                     nextTimeMs = nextLineTimeMs,
                     position = wordPosition,
                     effect = if (isActive) wordStyle else null,
-                    ink = if (isActive && wordStyle != null) highlightAccent else baseColor,
+                    ink = lyricInk(isMythicPrompt(line.text, line.timeMs, isSynced),
+                        if (isActive && wordStyle != null) highlightAccent else baseColor, inactiveTextColor),
                     pending = unsungTone,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = baseFontSize,
@@ -754,7 +755,8 @@ internal fun CinemaLyricsViewport(
                     LyricWordText(
                         line = line, text = lead.substring(start, end).trimEnd(), nextTimeMs = nextLine?.timeMs,
                         position = wordPosition, effect = if (line == currentLine) wordStyle else null,
-                        ink = ink, style = style, modifier = Modifier.fillMaxWidth(),
+                        ink = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
+                        style = style, modifier = Modifier.fillMaxWidth(),
                         pageCues = remember(cues, start, end, lead) {
                             pageCues(cues, start, start + lead.substring(start, end).trimEnd().length)
                         },
@@ -846,7 +848,8 @@ internal fun MinimalSingleLineViewport(
             ) {
                 LyricWordText(
                     line = line, text = lead, nextTimeMs = nextTime, position = wordPosition,
-                    effect = if (line == currentLine) wordStyle else null, ink = textColor,
+                    effect = if (line == currentLine) wordStyle else null,
+                    ink = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), textColor),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         textAlign = TextAlign.Center,
                         fontSize = (28f * fontScale).sp,
@@ -984,7 +987,8 @@ internal fun PhraseStage(
                                 if (typing) addStyle(SpanStyle(color = Color.Transparent), cutoff, lead.length)
                             }
                         }
-                        Text(phrase, seekLine, color = ink, style = type,
+                        Text(phrase, seekLine, color = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
+                            style = type,
                             fontFamily = if (typed) androidx.compose.ui.text.font.FontFamily.Monospace else null)
                         if (support != null) Text(support, color = ink.copy(alpha = 0.8f), fontSize = (15f * scale).sp)
                         LyricMeaning(line.text, scale, TextAlign.Start, ink)

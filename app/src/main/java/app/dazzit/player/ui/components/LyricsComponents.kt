@@ -350,7 +350,9 @@ fun BottomLyricsCaptionStrip(
                                 fontSize = scaledSecondarySp, lineHeight = (scaledSecondarySp.value * 1.28f).sp,
                                 textAlign = TextAlign.Center,
                             ),
-                            colorScheme.onSurface, colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
+                            // The prompt is no line of the song, so [line] is null for it.
+                            lyricInk(isMythicPrompt(text, line?.timeMs, lyrics?.isSynced == true), colorScheme.onSurface),
+                            colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
                         )
                         LyricMeaning(text, compact = true, ink = colorScheme.onSurface,
                             align = if (miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_LEFT)

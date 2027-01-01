@@ -135,7 +135,8 @@ internal fun JapaneseKaraokeBouncingBallViewport(
                 )
             }
             LyricWordText(
-                line, primaryText, nextTimeMs, smoothPosState, LyricsAnimationStyle.PLAIN_SWEEP, primaryColor,
+                line, primaryText, nextTimeMs, smoothPosState, LyricsAnimationStyle.PLAIN_SWEEP,
+                lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), primaryColor, MaterialTheme.colorScheme.onSurface),
                 MaterialTheme.typography.headlineSmall.copy(
                     fontSize = (26f * fontScale).sp, lineHeight = (34f * fontScale).sp,
                     textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
@@ -217,7 +218,9 @@ internal fun KaraokeStageViewport(
         Spacer(Modifier.height(10.dp))
         LyricWordText(
             line = currentLine, text = lead, nextTimeMs = nextLine?.timeMs, position = wordPosition,
-            effect = wordStyle ?: LyricsAnimationStyle.PLAIN_SWEEP, ink = sungGold, pending = unsungIce,
+            effect = wordStyle ?: LyricsAnimationStyle.PLAIN_SWEEP,
+            ink = lyricInk(isMythicPrompt(currentLine.text, currentLine.timeMs, lyrics.isSynced), sungGold, onStage),
+            pending = unsungIce,
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontSize = (30f * fontScale).sp,
                 lineHeight = (38f * fontScale).sp,
@@ -377,7 +380,9 @@ internal fun MelodyKaraokeGuideViewport(
                 LyricWordText(
                     line, mainText, lines.getOrNull(idx + 1)?.timeMs, smoothPosState,
                     if (isCurrent) LyricsAnimationStyle.PLAIN_SWEEP else null,
-                    if (isCurrent) Color(0xFFFFB764) else Color.White.copy(alpha = .64f),
+                    // Melody guide only runs on synced lyrics, on its own dark panel.
+                    lyricInk(isMythicPrompt(line.text, line.timeMs, synced = true),
+                        if (isCurrent) Color(0xFFFFB764) else Color.White.copy(alpha = .64f), Color.White),
                     MaterialTheme.typography.headlineSmall.copy(
                         fontSize = ((if (isCurrent) 24f else 16f) * fontScale).sp,
                         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
