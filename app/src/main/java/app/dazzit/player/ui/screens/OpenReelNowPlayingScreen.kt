@@ -658,6 +658,12 @@ internal fun OpenReelDeckStage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    immersiveDevice {
+                        val outline = openReelOutline(layout, this.density)
+                        ImmersiveDevice(outlineBounds(outline), { outline.copyOf() })
+                    },
+                )
                 .then(interactionModifier),
         ) {
             // The deck itself never moves, so it is drawn once.

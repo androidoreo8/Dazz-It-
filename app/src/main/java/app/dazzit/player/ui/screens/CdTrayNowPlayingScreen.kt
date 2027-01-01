@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -763,6 +764,8 @@ fun CdTrayNowPlayingScreen(
     }
 
     AnalogNowPlayingShell(
+        immersiveDeck = true,
+        immersiveInLandscape = true,
         playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || trayCoord.resumeOnClose),
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
@@ -912,7 +915,34 @@ fun CdTrayNowPlayingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp)
-                .testTag("cd_tray_deck_stage"),
+                .testTag("cd_tray_deck_stage")
+                .then(
+                    immersiveDevice { size ->
+                        // The same sizes as the layout below. Placed as if closed, so opening the tray does not move it.
+                        val reserve = if (trayCfg.showDeckKeys) 24.dp.toPx() else 8.dp.toPx()
+                        val maxW = min(
+                            (size.width - 8.dp.toPx()).coerceAtLeast(160f),
+                            (size.height - reserve).coerceAtLeast(160f) * (308f / 296f),
+                        ).coerceAtLeast(160.dp.toPx())
+                        val deckW = (maxW * trayCfg.uiSize.coerceIn(0.50f, 1.0f)).coerceAtLeast(140.dp.toPx())
+                        val deckH = deckW * (296f / 308f)
+                        val scale = trayCfg.uiScale.coerceIn(0.70f, (maxW / deckW).coerceIn(1.0f, 1.15f))
+                        val extend = trayOpenProgress * deckH * (245f / 296f)
+                        val pan = if (trayCfg.autoPanOnTrayOpen) -extend * 0.76f else 0f
+                        fun square(shift: Float) = Rect(
+                            Offset((size.width - deckW * scale) / 2f, (size.height - deckH * scale) / 2f + shift),
+                            Size(deckW * scale, deckH * scale),
+                        )
+                        val rest = square(0f)
+                        val keys = if (trayCfg.showDeckKeys) 24.dp.toPx() * scale else 0f
+                        val shown = square(pan)
+                        ImmersiveDevice(
+                            body = Rect(rest.left, rest.top, rest.right, rest.bottom + keys),
+                            outline = { roundedRectOutline(shown, 16.dp.toPx() * scale) },
+                            reach = shown.translate(0f, extend * scale),
+                        )
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             val stageW = constraints.maxWidth.toFloat()
@@ -1242,6 +1272,7 @@ fun CdTrayNowPlayingScreen(
                             .padding(horizontal = 16.dp)
                             .minimumInteractiveComponentSize()
                             .height(48.dp)
+                            .then(immersiveButton())
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

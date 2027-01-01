@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -259,6 +260,12 @@ internal fun PortableWalkmanCassetteDeck(
         modifier
             .fillMaxWidth()
             .aspectRatio(1.58f)
+            .then(
+                immersiveDevice { size ->
+                    val body = Rect(0f, 0f, size.width, size.height)
+                    ImmersiveDevice(body, { roundedRectOutline(body, 26.dp.toPx()) })
+                },
+            )
             .testTag("portable_walkman_deck_stage")
     }
 
@@ -367,6 +374,7 @@ internal fun PortableWalkmanCassetteDeck(
                         Surface(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 32.dp)
+                                .then(immersiveButton())
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     onSkipNext()
@@ -633,6 +641,7 @@ internal fun PortableWalkmanCassetteDeck(
                         Surface(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .then(immersiveButton())
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
@@ -712,6 +721,7 @@ internal fun PortableWalkmanCassetteDeck(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(10.dp)
+                                        .then(immersiveButton())
                                         .onSizeChanged { volWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                                         .pointerInput(Unit) {
                                             detectTapGestures { offset ->
@@ -748,6 +758,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(28.dp)
+                                    .then(immersiveButton())
                                     .onSizeChanged { railWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                                     .pointerInput(durationMs) {
                                         detectTapGestures { pos ->
@@ -973,6 +984,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 modifier = Modifier
                                     .width(74.dp)
                                     .defaultMinSize(minHeight = 48.dp)
+                                    .then(immersiveButton())
                                     .clip(RoundedCornerShape(16.dp))
                                     .clickable {
                                         emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
@@ -1095,6 +1107,7 @@ private fun WalkmanTactileButton(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .then(immersiveButton())
             .shadow(4.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(bgBrush)

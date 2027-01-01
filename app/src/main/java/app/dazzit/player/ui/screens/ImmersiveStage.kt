@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -37,16 +39,21 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -71,6 +78,8 @@ internal class ImmersiveTarget(
     val hits: (Offset) -> Boolean,
     val lyricsTop: Float,
     val machine: Rect? = null,
+    /** The tap that leads back does nothing else. */
+    val swallowsTap: Boolean = false,
 )
 
 /** Layer transform with its origin at the stage's top left. */
@@ -81,9 +90,26 @@ internal data class ImmersivePlan(val withLyrics: ImmersiveMove, val centred: Im
 /**
  * Puts the machine's centre on the golden point (0.382 of the height) with its bottom no lower than 0.618,
  * or in the middle when there are no lyrics to make room for. It rises before it shrinks.
+ * In [split] landscape the lyrics sit beside it, so it stays in the left half for them.
  * [machine] is in stage px, [origin] is the stage's place on a screen of [width] x [height].
  */
-internal fun immersiveMove(machine: Rect, origin: Offset, width: Float, height: Float, centred: Boolean): ImmersiveMove {
+internal fun immersiveMove(
+    machine: Rect,
+    origin: Offset,
+    width: Float,
+    height: Float,
+    centred: Boolean,
+    split: Boolean = false,
+): ImmersiveMove {
+    if (split) {
+        val room = if (centred) width else width / 2f
+        val scale = minOf(room * 0.97f / machine.width, height * 0.9f / machine.height).coerceIn(0.7f, 1.618f)
+        return ImmersiveMove(
+            x = room / 2f - origin.x - scale * machine.center.x,
+            y = height / 2f - origin.y - scale * machine.center.y,
+            scale = scale,
+        )
+    }
     val centreAt = height * if (centred) 0.5f else 0.382f
     val floor = height * if (centred) 0.854f else 0.618f
     val top = height * 0.04f
@@ -94,6 +120,93 @@ internal fun immersiveMove(machine: Rect, origin: Offset, width: Float, height: 
         y = cy - origin.y - scale * machine.center.y,
         scale = scale,
     )
+}
+
+/** Clockwise outline of [rect] with round corners. A square with half its side as radius is a circle. */
+internal fun roundedRectOutline(rect: Rect, radius: Float): FloatArray {
+    val r = radius.coerceIn(0f, minOf(rect.width, rect.height) / 2f)
+    val steps = 8
+    val out = FloatArray(4 * (steps + 1) * 2)
+    var k = 0
+    val quarter = (PI / 2).toFloat()
+    for (corner in 0..3) {
+        val cx = if (corner == 0 || corner == 1) rect.right - r else rect.left + r
+        val cy = if (corner == 1 || corner == 2) rect.bottom - r else rect.top + r
+        for (s in 0..steps) {
+            val angle = quarter * (corner - 1 + s.toFloat() / steps)
+            out[k++] = cx + cos(angle) * r
+            out[k++] = cy + sin(angle) * r
+        }
+    }
+    return out
+}
+
+/** The tight band around all of [points] (x, y pairs). */
+internal fun hullOutline(points: FloatArray): FloatArray {
+    val sorted = (0 until points.size / 2).map { Offset(points[it * 2], points[it * 2 + 1]) }
+        .sortedWith(compareBy<Offset> { it.x }.thenBy { it.y })
+    fun turn(a: Offset, b: Offset, c: Offset) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    fun half(order: List<Offset>): List<Offset> {
+        val chain = ArrayList<Offset>()
+        for (p in order) {
+            while (chain.size > 1 && turn(chain[chain.size - 2], chain[chain.size - 1], p) <= 0f) chain.removeAt(chain.size - 1)
+            chain.add(p)
+        }
+        chain.removeAt(chain.size - 1)
+        return chain
+    }
+    val hull = half(sorted) + half(sorted.asReversed())
+    return FloatArray(hull.size * 2) { if (it % 2 == 0) hull[it / 2].x else hull[it / 2].y }
+}
+
+/** Both reels and the tape head as one shape. The head is 64 x 34 dp, as drawn. */
+internal fun openReelOutline(layout: OpenReelLayout, dp: Float): FloatArray {
+    val steps = 36
+    val points = FloatArray((steps * 2 + 4) * 2)
+    var k = 0
+    for (centre in listOf(layout.supply, layout.takeup)) {
+        for (s in 0 until steps) {
+            val angle = (2 * PI).toFloat() * s / steps
+            points[k++] = centre.x + cos(angle) * layout.radius
+            points[k++] = centre.y + sin(angle) * layout.radius
+        }
+    }
+    for (x in floatArrayOf(-32f, 32f)) {
+        for (y in floatArrayOf(-17f, 17f)) {
+            points[k++] = layout.head.x + x * dp
+            points[k++] = layout.head.y + y * dp
+        }
+    }
+    return hullOutline(points)
+}
+
+internal fun outlineBounds(outline: FloatArray): Rect {
+    var left = outline[0]
+    var top = outline[1]
+    var right = left
+    var bottom = top
+    for (i in 0 until outline.size / 2) {
+        left = minOf(left, outline[i * 2])
+        right = maxOf(right, outline[i * 2])
+        top = minOf(top, outline[i * 2 + 1])
+        bottom = maxOf(bottom, outline[i * 2 + 1])
+    }
+    return Rect(left, top, right, bottom)
+}
+
+internal fun insideOutline(outline: FloatArray, at: Offset): Boolean {
+    val n = outline.size / 2
+    var inside = false
+    var j = n - 1
+    for (i in 0 until n) {
+        val xi = outline[i * 2]
+        val yi = outline[i * 2 + 1]
+        val xj = outline[j * 2]
+        val yj = outline[j * 2 + 1]
+        if ((yi > at.y) != (yj > at.y) && at.x < (xj - xi) * (at.y - yi) / (yj - yi) + xi) inside = !inside
+        j = i
+    }
+    return inside
 }
 
 /** Outline around a thick line through [joints] (x, y, radius triples), with round ends. */
@@ -158,7 +271,7 @@ internal fun outlineWinding(points: FloatArray): Float {
     return if (area >= 0f) 1f else -1f
 }
 
-/** One per player shell. Cassette and CD decks can join by registering an [ImmersiveTarget]. */
+/** One per player shell. A deck joins by registering an [ImmersiveTarget]. */
 internal class ImmersiveStage {
     var active by mutableStateOf(false)
     val move = Animatable(0f)
@@ -173,6 +286,9 @@ internal class ImmersiveStage {
     var lyricsTop by mutableFloatStateOf(0f)
         private set
 
+    var split = false
+    /** The finger that went down on one of the machine's own buttons. */
+    var buttonPress: PointerId? = null
     var shell: LayoutCoordinates? = null
     var outer: LayoutCoordinates? = null
     var inner: LayoutCoordinates? = null
@@ -197,8 +313,8 @@ internal class ImmersiveStage {
         val width = root.size.width.toFloat()
         val height = root.size.height.toFloat()
         val moves = ImmersivePlan(
-            immersiveMove(inStage, origin, width, height, centred = false),
-            immersiveMove(inStage, origin, width, height, centred = true),
+            immersiveMove(inStage, origin, width, height, centred = false, split = split),
+            immersiveMove(inStage, origin, width, height, centred = true, split = split),
         )
         plan = moves
         lyricsTop = origin.y + moves.withLyrics.y +
@@ -232,7 +348,7 @@ internal fun ImmersiveMotion(stage: ImmersiveStage, immersive: Boolean, hasLyric
         val end = if (hasLyrics) 0f else 1f
         if (still) stage.centre.snapTo(end) else stage.centre.animateTo(end, soft(0.7f))
     }
-    // The outline leaves the button, breathes twice on the tonearm and rests faint.
+    // The outline leaves the button, breathes twice where it lands and rests faint.
     LaunchedEffect(immersive, still) {
         if (still) {
             stage.morph.snapTo(if (immersive) 1f else 0f)
@@ -300,16 +416,62 @@ internal fun Modifier.immersiveExit(stage: ImmersiveStage, exit: () -> Unit): Mo
         if (!stage.active) return@awaitEachGesture
         val target = stage.target ?: return@awaitEachGesture
         val root = stage.shell ?: return@awaitEachGesture
-        if (!root.isAttached || !target.coords.isAttached) return@awaitEachGesture
+        if (!root.isAttached || !target.coords.isAttached || stage.buttonPress == down.id) return@awaitEachGesture
         if (!target.hits(target.coords.localPositionOf(root, down.position))) return@awaitEachGesture
+        // Seen before the deck, so a swallowed tap never reaches it.
+        val pass = if (target.swallowsTap) PointerEventPass.Initial else PointerEventPass.Final
         while (true) {
-            val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id }
+            val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id }
                 ?: break
             if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
             if (!change.pressed) {
-                if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) exit()
+                if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                    if (target.swallowsTap) change.consume()
+                    exit()
+                }
                 break
             }
+        }
+    }
+}
+
+/** A machine in its own coordinates: [body] is moved and scaled; a tap inside [outline] or [reach] leads back. */
+internal class ImmersiveDevice(val body: Rect, val outline: () -> FloatArray, val reach: Rect? = null)
+
+/** Registers the machine drawn in the box this modifier is put on. Every tap on it but its buttons leads back. */
+@Composable
+internal fun immersiveDevice(device: Density.(Size) -> ImmersiveDevice): Modifier {
+    val stage = LocalImmersiveStage.current ?: return Modifier
+    val density = LocalDensity.current
+    var placed by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    fun register(coords: LayoutCoordinates) {
+        if (!coords.isAttached) return
+        val made = density.device(coords.size.toSize())
+        stage.register(
+            ImmersiveTarget(
+                coords = coords,
+                outline = made.outline,
+                hits = { insideOutline(made.outline(), it) || made.reach?.contains(it) == true },
+                lyricsTop = made.body.bottom + 8f * density.density,
+                machine = made.body,
+                swallowsTap = true,
+            ),
+        )
+    }
+    SideEffect { placed?.let(::register) }
+    return Modifier.onGloballyPositioned {
+        placed = it
+        register(it)
+    }
+}
+
+/** A button on the machine: a press on it is its own and does not lead back. */
+@Composable
+internal fun immersiveButton(): Modifier {
+    val stage = LocalImmersiveStage.current ?: return Modifier
+    return Modifier.pointerInput(stage) {
+        awaitEachGesture {
+            stage.buttonPress = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).id
         }
     }
 }
@@ -342,7 +504,7 @@ internal fun ImmersiveExitKey(exit: () -> Unit) {
 
 private const val OUTLINE_POINTS = 144
 
-/** The faint line that leaves the full screen button and settles around the tonearm. */
+/** The faint line that leaves the full screen button and settles around the way back. */
 @Composable
 internal fun ImmersiveHint(stage: ImmersiveStage) {
     val colour = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.35f)

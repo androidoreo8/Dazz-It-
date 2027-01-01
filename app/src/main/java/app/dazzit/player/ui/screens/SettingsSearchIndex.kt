@@ -54,7 +54,7 @@ object SettingsSearchEngine {
         IndexedSetting("controls_fade", "Controls Auto-Fade", "Fade playback controls after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "timer", "controls", "hide")),
         IndexedSetting("text_fade", "Track Text Auto-Fade", "Fade title and artist text after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "text", "title", "artist", "timer")),
         IndexedSetting("hud_fade", "Status HUD Auto-Fade", "Fade top status HUD after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "hud", "status", "timer")),
-        IndexedSetting("hint_highlights", "Hint Highlights", "Faintly outline the tonearm that brings hidden controls back", SettingsCategory.PLAYER_UI, listOf("hint", "highlight", "glow", "outline", "tonearm", "immersive")),
+        IndexedSetting("hint_highlights", "Hint Highlights", "Faintly outline what brings hidden controls back", SettingsCategory.PLAYER_UI, listOf("hint", "highlight", "glow", "outline", "tonearm", "immersive")),
         IndexedSetting("ghost_fade", "Ghost Fade", "Dim faded controls instead of hiding them completely", SettingsCategory.PLAYER_UI, listOf("fade", "ghost", "opacity", "dim")),
         IndexedSetting("gestures", "Transport Gestures", "Customize Play/Mode swipe actions", SettingsCategory.PLAYER_UI, listOf("gesture", "swipe", "play up", "play down", "mode left", "mode right", "transport")),
         IndexedSetting("animations", "Animations", "Enable smooth spring transitions and motion", SettingsCategory.PLAYER_UI, listOf("animation", "motion", "speed", "smooth", "reduced motion")),
