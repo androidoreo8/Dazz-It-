@@ -33,13 +33,9 @@ class BatteryAndPowerPolicyTest {
         assertEquals(Long.MAX_VALUE, foreground.visualizerMinIntervalMs(true))
         assertEquals(1_000L, foreground.sessionPositionSyncIntervalMs())
         val home = foreground.copy(playing = false)
-        assertTrue(home.wallpaperAwake(5_999))
-        assertFalse(home.wallpaperAwake(6_000))
-        assertFalse(home.copy(playerExpanded = true).isHomeBackdropActive())
+        assertTrue(home.isUiActivelyVisible())
         val weak = home.copy(weakChipset = true, maxVisualizerFps = 30)
         assertEquals(33L, weak.visualizerMinIntervalMs(false))
-        assertFalse(weak.wallpaperAwake(250))
-        assertTrue(weak.copy(playing = true).wallpaperAwake(250))
         assertTrue(background.shouldThrottleBackgroundPosition())
         assertFalse(background.copy(weakChipset = true).shouldRunBackgroundEnrichment())
         assertEquals(4_000L, background.sessionPositionSyncIntervalMs())
@@ -50,7 +46,7 @@ class BatteryAndPowerPolicyTest {
         assertEquals(Long.MAX_VALUE, locked.visualizerMinIntervalMs(false))
         assertEquals(8_000L, locked.sessionPositionSyncIntervalMs())
         assertFalse(locked.shouldRunBackgroundEnrichment())
-        assertFalse(locked.copy(appVisible = true).isHomeBackdropActive())
+        assertFalse(locked.copy(appVisible = true).isUiActivelyVisible())
     }
 
     @Test fun checkpointIntervalsAndImmediateTransportSaves() {

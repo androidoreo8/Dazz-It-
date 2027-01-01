@@ -299,6 +299,7 @@ class SettingsRepository(private val context: Context) {
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val COVER_COLOURS_ENABLED = booleanPreferencesKey("cover_colours_enabled")
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
+        val WAVE_STRENGTH = floatPreferencesKey("wave_strength")
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
         val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
@@ -631,6 +632,7 @@ class SettingsRepository(private val context: Context) {
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
             coverColoursEnabled = prefs[Keys.COVER_COLOURS_ENABLED] ?: true,
             glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
+            waveStrength = (prefs[Keys.WAVE_STRENGTH] ?: 1f).coerceIn(MIN_WAVE_STRENGTH, MAX_WAVE_STRENGTH),
             cardTransparency = (prefs[Keys.CARD_TRANSPARENCY] ?: app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY)
                 .coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
@@ -648,6 +650,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     private val glassTransparency by lazy { SliderWrites<Float> { save(Keys.GLASS_TRANSPARENCY, it) } }
+    private val waveStrength by lazy { SliderWrites<Float> { save(Keys.WAVE_STRENGTH, it) } }
     private val cardTransparency by lazy { SliderWrites<Float> { save(Keys.CARD_TRANSPARENCY, it) } }
     private val animationSpeed by lazy { SliderWrites<Float> { save(Keys.ANIMATION_SPEED, it) } }
     private val soundVolume by lazy { SliderWrites<Float> { save(Keys.UI_SOUND_VOLUME, it) } }
@@ -1618,6 +1621,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         save(Keys.LIQUID_GLASS_ENABLED, enabled)
+    }
+
+    suspend fun setWaveStrength(value: Float) {
+        waveStrength.save(value)
     }
 
     suspend fun setCardTransparency(value: Float) {

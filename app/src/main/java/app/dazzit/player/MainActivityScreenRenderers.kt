@@ -356,6 +356,7 @@ internal fun renderSettingsScreen(
         onSetWoodTint = vm::setWoodTint,
         onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
         onSetGlassTransparency = vm::setGlassTransparency,
+        onSetWaveStrength = vm::setWaveStrength,
         onSetCardTransparency = vm::setCardTransparency,
         onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
         onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,

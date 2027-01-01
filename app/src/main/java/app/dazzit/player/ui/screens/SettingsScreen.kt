@@ -339,6 +339,7 @@ fun SettingsScreen(
     onSetWoodTint: (app.dazzit.player.data.WoodTint) -> Unit = {},
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetGlassTransparency: (Float) -> Unit = {},
+    onSetWaveStrength: (Float) -> Unit = {},
     onSetCardTransparency: (Float) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
     onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
@@ -797,11 +798,14 @@ fun SettingsScreen(
                                                 )
                                                 SettingsSwitchRow(
                                                     icon = Icons.Outlined.Waves,
-                                                    title = "Wave Overlay",
+                                                    title = "Background Waves",
                                                     checked = settings.showArtworkWaveOverlay,
                                                     tag = "settings_wave_overlay_toggle",
                                                     onToggle = onSetShowArtworkWaveOverlay,
                                                 )
+                                                if (settings.showArtworkWaveOverlay) {
+                                                    app.dazzit.player.ui.components.WaveStrengthRow(settings.waveStrength, onSetWaveStrength)
+                                                }
                                                 SettingsSwitchRow(
                                                     icon = Icons.Outlined.Verified,
                                                     title = "Audio Codec Logo",

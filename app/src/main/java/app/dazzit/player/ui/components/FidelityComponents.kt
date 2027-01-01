@@ -195,7 +195,8 @@ fun XmbPspGoWallpaper(
 ) {
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val perfMode = LocalDeepPerformanceMode.current
-    val animateWaves = motion.enabled && !perfMode && !systemMotionOff()
+    val strength = LocalWaveStrength.current
+    val animateWaves = motion.enabled && !perfMode && !systemMotionOff() && strength > 0f
     val prevPage = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageIndex) }
 
     androidx.compose.runtime.LaunchedEffect(pageIndex, animateWaves) {
@@ -272,7 +273,7 @@ fun XmbPspGoWallpaper(
             customAccent = customAccent,
         )
     }
-    val opacityMul = if (palette.isSoftWhiteMode) 0.70f else 0.75f
+    val opacityMul = (if (palette.isSoftWhiteMode) 0.70f else 0.75f) * strength
     val scratch = remember { XmbSilkScratch() }
 
     Box(
@@ -322,6 +323,7 @@ fun XmbPspGoWallpaper(
             )
             onDrawBehind {
                 drawRect(brush = backdropBrush)
+                if (strength <= 0f) return@onDrawBehind
                 val tSec = waveState.travelPhase.toDouble() + animatedPageOffsetState.value.toDouble() * 1.12
                 drawXmbTwistingSilkRibbonsAndMotes(
                     t = tSec,
@@ -413,6 +415,22 @@ object XmbRibbonMath {
     }
 }
 
+/** How strongly every background wave is drawn. 0 draws nothing and stops its clock. */
+internal val LocalWaveStrength = androidx.compose.runtime.staticCompositionLocalOf { 1f }
+
+/** The opacity slider under Background Waves. */
+@Composable
+internal fun WaveStrengthRow(value: Float, onChange: (Float) -> Unit) {
+    TransparencyRow(
+        title = "Wave opacity",
+        hint = "100% is the normal look.",
+        value = value,
+        onChange = onChange,
+        testTag = "wave_strength_slider",
+        range = app.dazzit.player.data.MIN_WAVE_STRENGTH..app.dazzit.player.data.MAX_WAVE_STRENGTH,
+    )
+}
+
 /**
  * The silk band as a backdrop for headers and cards: about 30 fps, resting while the open player covers it,
  * and a still picture under [LocalDeepPerformanceMode] or reduced motion.
@@ -427,7 +445,8 @@ fun XmbSilkWaveBackdrop(
 ) {
     val perfMode = LocalDeepPerformanceMode.current
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
-    val frozen = paused || perfMode || !motion.enabled || systemMotionOff()
+    val strength = LocalWaveStrength.current
+    val frozen = paused || perfMode || !motion.enabled || systemMotionOff() || strength <= 0f
     val clockSec = remember { androidx.compose.runtime.mutableDoubleStateOf(1.35) }
 
     val covered = LocalPlayerCovers.current
@@ -443,7 +462,7 @@ fun XmbSilkWaveBackdrop(
         }
     }
 
-    val opacityMul = silkOpacity(alpha)
+    val opacityMul = silkOpacity(alpha) * strength
     val scratch = remember { XmbSilkScratch() }
 
     Box(
@@ -477,6 +496,7 @@ fun XmbSilkWaveBackdrop(
                 if (royalBlueBrush != null) {
                     drawRect(brush = royalBlueBrush)
                 }
+                if (strength <= 0f) return@onDrawBehind
                 drawXmbTwistingSilkRibbonsAndMotes(
                     t = clockSec.doubleValue + phaseAdd,
                     spec = silkSpec,

@@ -651,6 +651,9 @@ fun rescanIntervalMillis(value: Int, unit: RescanIntervalUnit): Long {
     return value.toLong() * unit.millisPerUnit
 }
 
+const val MIN_WAVE_STRENGTH = 0.1f
+const val MAX_WAVE_STRENGTH = 1.5f
+
 data class UserSettings(
     val libraryTheme: LibraryTheme = LibraryTheme.DEFAULT,
     val defaultLibraryStyle: DefaultLibraryStyle = DefaultLibraryStyle.RIGHT_ARC,
@@ -840,6 +843,8 @@ data class UserSettings(
     val coverColoursEnabled: Boolean = true,
     val liquidGlassEnabled: Boolean = false,
     val glassTransparency: Float = 0.7f,
+    /** Strength of the background waves, where 1 is the designed look. */
+    val waveStrength: Float = 1f,
     val cardTransparency: Float = app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY,
     val seamlessQualityUpgradeEnabled: Boolean = false,
     val directSourceStreamEnabled: Boolean = false,

@@ -166,18 +166,7 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        AppPowerPolicy.interact()
-        return super.dispatchTouchEvent(event)
-    }
-
-    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) AppPowerPolicy.interact()
-        return super.dispatchGenericMotionEvent(event)
-    }
-
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        AppPowerPolicy.interact()
         val surface = mainDapWindow
         // Without DAP keys the volume keys work even before the first page is ready.
         val handled = if (surface != null && hasWindowFocus()) {
@@ -477,7 +466,6 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         leavingForLock = false
         AppPowerPolicy.refreshScreen(this)
-        AppPowerPolicy.interact()
         freezeMonitor = app.dazzit.player.hardware.PlaybackDiagnosticsLog.watchForeground()
         player.setAppVisible(true)
     }
@@ -971,32 +959,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
-                var launchCheckRanForSlug by remember { mutableStateOf<String?>(null) }
-                // Runs on app startup exactly like tapping "Check for Updates" in Settings.
-                LaunchedEffect(uiState.settings.githubUpdaterRepoSlug, uiState.isStartupReady, uiState.localOnly) {
-                    if (!uiState.isStartupReady || uiState.localOnly) return@LaunchedEffect
-                    val slug = uiState.settings.githubUpdaterRepoSlug.ifBlank { "androidoreo8/Dazz-It-" }
-                    if (launchCheckRanForSlug == slug) return@LaunchedEffect
-                    launchCheckRanForSlug = slug
-                    val channel = app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(shellContext)
-                    val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
-                        repoSlug = slug,
-                        currentVersion = BuildConfig.VERSION_NAME,
-                        neverRemindVersion = uiState.settings.updaterNeverRemindVersion,
-                        snoozedUntilMs = uiState.settings.updaterSnoozedUntilMs,
-                        channel = channel,
-                    )
-                    res.onSuccess { checked ->
-                        android.util.Log.i(
-                            "DazzItUpdater",
-                            "Startup check: cur=${BuildConfig.VERSION_NAME} latest=${checked.latestVersion} avail=${checked.updateAvailable} ch=${channel.id}",
-                        )
-                        if (checked.updateAvailable && !checked.suppressedByPreference) {
-                            launchPendingUpdate = checked
-                        }
-                    }.onFailure { err ->
-                        android.util.Log.w("DazzItUpdater", "Startup update check failed: ${err.message}")
-                    }
+                app.dazzit.player.ui.components.StartupUpdateCheck(uiState.isStartupReady, uiState.settings) {
+                    launchPendingUpdate = it
                 }
                 val updateScope = rememberCoroutineScope()
                 launchPendingUpdate?.let { rel ->
@@ -1176,18 +1140,8 @@ class MainActivity : ComponentActivity() {
                         openOutput = { showOutputHubSheet = true },
                     )
                     val wallpaperObscured = !splashOverlayActive && (
-                        // The wheel list holds the wallpaper still.
-                        (wheelHost != null && onWheelList) ||
-                        (dest != null && activeTopTab == null) ||
-                            isNowPlayingRoute ||
-                            showOutputHubSheet ||
-                            showPreDazzSheet ||
-                            showDapQueue ||
-                            showDapApps.value ||
-                            uiState.nativePrompt ||
-                            launchPendingUpdate != null ||
-                            showFirstLaunchShellPicker ||
-                            showFirstLaunchTutorial
+                        // The wheel list holds the wallpaper still. Sheets and dialogs are see-through, so it runs behind them.
+                        (wheelHost != null && onWheelList) || isNowPlayingRoute
                         )
                     val wallpaperObscuredState = androidx.compose.runtime.rememberUpdatedState(wallpaperObscured)
                     val wallpaperCovers = remember {

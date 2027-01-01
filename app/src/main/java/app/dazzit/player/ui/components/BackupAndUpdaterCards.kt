@@ -96,7 +96,14 @@ fun QualityUpgradeSettingsCard(
 }
 
 @Composable
-private fun TransparencyRow(title: String, hint: String, value: Float, onChange: (Float) -> Unit, testTag: String) {
+internal fun TransparencyRow(
+    title: String,
+    hint: String,
+    value: Float,
+    onChange: (Float) -> Unit,
+    testTag: String,
+    range: ClosedFloatingPointRange<Float> = 0f..app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY,
+) {
     Spacer(Modifier.height(8.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -112,9 +119,9 @@ private fun TransparencyRow(title: String, hint: String, value: Float, onChange:
     }
     Text(hint, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
     HigSlider(
-        value = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
+        value = value.coerceIn(range),
         onValueChange = onChange,
-        valueRange = 0f..app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY,
+        valueRange = range,
         modifier = Modifier.fillMaxWidth().searchTarget(testTag).testTag(testTag),
     )
 }

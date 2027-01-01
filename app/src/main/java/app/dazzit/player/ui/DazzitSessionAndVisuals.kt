@@ -21,6 +21,8 @@ import app.dazzit.player.core.smart.SmartAudioEngine
 import android.content.Intent
 import app.dazzit.player.integrations.ScrobbleConfig
 import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.MAX_WAVE_STRENGTH
+import app.dazzit.player.data.MIN_WAVE_STRENGTH
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.stream.server.ServerKind
 import kotlinx.coroutines.Dispatchers
@@ -419,6 +421,12 @@ internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
             it.copy(statusEvent = statusMessage(if (enabled) "Surface effects on" else "Surface effects off"))
         }
     }
+}
+
+internal fun DazzitViewModel.setWaveStrengthImpl(value: Float) {
+    val clamped = value.coerceIn(MIN_WAVE_STRENGTH, MAX_WAVE_STRENGTH)
+    _uiState.update { it.copy(settings = it.settings.copy(waveStrength = clamped)) }
+    viewModelScope.launch { settingsStore.setWaveStrength(clamped) }
 }
 
 internal fun DazzitViewModel.setCardTransparencyImpl(value: Float) {

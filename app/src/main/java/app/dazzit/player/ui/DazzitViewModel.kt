@@ -1271,7 +1271,6 @@ class DazzitViewModel internal constructor(
     private var playerOnLockScreen = false
 
     fun setPlayerExpanded(expanded: Boolean) {
-        AppPowerPolicy.update { it.copy(playerExpanded = expanded) }
         playerOpenInApp = expanded
         playerVisibilityChanged()
     }
@@ -2187,6 +2186,7 @@ class DazzitViewModel internal constructor(
     fun setCoverColoursEnabled(enabled: Boolean) = setCoverColoursEnabledImpl(enabled)
     fun setLiquidGlassEnabled(enabled: Boolean) = setLiquidGlassEnabledImpl(enabled)
 
+    fun setWaveStrength(value: Float) = setWaveStrengthImpl(value)
     fun setCardTransparency(value: Float) = setCardTransparencyImpl(value)
 
     fun setGlassTransparency(value: Float) = setGlassTransparencyImpl(value)
