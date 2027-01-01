@@ -62,6 +62,8 @@ private fun fetch(
     val c = open(url)
     try {
         (open as? StreamAttempt)?.checkCurrent()
+        // The Cookie header is set by hand, so a redirect must not carry it to another host.
+        if (session?.hasValidAuth == true) c.instanceFollowRedirects = false
         InnerTubeAuthInterceptor.apply(c, session, origin = origin)
         if (body != null) {
             c.setRequestProperty("Content-Type", "application/json")
@@ -73,8 +75,13 @@ private fun fetch(
         val code = c.responseCode
         if (code == 401 && session?.hasValidAuth == true) throw InnerTubeSessionExpiredException(code)
         if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, session?.hasValidAuth == true)
-        if (code >= 400) {
+        if (code >= 300) {
             throw IOException("InnerTube HTTP $code")
+        }
+        if (session?.hasValidAuth == true) {
+            val setCookies = c.headerFields.orEmpty()
+                .filterKeys { "Set-Cookie".equals(it, ignoreCase = true) }.values.flatten()
+            session.rotated.accept(session.cookieHeader, setCookies)
         }
         val response = providerResponse(c.inputStream.bufferedReader().use { it.readText() })
         (open as? StreamAttempt)?.checkCurrent()

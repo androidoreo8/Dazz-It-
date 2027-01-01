@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -43,6 +45,8 @@ internal class MusicLogin(
     private val scope: CoroutineScope,
     private val store: InnerTubeSessionStore,
     profileFetcher: (InnerTubeSession) -> InnerTubeAccountProfile = ::fetchAccountProfile,
+    // Refreshed cookies arrive with many replies; wait and write them once.
+    private val beforeCookieSave: suspend () -> Unit = { delay(30_000L) },
 ) {
     constructor(context: Context, scope: CoroutineScope) : this(
         scope = scope,
@@ -63,6 +67,7 @@ internal class MusicLogin(
     @Synchronized private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
         val changed = newLogin || playbackSessionStale(session, next)
         session = next
+        watchCookies(next)
         if (changed) {
             playbackGeneration = Any()
             onPlaybackSessionChanged()
@@ -93,8 +98,29 @@ internal class MusicLogin(
         get() = session?.pageId
 
     private var generation = 0
+    private var cookieSave: Job? = null
+
+    private fun watchCookies(target: InnerTubeSession?) {
+        val jar = target?.rotated ?: return
+        jar.onChanged = { scheduleCookieSave(jar) }
+    }
+
+    @Synchronized private fun scheduleCookieSave(jar: RotatedCookies) {
+        if (session?.rotated !== jar || cookieSave?.isActive == true) return
+        cookieSave = scope.launch {
+            beforeCookieSave()
+            saveRotatedCookies()
+        }
+    }
+
+    // Saves whatever is signed in now. Sign-out leaves nothing to save, under the same lock.
+    @Synchronized private fun saveRotatedCookies() {
+        cookieSave = null
+        session?.let { store.saveSession(it) }
+    }
 
     init {
+        watchCookies(session)
         if (session?.hasValidAuth == true && (session?.avatarUrl.isNullOrBlank() || session?.accountName.isNullOrBlank())) {
             refreshAccountProfile()
         }
@@ -108,6 +134,7 @@ internal class MusicLogin(
         rawCookieHeader: String,
         datasyncHint: String? = null,
         pageIdHint: String? = null,
+        authUserHint: String? = null,
     ): Boolean {
         val validation = InnerTubeCookieParser.validate(rawCookieHeader)
         return when (validation) {
@@ -127,7 +154,7 @@ internal class MusicLogin(
                     sapisid = validation.sapisid,
                     datasyncId = datasyncHint?.takeIf { it.isNotBlank() },
                     pageId = resolvedPageId,
-                    authUser = 0,
+                    authUser = InnerTubeCookieParser.parseSessionIndex(authUserHint),
                 )
                 generation++
                 replaceSession(baseSession, newLogin = true)
@@ -163,8 +190,9 @@ internal class MusicLogin(
                     accountName = profile.accountName ?: current.accountName,
                     accountHandle = profile.accountHandle ?: current.accountHandle,
                     avatarUrl = profile.avatarUrl ?: current.avatarUrl,
-                    datasyncId = profile.datasyncId ?: current.datasyncId,
-                    pageId = profile.pageId ?: current.pageId,
+                    // The signed-in page named the account it showed; the menu only fills gaps.
+                    datasyncId = current.datasyncId ?: profile.datasyncId,
+                    pageId = current.pageId ?: profile.pageId.takeIf { current.datasyncId == null },
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
                 replaceSession(updated)

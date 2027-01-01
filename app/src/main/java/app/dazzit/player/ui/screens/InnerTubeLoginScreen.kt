@@ -65,16 +65,10 @@ private fun isYoutubeDestination(url: String?): Boolean {
     return host == "youtube.com" || host.endsWith(".youtube.com")
 }
 
-internal fun extractYoutubeCookiesFromManager(): String {
-    val cm = CookieManager.getInstance()
-    return InnerTubeCookieParser.mergeCookieStrings(
-        cm.getCookie("https://google.com"),
-        cm.getCookie("https://accounts.google.com"),
-        cm.getCookie("https://youtube.com"),
-        cm.getCookie("https://www.youtube.com"),
-        cm.getCookie("https://music.youtube.com"),
-    )
-}
+// Only what the WebView itself would send to the API host. google.com cookies stay with Google.
+internal fun extractYoutubeCookiesFromManager(
+    read: (String) -> String? = { CookieManager.getInstance().getCookie(it) },
+): String = InnerTubeCookieParser.mergeCookieStrings(read(YOUTUBE_MUSIC_HOME_URL))
 
 /**
  * Full-screen WebView login dialog for YouTube InnerTube cookie authentication.
@@ -85,7 +79,7 @@ internal fun extractYoutubeCookiesFromManager(): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InnerTubeLoginScreen(
-    onCompleteSignIn: (cookieHeader: String, datasyncId: String?, pageId: String?) -> Boolean,
+    onCompleteSignIn: (cookieHeader: String, datasyncId: String?, pageId: String?, authUser: String?) -> Boolean,
     onClose: () -> Unit,
 ) {
     var currentUrl by remember { mutableStateOf(INITIAL_LOGIN_URL) }
@@ -123,7 +117,7 @@ fun InnerTubeLoginScreen(
                 extractionInFlight = true
                 if (wv != null) {
                     wv.evaluateJavascript(
-                        "(function(){try{var c=window.ytcfg;if(c&&c.get){return JSON.stringify({ds:c.get('DATASYNC_ID')||null,pid:c.get('DELEGATED_SESSION_ID')||null});}}catch(e){}return '{}';})()",
+                        "(function(){try{var c=window.ytcfg;if(c&&c.get){var i=c.get('SESSION_INDEX');return JSON.stringify({ds:c.get('DATASYNC_ID')||null,pid:c.get('DELEGATED_SESSION_ID')||null,si:(i===undefined?null:i)});}}catch(e){}return '{}';})()",
                     ) { jsonRaw ->
                         extractionInFlight = false
                         if (hasClosed) return@evaluateJavascript
@@ -139,7 +133,13 @@ fun InnerTubeLoginScreen(
                         }.getOrNull()
                         val ds = parsed?.optString("ds")?.takeIf { it.isNotBlank() && it != "null" }
                         val pid = parsed?.optString("pid")?.takeIf { it.isNotBlank() && it != "null" }
-                        if (onCompleteSignIn(validation.cookieHeader, ds, pid)) {
+                        val index = parsed?.optString("si")?.takeIf { it.isNotBlank() && it != "null" }
+                        // Before the page has loaded it can't say which account it shows; wait for it.
+                        if (!manualTrigger && ds == null) {
+                            autoCaptured = false
+                            return@evaluateJavascript
+                        }
+                        if (onCompleteSignIn(validation.cookieHeader, ds, pid, index)) {
                             closeOnce()
                         } else {
                             autoCaptured = false
@@ -150,7 +150,7 @@ fun InnerTubeLoginScreen(
                     }
                 } else {
                     extractionInFlight = false
-                    if (onCompleteSignIn(validation.cookieHeader, null, null)) {
+                    if (onCompleteSignIn(validation.cookieHeader, null, null, null)) {
                         closeOnce()
                     } else {
                         autoCaptured = false

@@ -1,5 +1,15 @@
 # Status
 
+## YouTube signed-in session fixes (`fix/youtube-session-gaps`, no version yet)
+
+- The chosen account number is read from the signed-in page; it was always the first account.
+- Only music.youtube.com cookies are kept and sent. google.com ones are no longer collected, and are dropped from saved sessions.
+- Cookies YouTube refreshes are saved for the same sign-in only, at most one write per 30 seconds.
+- A signed-in user is no longer told to sign in when a request without the account is refused. Unselected accounts no longer supply the page ID.
+- Not built or run here: CI and a signed-in phone check are open. Sign out and in again once to pick up the account number. No claim that songs play.
+
+Built by: Claude Sonnet 5.6.
+
 ## Next nightly candidate — streaming repair joined with the decks (`candidate/nightly-7`, no version yet)
 
 - `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.

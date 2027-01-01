@@ -22,6 +22,7 @@ internal data class InnerTubeSession(
     val accountHandle: String? = null,
     val avatarUrl: String? = null,
     val updatedAtEpochMs: Long = System.currentTimeMillis(),
+    val rotated: RotatedCookies = RotatedCookies(),
 ) {
     // Identity only: never retain credentials in the playback cache.
     internal val playbackScope = Any()
@@ -30,6 +31,60 @@ internal data class InnerTubeSession(
 
     val hasValidAuth: Boolean
         get() = cookieHeader.isNotBlank() && sapisid.isNotBlank()
+
+    /** The sign-in cookies with the server's later refreshes applied. */
+    val requestCookieHeader: String
+        get() = rotated.applyTo(cookieHeader)
+}
+
+/**
+ * Short-lived cookies the server refreshed for one sign-in. Copies of that session share them and a
+ * new sign-in starts empty, so a late reply can never reach another account. Only rotation cookies
+ * are taken: a reply cannot change which account the session belongs to, or delete anything.
+ */
+internal class RotatedCookies {
+    private val values = LinkedHashMap<String, String>()
+    @Volatile var onChanged: (() -> Unit)? = null
+
+    fun applyTo(cookieHeader: String): String {
+        val fresh = synchronized(values) { LinkedHashMap(values) }
+        if (fresh.isEmpty()) return cookieHeader
+        val merged = InnerTubeCookieParser.parseCookieMap(cookieHeader)
+        merged.putAll(fresh)
+        return merged.entries.joinToString("; ") { (k, v) -> "$k=$v" }
+    }
+
+    /** Takes the `Set-Cookie` values of a successful reply from a YouTube host. */
+    fun accept(cookieHeader: String, setCookies: List<String>) {
+        if (setCookies.isEmpty()) return
+        val current = InnerTubeCookieParser.parseCookieMap(applyTo(cookieHeader))
+        var changed = false
+        for (line in setCookies) {
+            val parts = line.split(';').map { it.trim() }
+            val name = parts.first().substringBefore('=', "").trim()
+            val value = parts.first().substringAfter('=', "").trim().removeSurrounding("\"")
+            if (name !in ROTATING || value.isEmpty() || value == "EXPIRED") continue
+            val attributes = parts.drop(1).associate {
+                it.substringBefore('=').trim().lowercase(Locale.US) to it.substringAfter('=', "").trim()
+            }
+            val domain = attributes["domain"]?.lowercase(Locale.US)?.removePrefix(".")
+            if (domain != null && domain != "youtube.com" && domain != "music.youtube.com") continue
+            if (attributes["max-age"]?.toLongOrNull()?.let { it <= 0L } == true) continue
+            if (current[name] == value) continue
+            synchronized(values) { values[name] = value }
+            current[name] = value
+            changed = true
+        }
+        if (changed) onChanged?.invoke()
+    }
+
+    override fun toString() = "RotatedCookies([redacted])"
+
+    private companion object {
+        val ROTATING = setOf(
+            "SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC", "__Secure-1PSIDTS", "__Secure-3PSIDTS",
+        )
+    }
 }
 
 internal data class InnerTubeAccountProfile(
@@ -54,6 +109,20 @@ internal class InnerTubeSessionExpiredException(
 ) : IOException(message)
 
 internal object InnerTubeCookieParser {
+
+    // Cookies of the Google account and search pages. Older builds saved them with the YouTube ones.
+    private val NOT_YOUTUBE = setOf(
+        "LSID", "LSOLH", "ACCOUNT_CHOOSER", "SMSV", "NID", "AEC", "OTZ", "__Secure-ENID",
+    )
+
+    /** Drops cookies that belong to google.com hosts from a saved header. */
+    fun youtubeCookiesOnly(cookieHeader: String): String =
+        parseCookieMap(cookieHeader).entries
+            .filterNot { (name, _) -> name in NOT_YOUTUBE || name.startsWith("__Host-") }
+            .joinToString("; ") { (k, v) -> "$k=$v" }
+
+    /** The page's `SESSION_INDEX`: which of the signed-in Google accounts it shows. */
+    fun parseSessionIndex(raw: String?): Int = raw?.trim()?.toIntOrNull()?.takeIf { it in 0..99 } ?: 0
 
     /**
      * Parses a standard HTTP Cookie header (`k1=v1; k2=v2`) into a trimmed lookup map
@@ -121,6 +190,8 @@ internal object InnerTubeCookieParser {
         fun inspect(node: Any?) {
             when (node) {
                 is JSONObject -> {
+                    // Other accounts in the list carry their own IDs. Never read those.
+                    if (node.has("isSelected") && !node.optBoolean("isSelected")) return
                     val header = node.optJSONObject("activeAccountHeaderRenderer")
                     if (header != null) {
                         if (name == null) {
@@ -249,7 +320,7 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
             ?: InnerTubeCookieParser.extractSapisid(rawCookie)
             ?: return null
         return InnerTubeSession(
-            cookieHeader = rawCookie,
+            cookieHeader = InnerTubeCookieParser.youtubeCookiesOnly(rawCookie),
             sapisid = sapisid,
             datasyncId = prefs.getString(KEY_DATASYNC_ID, null)?.takeIf { it.isNotBlank() },
             pageId = InnerTubeCookieParser.cleanPageId(
@@ -269,7 +340,7 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
         memoryFallback = session
         val prefs = encryptedPrefs ?: return false
         prefs.edit()
-            .putString(KEY_COOKIE, session.cookieHeader)
+            .putString(KEY_COOKIE, session.requestCookieHeader)
             .putString(KEY_SAPISID, session.sapisid)
             .putString(KEY_DATASYNC_ID, session.datasyncId)
             .putString(KEY_PAGE_ID, session.pageId)
@@ -358,7 +429,7 @@ internal object InnerTubeAuthInterceptor {
     ): Map<String, String> {
         if (session == null || !session.hasValidAuth) return emptyMap()
         val headers = linkedMapOf(
-            "Cookie" to session.cookieHeader,
+            "Cookie" to session.requestCookieHeader,
             "Origin" to origin,
             "Referer" to "$origin/",
             "X-Origin" to origin,

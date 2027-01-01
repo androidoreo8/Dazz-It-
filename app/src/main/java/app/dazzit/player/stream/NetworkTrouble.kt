@@ -152,10 +152,14 @@ internal fun Throwable.throwIfCancelledOrRefused() {
 }
 
 internal fun playbackRefusalMessage(error: Throwable, start: InnerTubeSession?, live: InnerTubeSession?): String =
-    playbackFailureMessage(error, playbackAuthOutcome(error, start?.hasValidAuth == true, playbackSessionStale(start, live)))
+    playbackFailureMessage(
+        error,
+        playbackAuthOutcome(error, start?.hasValidAuth == true, playbackSessionStale(start, live)),
+        signedIn = start?.hasValidAuth == true,
+    )
 
 /** Never expose raw player responses or infer an expired login from an access denial. */
-internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutcome): String {
+internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutcome, signedIn: Boolean = false): String {
     if (outcome == PlaybackAuthOutcome.STALE_SESSION) return "YouTube account changed. Try again."
     val action = streamFailureAction(error)
     for (cause in generateSequence(error) { it.cause }.take(8)) {
@@ -175,6 +179,9 @@ internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutco
     if (outcome == PlaybackAuthOutcome.SESSION_USED_REFUSED &&
         action == StreamFailureAction.SIGN_IN_REQUIRED)
         return "YouTube requested sign-in on the saved account used for this request. Check your session in Sources."
+    // A signed-in user must not be told to sign in because a request without the account was refused.
+    if (outcome == PlaybackAuthOutcome.GUEST && signedIn && action == StreamFailureAction.SIGN_IN_REQUIRED)
+        return "YouTube asked for sign-in on a request sent without your account. Try again later."
     return streamFailureMessage(action)
 }
 
