@@ -108,7 +108,7 @@ data class DeclarativeThemePack(
                 animationSpeed = decoded.animationSpeed.coerceIn(0.4f, 2.0f),
                 playerUiStyle = PlayerUiStyle.fromStoredName(decoded.playerUiStyle).name,
                 libraryTheme = LibraryTheme.fromStoredName(decoded.libraryTheme).name,
-                defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(decoded.defaultLibraryStyle).name,
+                defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(decoded.defaultLibraryStyle, decoded.libraryTheme).name,
                 playerElementColorStyle = PlayerElementColorStyle.fromStoredName(decoded.playerElementColorStyle).name,
                 playerBackgroundStyle = PlayerBackgroundStyle.fromStoredName(decoded.playerBackgroundStyle).name,
                 miniLyricsStyle = MiniLyricsStyle.fromStoredName(decoded.miniLyricsStyle).name,

@@ -383,7 +383,7 @@ class SettingsRepository(private val context: Context) {
 
     private fun readSettings(prefs: Preferences, cache: SettingsDecodeCache, device: Preferences): UserSettings {
         val libraryTheme = LibraryTheme.fromStoredName(prefs[Keys.LIBRARY_THEME])
-        val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE])
+        val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE], prefs[Keys.LIBRARY_THEME])
         val seekbarName = prefs[Keys.SEEKBAR_STYLE] ?: SeekbarStyle.CENTERED_WAVE.name
         val seekbarStyle = SeekbarStyle.entries.firstOrNull { it.name == seekbarName }
             ?: SeekbarStyle.CENTERED_WAVE
@@ -663,7 +663,12 @@ class SettingsRepository(private val context: Context) {
     private val dockScale by lazy { SliderWrites<Float> { save(Keys.PLAYER_DOCK_BUTTON_SCALE, it) } }
 
     suspend fun setLibraryTheme(theme: LibraryTheme) {
-        save(Keys.LIBRARY_THEME, theme.name)
+        store.edit { prefs ->
+            val old = prefs[Keys.LIBRARY_THEME]
+            // Keep the style of a library saved before Wheel moved into Default.
+            if (old == DefaultLibraryStyle.WHEEL.name) prefs[Keys.DEFAULT_LIBRARY_STYLE] = old
+            if (old != theme.name) prefs[Keys.LIBRARY_THEME] = theme.name
+        }
     }
 
     suspend fun setDefaultLibraryStyle(style: DefaultLibraryStyle) {

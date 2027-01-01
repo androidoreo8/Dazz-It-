@@ -436,7 +436,9 @@ fun LibraryScreen(
 
     val currentTheme = uiState.settings.libraryTheme
     val scrollMode = uiState.settings.libraryScrollMode
-    val autoPlayOnSelect = currentTheme != LibraryTheme.WHEEL && uiState.settings.autoPlayOnLibrarySelect
+    val wheelStyle = currentTheme == LibraryTheme.DEFAULT &&
+        uiState.settings.defaultLibraryStyle == app.dazzit.player.data.DefaultLibraryStyle.WHEEL
+    val autoPlayOnSelect = !wheelStyle && uiState.settings.autoPlayOnLibrarySelect
     val motion = LocalDazzitMotion.current
 
     val isSingleTrackCategory = selectedCategory == LibraryCategory.SONGS ||
@@ -635,7 +637,7 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            if (currentTheme == LibraryTheme.DEFAULT &&
+            if (currentTheme == LibraryTheme.DEFAULT && !wheelStyle &&
                 activeDrillDownItem == null &&
                 uiState.settings.arcConfig.showBackgroundGuideArcs
             ) {
@@ -1096,8 +1098,8 @@ fun LibraryScreen(
                                 val latestCatItems by rememberUpdatedState(catItems)
                                 LibraryStageWithRail(
                                     // A narrow screen has no spare width, so its wide arc cards stay beside the strip.
-                                    centered = currentTheme != LibraryTheme.WHEEL &&
-                                        (currentTheme != LibraryTheme.DEFAULT || adaptive.widthDp >= 480.dp),
+                                    centered = !wheelStyle &&
+                                        (currentTheme != LibraryTheme.DEFAULT && currentTheme != LibraryTheme.BOOK || adaptive.widthDp >= 480.dp),
                                     modifier = Modifier.fillMaxSize()
                                         .padding(bottom = if (floatingDock) 0.dp else dockInset),
                                     stage = {
@@ -1121,8 +1123,8 @@ fun LibraryScreen(
                                             ),
                                     ) {
                                         val prewarmDim = when (currentTheme) {
-                                            LibraryTheme.WHEEL -> null
-                                            LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
+                                            LibraryTheme.BOOK -> 720
+                                            LibraryTheme.DEFAULT -> if (wheelStyle) null else uiState.settings.arcConfig.artResolution.maxDimPx
                                             LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
                                             LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.maxDimPx
@@ -1146,9 +1148,9 @@ fun LibraryScreen(
                                             LocalStageDock provides if (floatingDock && !adaptive.isLandscape) dockInset else 0.dp,
                                         ) {
                                         when (currentTheme) {
-                                            LibraryTheme.WHEEL -> {
+                                            LibraryTheme.BOOK -> {
                                                 LaunchedEffect(Unit) { headerReadout = null }
-                                                WheelLibraryStage(
+                                                BookLibraryStage(
                                                     items = catItems,
                                                     activeIndex = safeIdx,
                                                     scrollMode = scrollMode,

@@ -32,7 +32,7 @@ class PolishDownloadsSyncAndRedesignTest {
     @Test
     fun bookSpreadLibraryThemeIsRemoved() {
         val themeNames = LibraryTheme.entries.map { it.name }
-        assertFalse("BOOK_SPREAD must be removed", themeNames.any { it.contains("BOOK", ignoreCase = true) })
+        assertFalse("BOOK_SPREAD must be removed", themeNames.any { it == "BOOK_SPREAD" || it == "PHYSICAL_BOOK" })
     }
 
     @Test

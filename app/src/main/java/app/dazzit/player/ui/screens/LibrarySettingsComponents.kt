@@ -185,6 +185,9 @@ internal fun ArcCustomizationPanel(
         }
     }
 
+    // The rest shapes the cards, and Wheel has none.
+    if (selectedVariant == DefaultLibraryStyle.WHEEL) return
+
     PanelSubLabel("Geometry")
     ConfigFloatSlider(
         label = "Curvature",

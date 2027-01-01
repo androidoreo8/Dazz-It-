@@ -54,6 +54,7 @@ internal fun PlayerUiStudioStyleControls(
     onUpdateCassettePlayerConfig: (CassettePlayerConfig) -> Unit,
     onUpdateVinylPlayerConfig: (VinylPlayerConfig) -> Unit,
     onUpdateCdPlayerConfig: (CdPlayerConfig) -> Unit,
+    onSelectCdTray: (Boolean) -> Unit,
     onUpdateCdTrayPlayerConfig: (CdTrayPlayerConfig) -> Unit,
     onUpdateDazuVisualizerConfig: (DazuVisualizerConfig) -> Unit,
     onUpdateDazhuVisualizerConfig: (DazhuVisualizerConfig) -> Unit,
@@ -61,6 +62,13 @@ internal fun PlayerUiStudioStyleControls(
     onSetPlayerBackdropStyle: (PlayerBackdropStyle) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (activeStyle == PlayerUiStyle.CD_PLAYER || activeStyle == PlayerUiStyle.CD_TRAY) SegmentedOptionRow(
+            label = "Deck variation",
+            options = listOf(false to "Lid", true to "Tray"),
+            selected = activeStyle == PlayerUiStyle.CD_TRAY,
+            tagPrefix = "cd_deck_variation",
+            onSelect = onSelectCdTray,
+        )
         when (activeStyle) {
             PlayerUiStyle.SPECTRUM -> Unit
 

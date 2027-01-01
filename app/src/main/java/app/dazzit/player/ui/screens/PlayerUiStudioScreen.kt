@@ -217,8 +217,8 @@ fun PlayerUiStudioScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(PlayerUiStyle.selectable, key = { it.name }) { style ->
-                    val selected = !showThemePackTab && style == activeStyle
+                items(PlayerUiStyle.buttons, key = { it.name }) { style ->
+                    val selected = !showThemePackTab && (style == activeStyle || style == PlayerUiStyle.CD_PLAYER && activeStyle == PlayerUiStyle.CD_TRAY)
                     Surface(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -227,7 +227,9 @@ fun PlayerUiStudioScreen(
                             .clickable {
                                 showThemePackTab = false
                                 previewMechanismOpen = false
-                                onSelectPlayerUiStyle(style)
+                                onSelectPlayerUiStyle(
+                                    if (style == PlayerUiStyle.CD_PLAYER && settings.cdPlayerConfig.tray) PlayerUiStyle.CD_TRAY else style,
+                                )
                                 emitPlayerSfx(PlayerUiSfx.UI_TICK)
                             }
                             .testTag("player_studio_style_${style.name.lowercase()}"),
@@ -441,6 +443,10 @@ fun PlayerUiStudioScreen(
                         onUpdateCassettePlayerConfig = onUpdateCassettePlayerConfig,
                         onUpdateVinylPlayerConfig = onUpdateVinylPlayerConfig,
                         onUpdateCdPlayerConfig = onUpdateCdPlayerConfig,
+                        onSelectCdTray = { tray ->
+                            onUpdateCdPlayerConfig(settings.cdPlayerConfig.copy(tray = tray))
+                            onSelectPlayerUiStyle(if (tray) PlayerUiStyle.CD_TRAY else PlayerUiStyle.CD_PLAYER)
+                        },
                         onUpdateCdTrayPlayerConfig = onUpdateCdTrayPlayerConfig,
                         onUpdateDazuVisualizerConfig = onUpdateDazuVisualizerConfig,
                         onUpdateDazhuVisualizerConfig = onUpdateDazhuVisualizerConfig,

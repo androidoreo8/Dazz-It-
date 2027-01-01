@@ -71,6 +71,9 @@ enum class PlayerUiStyle(
         /** Player UIs the user can pick. Retired styles are excluded. */
         val selectable: List<PlayerUiStyle> = entries.filterNot { it.isRetired }
 
+        /** Shown as buttons. CD Tray is a variation inside CD Player, with its own saved settings. */
+        val buttons: List<PlayerUiStyle> = selectable - CD_TRAY
+
         fun fromStoredName(raw: String?): PlayerUiStyle {
             if (raw == "VINYL_EDGE") return VINYL
             return (entries.firstOrNull { it.name == raw } ?: DEFAULT).selectableOrDefault()

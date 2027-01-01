@@ -215,9 +215,9 @@ enum class LibraryTheme(
         title = "Flow",
         subtitle = "Covers or discs",
     ),
-    WHEEL(
-        title = "Wheel",
-        subtitle = "Titles and artists",
+    BOOK(
+        title = "Book",
+        subtitle = "Turning pages",
     );
 
     companion object {
@@ -266,10 +266,16 @@ enum class DefaultLibraryStyle(
     POV_VERTICAL(
         title = "POV Pitch",
         subtitle = "Vertical view",
+    ),
+    WHEEL(
+        title = "Wheel",
+        subtitle = "Titles and artists",
     );
 
     companion object {
-        fun fromStoredName(raw: String?): DefaultLibraryStyle {
+        /** Wheel used to be a library of its own, so a stored [theme] can still name it. */
+        fun fromStoredName(raw: String?, theme: String? = null): DefaultLibraryStyle {
+            if (theme == WHEEL.name) return WHEEL
             return entries.firstOrNull { it.name == raw } ?: RIGHT_ARC
         }
     }

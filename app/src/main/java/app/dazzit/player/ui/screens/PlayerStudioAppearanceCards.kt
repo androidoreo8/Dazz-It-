@@ -495,7 +495,7 @@ internal fun VisualizerBlurControlsCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> SegmentedOptionRow(
+internal fun <T> SegmentedOptionRow(
     label: String,
     options: List<Pair<T, String>>,
     selected: T,

@@ -180,6 +180,19 @@ fun DefaultLibraryView(
             onLongPressItem = onLongPressItem,
             modifier = modifier,
         )
+
+        DefaultLibraryStyle.WHEEL -> {
+            LaunchedEffect(Unit) { onHeaderReadout(null) }
+            WheelLibraryStage(
+                items = items,
+                activeIndex = activeIndex,
+                scrollMode = scrollMode,
+                onSelect = onActiveIndexChange,
+                onActivate = onActivateItem,
+                onLongPress = { onLongPressItem?.invoke(it) },
+                onPosition = { onLiveScrollPos?.invoke(it) },
+            )
+        }
     }
 }
 

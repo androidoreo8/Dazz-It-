@@ -2036,7 +2036,14 @@ class ExperienceOverhaulTests {
         assertTrue(studioSettings.vinylPlayerConfig.fullDiscArtwork)
         assertTrue(clickByTag(playerStudioView, "vinyl_disable_tonearm_seekbar_toggle"))
         assertTrue(studioSettings.vinylPlayerConfig.disableTonearmSeekbar)
-        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_tray"))
+        // The tray is a variation inside CD Player, and CD Player comes back to it.
+        assertNull(findByTag(playerStudioView, "player_studio_style_cd_tray"))
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
+        assertEquals(PlayerUiStyle.CD_PLAYER, studioSettings.playerUiStyle)
+        assertTrue(clickByTag(playerStudioView, "cd_deck_variation_tray"))
+        assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_vinyl"))
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
         assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
 
         // 5. Library UI Studio Screen: live preview & theme switching

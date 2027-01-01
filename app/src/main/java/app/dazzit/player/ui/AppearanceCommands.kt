@@ -350,7 +350,7 @@ internal class AppearanceCommands(
         val nextGrad = app.dazzit.player.ui.theme.XmbGradientVariant.fromStoredName(pack.xmbGradientVariant)
         val nextShell = app.dazzit.player.ui.components.AppUiShell.fromStoredName(pack.appUiShell)
         val nextLib = LibraryTheme.fromStoredName(pack.libraryTheme)
-        val nextDefaultLib = DefaultLibraryStyle.fromStoredName(pack.defaultLibraryStyle)
+        val nextDefaultLib = DefaultLibraryStyle.fromStoredName(pack.defaultLibraryStyle, pack.libraryTheme)
         val nextPlayer = PlayerUiStyle.fromStoredName(pack.playerUiStyle)
         val nextElemStyle = app.dazzit.player.data.PlayerElementColorStyle.fromStoredName(pack.playerElementColorStyle)
         val nextBgStyle = app.dazzit.player.data.PlayerBackgroundStyle.fromStoredName(pack.playerBackgroundStyle)

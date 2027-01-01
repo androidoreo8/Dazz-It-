@@ -35,7 +35,9 @@ internal data class LayoutOffer(
             if (raw.length > 192) return null
             val extended = raw.startsWith(DISPLAY)
             if (!extended && !raw.startsWith(PREFIX)) return null
-            val fields = raw.removePrefix(if (extended) DISPLAY else PREFIX).split('/')
+            // Older senders can still name Wheel, which is part of Default now.
+            val known = raw.replace("/WHEEL/", "/DEFAULT/")
+            val fields = known.removePrefix(if (extended) DISPLAY else PREFIX).split('/')
             if (fields.size != (if (extended) 4 else 3)) return null
             val flags = fields.getOrNull(3) ?: "---"
             if (flags.length != 3) return null
@@ -46,7 +48,7 @@ internal data class LayoutOffer(
                 SeekbarStyle.entries.find { it.name == fields[2] },
                 option(0), option(1), option(2),
             )
-            if (result.empty || result.encode() != raw) return null
+            if (result.empty || result.encode() != known) return null
             // A retired Player UI from an older sender is dropped; library and seek bar still apply.
             return result.copy(player = result.player?.takeUnless { it.isRetired }).takeIf { !it.empty }
         }

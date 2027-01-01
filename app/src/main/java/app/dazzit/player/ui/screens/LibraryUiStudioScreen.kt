@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.AudioFile
@@ -128,7 +129,7 @@ fun LibraryUiStudioScreen(
 
     val resetActiveTheme: () -> Unit = {
         when (activeTheme) {
-            LibraryTheme.WHEEL -> Unit
+            LibraryTheme.BOOK -> Unit
             LibraryTheme.DEFAULT -> onResetArcConfig()
             LibraryTheme.CARD_DECK -> onResetCardDeckConfig()
             LibraryTheme.CLUSTER -> onResetClusterConfig()
@@ -185,7 +186,7 @@ fun LibraryUiStudioScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (activeTheme != LibraryTheme.WHEEL) TextButton(
+                if (activeTheme != LibraryTheme.BOOK) TextButton(
                     onClick = resetActiveTheme,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -214,7 +215,7 @@ fun LibraryUiStudioScreen(
                 items(LibraryTheme.entries, key = { it.name }) { theme ->
                     val selected = theme == activeTheme
                     val icon = when (theme) {
-                        LibraryTheme.WHEEL -> Icons.Outlined.ViewList
+                        LibraryTheme.BOOK -> Icons.AutoMirrored.Outlined.MenuBook
                         LibraryTheme.DEFAULT -> Icons.Outlined.Apps
                         LibraryTheme.CARD_DECK -> Icons.Outlined.Style
                         LibraryTheme.CLUSTER -> Icons.Outlined.GridView
@@ -291,16 +292,16 @@ fun LibraryUiStudioScreen(
                 }
 
                 // Active Library UI Customization Panel (reuses shared panels from LibrarySettingsComponents)
-                item(key = "library_custom_header") {
+                if (activeTheme != LibraryTheme.BOOK) item(key = "library_custom_header") {
                     Text(
-                        text = if (activeTheme == LibraryTheme.WHEEL) "Using Wheel" else "${activeTheme.title} Customization",
+                        text = "${activeTheme.title} Customization",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                     )
                 }
 
-                item(key = "library_custom_panel") {
+                if (activeTheme != LibraryTheme.BOOK) item(key = "library_custom_panel") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -314,7 +315,7 @@ fun LibraryUiStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (activeTheme) {
-                                LibraryTheme.WHEEL -> Text("Scroll to browse, tap the center to open, or hold a row for options.")
+                                LibraryTheme.BOOK -> Unit
                                 LibraryTheme.DEFAULT -> ArcCustomizationPanel(
                                     selectedVariant = settings.defaultLibraryStyle,
                                     config = settings.arcConfig,
@@ -450,8 +451,8 @@ private fun LibraryUiLivePreviewCard(
                 contentAlignment = Alignment.Center,
             ) {
                 when (theme) {
-                    LibraryTheme.WHEEL -> WheelPreview(previewIndex)
-                    LibraryTheme.DEFAULT -> {
+                    LibraryTheme.BOOK -> BookPreview(previewIndex)
+                    LibraryTheme.DEFAULT -> if (settings.defaultLibraryStyle == DefaultLibraryStyle.WHEEL) WheelPreview(previewIndex) else {
                         val cfg = settings.arcConfig
                         val style = settings.defaultLibraryStyle
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

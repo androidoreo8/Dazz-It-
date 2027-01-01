@@ -1,7 +1,9 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.share.LayoutOffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -9,7 +11,14 @@ class LibraryWheelTest {
     @Test fun storedWheelIsOptIn() {
         assertEquals(LibraryTheme.DEFAULT, LibraryTheme.fromStoredName(null))
         assertEquals(LibraryTheme.DEFAULT, LibraryTheme.fromStoredName("unknown"))
-        assertEquals(LibraryTheme.WHEEL, LibraryTheme.fromStoredName("WHEEL"))
+        assertEquals(DefaultLibraryStyle.WHEEL, DefaultLibraryStyle.fromStoredName("WHEEL"))
+    }
+
+    @Test fun savedWheelLibraryOpensInsideDefault() {
+        assertEquals(LibraryTheme.DEFAULT, LibraryTheme.fromStoredName("WHEEL"))
+        assertEquals(DefaultLibraryStyle.WHEEL, DefaultLibraryStyle.fromStoredName("LEFT_ARC", "WHEEL"))
+        assertEquals(DefaultLibraryStyle.LEFT_ARC, DefaultLibraryStyle.fromStoredName("LEFT_ARC", "DEFAULT"))
+        assertEquals(LibraryTheme.DEFAULT, LayoutOffer.parse(LayoutOffer.PREFIX + "-/WHEEL/-")?.library)
     }
 
     @Test fun rotationInterpolatesOnBothSidesOfTheFlatCenter() {

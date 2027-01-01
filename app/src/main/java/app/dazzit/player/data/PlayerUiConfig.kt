@@ -559,6 +559,8 @@ data class CdPlayerConfig(
     val rainbowSheenIntensity: Float = 1.0f,
     val showDiscmanKeys: Boolean = true,
     val lidTintAlpha: Float = 0.22f,
+    /** The deck CD Player returns to after another player. */
+    val tray: Boolean = false,
     val enableMotorBacklash: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
 ) {

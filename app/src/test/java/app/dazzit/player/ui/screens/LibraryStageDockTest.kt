@@ -10,7 +10,6 @@ class LibraryStageDockTest {
     @Test fun portraitWheelCentersAboveTheMeasuredDock() {
         val underlap = libraryStageUnderlapsDock(LibraryTheme.DEFAULT, landscape = false)
         assertFalse(underlap)
-        assertFalse(libraryStageUnderlapsDock(LibraryTheme.WHEEL, landscape = false))
         // 1248 × 1996 portrait example, with the stage starting below the filters.
         val top = 270
         val bottom = if (underlap) 1996 else 1574
