@@ -258,8 +258,6 @@ fun CdTrayNowPlayingScreen(
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
     val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     var isLaserSeekingAfterClose by remember { mutableStateOf(false) }
@@ -270,9 +268,12 @@ fun CdTrayNowPlayingScreen(
     var resistJob by remember { mutableStateOf<Job?>(null) }
     var stopFlashJob by remember { mutableStateOf<Job?>(null) }
     var seatJob by remember { mutableStateOf<Job?>(null) }
-    val swapCoord = remember { DeckSwapCoordinator() }
-    var swapJob by remember { mutableStateOf<Job?>(null) }
     val trayCoord = remember { DeckDoorCoordinator(initialOpen = false) }
+    val swapCoord = rememberDeckSwapCoordinator(
+        uiState, onSkipNext, onSkipPrevious, onTogglePlayPause, onCommitMechanicalPlayback, onCancelMechanicalPlayback,
+        playOnDetach = { isEngagingPlay || trayCoord.resumeOnClose },
+    )
+    var swapJob by remember { mutableStateOf<Job?>(null) }
     var trayJob by remember { mutableStateOf<Job?>(null) }
 
     fun cancelSwapReturnToRest() {
@@ -325,9 +326,13 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
-    fun commitTrayPlay(gateToken: Long? = null) {
+    fun signalPlaybackStart() {
         suppressNextSpinSfx = true
         emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+    }
+
+    fun commitTrayPlay(gateToken: Long? = null) {
+        signalPlaybackStart()
         val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
         if (resolvedToken != null) {
             latestOnCommitMechanical(resolvedToken)
@@ -336,11 +341,11 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
-    fun cancelEngagingPlay() {
+    fun cancelEngagingPlay(cancelGate: Boolean = true) {
         engagePlayJob?.cancel()
         engagePlayJob = null
         isEngagingPlay = false
-        if (latestIsGatePending) {
+        if (cancelGate && latestIsGatePending) {
             latestOnCancelMechanical()
         }
     }
@@ -465,7 +470,7 @@ fun CdTrayNowPlayingScreen(
                 }
                 if (trayCoord.resumeOnClose && !latestIsPlaying && !isTrayOpen && !swapCoord.isSwapping) {
                     delay(motion.duration(90).toLong())
-                    if (trayCoord.isCurrent(myGen) && !isTrayOpen && !swapCoord.isSwapping) {
+                    if (trayCoord.isCurrent(myGen) && trayCoord.resumeOnClose && !isTrayOpen && !swapCoord.isSwapping) {
                         commitTrayPlay(gateToken)
                     }
                 }
@@ -479,11 +484,25 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
+    fun stopDeck() {
+        cancelSwapReturnToRest()
+        trayCoord.cancel(isTrayOpen)
+        trayJob?.cancel()
+        isTrayMoving = false
+        isLaserSeekingAfterClose = false
+        laserSeekDurationMs = 180
+        cancelEngagingPlay()
+        onStopAndReset()
+    }
+
     fun togglePlaybackWithTrayDeck() {
         if (swapCoord.isSwapping) {
-            val nextResume = !swapCoord.resumeAfterSwap
-            swapCoord.setResumeAfterSwap(nextResume)
-            if (!nextResume && latestIsGatePending) latestOnCancelMechanical()
+            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
+            return
+        }
+        if (trayCoord.resumeOnClose) {
+            trayCoord.cancelPlay()
+            latestOnCancelMechanical()
             return
         }
         if (isEngagingPlay) {
@@ -506,7 +525,12 @@ fun CdTrayNowPlayingScreen(
     }
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) after tray retracts & laser locks
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+        // The automatic swap owns this gate, including when motion finishes synchronously.
+        if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
+            uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
+        ) return@LaunchedEffect
         if (uiState.isMechanicalGatePending &&
             !uiState.isPlaying &&
             !swapCoord.isSwapping &&
@@ -522,9 +546,9 @@ fun CdTrayNowPlayingScreen(
     }
 
     fun swapTrayDisc(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
-        cancelEngagingPlay()
+        val playRequested = isEngagingPlay || !callSkipCallback || trayCoord.resumeOnClose
+        cancelEngagingPlay(cancelGate = false)
         trayJob?.cancel()
-        val wasAboutToPlay = trayCoord.resumeOnClose
         trayCoord.cancel(isTrayOpen)
         isTrayMoving = false
         isLaserSeekingAfterClose = false
@@ -532,10 +556,10 @@ fun CdTrayNowPlayingScreen(
         val start = swapCoord.requestSwap(
             dir = dir,
             currentlyPlaying = latestIsPlaying,
+            playRequested = playRequested,
             callSkipCallback = callSkipCallback,
             fromSwipe = fromSwipe,
         )
-        if (wasAboutToPlay) swapCoord.setResumeAfterSwap(true)
         swapJob?.cancel()
         isSwapping = true
         isDiscHeld = false
@@ -554,8 +578,7 @@ fun CdTrayNowPlayingScreen(
                         isTrayOpen = true
                     }
                     emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
-                    val skips = swapCoord.consumePendingSkips(start.generation) ?: 0
-                    applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                    swapCoord.applyPendingSkips(start.generation)
                     emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
                 }
                 if (!(fromSwipe && !swapCoord.resumeAfterSwap)) {
@@ -563,12 +586,8 @@ fun CdTrayNowPlayingScreen(
                     isTrayOpen = false
                     emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
                     if (swapCoord.resumeAfterSwap) {
-                        commitTrayPlay(if (latestIsGatePending) latestGateToken else null)
-                    } else if (latestIsGatePending) {
-                        latestOnCancelMechanical()
+                        swapCoord.commit(start.generation, ::signalPlaybackStart)
                     }
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
@@ -609,11 +628,9 @@ fun CdTrayNowPlayingScreen(
                         if (swapCoord.isCurrent(start.generation) && !isTrayOpen) {
                             delay(motion.duration(80).toLong())
                             if (swapCoord.isCurrent(start.generation)) {
-                                commitTrayPlay(if (latestIsGatePending) latestGateToken else null)
+                                swapCoord.commit(start.generation, ::signalPlaybackStart)
                             }
                         }
-                    } else if (latestIsGatePending) {
-                        latestOnCancelMechanical()
                     }
                     return@launch
                 }
@@ -652,8 +669,8 @@ fun CdTrayNowPlayingScreen(
                 exitAlpha.join()
                 exitTilt.join()
 
-                val skips = swapCoord.consumePendingSkips(start.generation) ?: return@launch
-                applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                if (!swapCoord.isCurrent(start.generation)) return@launch
+                swapCoord.applyPendingSkips(start.generation)
                 trayOpenedLaserPct = 0.65f
                 swapSlideRatio.snapTo(if (start.dir > 0) 1.25f else -1.25f)
                 swapTiltDeg.snapTo(if (start.dir > 0) 5f else -5f)
@@ -677,7 +694,6 @@ fun CdTrayNowPlayingScreen(
                 isSeatingResist = false
 
                 if (fromSwipe && !swapCoord.resumeAfterSwap) {
-                    if (latestIsGatePending) latestOnCancelMechanical()
                     return@launch
                 }
 
@@ -697,10 +713,8 @@ fun CdTrayNowPlayingScreen(
                 if (swapCoord.isCurrent(start.generation) && swapCoord.resumeAfterSwap && !isTrayOpen) {
                     delay(motion.duration(80).toLong())
                     if (swapCoord.isCurrent(start.generation)) {
-                        commitTrayPlay(if (latestIsGatePending) latestGateToken else null)
+                        swapCoord.commit(start.generation, ::signalPlaybackStart)
                     }
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
@@ -718,7 +732,6 @@ fun CdTrayNowPlayingScreen(
         }
     }
 
-    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.trackTransitionEvent.eventId) {
         val ev = uiState.trackTransitionEvent
         if (ev.eventId != lastObservedTransitionId) {
@@ -749,6 +762,7 @@ fun CdTrayNowPlayingScreen(
     }
 
     AnalogNowPlayingShell(
+        playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || trayCoord.resumeOnClose),
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
         onMinimize = onMinimize,
@@ -760,7 +774,7 @@ fun CdTrayNowPlayingScreen(
         onTogglePlayPause = { togglePlaybackWithTrayDeck() },
         onSkipNext = { swapTrayDisc(1, fromSwipe = false) },
         onSkipPrevious = { swapTrayDisc(-1, fromSwipe = false) },
-        onStopAndReset = onStopAndReset,
+        onStopAndReset = ::stopDeck,
         onRestartTrack = onRestartTrack,
         onCyclePlaybackMode = onCyclePlaybackMode,
         onSeekTo = onSeekTo,
@@ -1233,7 +1247,7 @@ fun CdTrayNowPlayingScreen(
                                 role = Role.Button,
                                 onClick = {
                                     emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
-                                    val wantClose = isTrayOpen || (trayCoord.isMoving && trayCoord.targetOpen)
+                                    val wantClose = trayCoord.shouldClose(isTrayOpen)
                                     if (wantClose) {
                                         closeTray(resumeAfter = false)
                                     } else {
@@ -1482,11 +1496,13 @@ fun CdTrayNowPlayingScreen(
                             CdTapKey(
                                 icon = Icons.Filled.PlayArrow,
                                 label = "PLAY",
-                                active = (uiState.isPlaying || isEngagingPlay) && !isTrayOpen && !isSwapping,
+                                active = swapCoord.intendedPlaying((uiState.isPlaying || isEngagingPlay) && !isTrayOpen),
                                 shape = innerCap,
                                 tag = "cd_tray_key_play",
                                 onClick = {
-                                    if ((!uiState.isPlaying && !isEngagingPlay) || isTrayOpen) {
+                                    if (swapCoord.isSwapping) {
+                                        swapCoord.setResumeAfterSwap(true)
+                                    } else if (!trayCoord.resumeOnClose && ((!uiState.isPlaying && !isEngagingPlay) || isTrayOpen)) {
                                         togglePlaybackWithTrayDeck()
                                     }
                                 },
@@ -1516,12 +1532,9 @@ fun CdTrayNowPlayingScreen(
                                 shape = innerCap,
                                 tag = "cd_tray_key_stop",
                                 onClick = {
-                                    if (uiState.isPlaying || isEngagingPlay) {
-                                        togglePlaybackWithTrayDeck()
-                                    } else {
-                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
-                                        scheduleStopFlash()
-                                    }
+                                    emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
+                                    scheduleStopFlash()
+                                    stopDeck()
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -1533,7 +1546,7 @@ fun CdTrayNowPlayingScreen(
                                 tag = "cd_tray_key_eject",
                                 onClick = {
                                     emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
-                                    val wantClose = isTrayOpen || (trayCoord.isMoving && trayCoord.targetOpen)
+                                    val wantClose = trayCoord.shouldClose(isTrayOpen)
                                     if (wantClose) {
                                         closeTray(resumeAfter = false)
                                     } else {

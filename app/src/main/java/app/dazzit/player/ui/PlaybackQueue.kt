@@ -167,6 +167,64 @@ internal class QueueConsumption(
     val revision: Long,
 )
 
+internal fun previousDestination(
+    state: DazzitUiState,
+    from: LibraryTrack?,
+    steps: Int,
+    history: MutableList<LibraryTrack>,
+    memory: SmartSessionMemory,
+): LibraryTrack? {
+    if (steps <= 0) return null
+    var target: LibraryTrack? = null
+    val library = state.playableLibrary()
+    repeat(steps) {
+        val current = target ?: from
+        if (!state.localOnly && current?.videoId != null && !state.streaming.mixed && history.isEmpty()) return target
+        target = DazzitViewModel.resolvePreviousTrack(current, library, state.playbackMode, history, memory) ?: return target
+    }
+    return target
+}
+
+/** Resolve a burst against a private cursor. Only the final song is loaded or enters history. */
+internal data class QueueDestination(
+    val next: NextTrack,
+    val tail: List<LibraryTrack>?,
+    val note: String?,
+)
+
+internal fun queueDestination(
+    state: DazzitUiState,
+    manual: Boolean,
+    steps: Int,
+    shuffle: (DazzitUiState, Float?) -> LibraryTrack?,
+): QueueDestination? {
+    var cursor = state
+    var destination: QueueDestination? = null
+    var tail: List<LibraryTrack>? = null
+    var note = state.smartDjNote
+    repeat(steps) { index ->
+        val next = nextTrack(cursor, manual = manual) { shuffle(cursor, it) } ?: return destination
+        val pending = when (next.origin) {
+            Origin.QUEUED -> cursor.upNextQueue
+            Origin.DJ -> cursor.smartDjUpcoming
+            else -> null
+        }
+        if (pending != null) tail = cursor.playableTracks(pending).drop(1)
+        if (next.origin == Origin.DJ) {
+            note = "${cursor.smartDjChapterTitle ?: "Smart DJ"} · Playing ${next.track.title}"
+        }
+        destination = QueueDestination(next, tail, note)
+        if (index + 1 < steps) {
+            cursor = cursor.copy(
+                activeTrack = next.track,
+                upNextQueue = tail ?: cursor.upNextQueue,
+                smartDjUpcoming = tail ?: cursor.smartDjUpcoming,
+            )
+        }
+    }
+    return destination
+}
+
 internal class PlaybackQueue(
     private val state: MutableStateFlow<DazzitUiState>,
     private val preview: TransitionPreview = TransitionPreview(),
@@ -230,24 +288,21 @@ internal class PlaybackQueue(
         manual: Boolean,
         memory: SmartSessionMemory,
         unreadable: UnreadableTracks? = null,
+        steps: Int = 1,
+        from: LibraryTrack? = null,
         onConsumed: (QueueConsumption) -> Unit = {},
     ): NextTrack? {
         while (true) {
             val st = state.value
-            val next = nextTrack(st, manual = manual) { temperature ->
-                preview.take(st, st.activeTrack?.id) ?: LibraryShuffle.pick(st, memory, temperature)
+            val cursor = if (from == null) st else st.copy(activeTrack = from)
+            val destination = queueDestination(cursor, manual, steps) { current, temperature ->
+                preview.take(current, current.activeTrack?.id) ?: LibraryShuffle.pick(current, memory, temperature)
             } ?: return null
+            val next = destination.next
             if (unreadable?.canPlay(next.track.id) == false) return null
-            val pending = when (next.origin) {
-                Origin.QUEUED -> st.upNextQueue
-                Origin.DJ -> st.smartDjUpcoming
-                else -> return next
-            }
-            val tail = st.playableTracks(pending).drop(1)
-            val note = if (next.origin == Origin.DJ)
-                "${st.smartDjChapterTitle ?: "Smart DJ"} · Playing ${next.track.title}" else st.smartDjNote
+            val tail = destination.tail ?: return next
             val version = revision.incrementAndGet()
-            if (state.compareAndSet(st, st.copy(upNextQueue = tail, smartDjUpcoming = tail, smartDjNote = note))) {
+            if (state.compareAndSet(st, st.copy(upNextQueue = tail, smartDjUpcoming = tail, smartDjNote = destination.note))) {
                 onConsumed(QueueConsumption(st.upNextQueue, st.smartDjUpcoming, st.smartDjNote, tail, version))
                 return next
             }

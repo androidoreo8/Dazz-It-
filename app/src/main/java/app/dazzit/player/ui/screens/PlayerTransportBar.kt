@@ -103,6 +103,7 @@ internal fun PlayerTransportBar(
     onClearQueue: () -> Unit,
     onOpenMixer: () -> Unit,
     onOpenAbCompare: () -> Unit,
+    playRequested: Boolean = uiState.isPlaying,
 ) {
     val settings = uiState.settings
     val adaptive = LocalDazzitAdaptive.current
@@ -387,7 +388,7 @@ internal fun PlayerTransportBar(
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
-                    targetState = uiState.isPlaying,
+                    targetState = playRequested,
                     transitionSpec = {
                         if (!motion.enabled) {
                             EnterTransition.None togetherWith ExitTransition.None

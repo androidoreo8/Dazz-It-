@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Carries a deck's play/pause choice across asynchronous preparation. */
+internal class DeckLoad(val track: LibraryTrack, var resume: Boolean)
+
 internal fun DazzitViewModel.choose(
     requested: LibraryTrack,
     history: Boolean,
@@ -28,10 +31,12 @@ internal fun DazzitViewModel.choose(
     remotePosition: Long = 0L,
     queueAdvance: Boolean = false,
     consumed: QueueConsumption? = null,
+    deckLoad: DeckLoad? = null,
 ) {
     // A new selection invalidates any official-player offer left by a previous
     // track's refusal, on every path (including early/local returns below).
     beginTrackSelection()
+    this.deckLoad = deckLoad
     val state = _uiState.value
     val track = if (state.allowsPlayback(requested)) requested else {
         state.localCandidates().firstOrNull {
@@ -68,7 +73,7 @@ internal fun DazzitViewModel.choose(
                 if (generation == permissionGeneration) {
                     awaitingPermission = false
                     askedOnOpen = true
-                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed)
+                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed, deckLoad)
                 }
             }
             return

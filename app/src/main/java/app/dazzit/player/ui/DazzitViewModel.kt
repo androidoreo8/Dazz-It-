@@ -878,6 +878,17 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     internal var streamJob: Job? = null
+    internal var deckLoad: DeckLoad? = null
+    internal val pendingDeckLoad: DeckLoad?
+        get() = deckLoad?.takeIf { streamJob?.isActive == true || renegotiationJob?.isActive == true || awaitingPermission }
+
+    internal fun skipFromDeck(delta: Int, resume: Boolean) {
+        when {
+            delta > 0 -> skipNextImpl(false, delta, resume)
+            delta < 0 -> skipPreviousImpl(false, -delta, resume)
+        }
+    }
+
     internal var resumeSource: Pair<String, Long>? = null
 
     internal val pcmReceiverOutput by lazy {
@@ -1685,9 +1696,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    internal fun advancePlayback(manual: Boolean, bypassMechanicalGate: Boolean = false, failedTrack: LibraryTrack? = null) {
+    internal fun advancePlayback(
+        manual: Boolean,
+        bypassMechanicalGate: Boolean = false,
+        failedTrack: LibraryTrack? = null,
+        steps: Int = 1,
+        deckResume: Boolean? = null,
+    ) {
         var consumed: QueueConsumption? = null
-        val next = playbackQueue.advance(manual, smartMemory, failedTrack?.let { unreadable }) { consumed = it }
+        val from = if (deckResume != null) pendingDeckLoad?.track else null
+        val next = playbackQueue.advance(manual, smartMemory, failedTrack?.let { unreadable }, steps, from) { consumed = it }
         if (next == null) {
             if (failedTrack != null) return
             val st = _uiState.value
@@ -1703,7 +1721,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             reason = if (manual) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
         )
         choose(next.track, history = next.origin != Origin.REPEAT, switching = false,
-            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT, consumed = consumed)
+            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT, consumed = consumed,
+            deckLoad = when {
+                deckResume != null -> DeckLoad(next.track, deckResume)
+                !manual && _uiState.value.settings.playerUiStyle.isMechanicalGateStyle -> DeckLoad(next.track, true)
+                else -> null
+            })
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
     }
 

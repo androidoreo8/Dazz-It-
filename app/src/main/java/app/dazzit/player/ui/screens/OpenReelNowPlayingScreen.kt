@@ -160,16 +160,13 @@ internal fun OpenReelDeckStage(
     strainOffsetX: Float,
     strainOffsetY: Float,
     strainRotDeg: Float,
-    onSkipPrevious: () -> Unit,
-    onSkipNext: () -> Unit,
-    onSwapTriggerToken: Long,
-    onSwapDirection: Int,
+    swapCoord: DeckSwapCoordinator,
+    onSwipe: (Int) -> Unit,
     onTapStageForInfo: () -> Unit,
     onSwipeReadyChanged: (Boolean) -> Unit = {},
     playRequestToken: Long = 0L,
     onPlaybackReady: (() -> Unit)? = null,
     onReadinessChanged: ((Boolean) -> Unit)? = null,
-    onPauseForSwap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -201,9 +198,7 @@ internal fun OpenReelDeckStage(
 
     val swapSlideRatio = remember { Animatable(0f) }
     val swapAlpha = remember { Animatable(1f) }
-    val swapCoord = remember { DeckSwapCoordinator() }
     var swapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var isSwapping by remember { mutableStateOf(false) }
 
     val latestOnPlaybackReady by rememberUpdatedState(onPlaybackReady)
     val readyToPlay = shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)
@@ -239,14 +234,27 @@ internal fun OpenReelDeckStage(
         isPreparingPlay = false
     }
 
+    androidx.compose.runtime.DisposableEffect(swapCoord) {
+        swapCoord.cancelReelMotion = {
+            cancelPreparePlay()
+            swapJob?.cancel()
+            scope.launch {
+                swapSlideRatio.snapTo(0f)
+                swapAlpha.snapTo(1f)
+            }
+        }
+        onDispose {
+            swapCoord.cancelReelMotion = null
+            swapCoord.detach(isPreparingPlay)
+        }
+    }
+
     // Chronological mount -> thread -> engage -> spinup sequence before starting audio playback.
     fun launchChronologicalPrepareAndPlay() {
-        if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(true)
-            return
-        }
+        if (swapCoord.isSwapping) return
         cancelPreparePlay()
         val myGen = prepareGen.value
+        val deckGen = swapCoord.generation
         isPreparingPlay = true
         prepareJob = scope.launch {
             try {
@@ -271,7 +279,7 @@ internal fun OpenReelDeckStage(
                 if (prepareGen.value == myGen && shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)) {
                     playSfx(PlayerUiSfx.REEL_ENGAGE)
                     if (animateMotion) delay(160L)
-                    if (prepareGen.value != myGen) return@launch
+                    if (prepareGen.value != myGen || !swapCoord.isCurrent(deckGen)) return@launch
                     playSfx(PlayerUiSfx.REEL_SPINUP)
                     transportPhase = OpenReelTransportPhase.READY
                     latestOnPlaybackReady?.invoke()
@@ -311,19 +319,9 @@ internal fun OpenReelDeckStage(
         }
     }
 
-    fun runSwapAnimation(dir: Int, autoMountAndThread: Boolean = false) {
+    fun runSwapAnimation(start: DeckSwapCoordinator.StartResult) {
         cancelPreparePlay()
-        val start = swapCoord.requestSwap(
-            dir = dir,
-            currentlyPlaying = autoMountAndThread,
-            callSkipCallback = false,
-            fromSwipe = false,
-        )
         swapJob?.cancel()
-        isSwapping = true
-        if (!autoMountAndThread && uiState.isPlaying && !start.wasAlreadySwapping) {
-            onPauseForSwap?.invoke()
-        }
         swapJob = scope.launch {
             try {
                 if (!start.wasAlreadySwapping) {
@@ -362,52 +360,41 @@ internal fun OpenReelDeckStage(
                     tapeThreaded = true
                     playSfx(PlayerUiSfx.REEL_THREAD)
                     if (animateMotion) delay(120L)
-                    if (!swapCoord.isCurrent(start.generation)) return@launch
+                    if (!swapCoord.isCurrent(start.generation) || !swapCoord.resumeAfterSwap) return@launch
                     playSfx(PlayerUiSfx.REEL_ENGAGE)
                     transportPhase = OpenReelTransportPhase.READY
-                    latestOnPlaybackReady?.invoke()
+                    swapCoord.commit(start.generation)
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
                     swapSlideRatio.snapTo(0f)
                     swapAlpha.snapTo(1f)
-                    isSwapping = false
                 }
             }
         }
     }
 
-    // Track whether playback was active before a skip (for bottom-player skip auto-play rule)
-    var lastKnownPlaying by remember { mutableStateOf(uiState.isPlaying) }
-    LaunchedEffect(uiState.isPlaying) {
-        if (!isSwapping) {
-            lastKnownPlaying = uiState.isPlaying
-        }
-    }
-
-    // Trigger swap animation on both explicit token bumps, auto-advance, and bottom-player skips
+    // A local skip and its transition event describe the same motion, even with animations off.
     var lastTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
-    LaunchedEffect(uiState.trackTransitionEvent.eventId) {
+    var lastSwap by remember { mutableStateOf(0L) }
+    val request = swapCoord.reelSwap
+    LaunchedEffect(request, uiState.trackTransitionEvent.eventId, uiState.isMechanicalGatePending, uiState.mechanicalGateToken) {
         val ev = uiState.trackTransitionEvent
-        if (ev.eventId != lastTransitionId) {
-            lastTransitionId = ev.eventId
-            when {
-                ev.reason == TrackTransitionReason.AUTO_ADVANCE && !isSwapping -> {
-                    runSwapAnimation(dir = 1, autoMountAndThread = true)
-                }
-                ev.reason == TrackTransitionReason.MANUAL_SKIP && !isSwapping -> {
-                    // Bottom-player skip: auto-mount, thread & resume ONLY if already playing!
-                    runSwapAnimation(dir = if (ev.direction < 0) -1 else 1, autoMountAndThread = lastKnownPlaying)
-                }
+        val changed = ev.eventId != lastTransitionId
+        lastTransitionId = ev.eventId
+        when {
+            request != null && request.generation != lastSwap && swapCoord.isCurrent(request.generation) -> {
+                lastSwap = request.generation
+                runSwapAnimation(request)
             }
-        }
-    }
-    var lastSwapToken by remember { mutableStateOf(onSwapTriggerToken) }
-    LaunchedEffect(onSwapTriggerToken) {
-        if (onSwapTriggerToken != lastSwapToken) {
-            lastSwapToken = onSwapTriggerToken
-            // The same track change also arrives above; starting twice would turn the reels around.
-            if (!isSwapping) runSwapAnimation(dir = onSwapDirection, autoMountAndThread = false)
+            swapCoord.isSwapping -> Unit
+            changed && (ev.reason == TrackTransitionReason.AUTO_ADVANCE || ev.reason == TrackTransitionReason.MANUAL_SKIP) -> {
+                runSwapAnimation(swapCoord.requestSwap(
+                    dir = ev.direction, currentlyPlaying = uiState.isPlaying, callSkipCallback = false,
+                    fromSwipe = false, playRequested = ev.reason == TrackTransitionReason.AUTO_ADVANCE,
+                ))
+            }
+            uiState.isMechanicalGatePending && !uiState.isPlaying -> launchChronologicalPrepareAndPlay()
         }
     }
 
@@ -485,8 +472,7 @@ internal fun OpenReelDeckStage(
         }
     }
 
-    val latestSkipNext by rememberUpdatedState(onSkipNext)
-    val latestSkipPrev by rememberUpdatedState(onSkipPrevious)
+    val latestSwipe by rememberUpdatedState(onSwipe)
     val latestTapInfo by rememberUpdatedState(onTapStageForInfo)
 
     // Borderless full-stage skeuomorphic open-reel deck surface
@@ -568,13 +554,7 @@ internal fun OpenReelDeckStage(
                             }
                         } else if (!handled && !tapeThreaded && !leftReelMounted && !rightReelMounted && abs(totalDx) > 72f && abs(totalDx) > abs(totalDy) * 1.2f) {
                             // Swipe LEFT = next, swipe RIGHT = previous (always keeps playback paused!)
-                            if (totalDx < 0f) {
-                                runSwapAnimation(1, autoMountAndThread = false)
-                                latestSkipNext()
-                            } else {
-                                runSwapAnimation(-1, autoMountAndThread = false)
-                                latestSkipPrev()
-                            }
+                            latestSwipe(if (totalDx < 0f) 1 else -1)
                         }
                         break
                     }
@@ -586,13 +566,7 @@ internal fun OpenReelDeckStage(
                         if (!tapeThreaded && !leftReelMounted && !rightReelMounted && abs(totalDx) > abs(totalDy) * 1.2f && abs(totalDx) > 56f) {
                             change.consume()
                             handled = true
-                            if (totalDx < 0f) {
-                                runSwapAnimation(1, autoMountAndThread = false)
-                                latestSkipNext()
-                            } else {
-                                runSwapAnimation(-1, autoMountAndThread = false)
-                                latestSkipPrev()
-                            }
+                            latestSwipe(if (totalDx < 0f) 1 else -1)
                         } else if (onTapePath && leftReelMounted && rightReelMounted) {
                             // Dragging any part of the tape between reels threads/unthreads
                             change.consume()
@@ -824,6 +798,8 @@ fun OpenReelNowPlayingScreen(
     val liveProgress = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val scrub = app.dazzit.player.ui.components.rememberSeekScrub(liveProgress, durationMs)
     val progress = scrub.shown(liveProgress)
+    val swapCoord = rememberDeckSwapCoordinator(uiState, onNext, onPrevious, onTogglePlay, { onTogglePlay() }, {})
+    val playRequested = swapCoord.intendedPlaying(uiState.isPlaying)
     var playRequestToken by remember { mutableStateOf(0L) }
     var openReelReady by remember { mutableStateOf(true) }
 
@@ -855,10 +831,8 @@ fun OpenReelNowPlayingScreen(
                 strainOffsetX = 0f,
                 strainOffsetY = 0f,
                 strainRotDeg = 0f,
-                onSkipPrevious = onPrevious,
-                onSkipNext = onNext,
-                onSwapTriggerToken = uiState.trackTransitionEvent.eventId,
-                onSwapDirection = 1,
+                swapCoord = swapCoord,
+                onSwipe = { swapCoord.skipReel(it, true, onTogglePlay) },
                 onTapStageForInfo = {},
                 playRequestToken = playRequestToken,
                 onReadinessChanged = { openReelReady = it },
@@ -867,7 +841,6 @@ fun OpenReelNowPlayingScreen(
                         onTogglePlay()
                     }
                 },
-                onPauseForSwap = { if (uiState.isPlaying) onTogglePlay() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -919,7 +892,7 @@ fun OpenReelNowPlayingScreen(
                     IconButton(onClick = { onSeekTo((uiState.positionMs - 10_000L).coerceAtLeast(0L)) }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.FastRewind, contentDescription = "Rewind 10s", tint = Color.White)
                     }
-                    IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { swapCoord.skipReel(-1, false, onTogglePlay) }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = Color.White)
                     }
                     Box(
@@ -928,7 +901,9 @@ fun OpenReelNowPlayingScreen(
                             .clip(CircleShape)
                             .background(elementColors.buttonBrush)
                             .clickable {
-                                if (!uiState.isPlaying && !openReelReady) {
+                                if (swapCoord.isSwapping) {
+                                    swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
+                                } else if (!uiState.isPlaying && !openReelReady) {
                                     playRequestToken += 1L
                                 } else {
                                     onTogglePlay()
@@ -937,16 +912,20 @@ fun OpenReelNowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                            imageVector = if (playRequested) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (playRequested) "Pause" else "Play",
                             tint = elementColors.onPrimary,
                             modifier = Modifier.size(32.dp),
                         )
                     }
-                    IconButton(onClick = { onSeekTo(0L) }, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = {
+                        swapCoord.cancel()
+                        if (uiState.isPlaying) onTogglePlay()
+                        onSeekTo(0L)
+                    }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Color.White)
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { swapCoord.skipReel(1, false, onTogglePlay) }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White)
                     }
                 }

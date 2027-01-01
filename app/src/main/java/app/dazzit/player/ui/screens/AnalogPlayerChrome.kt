@@ -195,6 +195,8 @@ internal fun AnalogNowPlayingShell(
     onSheetDragCancel: (() -> Unit)?,
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
+    playRequested: Boolean = uiState.isPlaying,
+    onStageSwipe: ((Int) -> Unit)? = null,
     fullScreenWhenControlsFade: Boolean = false,
     unclippedFullScreenStage: Boolean = false,
     stageVisual: @Composable (
@@ -391,8 +393,8 @@ internal fun AnalogNowPlayingShell(
                 modifier = stageMod
                     .horizontalTrackSkipSwipe(
                         enabled = stageSwipeGate && !uiState.showLyrics,
-                        onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext,
+                        onSkipPrevious = { onStageSwipe?.invoke(-1) ?: onSkipPrevious() },
+                        onSkipNext = { onStageSwipe?.invoke(1) ?: onSkipNext() },
                     )
                     .pointerInput(Unit) {
                         var stageDragY = 0f
@@ -698,6 +700,7 @@ internal fun AnalogNowPlayingShell(
 
                     FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                         PlayerTransportBar(
+                            playRequested = playRequested,
                             uiState = uiState,
                             faded = !controlsVisible && settings.fadeBottomButtons,
                             barAlpha = { bottomButtonsAlpha },
@@ -744,8 +747,8 @@ internal fun AnalogNowPlayingShell(
                         .fillMaxSize()
                         .horizontalTrackSkipSwipe(
                             enabled = stageSwipeGate && !uiState.showLyrics,
-                            onSkipPrevious = onSkipPrevious,
-                            onSkipNext = onSkipNext,
+                            onSkipPrevious = { onStageSwipe?.invoke(-1) ?: onSkipPrevious() },
+                            onSkipNext = { onStageSwipe?.invoke(1) ?: onSkipNext() },
                         ),
                 ) {
                     CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {

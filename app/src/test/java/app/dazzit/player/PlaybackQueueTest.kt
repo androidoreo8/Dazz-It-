@@ -29,6 +29,34 @@ class PlaybackQueueTest {
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
 
+    @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
+        val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
+        val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))
+        val destination = queueDestination(state, manual = true, steps = 2) { _, _ -> error("Sequential") }
+        assertEquals(tracks.last(), destination?.next?.track)
+        assertEquals(tracks.first(), state.activeTrack)
+        val queue = PlaybackQueue(MutableStateFlow(state))
+        assertEquals(tracks.last(), queue.advance(true, SmartSessionMemory(), from = tracks[1])?.track)
+    }
+
+    @Test fun burstConsumesOneQueuePrefixAndStopsAtTheLastAvailableTrack() {
+        val state = initial.copy(upNextQueue = listOf(b, c), settings = initial.settings.copy(queueAutoContinueEnabled = false))
+        val flow = MutableStateFlow(state)
+        var takes = 0
+        val next = PlaybackQueue(flow).advance(true, SmartSessionMemory(), steps = 3) { takes++ }
+        assertEquals(c, next?.track)
+        assertEquals(1, takes)
+        assertTrue(flow.value.upNextQueue.isEmpty())
+        assertEquals(a, flow.value.activeTrack)
+    }
+
+    @Test fun previousBurstWalksHistoryThenWrapsFromThatSong() {
+        val history = mutableListOf(b)
+        assertEquals(a, previousDestination(initial, c, 2, history, SmartSessionMemory()))
+        assertTrue(history.isEmpty())
+        assertEquals(b, previousDestination(initial, a, 2, history, SmartSessionMemory()))
+    }
+
     @Test fun explicitQueueEndsBeforeLibraryFallback() {
         val memory = SmartSessionMemory()
         for (mode in listOf(PlaybackMode.SEQUENTIAL, PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)) {

@@ -23,7 +23,10 @@ Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing p
 - Fixed while reviewing: music left paused on Edge Vinyl after next then previous, Open Reel turning around on its own track change, a skip right after a record landed, and resist shakes that had become slow.
 - Plain fades in Dazz Wazz It, the visualizers and the wave background now use springs. Lyric word timing, Cinema lyrics and Iz Dazz It! keep their newer versions.
 - Found by CI, older than this work: an occasional DACIt pairing code could not be read back from a picture. The reader now tries two more ways before giving up.
-- Checked by reading only. CI and a look on a device are still needed.
+- Follow-up on `fix/deck-intent` keeps the requested Play or Pause through rapid skips, automatic changes and leaving the deck. Stop clears the waiting motion. Swiping with reels off stays paused, and Eject reverses a closing cassette door immediately.
+- A burst of skips now selects one destination before loading. Added coordinator and queue tests for these cases, including delayed online loads.
+- Verified by reading only in this follow-up. Traced the shared controls in Daxx and Obby, the live playback request, queue selection and screen disposal. Build and test execution are pending.
+- Check on a device with local and online tracks, normal and reduced motion and Deep Performance Mode. Try rapid Next/Previous, rotation or minimizing during a swap, auto-advance, late Play/Pause and Stop, bare-reel swipes and reversing Eject before the latch moves.
 
 Built by: Gemini Helium (animation pass), Claude Opus 5.6 (review, fixes, move to the current build).
 
