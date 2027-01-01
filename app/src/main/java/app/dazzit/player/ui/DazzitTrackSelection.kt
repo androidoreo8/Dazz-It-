@@ -26,6 +26,8 @@ internal class DeckLoad(
     resume: Boolean,
     val forward: Boolean = true,
     var startPositionMs: Long? = null,
+    val shared: Boolean = false,
+    val guestRequest: app.dazzit.player.integrations.widdit.WidditQueueItem? = null,
 ) {
     private val requested = androidx.compose.runtime.mutableStateOf(resume)
     var resume: Boolean
@@ -64,6 +66,9 @@ internal fun DazzitViewModel.choose(
     }
     this.deckLoad = deckLoad
     val selection = selectionId
+    sharedSelection = selection.takeIf { policy.onlineHost && deckLoad?.shared == true }
+    sharedStartPending = false
+    guestRequest = deckLoad?.guestRequest
     guestSelection = selection.takeIf {
         policy == WidditPlayback.GUEST_CONTROL && deckLoad?.startPositionMs == null && !switching
     }
@@ -127,7 +132,7 @@ internal fun DazzitViewModel.choose(
             return
         }
         if (switching) resumeSource = chosen.id to _uiState.value.positionMs
-        if (!_uiState.value.localOnly && !options.mixed && !switching && deckLoad?.startPositionMs == null) {
+        if (!_uiState.value.localOnly && !options.mixed && !switching && deckLoad?.startPositionMs == null && deckLoad?.shared != true) {
             _uiState.update { state ->
                 val tail = state.upNextQueue.filter { (it.videoId == null) == (track.videoId == null) }
                 state.copy(upNextQueue = tail, smartDjUpcoming = tail)
@@ -146,9 +151,13 @@ internal fun DazzitViewModel.choose(
     if (ServerLinks.isServerTrack(track.id)) {
         val ref = ServerLinks.parse(track.id)
         if (ref == null || state.settings.resolveServer(ref) == null) {
+            recoverSharedTrack(selection)
             return setTransientStatus("Reconnect your music server in Settings")
         }
-        if (track.codec.isDsd()) return setTransientStatus("Open DSD files from local storage")
+        if (track.codec.isDsd()) {
+            recoverSharedTrack(selection)
+            return setTransientStatus("Open DSD files from local storage")
+        }
         // The player sees a stable identifier. Only ServerBytes opens authenticated requests.
         return play(track.copy(uri = Uri.parse(track.id), coverUrl = "", videoId = null))
     }
@@ -160,6 +169,7 @@ internal fun DazzitViewModel.choose(
     val playbackSession = attempt.session
     fun stopOnlineAttempt(message: String, reader: ReadAhead? = null) {
         reader?.close()
+        if (recoverSharedTrack(selection)) return
         playbackQueue.onStreamFailure(track, consumed)
         if (automatic && _uiState.value.isPlaying) markQueueStopped()
         _uiState.update { it.withStreamFailure(StreamFailureAction.UNKNOWN, videoId, message) }
@@ -217,7 +227,7 @@ internal fun DazzitViewModel.choose(
             track.uri == null && track.videoId == null)) {
         val spotifyTrackId = track.id.removePrefix("spotify:")
         _uiState.update {
-            it.copy(statusEvent = statusMessage("Finding a match…"), smartDjActive = false)
+            it.copy(statusEvent = statusMessage("Finding a match…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
         }
         streamJob = viewModelScope.launch {
             var reader: ReadAhead? = null
@@ -271,6 +281,7 @@ internal fun DazzitViewModel.choose(
             if (matched == null) {
                 reader?.close()
                 // A failed search or candidate cannot establish that the original recording is gone.
+                if (recoverSharedTrack(selection)) return@launch
                 playbackQueue.onStreamFailure(track, consumed)
                 setTransientStatus(if (failures.connectionFailed || isOffline(getApplication()))
                     "Couldn't reach the song. Try again later." else "No local or stream match for ${track.title}")
@@ -303,7 +314,7 @@ internal fun DazzitViewModel.choose(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setTransientStatus(e.message ?: "Catalog track unavailable")
+                if (!recoverSharedTrack(selection)) setTransientStatus(e.message ?: "Catalog track unavailable")
             } finally {
                 pending?.close()
             }
@@ -312,7 +323,7 @@ internal fun DazzitViewModel.choose(
     }
     if (track.videoId == null) return play(track)
     _uiState.update {
-        it.copy(statusEvent = statusMessage("Loading song…"), smartDjActive = false)
+        it.copy(statusEvent = statusMessage("Loading song…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
     }
     streamJob = viewModelScope.launch {
         var reader: ReadAhead? = null
@@ -355,6 +366,7 @@ internal fun DazzitViewModel.choose(
                 return@launch
             }
             if (!failure.isTerminalProviderRefusal() && (isOffline(getApplication()) || isConnectionTrouble(failure))) {
+                if (recoverSharedTrack(selection)) return@launch
                 playbackQueue.onStreamFailure(track, consumed)
                 setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                 return@launch
@@ -368,6 +380,7 @@ internal fun DazzitViewModel.choose(
             if (streamFailureDropsTrack(action)) {
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
+            if (recoverSharedTrack(selection)) return@launch
             playbackQueue.onStreamFailure(track, consumed, action)
             val message = playbackRefusalMessage(failure, playbackSession, musicLogin.session)
             _uiState.update { it.withStreamFailure(action, track.videoId, message) }
@@ -445,6 +458,7 @@ private fun DazzitViewModel.playPrepared(
     if (track.codec.isDsd() && settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) {
         val device = usbProbe.playbackDeviceId()
         if (!settings.tierBUsbExclusiveEnabled || device == null || device != approvedDac || !usbProbe.hasPlaybackPermission(device)) {
+            if (recoverSharedTrack(selectionId)) return
             val retryPosition = resumeSource?.takeIf { it.first == track.id }?.second
             val request = device?.let { NativeRequest(track, it, deckLoad) }
             stopAndReset()

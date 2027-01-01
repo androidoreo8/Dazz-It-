@@ -233,6 +233,10 @@ class DazzitViewModel internal constructor(
             removeCopies = ::removeLibraryCopies,
         )
     }
+    internal var takingWidditRequest = false
+    internal var sharedSelection: Long? = null
+    @Volatile internal var sharedStartPending = false
+    internal var guestRequest: app.dazzit.player.integrations.widdit.WidditQueueItem? = null
     internal var guestSelection: Long? = null
     @Volatile internal var guestStartPending = false
     internal var widditPersonalQueue: WidditPersonalQueue? = null
@@ -242,7 +246,8 @@ class DazzitViewModel internal constructor(
             scope = viewModelScope,
             getCurrentTrack = {
                 val st = _uiState.value
-                st.activeTrack.takeIf { st.widditPlayback.canPublish(st.playbackState) && pendingDeckLoad == null }
+                st.activeTrack.takeIf { st.widditPlayback.canPublish(st.playbackState) && pendingDeckLoad == null && !sharedStartPending &&
+                    !st.isMechanicalGatePending && st.playbackState !is PlaybackState.RenegotiatingHardware }
             },
             getIsPlaying = { _uiState.value.isPlaying },
             getPositionMs = { _uiState.value.positionMs },
@@ -252,8 +257,9 @@ class DazzitViewModel internal constructor(
                     if (castDelegate.isInitialized()) cast.stop()
                     leaveStreamForWiddit()
                 }
-                setWidditPlayback(it.playbackPolicy())
+                setWidditPlayback(it.playbackPolicy(), it.room)
             },
+            playRequest = { playWidditRequest(it) },
             applyRemoteSync = { room ->
                 applyWidditRoomSync(room)
             },
@@ -1410,6 +1416,7 @@ class DazzitViewModel internal constructor(
         if (state.transportLocked) return false
         if (dacItRx.get() != null) return state.offlineRoom == null || state.guestControl
         if (direction > 0) {
+            if (state.widditNext != null) return true
             val from = pendingDeckLoad?.track ?: state.activeTrack
             return state.canStartNextDjSet(manual = true) || nextTrack(state.copy(activeTrack = from), manual = true) {
                 state.queue.firstOrNull { it.id != from?.id }
@@ -1818,6 +1825,14 @@ class DazzitViewModel internal constructor(
     ) {
         val policy = _uiState.value.widditPlayback
         if (policy.onlineGuest && (!manual || failedTrack != null || policy == WidditPlayback.GUEST)) return
+        val shared = takeSharedTrack()
+        if (shared != null) {
+            val userSkip = manual && failedTrack == null
+            emitTrackTransition(1, if (userSkip) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE)
+            choose(shared, history = true, switching = false, bypassMechanicalGate = bypassMechanicalGate,
+                queueAdvance = true, automatic = true, deckLoad = DeckLoad(shared, deckResume ?: true, shared = true))
+            return
+        }
         var consumed: QueueConsumption? = null
         val from = if (deckResume != null) pendingDeckLoad?.track else null
         val next = playbackQueue.advance(manual, smartMemory, failedTrack?.let { unreadable }, steps, from) { consumed = it }

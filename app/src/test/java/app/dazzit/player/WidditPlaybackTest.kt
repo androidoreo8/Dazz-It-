@@ -5,6 +5,9 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.integrations.widdit.WidditRoom
+import app.dazzit.player.integrations.widdit.WidditQueueItem
+import app.dazzit.player.integrations.widdit.afterWidditPrefix
+import app.dazzit.player.core.smart.SmartSessionMemory
 import app.dazzit.player.integrations.widdit.WidditRoomRole
 import app.dazzit.player.integrations.widdit.WidditSessionUiState
 import org.junit.Assert.*
@@ -37,6 +40,33 @@ class WidditPlaybackTest {
         val request = WidditRoom(sharedQueue = listOf(mapOf("id" to "b")))
         assertFalse(host.copy(room = request).playbackPolicy().privateDecks)
         assertFalse(WidditPlayback.OFFLINE_HOST.privateDecks)
+    }
+
+    @Test fun sharedPreviewSkipsMissingSongsAndLeavesPrivateListsAlone() {
+        val request = WidditQueueItem(id = "another-phone", title = "A", artist = "Artist")
+        val items = listOf(WidditQueueItem(id = "missing"), request, request)
+        val playable = a.copy(videoId = "abcdefghijk")
+        val host = state.copy(activeTrack = b, queue = listOf(playable, b), widditPlayback = WidditPlayback.HOST_SHARED,
+            playbackMode = PlaybackMode.REPEAT_ONE)
+        val pick = host.sharedPick(items)
+        assertEquals(WidditNext(playable, 2), pick)
+        assertTrue(host.widditPlayback.canPreload)
+        val preview = TransitionPreview()
+        repeat(3) {
+            assertEquals(playable, preview.mixTarget(host.copy(widditNext = pick), SmartSessionMemory()))
+        }
+        assertEquals(listOf(b), host.upNextQueue)
+        assertNull(host.sharedPick(items.take(1)))
+        assertEquals(listOf(request), items.afterWidditPrefix(items.take(2)))
+    }
+
+    @Test fun consumptionKeepsConcurrentAppendsAndRejectsAChangedHead() {
+        val first = WidditQueueItem(id = "a")
+        val second = WidditQueueItem(id = "b")
+        val prefix = listOf(first)
+        assertEquals(listOf(second), (prefix + second).afterWidditPrefix(prefix))
+        assertEquals(listOf(second), listOf(second).afterWidditPrefix(prefix))
+        assertEquals(prefix, (prefix + first).afterWidditPrefix(prefix))
     }
 
     @Test fun offlineControlsNeverAllowReplacingTheReceiverWithLocalPlayback() {

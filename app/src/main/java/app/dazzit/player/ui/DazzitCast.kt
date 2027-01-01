@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.update
 internal fun DazzitUiState.widditTrack(room: WidditRoom): LibraryTrack? {
     if (room.trackId.isBlank()) return null
     val candidates = (sequenceOf(activeTrack).filterNotNull() + queue.asSequence() +
-        upNextQueue.asSequence() + savedTracks.asSequence() + youtubeLikedTracks.asSequence())
+        upNextQueue.asSequence() + linkedTracks.asSequence() + savedTracks.asSequence() + youtubeLikedTracks.asSequence())
         .filter { allowsPlayback(it) && !it.id.startsWith("peer:") && !it.isReferenceTone }
     fun matchesTags(track: LibraryTrack) = room.trackTitle.isNotBlank() &&
         track.title.equals(room.trackTitle, ignoreCase = true) && track.artist.equals(room.trackArtist, ignoreCase = true)

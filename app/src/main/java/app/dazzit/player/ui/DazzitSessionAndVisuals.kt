@@ -625,7 +625,7 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(
 ): Unit = synchronized(this) {
     if (!attempt.current) return@synchronized
     val st = _uiState.value
-    if (st.localOnly || !st.widditPlayback.privateDecks) return@synchronized
+    if (st.localOnly || !st.widditPlayback.canPreload) return@synchronized
     val current = st.activeTrack?.id ?: return@synchronized
     if (position != 0L && (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
         !streamCueDue(position, duration))) return@synchronized

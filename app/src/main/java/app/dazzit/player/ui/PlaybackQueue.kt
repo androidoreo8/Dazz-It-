@@ -210,6 +210,7 @@ internal class TransitionPreview {
 
     @Synchronized
     fun peek(state: DazzitUiState, current: String, memory: SmartSessionMemory): LibraryTrack? {
+        if (state.widditPlayback == WidditPlayback.HOST_SHARED) return state.widditNext?.track
         return nextTrack(state, current) { temperature ->
             if (from == current && mode == state.playbackMode) {
                 state.queue.firstOrNull { it.id == reserved && (state.allowsPlayback(it)) }?.let { return@nextTrack it }

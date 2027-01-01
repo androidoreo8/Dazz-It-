@@ -2,6 +2,8 @@ package app.dazzit.player.ui
 
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.integrations.widdit.WidditQueueItem
+import app.dazzit.player.integrations.widdit.WidditRoom
 import app.dazzit.player.integrations.widdit.WidditRoomRole
 import app.dazzit.player.integrations.widdit.WidditSessionUiState
 import kotlinx.coroutines.flow.update
@@ -44,6 +46,68 @@ internal fun DazzitViewModel.publishGuestCommand() {
     }
 }
 
+/** Only local tracks reach the player. Never open an address supplied by another member. */
+data class WidditNext(val track: LibraryTrack, val count: Int)
+
+internal fun DazzitUiState.resolveRequest(item: WidditQueueItem): LibraryTrack? =
+    widditTrack(WidditRoom(trackId = item.id, trackTitle = item.title, trackArtist = item.artist))
+        ?.takeIf { !it.streamUnavailable && (it.uri != null || it.videoId != null ||
+            app.dazzit.player.stream.isCatalogOnlyTrackId(it.id) || it.id.startsWith("byos:") ||
+            app.dazzit.player.stream.server.ServerLinks.isServerTrack(it.id)) }
+
+internal fun DazzitUiState.sharedPick(items: List<WidditQueueItem>): WidditNext? {
+    for ((index, item) in items.withIndex()) {
+        val track = resolveRequest(item) ?: continue
+        return WidditNext(track, index + 1)
+    }
+    return null
+}
+
+internal fun DazzitViewModel.playWidditRequest(item: WidditQueueItem) {
+    val state = _uiState.value
+    val track = state.resolveRequest(item) ?: return setTransientStatus("This song is unavailable here.")
+    val host = state.widditPlayback.onlineHost
+    if (host) {
+        val index = widditController.state.value.room?.typedSharedQueue()?.indexOf(item) ?: return
+        if (index < 0) return
+        widditController.removeFromSharedQueue(index)
+    }
+    choose(track, history = true, switching = false, bypassMechanicalGate = true,
+        deckLoad = DeckLoad(track, true, shared = true, guestRequest = item.takeUnless { host }))
+}
+
+/** This runs once for a real advance. Looking ahead never removes anything. */
+internal fun DazzitViewModel.takeSharedTrack(): LibraryTrack? {
+    if (_uiState.value.widditPlayback != WidditPlayback.HOST_SHARED) return null
+    val items = widditController.state.value.room?.typedSharedQueue() ?: return null
+    val pick = _uiState.value.sharedPick(items)
+    consumeWidditRequests(pick?.count ?: items.size)
+    return pick?.track
+}
+
+internal fun DazzitViewModel.consumeWidditRequests(count: Int) {
+    takingWidditRequest = true
+    try {
+        widditController.consumeSharedPrefix(count)
+    } finally {
+        takingWidditRequest = false
+    }
+}
+
+internal fun DazzitViewModel.recoverSharedTrack(selection: Long): Boolean {
+    if (sharedSelection != selection || selectionId != selection || !_uiState.value.widditPlayback.onlineHost) return false
+    sharedSelection = null
+    sharedStartPending = false
+    // Leave the failing preparation job before taking the next request.
+    mainHandler.post {
+        if (selectionId == selection && _uiState.value.widditPlayback.onlineHost) {
+            deckLoad = null
+            advancePlayback(manual = false, bypassMechanicalGate = true)
+        }
+    }
+    return true
+}
+
 internal class WidditPersonalQueue(state: DazzitUiState) {
     private val next = state.upNextQueue
     private val dj = state.smartDjUpcoming
@@ -61,19 +125,20 @@ internal class WidditPersonalQueue(state: DazzitUiState) {
             upNextQueue = tail, smartDjUpcoming = if (dj === next) tail else state.playableTracks(dj),
             playOrder = state.playableTracks(order), libraryRun = library, playbackMode = mode,
             smartDjActive = active, smartDjChapterTitle = chapter, smartDjNote = note, stopAfterTrackId = stop,
-            widditPlayback = WidditPlayback.SOLO,
+            widditPlayback = WidditPlayback.SOLO, widditNext = null,
         )
     }
 }
 
-internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback) {
+internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: WidditRoom? = null) {
     val before = _uiState.value
-    if (before.widditPlayback == policy) return
+    val next = if (policy == WidditPlayback.HOST_SHARED) before.sharedPick(room?.typedSharedQueue().orEmpty()) else null
+    if (before.widditPlayback == policy && before.widditNext == next) return
     if (!before.widditPlayback.joined) {
         persistPlaybackCheckpoint(force = true)
         widditPersonalQueue = WidditPersonalQueue(before)
     }
-    transportRevision++
+    if (before.widditPlayback.followsHost || policy.followsHost) transportRevision++
     if (policy.onlineGuest && !before.widditPlayback.onlineGuest) {
         if (recapPreviewSession != null || streamJob?.isActive == true || pendingDeckLoad != null ||
             renegotiationJob?.isActive == true || awaitingPermission) stopAndReset()
@@ -88,7 +153,15 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback) {
     guestSelection = null
     guestStartPending = false
     val restore = widditPersonalQueue.takeIf { !policy.joined }
-    _uiState.update { restore?.restore(it) ?: it.copy(widditPlayback = policy) }
+    _uiState.update { restore?.restore(it) ?: it.copy(widditPlayback = policy, widditNext = next) }
+    if (!policy.onlineHost) {
+        sharedSelection = null
+        sharedStartPending = false
+    }
+    if (!takingWidditRequest && policy.onlineHost && before.widditNext != next && !before.automixStatus.inMix) {
+        scheduleAutomixBpmAnalysis(before.activeTrack)
+        prefetchUpcomingStreamTrack()
+    }
     if (!policy.joined) widditPersonalQueue = null
     syncMediaSession(force = true)
     if (before.widditPlayback.joined != policy.joined) syncDspChain()

@@ -173,6 +173,7 @@ data class DazzitUiState(
     val senderHasNext: Boolean = false,
     val offlineRoom: String? = null,
     val widditPlayback: WidditPlayback = WidditPlayback.SOLO,
+    val widditNext: WidditNext? = null,
     val muteHost: Boolean = false,
     val guestControl: Boolean = false,
     val dacItStatus: String? = null,

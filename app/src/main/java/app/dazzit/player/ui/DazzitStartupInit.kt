@@ -76,7 +76,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         }
         combine(
             app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
-            _uiState.map { it.widditPlayback.privateDecks }.distinctUntilChanged(),
+            _uiState.map { it.widditPlayback.canPreload }.distinctUntilChanged(),
         ) { enabled, allowed -> enabled && allowed }.distinctUntilChanged().collect { enabled ->
             _uiState.update { st ->
                 st.copy(
