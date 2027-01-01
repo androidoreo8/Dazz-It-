@@ -58,15 +58,19 @@ class ImmersiveStageTest {
 
     @Test
     fun edgeDeckGrowsAndStaysCutOffOnTheLeft() {
-        assertEquals(computeEdgeTonearmGeometry(400f, 850f), computeEdgeImmersiveGeometry(400f, 850f, 0f))
+        assertEquals(computeEdgeTonearmGeometry(400f, 850f), computeEdgeImmersiveGeometry(400f, 850f, 0f, 1f))
         val rest = computeEdgeTonearmGeometry(400f, 850f)
-        val g = computeEdgeImmersiveGeometry(400f, 850f, 1f)
-        assertTrue(g.discRadiusPx > rest.discRadiusPx)
-        assertTrue(g.discCenter.y > rest.discCenter.y)
-        assertTrue(g.discCenter.x - g.discRadiusPx < 0f)
-        assertEquals(850f * 0.691f, g.discCenter.y + g.discRadiusPx, 0.5f)
-        assertEquals(400f * 0.83f, g.discCenter.x + g.discRadiusPx, 0.5f)
-        assertEquals(400f * 0.89f, g.pivot.x, 0.5f)
+        val alone = computeEdgeImmersiveGeometry(400f, 850f, 1f, solo = 1f)
+        assertTrue(alone.discRadiusPx > rest.discRadiusPx * 1.3f)
+        assertTrue(alone.discCenter.x - alone.discRadiusPx < 0f)
+        assertEquals(425f, alone.discCenter.y, 0.5f)
+        assertEquals(400f * 0.87f, alone.discCenter.x + alone.discRadiusPx, 0.5f)
+        for ((w, h) in listOf(400f to 850f, 384f to 512f)) {
+            val over = computeEdgeImmersiveGeometry(w, h, 1f, solo = 0f)
+            assertEquals(h * 0.5f, over.discCenter.y + over.discRadiusPx, 0.5f)
+            assertTrue(over.discCenter.x - over.discRadiusPx < 0f)
+            assertEquals(w * 0.89f, over.pivot.x, 0.5f)
+        }
     }
 
     @Test

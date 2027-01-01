@@ -245,20 +245,24 @@ internal fun computeEdgeTonearmGeometry(
 }
 
 /**
- * Portrait once the controls have faded ([t] = 1): a larger record, still cut off by the left edge, with its
- * bottom at 0.691 of the height and its rim at 0.83 of the width. [t] between 0 and 1 is the way there.
+ * Portrait once the controls have faded ([t] = 1), always cut off by the left edge. Over lyrics ([solo] = 0) the
+ * record ends at half the height and runs off the top; without them ([solo] = 1) it is as large as the screen
+ * allows, in the middle of the height. Values in between are the way there.
  */
-internal fun computeEdgeImmersiveGeometry(widthPx: Float, heightPx: Float, t: Float): EdgeTonearmGeometry {
+internal fun computeEdgeImmersiveGeometry(widthPx: Float, heightPx: Float, t: Float, solo: Float): EdgeTonearmGeometry {
     val rest = computeEdgeTonearmGeometry(widthPx, heightPx)
     if (t <= 0f) return rest
     val w = widthPx.coerceAtLeast(1f)
     val h = heightPx.coerceAtLeast(1f)
     val r0 = rest.discRadiusPx
-    val r1 = maxOf(r0, minOf(maxOf(0.382f * h, 0.691f * w), 0.764f * h / 1.764f))
-    val cy = maxOf(0.691f * h, 1.764f * r1) - r1
-    val centre = lerp(rest.discCenter, Offset(minOf(rest.discCenter.x, 0.83f * w - r1), cy), t)
+    val over = maxOf(0.5f * h / 1.764f, minOf(r0, 0.5f * h / 1.6f))
+    val alone = maxOf(r0, minOf(0.9f * w, 0.46f * h))
+    val r1 = lerp(over, alone, solo)
+    val cy = lerp(0.5f * h - over, 0.5f * h, solo)
+    val rim = lerp(0.83f, 0.87f, solo) * w
+    val centre = lerp(rest.discCenter, Offset(minOf(rest.discCenter.x, rim - r1), cy), t)
     val r = lerp(r0, r1, t)
-    val pivot = lerp(rest.pivot, Offset(0.89f * w, cy + 0.618f * r1), t)
+    val pivot = lerp(rest.pivot, Offset(lerp(0.89f, 0.92f, solo) * w, cy + 0.618f * r1), t)
     return edgeGeometryOf(r, centre, r * 0.382f, pivot, r * 1.32f)
 }
 
@@ -750,7 +754,8 @@ fun VinylEdgeNowPlayingScreen(
                 val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
                 val immersiveT = stage?.move?.value ?: 0f
-                val geom = remember(wPx, hPx, immersiveT) { computeEdgeImmersiveGeometry(wPx, hPx, immersiveT) }
+                val solo = stage?.centre?.value ?: 0f
+                val geom = remember(wPx, hPx, immersiveT, solo) { computeEdgeImmersiveGeometry(wPx, hPx, immersiveT, solo) }
                 val discRadiusPx = geom.discRadiusPx
                 val discCenter = geom.discCenter
                 val labelRadiusPx = geom.labelRadiusPx
@@ -768,10 +773,10 @@ fun VinylEdgeNowPlayingScreen(
                     if (armGeometry != geom) {
                         armGeometry = geom
                     }
-                    deckMoving = stage?.move?.isRunning == true
+                    deckMoving = stage?.move?.isRunning == true || stage?.centre?.isRunning == true
                     val coords = deckCoords
                     if (stage != null && coords != null) {
-                        val settled = computeEdgeImmersiveGeometry(wPx, hPx, 1f)
+                        val settled = computeEdgeImmersiveGeometry(wPx, hPx, 1f, solo = 0f)
                         val unit = density.density * edgeArmScale(settled.discRadiusPx / density.density)
                         stage.register(
                             ImmersiveTarget(

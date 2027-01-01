@@ -1,5 +1,10 @@
 # Status
 
+## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
+
+- Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
+- Still to do, asked by the owner: the same for the Edge Deck in landscape. It has no immersive view there yet and needs its own layout, because the shared one would centre the record instead of cutting it off at the edge.
+
 ## nightly.8 candidate: what is proven so far (`candidate/nightly-8`, 2027-01-01)
 
 - Verified on the Galaxy S24, signed in, build `2dafce43`, add-on not used: YouTube search, two Kevin MacLeod songs (CC BY) playing inside Dazz It!, a jump to 38 seconds, and playing on with the home screen in front. No crash. This is the first time YouTube is proven inside the app.
