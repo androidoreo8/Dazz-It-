@@ -173,7 +173,6 @@ private fun Banner(
             .padding(horizontal = 8.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (!localOnly && !ready && !busy) {
-                Text("Sources", style = HigType.footnote, color = colors.secondaryLabel)
                 val options = DrawCatalog.entries
                 if (LocalDensity.current.fontScale > 1.15f || !animate) {
                     options.forEach { option ->

@@ -137,7 +137,7 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
         remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClickLabel = next,
     ) { if (draw.page == page && draw.index == card && exposed) draw.advance() }
     Column(Modifier.fillMaxSize().then(tap), horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds().graphicsLayer {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).graphicsLayer {
             if (!deep) {
                 val push = (if (full) 4f + 3f * beats.ordinal else 1.5f * beats.ordinal).dp.toPx()
                 translationX = kick(draw.elapsed - hit, push)
@@ -174,36 +174,39 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
                 }, if (finalLight) tint else Color(0xFF71717B))
             }
             val sleeve = Modifier.size(side)
-            Box(sleeve.graphicsLayer {
-                val ms = draw.elapsed
-                val lift = ms.range(0f, 840f).ease()
-                val close = ms.range(silhouette, hit - 160f).ease()
-                translationY = if (full) -size.height * (.18f + .42f * lift) * (1f - close) else 0f
-                rotationZ = if (full) -6f * lift * (1f - close) else 0f
-                alpha = if (ms >= hit) 0f else if (full) 1f - .45f * lift * (1f - close) else 1f
-                if (cards && !deep) {
-                    cameraDistance = 18f * density
-                    rotationY = -82f * (1f - ms.range(0f, hit.toFloat()).ease())
-                }
-            }.background(Color(0xFF121218))) {
-                Canvas(Modifier.fillMaxSize()) {
+            // The light may spill past the stage, the rising sleeve may not.
+            Box(Modifier.matchParentSize().clipToBounds(), contentAlignment = Alignment.Center) {
+                Box(sleeve.graphicsLayer {
                     val ms = draw.elapsed
-                    val ink = Color(0xFF8C929E)
-                    val stamp = size.width * .035f
-                    for (i in 0..5) {
-                        val tick = Offset(size.width * .08f + stamp * i * .38f, size.height * .09f)
-                        drawLine(ink, tick, tick + Offset(0f, if (i % 3 == 0) stamp else stamp * .5f),
-                            1.dp.toPx(), alpha = .68f)
+                    val lift = ms.range(0f, 840f).ease()
+                    val close = ms.range(silhouette, hit - 160f).ease()
+                    translationY = if (full) -size.height * (.18f + .42f * lift) * (1f - close) else 0f
+                    rotationZ = if (full) -6f * lift * (1f - close) else 0f
+                    alpha = if (ms >= hit) 0f else if (full) 1f - .45f * lift * (1f - close) else 1f
+                    if (cards && !deep) {
+                        cameraDistance = 18f * density
+                        rotationY = -82f * (1f - ms.range(0f, hit.toFloat()).ease())
                     }
-                    val leak = if (full) ms.range(840f, chime) * (1f - ms.range(silhouette, hit - 160f)) else 1f
-                    val length = size.width * .5f * leak
-                    val edge = Offset(center.x, size.height)
-                    for (i in 1..4) {
-                        drawLine(color, edge - Offset(length, 0f), edge + Offset(length, 0f),
-                            size.width * .02f * i * i, alpha = leak / (i * i))
+                }.background(Color(0xFF121218))) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val ms = draw.elapsed
+                        val ink = Color(0xFF8C929E)
+                        val stamp = size.width * .035f
+                        for (i in 0..5) {
+                            val tick = Offset(size.width * .08f + stamp * i * .38f, size.height * .09f)
+                            drawLine(ink, tick, tick + Offset(0f, if (i % 3 == 0) stamp else stamp * .5f),
+                                1.dp.toPx(), alpha = .68f)
+                        }
+                        val leak = if (full) ms.range(840f, chime) * (1f - ms.range(silhouette, hit - 160f)) else 1f
+                        val length = size.width * .5f * leak
+                        val edge = Offset(center.x, size.height)
+                        for (i in 1..4) {
+                            drawLine(color, edge - Offset(length, 0f), edge + Offset(length, 0f),
+                                size.width * .02f * i * i, alpha = leak / (i * i))
+                        }
+                        drawCircle(color, size.width * .18f, alpha = leak * .75f)
+                        drawCircle(Color.Black, size.width * .025f)
                     }
-                    drawCircle(color, size.width * .18f, alpha = leak * .75f)
-                    drawCircle(Color.Black, size.width * .025f)
                 }
             }
             if (!shared) DrawCover(pick.track, sleeve.graphicsLayer {
