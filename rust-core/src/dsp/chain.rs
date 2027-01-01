@@ -482,6 +482,9 @@ impl RustDspChain {
 }
 
 #[cfg(test)]
+mod kotlin_reference;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::{FilterKind, PeqBand};
