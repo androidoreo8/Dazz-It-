@@ -2228,6 +2228,7 @@ class DazzitViewModel internal constructor(
     fun setLiquidGlassEnabled(enabled: Boolean) = setLiquidGlassEnabledImpl(enabled)
 
     fun setWaveStrength(value: Float) = setWaveStrengthImpl(value)
+    fun setWavesFollowMusic(enabled: Boolean) = setWavesFollowMusicImpl(enabled)
     fun setCardTransparency(value: Float) = setCardTransparencyImpl(value)
 
     fun setGlassTransparency(value: Float) = setGlassTransparencyImpl(value)

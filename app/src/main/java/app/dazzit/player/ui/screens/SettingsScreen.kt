@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -340,6 +341,7 @@ fun SettingsScreen(
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetGlassTransparency: (Float) -> Unit = {},
     onSetWaveStrength: (Float) -> Unit = {},
+    onSetWavesFollowMusic: (Boolean) -> Unit = {},
     onSetPlayerWaves: (Boolean) -> Unit = {},
     onSetCardTransparency: (Float) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
@@ -822,6 +824,13 @@ fun SettingsScreen(
                                                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                                                             app.dazzit.player.ui.components.WaveStrengthRow(settings.waveStrength, onSetWaveStrength)
                                                         }
+                                                        SettingsSwitchRow(
+                                                            icon = Icons.Outlined.MusicNote,
+                                                            title = "Move with Music",
+                                                            checked = settings.wavesFollowMusic,
+                                                            tag = "settings_waves_music_toggle",
+                                                            onToggle = onSetWavesFollowMusic,
+                                                        )
                                                         SettingsSwitchRow(
                                                             icon = Icons.Outlined.Waves,
                                                             title = "Waves in Player",

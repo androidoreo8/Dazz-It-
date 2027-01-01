@@ -845,6 +845,8 @@ data class UserSettings(
     val glassTransparency: Float = 0.7f,
     /** Strength of the background waves, where 1 is the designed look. */
     val waveStrength: Float = 1f,
+    /** The background waves follow the beat and energy of the song. */
+    val wavesFollowMusic: Boolean = true,
     val cardTransparency: Float = app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY,
     val seamlessQualityUpgradeEnabled: Boolean = false,
     val directSourceStreamEnabled: Boolean = false,

@@ -300,6 +300,7 @@ class SettingsRepository(private val context: Context) {
         val COVER_COLOURS_ENABLED = booleanPreferencesKey("cover_colours_enabled")
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
         val WAVE_STRENGTH = floatPreferencesKey("wave_strength")
+        val WAVES_FOLLOW_MUSIC = booleanPreferencesKey("waves_follow_music")
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
         val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
@@ -633,6 +634,8 @@ class SettingsRepository(private val context: Context) {
             coverColoursEnabled = prefs[Keys.COVER_COLOURS_ENABLED] ?: true,
             glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
             waveStrength = (prefs[Keys.WAVE_STRENGTH] ?: 1f).coerceIn(MIN_WAVE_STRENGTH, MAX_WAVE_STRENGTH),
+            wavesFollowMusic = prefs[Keys.WAVES_FOLLOW_MUSIC]
+                ?: !app.dazzit.player.core.LowEndChipsetProfile.detect(context).isWeakChipset,
             cardTransparency = (prefs[Keys.CARD_TRANSPARENCY] ?: app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY)
                 .coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
@@ -1625,6 +1628,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setWaveStrength(value: Float) {
         waveStrength.save(value)
+    }
+
+    suspend fun setWavesFollowMusic(enabled: Boolean) {
+        save(Keys.WAVES_FOLLOW_MUSIC, enabled)
     }
 
     suspend fun setCardTransparency(value: Float) {

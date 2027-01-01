@@ -357,6 +357,7 @@ internal fun renderSettingsScreen(
         onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
         onSetGlassTransparency = vm::setGlassTransparency,
         onSetWaveStrength = vm::setWaveStrength,
+        onSetWavesFollowMusic = vm::setWavesFollowMusic,
         onSetPlayerWaves = { on ->
             vm.setDefaultPlayerConfig(vm.uiState.value.settings.defaultPlayerConfig.copy(showArtworkWaveOverlay = on))
         },

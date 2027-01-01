@@ -429,6 +429,11 @@ internal fun DazzitViewModel.setWaveStrengthImpl(value: Float) {
     viewModelScope.launch { settingsStore.setWaveStrength(clamped) }
 }
 
+internal fun DazzitViewModel.setWavesFollowMusicImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(wavesFollowMusic = enabled)) }
+    viewModelScope.launch { settingsStore.setWavesFollowMusic(enabled) }
+}
+
 internal fun DazzitViewModel.setCardTransparencyImpl(value: Float) {
     val clamped = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY)
     _uiState.update { it.copy(settings = it.settings.copy(cardTransparency = clamped)) }

@@ -62,7 +62,7 @@ object SettingsSearchEngine {
         IndexedSetting("battery_bar", "Battery Indicator", "Show slim battery bar indicator", SettingsCategory.PLAYER_UI, listOf("battery", "indicator", "power", "bar")),
         IndexedSetting("remaining_time", "Remaining Time", "Display countdown instead of total duration", SettingsCategory.PLAYER_UI, listOf("remaining", "time", "duration", "countdown", "clock")),
         IndexedSetting("playback_notes", "Playback Notes", "Show routine notes such as the format a song locked to", SettingsCategory.PLAYER_UI, listOf("pill", "notification", "alert", "locking", "notes", "toast")),
-        IndexedSetting("wave_overlay", "Background Waves", "Turn the flowing waves on or off and set their opacity", SettingsCategory.PLAYER_UI, listOf("wave", "waveform", "overlay", "visualizer", "artwork")),
+        IndexedSetting("wave_overlay", "Background Waves", "Turn the flowing waves on or off, set their opacity and let them follow the beat", SettingsCategory.PLAYER_UI, listOf("wave", "beat", "bpm", "waveform", "overlay", "visualizer", "artwork")),
         IndexedSetting("codec_badge", "Audio Codec Logo", "Show FLAC / Hi-Res / DSD badge on Now Playing", SettingsCategory.PLAYER_UI, listOf("codec", "logo", "badge", "hi-res", "hires", "flac", "dsd")),
         IndexedSetting("auto_play_select", "Auto-Play Select", "Start playback immediately when picking a track", SettingsCategory.PLAYER_UI, listOf("auto play", "autoplay", "select", "library", "start")),
         IndexedSetting("first_tap_play", "First-Tap Play", "Play songs on single tap", SettingsCategory.PLAYER_UI, listOf("first tap", "single tap", "insta play", "play")),

@@ -44,6 +44,7 @@ internal fun ProvidePlayerSurroundings(
         LocalLiquidGlassEnabled provides settings.liquidGlassEnabled,
         LocalGlassTransparency provides settings.glassTransparency,
         LocalWaveStrength provides if (settings.showArtworkWaveOverlay) settings.waveStrength else 0f,
+        LocalWavesFollowMusic provides (settings.wavesFollowMusic && uiState.isPlaying),
         LocalCardTransparency provides settings.cardTransparency,
         LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
         LocalPidazzItTrigger provides vm::triggerPidazzIt,
