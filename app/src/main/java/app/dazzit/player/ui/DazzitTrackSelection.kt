@@ -48,6 +48,8 @@ internal fun DazzitViewModel.choose(
     deckLoad: DeckLoad? = null,
     automatic: Boolean = false,
 ) {
+    val policy = _uiState.value.widditPlayback
+    if (policy.onlineGuest && (automatic || policy == WidditPlayback.GUEST && deckLoad?.startPositionMs == null)) return
     // A new selection invalidates any official-player offer left by a previous
     // track's refusal, on every path (including early/local returns below).
     beginTrackSelection()
@@ -120,7 +122,7 @@ internal fun DazzitViewModel.choose(
             return
         }
         if (switching) resumeSource = chosen.id to _uiState.value.positionMs
-        if (!_uiState.value.localOnly && !options.mixed && !switching) {
+        if (!_uiState.value.localOnly && !options.mixed && !switching && deckLoad?.startPositionMs == null) {
             _uiState.update { state ->
                 val tail = state.upNextQueue.filter { (it.videoId == null) == (track.videoId == null) }
                 state.copy(upNextQueue = tail, smartDjUpcoming = tail)

@@ -30,8 +30,8 @@ class WidditSessionController(
     private val getCurrentTrack: () -> LibraryTrack?,
     private val getIsPlaying: () -> Boolean,
     private val getPositionMs: () -> Long,
-    private val snapshotPersonalQueue: () -> Pair<List<LibraryTrack>, Int>,
-    private val restorePersonalQueue: (List<LibraryTrack>, Int) -> Unit,
+    private val personalQueueSize: () -> Int,
+    private val onRoomChanged: (WidditSessionUiState) -> Unit,
     private val applyRemoteSync: (WidditRoom) -> Unit,
     private val getDisplayNameOverride: () -> String = { "" },
 ) {
@@ -57,7 +57,6 @@ class WidditSessionController(
     private var requestsJob: Job? = null
     private var joinWatchJob: Job? = null
 
-    private var savedPersonalQueue: Pair<List<LibraryTrack>, Int>? = null
     private var lastSyncedSignature: String = ""
     private var relayVersion = 0L
     private val echo = WidditPlaybackEcho()
@@ -65,7 +64,7 @@ class WidditSessionController(
     init {
         scope.launch {
             _state.map { it.active }.distinctUntilChanged().collectLatest { active ->
-                echo.reset()
+                if (!active) echo.reset()
                 while (active) {
                     sharePlayback()
                     delay(500)
@@ -136,16 +135,17 @@ class WidditSessionController(
                 playbackEpochMs = System.currentTimeMillis(),
                 sharedQueue = emptyList(),
             )
-            capturePersonalQueueIfNeeded()
             val version = ++relayVersion
             _state.update {
                 it.copy(
                     room = initialRoom,
+                    personalQueuePreservedCount = personalQueueSize(),
                     role = WidditRoomRole.HOST,
                     errorMessage = null,
                     statusMessage = "Hosting Widdit room $code on custom server",
                 )
             }
+            onRoomChanged(_state.value)
             wsRelay.connect(
                 request = request,
                 roomCode = code,
@@ -445,7 +445,7 @@ class WidditSessionController(
                 repo.leaveRoom(room)
             }
         }
-        restorePersonalQueueIfCaptured()
+        if (st.active) onRoomChanged(WidditSessionUiState())
         _state.update {
             it.copy(
                 room = null,
@@ -468,7 +468,7 @@ class WidditSessionController(
         if (room != null && st.transport == WidditSyncTransport.FIRESTORE_CLOUD) {
             runCatching { repo.leaveRoom(room) }
         }
-        restorePersonalQueueIfCaptured()
+        if (st.active) onRoomChanged(WidditSessionUiState())
         _state.update {
             it.copy(
                 room = null,
@@ -511,7 +511,7 @@ class WidditSessionController(
                 .collectLatest { room ->
                     if (room == null || !room.activeRoom()) {
                         detachAllListeners()
-                        restorePersonalQueueIfCaptured()
+                        if (_state.value.active) onRoomChanged(WidditSessionUiState())
                         _state.update {
                             it.copy(
                                 room = null,
@@ -523,8 +523,7 @@ class WidditSessionController(
                         }
                         return@collectLatest
                     }
-                    capturePersonalQueueIfNeeded()
-                    _state.update { it.copy(room = room, role = role, errorMessage = null) }
+                    acceptRoom(room, role)
                     applyRemoteSyncIfNew(room)
                 }
         }
@@ -605,8 +604,8 @@ class WidditSessionController(
     private fun receiveRelayRoom(version: Long, code: String, room: WidditRoom) {
         scope.launch {
             if (version != relayVersion || room.roomCode != code) return@launch
-            capturePersonalQueueIfNeeded()
-            _state.update { it.copy(room = room) }
+            if (!room.activeRoom()) return@launch leaveOrEndRoom()
+            acceptRoom(room, _state.value.role)
             applyRemoteSyncIfNew(room)
         }
     }
@@ -631,20 +630,16 @@ class WidditSessionController(
         applyRemoteSync(room)
     }
 
-    private fun capturePersonalQueueIfNeeded() {
-        if (savedPersonalQueue != null) return
-        val snapshot = snapshotPersonalQueue()
-        savedPersonalQueue = snapshot
-        _state.update { it.copy(personalQueuePreservedCount = snapshot.first.size) }
-    }
-
-    private fun restorePersonalQueueIfCaptured() {
-        val (tracks, index) = savedPersonalQueue ?: return
-        savedPersonalQueue = null
-        restorePersonalQueue(tracks, index)
+    private fun acceptRoom(room: WidditRoom, role: WidditRoomRole) {
+        _state.update {
+            it.copy(room = room, role = role, errorMessage = null,
+                personalQueuePreservedCount = if (it.active) it.personalQueuePreservedCount else personalQueueSize())
+        }
+        onRoomChanged(_state.value)
     }
 
     private fun detachAllListeners() {
+        echo.reset()
         relayVersion++
         lastSyncedSignature = ""
         roomJob?.cancel()

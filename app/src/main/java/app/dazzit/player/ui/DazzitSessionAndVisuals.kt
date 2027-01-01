@@ -70,7 +70,8 @@ internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState
     persistPlaybackCheckpoint(force = true)
 }
 
-internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) {
+internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, fromRoom: Boolean = false) {
+    if (!fromRoom && _uiState.value.widditPlayback == WidditPlayback.GUEST) return
     transportRevision++
     pendingDeckLoad?.let { it.resume = !it.resume; return }
     if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
@@ -156,7 +157,9 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
             restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
         }
-        selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
+        if (fromRoom) choose(track, history = false, switching = false, bypassMechanicalGate = true,
+            deckLoad = DeckLoad(track, true, startPositionMs = state.positionMs))
+        else selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
     }
 }
 
@@ -165,6 +168,7 @@ internal fun DazzitViewModel.skipNextImpl(
     steps: Int = 1,
     deckResume: Boolean? = null,
 ) {
+    if (_uiState.value.widditPlayback == WidditPlayback.GUEST) return
     transportRevision++
     // A deck already shows the loading song, so a skip counts from it. Cancelling first would hide it.
     if (pendingDeckLoad == null) waitingAdvance?.cancel()
@@ -192,6 +196,7 @@ internal fun DazzitViewModel.skipPreviousImpl(
     steps: Int = 1,
     deckResume: Boolean? = null,
 ) {
+    if (_uiState.value.widditPlayback == WidditPlayback.GUEST) return
     transportRevision++
     if (pendingDeckLoad == null) waitingAdvance?.cancel()
     if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_PREV) }
@@ -609,7 +614,7 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(
 ): Unit = synchronized(this) {
     if (!attempt.current) return@synchronized
     val st = _uiState.value
-    if (st.localOnly) return@synchronized
+    if (st.localOnly || !st.widditPlayback.privateDecks) return@synchronized
     val current = st.activeTrack?.id ?: return@synchronized
     if (position != 0L && (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
         !streamCueDue(position, duration))) return@synchronized
@@ -760,6 +765,9 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
 }
 
 internal fun DazzitViewModel.pauseForSleepTimer() {
+    // The guest's timer ends only their own listening session.
+    if (_uiState.value.widditPlayback.onlineGuest) widditController.leaveOrEndRoom()
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) return stopDacIt()
     // At a track boundary the old song may still be audible, or the next one may be loading silently.
     transportRevision++
     cancelMechanicalGate()

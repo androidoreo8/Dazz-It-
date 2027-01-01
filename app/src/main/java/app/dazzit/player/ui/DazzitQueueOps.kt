@@ -286,6 +286,7 @@ private fun DazzitViewModel.smartDjSet(state: DazzitUiState, seedTracks: List<Li
 }
 
 internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int, deckResume: Boolean? = null) {
+    if (_uiState.value.widditPlayback.followsHost) return
     smartDjMoodPivot += moodPivotDelta
     val djSet = smartDjSet(_uiState.value, seedTracks) ?: return
     cycledDjPicks = emptySet()

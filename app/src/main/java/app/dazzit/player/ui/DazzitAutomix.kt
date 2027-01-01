@@ -20,7 +20,7 @@ import java.time.LocalTime
 internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTrack?) {
     automixBpmJob?.cancel()
     readyOutro = null
-    if (!app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) return
+    if (!automixBridge.isEnabled()) return
     val st = _uiState.value
     val cur = currentTrack ?: st.activeTrack ?: return
     val next = transitionPreview.peek(st, cur.id, smartMemory)
@@ -51,7 +51,7 @@ internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTra
             mainHandler.post {
                 _uiState.update { st ->
                     if (analysis?.isCancelled == true || st.activeTrack?.id != cur.id) return@update st
-                    val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+                    val enabledNow = automixBridge.isEnabled()
                     if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
                     if (st.automixStatus.inMix || st.automixStatus.outroCueMs != null) {
                         return@update st.copy(automixStatus = st.automixStatus.copy(nextAnalyzing = stillAnalyzing))
@@ -117,7 +117,7 @@ internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTra
 
 internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.AutomixBridge = object : app.dazzit.player.hardware.AutomixBridge {
     override fun isEnabled(): Boolean =
-        app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+        _uiState.value.widditPlayback.privateDecks && app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
 
     override fun onMixActive(active: Boolean) {
         corePlayer.setAutomixActive(active)
@@ -214,6 +214,7 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
 
     override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
         val st = _uiState.value
+        if (!st.widditPlayback.privateDecks) return null
         if (st.stopAfterTrackId != null && st.stopAfterTrackId == currentTrackId) return null
         val next = transitionPreview.peek(st, currentTrackId, smartMemory) ?: return null
         if (!st.allowsPlayback(next) || next.isReferenceTone || next.id.startsWith("byos:")) return null
@@ -248,6 +249,13 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
         if (candidate.streamed && prepared == null) return
         mainHandler.post {
             if (generation === localEngine.playbackThread && _uiState.value.activeTrack?.id == previous) {
+                // A native deck may already have crossed the boundary when the room changed.
+                if (_uiState.value.widditPlayback.onlineGuest) {
+                    localEngine.stop()
+                    markQueueStopped()
+                    widditController.state.value.room?.let { applyWidditRoomSync(it) }
+                    return@post
+                }
                 handleGaplessTrackStarted(candidate, prepared, durationMs, positionMs)
             }
         }

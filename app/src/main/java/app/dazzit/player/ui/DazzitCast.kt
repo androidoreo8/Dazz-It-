@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.update
 internal fun DazzitUiState.widditTrack(room: WidditRoom): LibraryTrack? {
     if (room.trackId.isBlank()) return null
     val candidates = (sequenceOf(activeTrack).filterNotNull() + queue.asSequence() +
-        upNextQueue.asSequence() + savedTracks.asSequence()).filter { allowsPlayback(it) }
+        upNextQueue.asSequence() + savedTracks.asSequence() + youtubeLikedTracks.asSequence())
+        .filter { allowsPlayback(it) && !it.id.startsWith("peer:") && !it.isReferenceTone }
     return candidates.firstOrNull { it.id == room.trackId }
         ?: candidates.firstOrNull {
             room.trackTitle.isNotBlank() && it.title.equals(room.trackTitle, ignoreCase = true) &&
@@ -27,25 +28,32 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         durationMs = room.trackDurationMs,
     )
     val cur = _uiState.value
-    val match = cur.widditTrack(room) ?: return
+    val match = cur.widditTrack(room)
+    if (match == null) {
+        if (cur.widditPlayback.onlineGuest) {
+            stopAndReset()
+            setTransientStatus(if (room.trackId.isBlank()) null else "This song is unavailable here.")
+        }
+        return
+    }
     pendingDeckLoad?.takeIf { it.track.id == match.id && it.startPositionMs != null }?.let {
         it.resume = room.playing
         it.startPositionMs = targetPos
         return
     }
-    if (match.id != cur.activeTrack?.id) {
+    if (match.id != cur.activeTrack?.id || cur.playbackState == PlaybackState.Stopped && room.playing ||
+        pendingDeckLoad != null) {
         // A selection may load asynchronously. Seeking or toggling here could affect the previous song.
         unreadable.reset()
-        _uiState.update { if (it.playOrder.isEmpty() && !it.libraryRun) it else it.copy(playOrder = emptyList(), libraryRun = false) }
         choose(match, history = true, switching = false, bypassMechanicalGate = true,
             deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos))
         return
     }
     if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos)) {
-        seekTo(targetPos)
+        seekToImpl(targetPos, fromRoom = true)
     }
     if (room.playing != cur.isPlaying) {
-        togglePlayPause(bypassMechanicalGate = true)
+        togglePlayPauseImpl(bypassMechanicalGate = true, fromRoom = true)
     }
 }
 

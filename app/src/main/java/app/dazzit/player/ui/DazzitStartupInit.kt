@@ -62,7 +62,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         combine(
             app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
             app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow,
-            _uiState.map { it.activeTrack?.id }.distinctUntilChanged(),
+            _uiState.map { if (it.widditPlayback.privateDecks) it.activeTrack?.id else null }.distinctUntilChanged(),
         ) { live, smart, id -> id.takeIf { live && smart } }
             .distinctUntilChanged().collectLatest { id ->
                 if (id != null && _uiState.value.activeTrack?.id == id) matchUpcomingTracks(automatic = true)
@@ -73,7 +73,10 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         withContext(Dispatchers.IO) {
             runCatching { app.dazzit.player.data.DixxitMixStore.ensureAutoPrefsLoaded(getApplication()) }
         }
-        app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.collect { enabled ->
+        combine(
+            app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
+            _uiState.map { it.widditPlayback.privateDecks }.distinctUntilChanged(),
+        ) { enabled, allowed -> enabled && allowed }.distinctUntilChanged().collect { enabled ->
             _uiState.update { st ->
                 st.copy(
                     automixStatus = if (enabled) {

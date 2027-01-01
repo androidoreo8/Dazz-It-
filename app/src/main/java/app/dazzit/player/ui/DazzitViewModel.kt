@@ -234,27 +234,23 @@ class DazzitViewModel internal constructor(
             removeCopies = ::removeLibraryCopies,
         )
     }
+    internal var widditPersonalQueue: WidditPersonalQueue? = null
     internal val widditDelegate = lazy {
         app.dazzit.player.integrations.widdit.WidditSessionController(
             context = application,
             scope = viewModelScope,
-            getCurrentTrack = { _uiState.value.activeTrack },
+            getCurrentTrack = {
+                val st = _uiState.value
+                st.activeTrack.takeIf { st.widditPlayback.canPublish(st.playbackState) && pendingDeckLoad == null }
+            },
             getIsPlaying = { _uiState.value.isPlaying },
             getPositionMs = { _uiState.value.positionMs },
-            snapshotPersonalQueue = {
-                val st = _uiState.value
-                val curId = st.activeTrack?.id
-                val idx = if (curId != null) st.upNextQueue.indexOfFirst { it.id == curId } else -1
-                st.upNextQueue to idx
-            },
-            restorePersonalQueue = { savedQueue, savedIdx ->
-                _uiState.update { state ->
-                    val queue = state.playableTracks(savedQueue)
-                    state.copy(upNextQueue = queue, smartDjUpcoming = queue)
+            personalQueueSize = { _uiState.value.upNextQueue.size },
+            onRoomChanged = {
+                if (it.active && !_uiState.value.widditPlayback.onlineGuest && !_uiState.value.widditPlayback.onlineHost) {
+                    leaveStreamForWiddit()
                 }
-                if (savedIdx in savedQueue.indices) {
-                    setTransientStatus("Restored your personal queue (${savedQueue.size} tracks)")
-                }
+                setWidditPlayback(it.playbackPolicy())
             },
             applyRemoteSync = { room ->
                 applyWidditRoomSync(room)
@@ -1388,6 +1384,7 @@ class DazzitViewModel internal constructor(
         recordInHistory: Boolean = true,
         bypassMechanicalGate: Boolean = false,
     ) {
+        if (_uiState.value.widditPlayback == WidditPlayback.GUEST) return
         unreadable.reset()
         if (recordInHistory) {
             _uiState.update { if (it.playOrder.isEmpty() && !it.libraryRun) it else it.copy(playOrder = emptyList(), libraryRun = false) }
@@ -1410,8 +1407,9 @@ class DazzitViewModel internal constructor(
 
     /** Whether a skip has somewhere to go. Players ask before they animate. 1 is next, -1 is previous. */
     fun canSkip(direction: Int): Boolean {
-        if (dacItRx.get() != null) return true
         val state = _uiState.value
+        if (state.widditPlayback == WidditPlayback.GUEST) return false
+        if (dacItRx.get() != null) return state.offlineRoom == null || state.guestControl
         if (direction > 0) {
             val from = pendingDeckLoad?.track ?: state.activeTrack
             return state.canStartNextDjSet(manual = true) || nextTrack(state.copy(activeTrack = from), manual = true) {
@@ -1699,6 +1697,7 @@ class DazzitViewModel internal constructor(
     fun setVolume(volume01: Float) = setVolumeImpl(volume01)
 
     fun cyclePlaybackMode(direction: Int = 1) {
+        if (_uiState.value.widditPlayback.followsHost) return
         val modes = PlaybackMode.entries
         val cur = _uiState.value.playbackMode.ordinal
         val next = modes[(cur + direction + modes.size) % modes.size]
@@ -1752,7 +1751,7 @@ class DazzitViewModel internal constructor(
         val before = _uiState.value
         if (before.upNextQueue.size <= 1 || automatic && before.automixStatus.inMix) return
         val ordered = withContext(Dispatchers.Default) { harmonyOrder(before.upNextQueue, before.activeTrack) }
-        if (automatic && (!app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.value ||
+        if (automatic && (!_uiState.value.widditPlayback.privateDecks || !app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.value ||
                 !app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow.value)) return
         _uiState.update { it.applyHarmonyOrder(before, ordered, automatic) }
         if (_uiState.value.upNextQueue === ordered && ordered.first().id != before.upNextQueue.first().id) {
@@ -1788,6 +1787,7 @@ class DazzitViewModel internal constructor(
     internal fun onTrackFinished() {
         listening.flush()
         val st = _uiState.value
+        if (st.widditPlayback.onlineGuest) return markQueueStopped()
         val activeId = st.activeTrack?.id
         if (st.stopAfterTrackId != null && activeId != null && st.stopAfterTrackId == activeId) {
             _uiState.update { it.copy(stopAfterTrackId = null, statusEvent = statusMessage("Stopped after track")) }
@@ -1816,6 +1816,8 @@ class DazzitViewModel internal constructor(
         steps: Int = 1,
         deckResume: Boolean? = null,
     ) {
+        val policy = _uiState.value.widditPlayback
+        if (policy.onlineGuest && (!manual || failedTrack != null || policy == WidditPlayback.GUEST)) return
         var consumed: QueueConsumption? = null
         val from = if (deckResume != null) pendingDeckLoad?.track else null
         val next = playbackQueue.advance(manual, smartMemory, failedTrack?.let { unreadable }, steps, from) { consumed = it }

@@ -26,6 +26,7 @@ internal fun DazzitViewModel.stopStreamSender(lost: Boolean) {
     streamJob?.cancel()
     dacItTx = null
     session.close()
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_HOST) setWidditPlayback(WidditPlayback.SOLO)
     persistPlaybackCheckpoint(force = true)
     _uiState.update { it.copy(sendingTrack = null, offlineRoom = null, guestControl = false, muteHost = false, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
         senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
@@ -154,8 +155,10 @@ internal fun DazzitViewModel.sendDacItImpl(track: LibraryTrack?, options: DacItO
     }
 
 internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
+    if (_uiState.value.widditPlayback.joined) return false
     if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return false
     stopAndReset()
+    if (options.room != null) setWidditPlayback(WidditPlayback.OFFLINE_GUEST)
     lateinit var rx: DacItReceiver
     rx = DacItReceiver(receiverListener, { label ->
         if (rx.wasConnected) mainHandler.post {
@@ -266,6 +269,7 @@ internal fun DazzitViewModel.stopDacIt(lost: Boolean = false) {
     val rx = dacItRx.getAndSet(null) ?: return
     if (!lost) reconnect.cancel()
     rx.close()
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) setWidditPlayback(WidditPlayback.SOLO)
     pcmReceiverOutput.resetVolume()
     if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
     _uiState.update { it.copy(offlineRoom = null, dacItStatus = null, muteHost = false, guestControl = false) }
@@ -334,11 +338,13 @@ private fun DazzitViewModel.sendFiles(
     transfer: (Bpa1Sender, Bpa1Sender.Item?) -> Long,
 ): Boolean {
     val state = _uiState.value
+    if (state.widditPlayback.joined) return false
     if (dacItRx.get() != null || state.receiverSnapshot.listening || outgoing.get() != null) return false
     if (!playerRoute && (track == null || !DacSession.supports(track))) return false
     val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
         state.positionMs.coerceAtLeast(0L) else 0L
     stopAndReset()
+    if (route?.options?.room != null) setWidditPlayback(WidditPlayback.OFFLINE_HOST)
     val session = DacSession(persistent, includeQueue, playerRoute)
     outgoing.set(session)
     senderRoute = route

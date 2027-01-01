@@ -59,7 +59,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
     }
 }
 
-internal fun DazzitUiState.wantsStation() = !localOnly && isPlaying && activeTrack?.videoId != null &&
+internal fun DazzitUiState.wantsStation() = !widditPlayback.followsHost && !localOnly && isPlaying && activeTrack?.videoId != null &&
     upNextQueue.isEmpty() && !streaming.mixed && settings.queueAutoContinueEnabled &&
     stopAfterTrackId != activeTrack.id &&
     playbackMode != PlaybackMode.REPEAT_ONE && playbackMode != PlaybackMode.REPEAT_ALL

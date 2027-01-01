@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
+internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = false) {
+    if (!fromRoom && _uiState.value.widditPlayback == WidditPlayback.GUEST) return
     waitingAdvance?.cancel()
     if (dacItRx.get() != null) {
         val rx = dacItRx.get() ?: return

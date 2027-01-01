@@ -1,0 +1,56 @@
+package app.dazzit.player.ui
+
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.core.PlaybackState
+import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.integrations.widdit.WidditRoom
+import app.dazzit.player.integrations.widdit.WidditRoomRole
+import app.dazzit.player.integrations.widdit.WidditSessionUiState
+import org.junit.Assert.*
+import org.junit.Test
+
+class WidditPlaybackTest {
+    private val a = LibraryTrack("a", "A", "Artist", "", LocalCodec.FLAC, AudioFormat(44100, 16, 2), 60000, 900)
+    private val b = a.copy(id = "b", title = "B")
+    private val state = DazzitUiState(activeTrack = a, queue = listOf(a, b), upNextQueue = listOf(b),
+        smartDjUpcoming = listOf(a), playOrder = listOf(a, b), smartDjActive = true)
+
+    @Test fun guestsNeverAutomaticallyPickTheirOwnSongEvenWithControls() {
+        for (policy in WidditPlayback.entries.filter { it.followsHost }) {
+            for (mode in PlaybackMode.entries) {
+                val guest = state.copy(widditPlayback = policy, playbackMode = mode)
+                assertNull(nextTrack(guest) { b })
+                assertNull(nextTrack(guest, manual = true, recovery = true) { b })
+                assertFalse(guest.canStartNextDjSet(false))
+                assertFalse(policy.privateDecks)
+                assertFalse(policy.canPublish(PlaybackState.Stopped) && policy.onlineGuest)
+            }
+        }
+        assertTrue(WidditPlayback.GUEST_CONTROL.canPublish(PlaybackState.Paused(8000)))
+        assertFalse(WidditPlayback.GUEST.canPublish(PlaybackState.Paused(8000)))
+    }
+
+    @Test fun aSharedRequestBlocksPrivatePreloadsOnlyUntilConsumed() {
+        val host = WidditSessionUiState(role = WidditRoomRole.HOST, room = WidditRoom())
+        assertTrue(host.playbackPolicy().privateDecks)
+        val request = WidditRoom(sharedQueue = listOf(mapOf("id" to "b")))
+        assertFalse(host.copy(room = request).playbackPolicy().privateDecks)
+        assertFalse(WidditPlayback.OFFLINE_HOST.privateDecks)
+    }
+
+    @Test fun roomClockBypassesSpeedAndPitchWithoutEditingTheProfile() {
+        val saved = Tuning432Settings(enabled = true, referenceHz = 415.0, tempo = 1.2f)
+        for (policy in WidditPlayback.entries.filter { it.joined }) {
+            assertEquals(1.0, policy.tuning(saved).playbackRatio, 0.0)
+            assertEquals(1.0, policy.tuning(saved).pitchRatio, 0.0)
+        }
+        assertSame(saved, WidditPlayback.SOLO.tuning(saved))
+    }
+
+    @Test fun leaveRestoresSeparateDjAndRepeatListsWithoutUndoingNewPlayback() {
+        val saved = WidditPersonalQueue(state)
+        val restored = saved.restore(DazzitUiState(activeTrack = b, widditPlayback = WidditPlayback.GUEST))
+        assertEquals(state.copy(activeTrack = b), restored)
+    }
+}
