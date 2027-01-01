@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
@@ -106,19 +107,20 @@ internal fun BookLibraryStage(
         val topEdge = (maxHeight - pageHeight) / 2
         val travel = with(LocalDensity.current) { (pageWidth * if (wide) 2f else 1.3f).toPx().coerceAtLeast(1f) }
         val leaf by remember(turn) { derivedStateOf { floor(turn.position).toInt() } }
+        val bending by remember(turn) { derivedStateOf { turn.position != floor(turn.position) } }
         val sheets = remember { mutableStateMapOf<Int, GraphicsLayer>() }
 
         // Pages are only recorded here. The book below draws them, flat or bent.
         Box(Modifier.offset(spine, topEdge).clearAndSetSemantics {}) {
             for (slot in leaf - 1..leaf + 2) items.getOrNull(slot)?.let { item ->
                 key(slot, true) {
-                    Sheet(sheets, slot * 2, pageWidth, pageHeight, paper) {
+                    Sheet(sheets, slot * 2, pageWidth, pageHeight, paper, bending && slot == leaf) {
                         if (wide) SongPage(item, slot + 1, paper) else FullPage(item, slot + 1, paper)
                     }
                 }
                 // The back of the leaf before it faces this song.
                 key(slot, false) {
-                    Sheet(sheets, slot * 2 - 1, pageWidth, pageHeight, paper) { PlatePage(item) }
+                    Sheet(sheets, slot * 2 - 1, pageWidth, pageHeight, paper, bending && slot == leaf + 1) { PlatePage(item) }
                 }
             }
         }
@@ -147,7 +149,7 @@ internal fun BookLibraryStage(
             }
             gutter(x, y, page)
             if (t > 0f) bentLeaf(sheets[current * 2], sheets[current * 2 + 1], paper, t, x, y, page,
-                if (deep) 10 else 22, matrix, from, to)
+                if (deep) 10 else if (wide) 22 else 16, matrix, from, to)
         }
 
         val item = items[activeIndex.coerceIn(0, items.lastIndex)]
@@ -176,9 +178,12 @@ internal fun BookLibraryStage(
 
 @Composable
 private fun Sheet(
-    sheets: SnapshotStateMap<Int, GraphicsLayer>, id: Int, width: Dp, height: Dp, paper: Paper, content: @Composable () -> Unit,
+    sheets: SnapshotStateMap<Int, GraphicsLayer>, id: Int, width: Dp, height: Dp, paper: Paper, flat: Boolean,
+    content: @Composable () -> Unit,
 ) {
     val layer = rememberGraphicsLayer()
+    // The turning leaf is drawn once per strip, so it is kept as a picture until it lands.
+    SideEffect { layer.compositingStrategy = if (flat) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
     DisposableEffect(layer, id) {
         sheets[id] = layer
         onDispose { if (sheets[id] === layer) sheets.remove(id) }
