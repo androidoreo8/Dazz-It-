@@ -47,9 +47,15 @@ internal object SpeedDialRules {
         }
         val merged = (current.pins + pins).distinctBy { it.kind to it.id }
         require(merged.size <= STORED)
-        val quickAdd = incoming.quickAddId?.let { playlistIds[it] ?: it } ?: current.quickAddId
+        val quickAdd = incoming.quickAddId?.let(playlistIds::get) ?: current.quickAddId
         return SpeedDialState(merged, quickAdd)
     }
+
+    fun missingPlaylistPins(incoming: SpeedDialState, playlistIds: Map<String, String>) =
+        incoming.pins.count { pin ->
+            pin.kind == PinKind.PLAYLIST && pin.id.startsWith(CUSTOM_PREFIX) &&
+                pin.id.removePrefix(CUSTOM_PREFIX) !in playlistIds
+        }
 
     /** A pin this version can't read is skipped, not fatal. */
     fun decode(text: String?): List<SpeedDialPin> {

@@ -27,6 +27,7 @@ import app.dazzit.player.data.PinKind
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.SpeedDial
+import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.data.mergeBackupPlaylists
 import kotlinx.coroutines.CancellationException
@@ -142,6 +143,8 @@ class BackupActions internal constructor(
     internal suspend fun applyBackupJson(text: String, selected: Set<BackupSection>): BackupRestoreSummary {
         val bundle = BackupBundleCodec.decode(text).getOrThrow()
         var playlistIds = emptyMap<String, String>()
+        var missingQuickAdd = false
+        var missingPins = 0
         return BackupBundleCodec.restore(bundle, selected) { section ->
             when (section) {
                 BackupSection.PLAYLISTS -> {
@@ -166,7 +169,11 @@ class BackupActions internal constructor(
                         if (data.artists.isEmpty() && data.likedTrackIds.isEmpty() &&
                             dial.pins.isEmpty() && dial.quickAddId == null) return@restore false
                         restoreLinks(bundle, referencedTracks(null, data))
-                        SpeedDial.restore(context, dial, playlistIds)
+                        val existing = state.value.customPlaylists.associate { it.id to it.id }
+                        val targets = (existing + playlistIds).filterValues { it in existing }
+                        SpeedDial.restore(context, dial, targets)
+                        missingQuickAdd = dial.quickAddId != null && dial.quickAddId !in targets
+                        missingPins = SpeedDialRules.missingPlaylistPins(dial, targets)
                         StanShelfStore.restore(context, data.artists)
                         settings.addLikedTracks(data.likedTrackIds)
                     }
@@ -192,7 +199,7 @@ class BackupActions internal constructor(
                 }
             }
             true
-        }
+        }.copy(missingQuickAdd = missingQuickAdd, missingPlaylistPins = missingPins)
     }
 
     private suspend fun restoreLegacySettings(snap: BackupSettingsSnapshot) {

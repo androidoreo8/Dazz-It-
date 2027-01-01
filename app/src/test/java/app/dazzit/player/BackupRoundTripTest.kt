@@ -21,6 +21,7 @@ import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.SpeedDial
 import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.SpeedDialState
@@ -148,6 +149,30 @@ class BackupRoundTripTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BackupRepositoryRoundTripTest {
+    @Test fun appDataOnlyKeepsQuickAddUntilPlaylistExists() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        val state = MutableStateFlow(DazzitUiState(customPlaylists = listOf(CustomPlaylist("old", "Old"))))
+        val actions = BackupActions(app, this, state, settings, ListeningStatsRepository(app),
+            PlaylistRepository(app), Mutex(), LinkedTrackStore(File(app.filesDir, "quick-add-links.json")),
+            PeqLibrary(app, { PeqOutput("output", "Wired") }, {}), AppearanceCommands(state, this, settings, app) {}) { _, _ -> }
+        val sections = setOf(BackupSection.APP_DATA)
+        fun backup(id: String): String {
+            val dial = SpeedDialState(listOf(SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_$id", id)), id)
+            return BackupBundleCodec.encode(BackupBundle(2, appData = BackupAppData(emptySet(), dial, emptySet())))
+        }
+        actions.applyBackupJson(backup("old"), sections)
+        val result = actions.applyBackupJson(backup("new"), sections)
+        assertTrue(result.message().contains("Quick Add unchanged"))
+        assertEquals(1, result.missingPlaylistPins)
+        assertEquals("old", SpeedDial.state.value.quickAddId)
+        state.value = state.value.copy(customPlaylists = state.value.customPlaylists + CustomPlaylist("new", "New"))
+        val retry = actions.applyBackupJson(backup("new"), sections)
+        assertFalse(retry.missingQuickAdd)
+        assertEquals(0, retry.missingPlaylistPins)
+        assertEquals("new", SpeedDial.state.value.quickAddId)
+    }
+
     @Test fun validatesDeclaredTypesEvenWhenNoValueExistsYet() = runBlocking {
         val repo = SettingsRepository(RuntimeEnvironment.getApplication())
         val invalid = mapOf("deep_performance_mode" to BackupPreference("string", "true"))
