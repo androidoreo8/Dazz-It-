@@ -196,6 +196,26 @@ class PlaybackQueueTest {
         assertFalse(flow.value.canStartNextDjSet(manual = false))
     }
 
+    @Test fun discardedStationRepliesCanRetryButClearedAndAppliedStationsStayQuiet() {
+        val requests = StationRequests()
+        val first = requireNotNull(requests.begin("a", 0))
+        assertNull(requests.begin("a", 1))
+        requests.complete(first) // Paused when the response arrived.
+        val resumed = requireNotNull(requests.begin("a", 2))
+        requests.complete(resumed, 15_002) // All suggestions filtered out.
+        assertNull(requests.begin("a", 15_001))
+        val retry = requireNotNull(requests.begin("a", 15_002))
+        requests.dismiss("a")
+        requests.complete(retry)
+        assertFalse(requests.current(retry))
+        assertNull(requests.begin("a", 30_000))
+        val next = requireNotNull(requests.begin("b", 30_001))
+        requests.complete(next, Long.MAX_VALUE)
+        requests.complete(next)
+        assertNull(requests.begin("b", 30_002))
+        assertNotNull(requests.begin("a", 30_003))
+    }
+
     @Test fun queueEditsDuringStartupWinEvenWhenCleared() {
         val saved = listOf(b)
         assertEquals(saved, initial.restoreUpNext(saved, edited = false).upNextQueue)

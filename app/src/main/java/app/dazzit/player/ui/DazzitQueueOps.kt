@@ -77,6 +77,7 @@ internal fun DazzitViewModel.removeFromUpNextImpl(index: Int) {
 
 internal fun DazzitViewModel.clearUpNextImpl() {
     upNextEdited = true
+    stationRequests.dismiss(_uiState.value.activeTrack?.id)
     playbackQueue.clearUpNext()
 }
 
