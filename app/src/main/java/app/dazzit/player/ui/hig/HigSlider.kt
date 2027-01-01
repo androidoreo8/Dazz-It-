@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.progressSemantics
@@ -62,6 +63,9 @@ internal fun higSliderValue(raw: Float, range: ClosedFloatingPointRange<Float>, 
     val stop = ((clamped - range.start) / span * gaps).roundToInt()
     return (range.start + span * stop / gaps).coerceIn(range.start, range.endInclusive)
 }
+
+/** A slider that can be dragged to the screen edge keeps Android's Back gesture off its own bounds. */
+internal fun sliderBlocksBackGesture(enabled: Boolean, rotary: Boolean): Boolean = enabled && !rotary
 
 /**
  * iOS-style slider: thin capsule track with a white pill thumb that swells and turns to glass while held.
@@ -120,6 +124,8 @@ fun HigSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(if (rotary) 120.dp else HigSpacing.minTouch)
+            // Android honours at most 200 dp per edge, so only a live bar slider asks; the round dial sits clear of it.
+            .then(if (sliderBlocksBackGesture(enabled, rotary)) Modifier.systemGestureExclusion() else Modifier)
             .alpha(if (enabled) 1f else 0.45f)
             .semantics {
                 if (!enabled) disabled()
