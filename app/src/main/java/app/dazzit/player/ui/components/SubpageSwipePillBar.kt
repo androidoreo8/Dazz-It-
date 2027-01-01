@@ -265,6 +265,7 @@ internal fun SubpageSwipePillBar(
             shape = if (aligned && shell != AppUiShell.OBBY) primaryNavShape() else CircleShape,
             hazeState = dockBackdrop,
             contentAlignment = Alignment.Center,
+            coverTinted = true,
             lightVelocity = { if (vertical) Offset(0f, speed()) else Offset(speed(), 0f) },
             modifier = Modifier.then(frame).then(swipe).graphicsLayer {
                 val velocity = speed()
@@ -277,6 +278,7 @@ internal fun SubpageSwipePillBar(
                 translationY = if (vertical) edge.value else 0f
             },
         ) {
+            val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
             val mask = remember(vertical) {
                 val stops = arrayOf(0f to Color.Transparent, 0.06f to Color.Black, 0.94f to Color.Black, 1f to Color.Transparent)
                 if (vertical) Brush.verticalGradient(*stops) else Brush.horizontalGradient(*stops)
@@ -291,7 +293,7 @@ internal fun SubpageSwipePillBar(
             val strip = Modifier.padding(gap).then(fade)
                 .dapScroll(scroll, horizontal = !vertical)
                 .then(if (vertical) Modifier.verticalScroll(scroll, enabled = false) else Modifier.horizontalScroll(scroll, enabled = false))
-                .navPill(pill, navSelectionColor(), vertical = vertical) { size ->
+                .navPill(pill, navSelectionColor(), vertical = vertical, tint = pillTint) { size ->
                     val track = when {
                         stacked -> primaryNavTrack(stride, cross)
                         aligned -> centeredNavPillTrack(stride, itemPx, adaptive.navBarMinHeight)
