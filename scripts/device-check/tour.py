@@ -243,6 +243,86 @@ def tabs():
     time.sleep(6)
 
 
+def scroll_to(label, tries=10):
+    w, h = d.window_size()
+    for _ in range(tries):
+        node = find(label)
+        if node and node.info["bounds"]["bottom"] < h * 0.85:
+            return node
+        d.swipe(w // 2, int(h * 0.7), w // 2, int(h * 0.35), 0.3)
+        time.sleep(1)
+    return None
+
+
+def look(finish, transparency=None):
+    """Settings > Advanced, where the finish and Card transparency live."""
+    settings_home()
+    if not find("Advanced"):
+        node = find("Player UI")
+        if node:
+            box, w = node.info["bounds"], d.window_size()[0]
+            for _ in range(5):
+                if find("Advanced"):
+                    break
+                y = (box["top"] + box["bottom"]) // 2
+                d.swipe(int(w * 0.8), y, int(w * 0.25), y, 0.2)
+                time.sleep(0.8)
+    tap("Advanced")
+    if not scroll_to("Finish"):
+        problem("no Finish setting")
+        return
+    if not find(finish):
+        tap("Finish")
+    scroll_to(finish)
+    tap(finish)
+    if transparency is not None and scroll_to("Card transparency"):
+        row = find("Card transparency").info["bounds"]
+        slider = [n for n in d(className="android.widget.SeekBar") if n.info["bounds"]["top"] >= row["top"]]
+        if slider:
+            b = slider[0].info["bounds"]
+            d.click(int(b["left"] + (b["right"] - b["left"]) * (0.05 + 0.9 * transparency / 0.8)), (b["top"] + b["bottom"]) // 2)
+            time.sleep(1)
+    shot(f"look {finish} {transparency}")
+
+
+def popups():
+    for finish, transparency in (("Liquid Glass", None), ("Acrylic", None), ("Frosted", None), ("Prism", None), ("Liquid Glass", 0.8)):
+        look(finish, transparency)
+        for _ in range(3):
+            if find("Open Player"):
+                break
+            d.press("back")
+            time.sleep(1)
+        tap("Open Player")
+        time.sleep(2)
+        name = f"{finish} {transparency or 'default'}"
+        shot(f"player {name}")
+        for sheet in ("Pipeline", "Queue"):
+            if not tap(sheet, need=False):
+                tap("More actions", need=False)
+                if not tap(sheet, need=False):
+                    w, h = d.window_size()
+                    d.swipe(int(w * 0.85), int(h * 0.93), int(w * 0.2), int(h * 0.93), 0.2)
+                    time.sleep(1)
+                    if not tap(sheet):
+                        continue
+            time.sleep(2)
+            shot(f"{sheet} {name}")
+            if sheet == "Pipeline":
+                w, h = d.window_size()
+                for _ in range(4):
+                    d.swipe(w // 2, int(h * 0.8), w // 2, int(h * 0.3), 0.2)
+                    time.sleep(0.5)
+                time.sleep(1)
+                shot(f"{sheet} end {name}")
+            d.press("back")
+            time.sleep(1.5)
+            if not find("Queue") and not find("Pipeline"):
+                tap("Open Player", need=False)
+        d.press("back")
+        time.sleep(1)
+
+
 def restart():
     before = state()
     shell(f"am force-stop {APP}")
