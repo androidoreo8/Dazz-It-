@@ -137,7 +137,8 @@ internal fun Modifier.seekGesture(
         scrub.target?.let { seek((it * duration).toLong()) }
         Unit
     }
-    val wheel = usingDapKeys()
+    val locked = LocalTransportLocked.current
+    val wheel = usingDapKeys() && !locked
     val cancelDial = {
         scrub.target = null
         scrub.held = false
@@ -157,17 +158,18 @@ internal fun Modifier.seekGesture(
 
     return this
         .then(keys)
+        .roomTransport(locked)
         .semantics {
             contentDescription = "Seek bar"
             setProgress { wanted ->
-                if (duration <= 0L) return@setProgress false
+                if (locked || duration <= 0L) return@setProgress false
                 scrub.target = wanted.coerceIn(0f, 1f)
                 seek((wanted.coerceIn(0f, 1f) * duration).toLong())
                 true
             }
         }
         .progressSemantics(scrub.shown(progress).coerceIn(0f, 1f))
-        .pointerInput(scrub, centered) {
+        .pointerInput(scrub, centered, locked) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val width = size.width.toFloat()
@@ -183,7 +185,7 @@ internal fun Modifier.seekGesture(
                 var last = down.position
                 var heardVolume = level
                 var committed = false
-                scrub.held = gripped || centered
+                scrub.held = !locked && (gripped || centered)
                 try {
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -191,7 +193,7 @@ internal fun Modifier.seekGesture(
                         val position = change.position
                         if (!change.pressed) {
                             change.consume()
-                            if (axis == SeekAxis.UNDECIDED &&
+                            if (!locked && axis == SeekAxis.UNDECIDED &&
                                 change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
                             ) {
                                 val target = seekTapTarget(start, down.position.x, width, insetPx, centered)
@@ -199,7 +201,7 @@ internal fun Modifier.seekGesture(
                                 step?.invoke((target * duration).toLong(), 0f)
                                 stepEnd?.invoke()
                             }
-                            scrub.target?.takeIf { axis != SeekAxis.VOLUME }?.let {
+                            scrub.target?.takeIf { !locked && axis != SeekAxis.VOLUME }?.let {
                                 committed = true
                                 seek((it * duration).toLong())
                             }
@@ -210,6 +212,7 @@ internal fun Modifier.seekGesture(
                                 position.x - down.position.x, position.y - down.position.y,
                                 slop, volumeSlop, changeVolume != null,
                             )
+                            if (locked && axis == SeekAxis.SEEK) break
                             if (axis == SeekAxis.SEEK) scrub.held = true
                             if (axis == SeekAxis.VOLUME) {
                                 scrub.held = false

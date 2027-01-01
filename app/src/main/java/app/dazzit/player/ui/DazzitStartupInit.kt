@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -62,7 +63,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         combine(
             app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
             app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow,
-            _uiState.map { it.activeTrack?.id }.distinctUntilChanged(),
+            _uiState.map { if (it.widditPlayback.privateDecks) it.activeTrack?.id else null }.distinctUntilChanged(),
         ) { live, smart, id -> id.takeIf { live && smart } }
             .distinctUntilChanged().collectLatest { id ->
                 if (id != null && _uiState.value.activeTrack?.id == id) matchUpcomingTracks(automatic = true)
@@ -73,7 +74,10 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         withContext(Dispatchers.IO) {
             runCatching { app.dazzit.player.data.DixxitMixStore.ensureAutoPrefsLoaded(getApplication()) }
         }
-        app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.collect { enabled ->
+        combine(
+            app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
+            _uiState.map { it.widditPlayback.canPreload }.distinctUntilChanged(),
+        ) { enabled, allowed -> enabled && allowed }.distinctUntilChanged().collect { enabled ->
             _uiState.update { st ->
                 st.copy(
                     automixStatus = if (enabled) {
@@ -358,7 +362,7 @@ internal suspend fun DazzitViewModel.keepUpNext() {
         restored
     }
     statsPersistScope.launch {
-        _uiState.map { it.upNextQueue }.distinctUntilChanged().conflate().collect { tracks ->
+        _uiState.filter { !it.widditPlayback.joined }.map { it.upNextQueue }.distinctUntilChanged().conflate().collect { tracks ->
             if (tracks == persisted) return@collect
             runCatching { upNextStore.save(tracks) }
                 .onSuccess { persisted = tracks }

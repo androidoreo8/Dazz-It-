@@ -52,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.ui.components.rateSongOnHold
+import app.dazzit.player.ui.components.LocalTransportLocked
+import app.dazzit.player.ui.components.roomTransport
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -1150,7 +1152,8 @@ private fun DazzleTransportButton(
     Box(
         modifier = modifier
             .size(72.dp)
-            .higPressable(onClick = onClick, role = Role.Button, pressedScale = 0.86f)
+            .roomTransport()
+            .higPressable(onClick = onClick, enabled = !LocalTransportLocked.current, role = Role.Button, pressedScale = 0.86f)
             .semantics { contentDescription = label }
             .testTag(tag),
         contentAlignment = Alignment.Center,

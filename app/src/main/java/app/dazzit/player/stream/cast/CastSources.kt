@@ -71,7 +71,7 @@ internal object CastSources {
         return route
     }
 
-    // Google receives only an opaque LAN URL, never a server URL, cover URL or YouTube item.
+    // Never hand off a YouTube URI here. Guest audio goes through YouTubeCastSource only.
     fun googleRoute(route: CastRoute, id: String, videoId: String?, localOnly: Boolean): CastRoute = when {
         localOnly || videoId != null || id.startsWith("yt:") -> CastRoute.NONE
         route == CastRoute.HANDOVER -> CastRoute.PROXY

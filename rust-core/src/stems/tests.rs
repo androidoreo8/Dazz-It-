@@ -1,0 +1,136 @@
+use super::*;
+use std::fs;
+use std::io::Cursor;
+use std::path::PathBuf;
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(name: &str) -> Self {
+        let id = std::process::id();
+        Self(std::env::temp_dir().join(format!("mixxit-{name}-{id}")))
+    }
+
+    fn request(&self) -> StemRequest {
+        StemRequest {
+            root: self.0.to_string_lossy().into_owned(),
+            key: "a".repeat(64),
+            model_rate: 44100,
+            window: 13230,
+            overlap: 2205,
+            fft: 0,
+            delay: 480,
+            padding: 480,
+            start_ms: 0,
+            end_ms: 0,
+            duration_ms: 1000,
+        }
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn source() -> DecodeSession {
+    let bytes = 48960u32 * 4;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((bytes + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(48000u32.to_le_bytes());
+    wav.extend(192000u32.to_le_bytes());
+    wav.extend(4u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend(bytes.to_le_bytes());
+    for i in 0..48960 {
+        let value: i16 = if (480..48480).contains(&i) { 8192 } else { 0 };
+        wav.extend(value.to_le_bytes().repeat(2));
+    }
+    DecodeSession::from_source(Box::new(Cursor::new(wav)), Some("wav")).unwrap()
+}
+
+fn fake_model(job: &mut Preparation) {
+    while !job.aligned().unwrap() {}
+    let mut output = job.input().unwrap();
+    assert_eq!(output.len(), 26460);
+    assert!((output[0] - 0.25).abs() < 1e-5);
+    output.resize(output.len() * 3, 0.0);
+    job.commit(output).unwrap();
+}
+
+#[test]
+fn cancel_resume_seek_and_gapless_reset() {
+    let dir = Temp::new("resume");
+    let r = dir.request();
+    let mut job = Preparation::open(source(), r.clone()).unwrap();
+    fake_model(&mut job);
+    assert_eq!(job.progress(), 25);
+    job.input().unwrap();
+    drop(job); // Cancel while inference is outstanding.
+    let player = Playback::open(&r.root, &r.key).unwrap();
+    player.prefetch();
+    let mut pcm = [0.25; 1200];
+    let mute = [0.0, 1.0, 1.0, 1.0];
+    assert!(player.mix(&mut pcm, 237500, 48000, 2, mute));
+    assert!(pcm[0].abs() < 1e-4);
+    assert_eq!(pcm[1199], 0.25);
+    assert!(!player.mix(&mut pcm, 250000, 48000, 2, mute));
+    let mut resumed = Preparation::open(source(), r.clone()).unwrap();
+    assert_eq!(resumed.progress(), 25);
+    while resumed.progress() < 100 {
+        fake_model(&mut resumed);
+    }
+    assert_eq!(player.progress(), 100);
+    pcm.fill(0.25);
+    assert!(!player.mix(&mut pcm, 810000, 48000, 2, mute));
+    player.prefetch();
+    assert!(player.mix(&mut pcm, 810000, 48000, 2, mute));
+    assert!(pcm.last().unwrap().abs() < 1e-4);
+    let next = "b".repeat(64);
+    Cache::create(&r.root, &next, resumed.cache.layout).unwrap();
+    let gapless = Playback::open(&r.root, &next).unwrap();
+    gapless.prefetch();
+    let mut original = [-0.0, 0.1234567];
+    let bits = original.map(f32::to_bits);
+    assert!(!gapless.mix(&mut original, 0, 48000, 2, mute));
+    assert!(!player.mix(&mut original, 810000, 48000, 2, [1.0; 4]));
+    assert_eq!(original.map(f32::to_bits), bits);
+}
+
+#[test]
+fn reject_wrong_song_and_tensor_lengths() {
+    let dir = Temp::new("reject");
+    let mut r = dir.request();
+    r.duration_ms = 1200;
+    assert!(Preparation::open(source(), r).is_err());
+    let mut job = Preparation::open(source(), dir.request()).unwrap();
+    assert!(job.aligned().unwrap());
+    job.input().unwrap();
+    assert!(job.commit(vec![0.0; 16]).is_err());
+    assert_eq!(job.progress(), 0);
+}
+
+#[test]
+fn cleanup_protects_playing_and_preparing_songs() {
+    let dir = Temp::new("trim");
+    let r = dir.request();
+    let job = Preparation::open(source(), r).unwrap();
+    let playing = "b".repeat(64);
+    let old = dir.0.join("c".repeat(64));
+    let live = dir.0.join(&playing);
+    for path in [&old, &live] {
+        fs::create_dir(path).unwrap();
+        fs::write(path.join("0"), [0; 4096]).unwrap();
+    }
+    let limit = 48000 * 12 + 5000;
+    job.reserve(limit, u64::MAX, &playing).unwrap();
+    assert!(live.exists());
+    assert!(!old.exists());
+    assert!(job.reserve(1024, u64::MAX, &playing).is_err());
+}

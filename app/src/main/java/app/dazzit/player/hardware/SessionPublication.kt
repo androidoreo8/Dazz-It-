@@ -9,14 +9,16 @@ internal class SessionPublication {
     private var lastCover: Any? = null
 
     private var postedState = -1
+    private var postedLocked = false
     private var postedTrack: String? = null
     private var postedPosition = 0L
     private var postedAt = 0L
 
     /** Android moves the position on by itself. It only needs telling when that no longer matches. */
-    fun stateChanged(state: Int, track: String, position: Long, playing: Boolean, now: Long): Boolean {
+    fun stateChanged(state: Int, track: String, position: Long, playing: Boolean, now: Long, locked: Boolean = false): Boolean {
         val expected = postedPosition + if (playing) now - postedAt else 0L
-        if (state == postedState && track == postedTrack && kotlin.math.abs(expected - position) < 1_000L) return false
+        if (locked == postedLocked && state == postedState && track == postedTrack && kotlin.math.abs(expected - position) < 1_000L) return false
+        postedLocked = locked
         postedState = state
         postedTrack = track
         postedPosition = position
@@ -36,7 +38,7 @@ internal class SessionPublication {
             previous.track == next.track && previous.route == next.route &&
             previous.durationMs == next.durationMs && previous.outputStatus == next.outputStatus &&
             previous.isPaused == next.isPaused && previous.isPlaying == next.isPlaying &&
-            previous.buffering == next.buffering
+            previous.transportLocked == next.transportLocked && previous.buffering == next.buffering
         ) return false
         last = next
         lastCover = cover

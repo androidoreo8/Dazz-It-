@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Coordinates Widdit cloud Firestore & optional custom WebSocket sessions,
@@ -30,8 +32,9 @@ class WidditSessionController(
     private val getCurrentTrack: () -> LibraryTrack?,
     private val getIsPlaying: () -> Boolean,
     private val getPositionMs: () -> Long,
-    private val snapshotPersonalQueue: () -> Pair<List<LibraryTrack>, Int>,
-    private val restorePersonalQueue: (List<LibraryTrack>, Int) -> Unit,
+    private val personalQueueSize: () -> Int,
+    private val onRoomChanged: (WidditSessionUiState) -> Unit,
+    private val playRequest: (WidditQueueItem) -> Unit,
     private val applyRemoteSync: (WidditRoom) -> Unit,
     private val getDisplayNameOverride: () -> String = { "" },
 ) {
@@ -58,14 +61,13 @@ class WidditSessionController(
     private var joinWatchJob: Job? = null
     private var cancelJoinJob: Job? = null
 
-    private var savedPersonalQueue: Pair<List<LibraryTrack>, Int>? = null
-    private var lastSyncedSignature: String = ""
+    private val playbackHistory = WidditPlaybackHistory()
     private var relayVersion = 0L
     private val echo = WidditPlaybackEcho()
 
     init {
         scope.launch {
-            _state.map { it.active }.distinctUntilChanged().collectLatest { active ->
+            _state.map { it.active && it.role == WidditRoomRole.HOST }.distinctUntilChanged().collectLatest { active ->
                 while (active) {
                     sharePlayback()
                     delay(500)
@@ -74,18 +76,27 @@ class WidditSessionController(
         }
     }
 
-    /** Sends the ordinary player's pause, seek and skip. Without control, this only keeps track. */
+    /** Guests send explicit commands only. */
     private fun sharePlayback() {
+        if (_state.value.role != WidditRoomRole.HOST) return
         val track = getCurrentTrack() ?: return
         val local = WidditLocalPlayback(track.id, track.title, track.artist, getIsPlaying(), getPositionMs())
-        if (echo.sample(local, SystemClock.elapsedRealtime(), host = _state.value.role == WidditRoomRole.HOST)) {
+        if (echo.sample(local, SystemClock.elapsedRealtime(), host = true)) {
             broadcastLocalPlaybackState(track, local.playing, local.positionMs)
         }
     }
 
+    private fun sharedId(track: LibraryTrack?): String {
+        if (track == null || track.id.startsWith("peer:") || track.isReferenceTone) return ""
+        val id = track.id
+        if ("://" !in id && '?' !in id && '@' !in id && '/' !in id) return id.take(160)
+        val tags = listOf(track.title, track.artist, track.album).joinToString("\u0000")
+        return "song:" + java.util.UUID.nameUUIDFromBytes(tags.toByteArray())
+    }
+
     /** Server and file covers can carry sign-ins or private paths. Only public song covers leave the phone. */
     private fun sharedCover(track: LibraryTrack?): String =
-        track?.coverUrl?.takeIf { !track.videoId.isNullOrBlank() && it.startsWith("https://") }.orEmpty()
+        track?.coverUrl?.takeIf { !track.videoId.isNullOrBlank() && it.startsWith("https://") && '?' !in it && '@' !in it }.orEmpty()
 
     fun selectTransport(transport: WidditSyncTransport) {
         val current = _state.value
@@ -114,7 +125,7 @@ class WidditSessionController(
                 return
             }
             val code = WidditProtocol.generateRoomCode()
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_host"
+            val uid = java.util.UUID.randomUUID().toString()
             val name = resolvedDisplayName("Host")
             val initialRoom = WidditRoom(
                 roomCode = code,
@@ -124,7 +135,7 @@ class WidditSessionController(
                 allowGuestControl = false,
                 memberUids = listOf(uid),
                 memberNames = mapOf(uid to name),
-                trackId = track?.id.orEmpty(),
+                trackId = sharedId(track),
                 trackTitle = track?.title.orEmpty(),
                 trackArtist = track?.artist.orEmpty(),
                 trackAlbum = track?.album.orEmpty(),
@@ -136,24 +147,27 @@ class WidditSessionController(
                 playbackEpochMs = System.currentTimeMillis(),
                 sharedQueue = emptyList(),
             )
-            capturePersonalQueueIfNeeded()
+            playbackHistory.accept(initialRoom)
             echo.received(WidditLocalPlayback(initialRoom.trackId, initialRoom.trackTitle, initialRoom.trackArtist,
                 playing, posMs), SystemClock.elapsedRealtime())
             val version = ++relayVersion
             _state.update {
                 it.copy(
                     room = initialRoom,
+                    personalQueuePreservedCount = personalQueueSize(),
                     role = WidditRoomRole.HOST,
                     errorMessage = null,
                     statusMessage = "Hosting Widdit room $code on custom server",
                 )
             }
+            onRoomChanged(_state.value)
             wsRelay.connect(
                 request = request,
                 roomCode = code,
                 userId = uid,
                 displayName = name,
                 asHost = true,
+                initialRoom = initialRoom,
                 onRoomSync = { receiveRelayRoom(version, code, it) },
                 onStatus = { relayStatus(version, it) },
             )
@@ -164,7 +178,7 @@ class WidditSessionController(
         _state.update { it.copy(busy = true, errorMessage = null, statusMessage = null) }
         scope.launch {
             val result = repo.createRoom(
-                initialTrackId = track?.id.orEmpty(),
+                initialTrackId = sharedId(track),
                 initialTrackTitle = track?.title.orEmpty(),
                 initialTrackArtist = track?.artist.orEmpty(),
                 initialTrackAlbum = track?.album.orEmpty(),
@@ -212,7 +226,7 @@ class WidditSessionController(
                 _state.update { it.copy(errorMessage = "Enter a valid ws:// or wss:// server URL.") }
                 return
             }
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_guest"
+            val uid = java.util.UUID.randomUUID().toString()
             val name = resolvedDisplayName("Guest")
             val version = ++relayVersion
             _state.update {
@@ -336,82 +350,62 @@ class WidditSessionController(
         val st = _state.value
         val room = st.room ?: return
         if (!canControl(st, room)) return
-        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_user"
-        val displayName = runCatching { repo.currentDisplayName() }.getOrDefault("Listener")
+        val displayName = resolvedDisplayName("Listener")
         val nextItem = WidditQueueItem(
-            id = track.id,
+            id = sharedId(track).ifBlank { return },
             title = track.title,
             artist = track.artist,
             album = track.album,
             artworkUrl = sharedCover(track),
             durationMs = track.durationMs,
             source = if (!track.videoId.isNullOrBlank()) "stream" else "local",
-            addedByUid = uid,
+            addedByUid = "",
             addedByName = displayName,
         )
-        val updatedQueue = (room.typedSharedQueue() + nextItem).take(WidditProtocol.MAX_SHARED_QUEUE)
-        pushSharedQueue(room, updatedQueue)
+        editSharedQueue(room) { (it + nextItem).take(WidditProtocol.MAX_SHARED_QUEUE) }
     }
 
     fun removeFromSharedQueue(index: Int) {
         val st = _state.value
         val room = st.room ?: return
         if (!canControl(st, room)) return
-        val list = room.typedSharedQueue().toMutableList()
-        if (index !in list.indices) return
-        list.removeAt(index)
-        pushSharedQueue(room, list)
+        val expected = room.typedSharedQueue().getOrNull(index) ?: return
+        editSharedQueue(room) { current ->
+            if (current.getOrNull(index) == expected) current.filterIndexed { i, _ -> i != index } else current
+        }
     }
 
     fun playFromSharedQueue(item: WidditQueueItem) {
         val st = _state.value
         val room = st.room ?: return
-        if (!canControl(st, room)) return
-        if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
-            val updated = room.copy(
-                trackId = item.id,
-                trackTitle = item.title,
-                trackArtist = item.artist,
-                trackAlbum = item.album,
-                trackArtworkUrl = item.artworkUrl,
-                trackDurationMs = item.durationMs,
-                trackSource = item.source,
-                playing = true,
-                positionMs = 0L,
-                playbackEpochMs = System.currentTimeMillis(),
-            )
-            _state.update { it.copy(room = updated) }
-            wsRelay.sendPlaybackUpdate(updated)
-            applyRemoteSyncIfNew(updated)
-            return
-        }
-        scope.launch {
-            repo.updatePlaybackState(
-                roomCode = room.roomCode,
-                trackId = item.id,
-                trackTitle = item.title,
-                trackArtist = item.artist,
-                trackAlbum = item.album,
-                trackArtworkUrl = item.artworkUrl,
-                trackDurationMs = item.durationMs,
-                trackSource = item.source,
-                playing = true,
-                positionMs = 0L,
-            ).onFailure { err ->
-                _state.update { it.copy(errorMessage = err.localizedMessage ?: "Unable to switch shared track.") }
-            }
-        }
+        if (canControl(st, room) && item in room.typedSharedQueue()) playRequest(item)
     }
 
-    fun broadcastLocalPlaybackState(track: LibraryTrack?, playing: Boolean, positionMs: Long) {
+    /** Called on the player thread only at a committed skip or handoff, never by a preload. */
+    internal fun consumeSharedPrefix(count: Int) {
+        val st = _state.value
+        val room = st.room ?: return
+        if (st.role != WidditRoomRole.HOST || count <= 0) return
+        val prefix = room.typedSharedQueue().take(count)
+        editSharedQueue(room) { it.afterWidditPrefix(prefix) }
+    }
+
+    internal fun publishCommand() {
+        val track = getCurrentTrack() ?: return
+        val local = WidditLocalPlayback(track.id, track.title, track.artist, getIsPlaying(), getPositionMs())
+        echo.committed(local, SystemClock.elapsedRealtime())
+        broadcastLocalPlaybackState(track, local.playing, local.positionMs)
+    }
+
+    private fun broadcastLocalPlaybackState(track: LibraryTrack?, playing: Boolean, positionMs: Long) {
         val st = _state.value
         val room = st.room ?: return
         if (!canControl(st, room)) return
 
-        val trackId = track?.id.orEmpty().take(160)
+        val trackId = sharedId(track).take(160)
         val epoch = System.currentTimeMillis()
         val position = positionMs.coerceIn(0L, 86_400_000L)
-        lastSyncedSignature = "$trackId|$playing|$position|$epoch"
+        playbackHistory.remember("$trackId|$playing|$position|$epoch")
 
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
             val updated = room.copy(
@@ -460,7 +454,7 @@ class WidditSessionController(
                 repo.leaveRoom(room)
             }
         }
-        restorePersonalQueueIfCaptured()
+        if (st.active) onRoomChanged(WidditSessionUiState())
         _state.update {
             it.copy(
                 room = null,
@@ -480,7 +474,7 @@ class WidditSessionController(
         val room = st.room
         detachAllListeners()
         wsRelay.disconnect()
-        restorePersonalQueueIfCaptured()
+        if (st.active) onRoomChanged(WidditSessionUiState())
         _state.update {
             it.copy(
                 busy = true,
@@ -504,16 +498,34 @@ class WidditSessionController(
         }
     }
 
-    private fun pushSharedQueue(room: WidditRoom, queue: List<WidditQueueItem>) {
-        if (_state.value.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
-            val updated = room.copy(sharedQueue = WidditProtocol.sanitizeQueueForFirestore(queue))
-            _state.update { it.copy(room = updated) }
+    private val queueWrites = Mutex()
+    private var pendingQueue: WidditRoom? = null
+
+    private fun editSharedQueue(room: WidditRoom, change: (List<WidditQueueItem>) -> List<WidditQueueItem>) {
+        val updated = room.copy(sharedQueue = WidditProtocol.sanitizeQueueForFirestore(change(room.typedSharedQueue())))
+        if (updated.sharedQueue == room.sharedQueue) return
+        // Advance locally before another Next press. Serialize cloud transactions so a
+        // concurrent append survives, even if the host takes two requests in a row.
+        val cloud = _state.value.transport == WidditSyncTransport.FIRESTORE_CLOUD
+        if (cloud) pendingQueue = updated
+        acceptRoom(updated, _state.value.role)
+        if (!cloud) {
             wsRelay.sendPlaybackUpdate(updated)
             return
         }
+        val version = relayVersion
         scope.launch {
-            repo.updateSharedQueue(room.roomCode, queue).onFailure { err ->
-                _state.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to update shared queue.") }
+            queueWrites.withLock {
+                if (version != relayVersion) return@withLock
+                val result = repo.updateSharedQueue(room.roomCode, change)
+                if (pendingQueue !== updated || version != relayVersion) return@withLock
+                pendingQueue = null
+                val live = _state.value.room ?: return@withLock
+                result.onSuccess { queue ->
+                    acceptRoom(live.copy(sharedQueue = queue), _state.value.role)
+                }.onFailure {
+                    _state.update { it.copy(errorMessage = "Could not sync the shared queue.") }
+                }
             }
         }
     }
@@ -536,7 +548,7 @@ class WidditSessionController(
                 .collectLatest { room ->
                     if (room == null || !room.activeRoom()) {
                         detachAllListeners()
-                        restorePersonalQueueIfCaptured()
+                        if (_state.value.active) onRoomChanged(WidditSessionUiState())
                         _state.update {
                             it.copy(
                                 room = null,
@@ -548,8 +560,7 @@ class WidditSessionController(
                         }
                         return@collectLatest
                     }
-                    capturePersonalQueueIfNeeded()
-                    _state.update { it.copy(room = room, role = role, errorMessage = null) }
+                    acceptRoom(pendingQueue?.let { room.copy(sharedQueue = it.sharedQueue) } ?: room, role)
                     applyRemoteSyncIfNew(room)
                 }
         }
@@ -629,8 +640,9 @@ class WidditSessionController(
     private fun receiveRelayRoom(version: Long, code: String, room: WidditRoom) {
         scope.launch {
             if (version != relayVersion || room.roomCode != code) return@launch
-            capturePersonalQueueIfNeeded()
-            _state.update { it.copy(room = room) }
+            if (!room.activeRoom()) return@launch leaveOrEndRoom()
+            if (playbackHistory.stale(room)) return@launch
+            acceptRoom(room, _state.value.role)
             applyRemoteSyncIfNew(room)
         }
     }
@@ -643,9 +655,7 @@ class WidditSessionController(
 
     private fun applyRemoteSyncIfNew(room: WidditRoom) {
         // Restarting the same song or seeking to the same timestamp again is a new command.
-        val sig = "${room.trackId}|${room.playing}|${room.positionMs}|${room.playbackEpochMs}"
-        if (sig == lastSyncedSignature) return
-        lastSyncedSignature = sig
+        if (!playbackHistory.accept(room)) return
         val position = WidditProtocol.computeExpectedPositionMs(
             room.positionMs, room.playbackEpochMs, room.playing, room.trackDurationMs,
         )
@@ -656,24 +666,20 @@ class WidditSessionController(
         applyRemoteSync(room)
     }
 
-    private fun capturePersonalQueueIfNeeded() {
-        if (savedPersonalQueue != null) return
-        val snapshot = snapshotPersonalQueue()
-        savedPersonalQueue = snapshot
-        _state.update { it.copy(personalQueuePreservedCount = snapshot.first.size) }
-    }
-
-    private fun restorePersonalQueueIfCaptured() {
-        val (tracks, index) = savedPersonalQueue ?: return
-        savedPersonalQueue = null
-        restorePersonalQueue(tracks, index)
+    private fun acceptRoom(room: WidditRoom, role: WidditRoomRole) {
+        _state.update {
+            it.copy(room = room, role = role, errorMessage = null,
+                personalQueuePreservedCount = if (it.active) it.personalQueuePreservedCount else personalQueueSize())
+        }
+        onRoomChanged(_state.value)
     }
 
     private fun detachAllListeners() {
         relayVersion++
+        pendingQueue = null
         // Reset synchronously here: the active collector can start after the first room snapshot.
         echo.reset()
-        lastSyncedSignature = ""
+        playbackHistory.reset()
         roomJob?.cancel()
         roomJob = null
         requestsJob?.cancel()

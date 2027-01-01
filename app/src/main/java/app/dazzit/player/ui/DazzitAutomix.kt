@@ -14,13 +14,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.LocalTime
 
 internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTrack?) {
     automixBpmJob?.cancel()
     readyOutro = null
-    if (!app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) return
+    if (!automixBridge.isEnabled()) return
     val st = _uiState.value
     val cur = currentTrack ?: st.activeTrack ?: return
     val next = transitionPreview.peek(st, cur.id, smartMemory)
@@ -51,7 +49,7 @@ internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTra
             mainHandler.post {
                 _uiState.update { st ->
                     if (analysis?.isCancelled == true || st.activeTrack?.id != cur.id) return@update st
-                    val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+                    val enabledNow = automixBridge.isEnabled()
                     if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
                     if (st.automixStatus.inMix || st.automixStatus.outroCueMs != null) {
                         return@update st.copy(automixStatus = st.automixStatus.copy(nextAnalyzing = stillAnalyzing))
@@ -117,7 +115,7 @@ internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTra
 
 internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.AutomixBridge = object : app.dazzit.player.hardware.AutomixBridge {
     override fun isEnabled(): Boolean =
-        app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+        _uiState.value.widditPlayback.canPreload && app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
 
     override fun onMixActive(active: Boolean) {
         corePlayer.setAutomixActive(active)
@@ -136,7 +134,7 @@ internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.A
     override fun introCueMs(fromId: String, trackId: String): Long? {
         if (dixxitStore.getMix(fromId, trackId)?.preset == app.dazzit.player.data.DixxitPreset.CUSTOM) return 0L
         val state = _uiState.value
-        val track = state.queue.firstOrNull { it.id == trackId }
+        val track = state.widditNext?.track?.takeIf { it.id == trackId } ?: state.queue.firstOrNull { it.id == trackId }
             ?: state.upNextQueue.firstOrNull { it.id == trackId } ?: return null
         if (track.cueStartMs > 0 || (track.cueEndMs ?: 0L) > 0) return 0L
         return app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(track.uri)
@@ -150,7 +148,7 @@ internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.A
         val saved = dixxitStore.getMix(song1Id, song2Id)
         val st = _uiState.value
         val t1 = st.activeTrack?.takeIf { it.id == song1Id } ?: st.queue.firstOrNull { it.id == song1Id }
-        val t2 = st.queue.firstOrNull { it.id == song2Id } ?: st.upNextQueue.firstOrNull { it.id == song2Id }
+        val t2 = st.widditNext?.track?.takeIf { it.id == song2Id } ?: st.queue.firstOrNull { it.id == song2Id } ?: st.upNextQueue.firstOrNull { it.id == song2Id }
         val p1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri)
             ?.takeIf { t1?.cueStartMs == 0L && (t1.cueEndMs ?: 0L) == 0L }
         val p2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri)
@@ -202,7 +200,7 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
         }
     }
 
-    override fun streamAllowed(token: Long) = !_uiState.value.localOnly &&
+    override fun streamAllowed(token: Long) = _uiState.value.widditPlayback.canPreload && !_uiState.value.localOnly &&
         (mixClaims.reader(token) != null || mixClaims.committedTrack(token) != null ||
             currentStreamDeck()?.let { it.token == token && !it.progressive } == true)
 
@@ -214,6 +212,7 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
 
     override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
         val st = _uiState.value
+        if (!st.widditPlayback.canPreload) return null
         if (st.stopAfterTrackId != null && st.stopAfterTrackId == currentTrackId) return null
         val next = transitionPreview.peek(st, currentTrackId, smartMemory) ?: return null
         if (!st.allowsPlayback(next) || next.isReferenceTone || next.id.startsWith("byos:")) return null
@@ -248,6 +247,13 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
         if (candidate.streamed && prepared == null) return
         mainHandler.post {
             if (generation === localEngine.playbackThread && _uiState.value.activeTrack?.id == previous) {
+                // A native deck may already have crossed the boundary when the room changed.
+                if (_uiState.value.widditPlayback.onlineGuest) {
+                    localEngine.stop()
+                    markQueueStopped()
+                    widditController.state.value.room?.let { applyWidditRoomSync(it) }
+                    return@post
+                }
                 handleGaplessTrackStarted(candidate, prepared, durationMs, positionMs)
             }
         }
@@ -266,7 +272,9 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
     // Never re-resolve a revoked stream to a new download with the same song ID.
     if (candidate.progressive && !gaplessBridge.streamAllowed(candidate.streamToken)) return
     val prevTrack = state.activeTrack
+    val shared = state.widditNext?.takeIf { it.track.id == trackId }
     val nextTrack = prepared
+        ?: shared?.track
         ?: state.queue.firstOrNull { it.id == trackId }
         ?: state.upNextQueue.firstOrNull { it.id == trackId }
         ?: state.smartDjUpcoming.firstOrNull { it.id == trackId }
@@ -274,6 +282,9 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
         ?: return
     if (!state.allowsPlayback(nextTrack) || nextTrack.uri != candidate.uri) return
     songReader = if (candidate.progressive) mixClaims.reader(candidate.streamToken) ?: return else null
+    sharedSelection = selectionId.takeIf { shared != null }
+    hostStartPending = false
+    if (shared != null) consumeWidditRequests(shared.count)
     unreadable.reset()
     listening.flush()
 
@@ -296,16 +307,13 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
     corePlayer.updatePlaybackState(PlaybackState.Playing(carriedMs, effectiveDur))
 
     smartMemory = smartMemory.recordPlay(nextTrack)
-    listening.begin(nextTrack)
-    val playHour = LocalTime.now().hour
-    val playDate = LocalDate.now().toString()
-    statsPersistScope.launch {
-        statsRepo.recordPlayStart(nextTrack, playHour, playDate)
-    }
+    listening.begin(nextTrack, carriedMs)
+    if (state.widditPlayback.onlineHost) widditPlays.reset(nextTrack.id)
+    countPlay(nextTrack)
 
     _uiState.update { st ->
-        val consume = st.playbackMode != PlaybackMode.REPEAT_ONE
-        val wrap = st.playbackMode == PlaybackMode.REPEAT_ALL && st.playOrder.isNotEmpty() &&
+        val consume = shared == null && st.playbackMode != PlaybackMode.REPEAT_ONE
+        val wrap = shared == null && st.playbackMode == PlaybackMode.REPEAT_ALL && st.playOrder.isNotEmpty() &&
             st.upNextQueue.none { st.allowsPlayback(it) }
         val newUpNext = when {
             wrap -> st.repeatFrom(st.activeTrack?.id).after(nextTrack.id)
@@ -324,7 +332,7 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
             outputStatus = corePlayer.currentStatus(),
             upNextQueue = newUpNext,
             smartDjUpcoming = newSmartDj,
-            libraryRun = st.libraryRun || !wrap && nextTrack.id != st.activeTrack?.id &&
+            libraryRun = st.libraryRun || shared == null && !wrap && nextTrack.id != st.activeTrack?.id &&
                 st.upNextQueue.none { it.id == nextTrack.id } && st.smartDjUpcoming.none { it.id == nextTrack.id },
             smartDjNote = if (st.smartDjActive) {
                 "${st.smartDjChapterTitle ?: "Smart DJ"}, playing ${nextTrack.title}"
@@ -332,6 +340,7 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
             statusEvent = null,
         )
     }
+    if (state.widditPlayback.onlineHost) widditController.publishCommand()
     appendProbeLog("Gapless transition -> ${nextTrack.title} (${nextTrack.format.formatted()})")
     scrobbleManager.onTrackSelected(nextTrack, effectiveDur)
     discordClient.onPlaybackChanged(

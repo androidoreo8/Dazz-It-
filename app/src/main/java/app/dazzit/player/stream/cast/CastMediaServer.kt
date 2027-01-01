@@ -23,6 +23,7 @@ internal interface CastSource {
 
     /** A new stream starting [offset] bytes in. The caller closes it. */
     fun open(offset: Long): InputStream
+    fun open(offset: Long, count: Long): InputStream = open(offset)
 }
 
 internal sealed interface ByteRange {
@@ -57,7 +58,7 @@ internal sealed interface ByteRange {
  * Serves exactly one item, read only, at an unguessable path on one local address.
  * Nothing else can be requested: there is no directory and no file name lookup.
  */
-internal class CastMediaServer(address: InetAddress) : Closeable {
+internal class CastMediaServer(address: InetAddress, private val receiver: InetAddress) : Closeable {
     private class Published(val path: String, val source: CastSource)
 
     private val server = ServerSocket().apply {
@@ -78,7 +79,9 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
     }
 
     /** Replaces the served item and returns its address. The previous address stops working. */
+    @Synchronized
     fun publish(source: CastSource): String {
+        check(!server.isClosed)
         val token = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val extension = source.fileName.substringAfterLast('.', "")
             .filter { it.isLetterOrDigit() && it.code < 128 }.take(5).lowercase()
@@ -89,6 +92,7 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
         return "http://$literal:${server.localPort}$path"
     }
 
+    @Synchronized
     override fun close() {
         published = null
         runCatching { server.close() }
@@ -150,7 +154,7 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
         val out = socket.getOutputStream()
         val method = request.getOrNull(0)
         val item = published
-        if (item == null || request.getOrNull(1) != item.path) {
+        if (socket.inetAddress != receiver || item == null || request.getOrNull(1) != item.path) {
             return respond(out, "404 Not Found", listOf("Content-Length: 0"))
         }
         // A Cast web receiver can preflight range requests to the current token only.
@@ -175,6 +179,7 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
             "Content-Type: ${source.mime}",
             "Content-Length: $count",
             "Accept-Ranges: bytes",
+            "Cache-Control: no-store",
             "Access-Control-Allow-Origin: *",
             "Access-Control-Expose-Headers: Accept-Ranges, Content-Length, Content-Range",
             "transferMode.dlna.org: Streaming",
@@ -182,7 +187,7 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
         )
         if (part != null) headers += "Content-Range: bytes ${part.start}-${part.end}/$total"
         if (method == "HEAD") return respond(out, if (part == null) "200 OK" else "206 Partial Content", headers)
-        source.open(start).use { data ->
+        source.open(start, count).use { data ->
             respond(out, if (part == null) "200 OK" else "206 Partial Content", headers)
             val buffer = ByteArray(64 * 1024)
             var left = count

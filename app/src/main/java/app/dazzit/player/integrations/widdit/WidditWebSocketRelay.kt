@@ -50,6 +50,7 @@ class WidditWebSocketRelay(
         asHost: Boolean,
         onRoomSync: (WidditRoom) -> Unit,
         onStatus: (String) -> Unit,
+        initialRoom: WidditRoom? = null,
     ) {
         disconnect()
         _lastError.value = null
@@ -65,6 +66,7 @@ class WidditWebSocketRelay(
                         put("displayName", displayName)
                     }
                     webSocket.send(hello.toString())
+                    initialRoom?.let { sendPlaybackUpdate(it, webSocket) }
                     onStatus("Connected to custom Widdit server")
                 }
 
@@ -140,7 +142,10 @@ class WidditWebSocketRelay(
     }
 
     fun sendPlaybackUpdate(room: WidditRoom) {
-        val ws = socket ?: return
+        sendPlaybackUpdate(room, socket ?: return)
+    }
+
+    private fun sendPlaybackUpdate(room: WidditRoom, ws: WebSocket) {
         val payload = JSONObject().apply {
             put("type", "sync")
             put("roomCode", room.roomCode)

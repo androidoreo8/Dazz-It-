@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.update
 internal fun DazzitViewModel.syncRecapStoryAudioImpl(topStatId: String?, muted: Boolean, paused: Boolean) {
     val st = _uiState.value
     val existing = recapPreviewSession
-    val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || castActive ||
+    val remoteRouteActive = _uiState.value.widditPlayback.joined || dacItRx.get() != null || outgoing.get() != null || castActive ||
         st.receiverSnapshot.listening
     val activeStream = streamJob?.isActive == true || songReader != null
     val nativeDsdActive = st.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW &&
@@ -128,7 +128,7 @@ internal fun DazzitViewModel.exitRecapStoryAudioImpl(allowResume: Boolean) {
     recapPreviewSession = null
     recapPreviewToken++
     val st = _uiState.value
-    val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || castActive ||
+    val remoteRouteActive = _uiState.value.widditPlayback.joined || dacItRx.get() != null || outgoing.get() != null || castActive ||
         st.receiverSnapshot.listening
     val activeStream = streamJob?.isActive == true || songReader != null
     if (!remoteRouteActive && !activeStream) {

@@ -36,7 +36,7 @@ private fun DazzitViewModel.radioSearch(
 
 internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, adventurousness: Float) {
     val st = _uiState.value
-    if (!st.allowsPlayback(seedTrack)) return
+    if (st.selectionLocked || !st.allowsPlayback(seedTrack)) return
     val initialQueue = radioQueue(st.radioCandidates(seedTrack), seedTrack, adventurousness)
     upNextEdited = true
     _uiState.update { cur ->
@@ -59,7 +59,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
     }
 }
 
-internal fun DazzitUiState.wantsStation() = !localOnly && isPlaying && activeTrack?.videoId != null &&
+internal fun DazzitUiState.wantsStation() = !widditPlayback.followsHost && !localOnly && isPlaying && activeTrack?.videoId != null &&
     upNextQueue.isEmpty() && !streaming.mixed && settings.queueAutoContinueEnabled &&
     stopAfterTrackId != activeTrack.id &&
     playbackMode != PlaybackMode.REPEAT_ONE && playbackMode != PlaybackMode.REPEAT_ALL
@@ -120,7 +120,7 @@ internal fun DazzitViewModel.continueWithStation() {
 
 internal fun DazzitViewModel.startArtistRadioImpl(artistName: String, adventurousness: Float) {
     val clean = artistName.trim()
-    if (clean.isBlank()) return
+    if (clean.isBlank() || _uiState.value.selectionLocked) return
     val st = _uiState.value
     val seed = st.localCandidates().firstOrNull { it.artist.contains(clean, ignoreCase = true) }
     if (seed != null) {

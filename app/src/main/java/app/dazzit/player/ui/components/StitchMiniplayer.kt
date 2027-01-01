@@ -485,6 +485,7 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .roomTransport()
                         .rateSongOnHold()
                         .semantics { onClick { latestToggle(); true } }
                         .dapButton { latestToggle() }
@@ -790,6 +791,7 @@ internal fun StitchCompactNavMiniplayer(
                 .width(48.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .roomTransport()
                 .rateSongOnHold()
                 .semantics { onClick { latestToggle(); true } }
                 .dapButton { latestToggle() }

@@ -406,6 +406,13 @@ pub fn parse_visitor(response_json: &str) -> Option<String> {
 
 /// Parses an InnerTube `/youtubei/v1/player` JSON response into metadata and streams.
 pub fn parse_player_response(response_json: &str) -> Result<ResolvedPlayerResponse, ResolverError> {
+    parse_response(response_json, false)
+}
+
+fn parse_response(
+    response_json: &str,
+    casting: bool,
+) -> Result<ResolvedPlayerResponse, ResolverError> {
     let root: Value =
         serde_json::from_str(response_json).map_err(|e| ResolverError::MalformedJson {
             message: e.to_string(),
@@ -479,6 +486,15 @@ pub fn parse_player_response(response_json: &str) -> Result<ResolvedPlayerRespon
         for array_key in ["adaptiveFormats", "formats"] {
             if let Some(formats) = streaming_data.get(array_key).and_then(Value::as_array) {
                 for entry in formats {
+                    if casting
+                        && (entry.get("drmFamilies").is_some()
+                            || entry.get("drmTrackType").is_some()
+                            || entry.get("licenseInfos").is_some()
+                            || entry.get("signatureCipher").is_some()
+                            || entry.get("cipher").is_some())
+                    {
+                        continue;
+                    }
                     let full_mime = entry
                         .get("mimeType")
                         .and_then(Value::as_str)
@@ -589,6 +605,38 @@ pub fn parse_player_response(response_json: &str) -> Result<ResolvedPlayerRespon
         streams,
         has_cipher_only_streams: saw_cipher_audio,
     })
+}
+
+/// Cast can't switch containers or byte layouts under a receiver's seek table.
+pub(crate) fn cast_stream(
+    response: &str,
+    video_id: &str,
+    allow_webm: bool,
+    required_itag: u32,
+    max_bitrate_bps: u32,
+    now_epoch_s: u64,
+) -> Option<ResolvedAudioStream> {
+    let mut parsed = parse_response(response, true).ok()?;
+    if parsed.video_id != video_id {
+        return None;
+    }
+    parsed.streams.retain(|s| {
+        let aac = s.mime_type == "audio/mp4" && s.codec.starts_with("mp4a.40.");
+        let opus = allow_webm && s.mime_type == "audio/webm" && s.codec == "opus";
+        (aac || opus)
+            && !s.codec.contains(',')
+            && s.itag != 0
+            && (required_itag == 0 || s.itag == required_itag)
+            && matches!(s.content_length, Some(1..=256_000_000))
+    });
+    let policy = StreamSelectionPolicy {
+        prefer_opus: false,
+        max_bitrate_bps,
+        now_epoch_s: Some(now_epoch_s),
+    };
+    select_best_audio_stream(&parsed.streams, &policy)
+        .ok()
+        .cloned()
 }
 
 /// Selects the best audio-only stream matching `policy`.
@@ -748,6 +796,36 @@ fn parse_f32_flexible(val: &Value) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cast_requires_clear_audio_and_preserves_the_original_format() {
+        let audio = |itag: u32, mime: &str| {
+            serde_json::json!({
+                "itag": itag, "mimeType": mime, "contentLength": "128",
+                "url": "https://example.invalid/audio?expire=123"
+            })
+        };
+        let mut protected = audio(141, "audio/mp4; codecs=\"mp4a.40.2\"");
+        protected["drmFamilies"] = serde_json::json!(["protected"]);
+        let raw = serde_json::json!({
+            "playabilityStatus": {"status": "OK"}, "videoDetails": {"videoId": "song"},
+            "streamingData": {"adaptiveFormats": [
+                audio(140, "audio/mp4; codecs=\"mp4a.40.2\""),
+                audio(251, "audio/webm; codecs=\"opus\""),
+                audio(252, "audio/mp4; codecs=\"opus\""),
+                audio(253, "video/mp4; codecs=\"mp4a.40.2\""), protected
+            ]}
+        })
+        .to_string();
+        let pick = |webm, itag, now| cast_stream(&raw, "song", webm, itag, 0, now);
+        assert_eq!(pick(true, 0, 122).unwrap().itag, 140);
+        assert_eq!(pick(true, 251, 122).unwrap().itag, 251);
+        assert!(pick(false, 251, 122).is_none());
+        assert!(pick(true, 0, 123).is_none());
+        for itag in [141, 252, 253] {
+            assert!(pick(true, itag, 122).is_none());
+        }
+    }
 
     fn sample_player_json() -> String {
         json!({

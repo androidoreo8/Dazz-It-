@@ -509,7 +509,7 @@ fun SpeedPitchSheetHost(
     val vm = LocalAudioTools.current
     SpeedPitchSheet(
         visible = true,
-        settings = uiState.settings.tuning432,
+        settings = uiState.widditPlayback.tuning(uiState.settings.tuning432),
         onChange = { next -> vm?.setTuning432(next) },
         onDismiss = onDismiss,
     )

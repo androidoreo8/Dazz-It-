@@ -343,8 +343,13 @@ private class FacePainter(
         val active = button == WidgetButton.LIKE && state.liked ||
             button == WidgetButton.MUTE && content.volume.muted
         val main = button == WidgetButton.PLAY
+        val locked = state.transportLocked && when (button) {
+            WidgetButton.PLAY, WidgetButton.NEXT, WidgetButton.PREVIOUS, WidgetButton.MODE,
+            WidgetButton.RADIO, WidgetButton.SMART_DJ -> true
+            else -> false
+        }
         if (main) {
-            drawCircle(look.accent, side / 2f, at.center)
+            drawCircle(if (locked) look.softInk else look.accent, side / 2f, at.center)
             drawCircle(
                 Brush.verticalGradient(
                     listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
@@ -364,9 +369,9 @@ private class FacePainter(
             button.icon(state),
             at.center + optical,
             side * if (main) 0.60f else 0.52f,
-            if (main) look.onAccent else if (active) look.accent else look.ink,
+            if (main) look.onAccent else if (locked) look.softInk else if (active) look.accent else look.ink,
         )
-        touch(spot.frame, button.spoken(state), button.action(state.isPlaying))
+        if (!locked) touch(spot.frame, button.spoken(state), button.action(state.isPlaying))
         box(WidgetBoxKind.BUTTON, button.id, spot.frame)
     }
 

@@ -125,6 +125,10 @@ data class WidditSessionUiState(
         get() = room != null && room.activeRoom() && role != WidditRoomRole.NONE
 }
 
+/** Compare by occurrence, so repeated requests survive one another. */
+internal fun List<WidditQueueItem>.afterWidditPrefix(prefix: List<WidditQueueItem>): List<WidditQueueItem> =
+    if (take(prefix.size) == prefix) drop(prefix.size) else this
+
 object WidditProtocol {
     const val MAX_MEMBERS = 5
     const val MAX_SHARED_QUEUE = 50

@@ -2,6 +2,31 @@ package app.dazzit.player.integrations.widdit
 
 import kotlin.math.abs
 
+/** An earlier queue update can echo the previous song after a handoff. Epoch
+ * distinguishes such an echo from a fresh restart at exactly the same position. */
+internal class WidditPlaybackHistory {
+    private val recent = LinkedHashSet<String>()
+    private var latest: String? = null
+
+    fun stale(room: WidditRoom) = room.signature() in recent && room.signature() != latest
+
+    fun accept(room: WidditRoom): Boolean = remember(room.signature())
+
+    fun remember(signature: String): Boolean {
+        if (!recent.add(signature)) return false
+        latest = signature
+        if (recent.size > 16) recent.remove(recent.first())
+        return true
+    }
+
+    fun reset() {
+        latest = null
+        recent.clear()
+    }
+
+    private fun WidditRoom.signature() = "$trackId|$playing|$positionMs|$playbackEpochMs"
+}
+
 /** What this phone is playing right now. */
 internal data class WidditLocalPlayback(
     val id: String,
@@ -20,14 +45,11 @@ internal class WidditPlaybackEcho {
     private var agreedAt = 0L
     private var awaiting: WidditLocalPlayback? = null
     private var awaitUntil = 0L
-    private var last: WidditLocalPlayback? = null
-    private var lastAt = 0L
     private var changed: WidditLocalPlayback? = null
 
     fun reset() {
         agreed = null
         awaiting = null
-        last = null
         changed = null
     }
 
@@ -44,12 +66,17 @@ internal class WidditPlaybackEcho {
         changed = null
     }
 
+    /** Explicit handoff or user action. Future polls must not repeat this command. */
+    fun committed(local: WidditLocalPlayback, now: Long) {
+        awaiting = null
+        agree(local, now)
+    }
+
     /** True when [local] should be sent to the room. Call about twice a second. */
     fun sample(local: WidditLocalPlayback, now: Long, host: Boolean): Boolean {
-        val before = last
-        val beforeAt = lastAt
-        last = local
-        lastAt = now
+        // Only the host runs a clock. A guest cannot distinguish a stalled output
+        // or focus loss from a user command by sampling the player.
+        if (!host) return false
         awaiting?.let { target ->
             val matched = sameSong(target, local)
             val caughtUp = matched && target.playing == local.playing &&
@@ -67,7 +94,6 @@ internal class WidditPlaybackEcho {
             return false
         }
         if (local.id.isBlank()) return false
-        if (base.id.isBlank() && !host) return false
         // After agreement both IDs are local. Two versions may have identical tags.
         if (base.id != local.id || base.playing != local.playing) {
             // A loading song can report paused for a moment. Send only what holds for two samples.
@@ -78,9 +104,7 @@ internal class WidditPlaybackEcho {
             return true
         }
         changed = null
-        // A guest who is merely buffering must not drag everyone back, so only a jump counts there.
-        val moved = if (host) abs(local.positionMs - base.at(now - agreedAt)) > SEEK_MS
-            else before != null && abs(local.positionMs - before.at(now - beforeAt)) > SEEK_MS
+        val moved = abs(local.positionMs - base.at(now - agreedAt)) > SEEK_MS
         if (moved) agree(local, now)
         return moved
     }
