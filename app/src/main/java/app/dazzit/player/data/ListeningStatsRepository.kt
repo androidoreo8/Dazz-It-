@@ -641,14 +641,6 @@ class ListeningStatsRepository(private val context: Context) {
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())
     }
 
-    suspend fun clearStats() {
-        val empty = ListeningStatsData()
-        context.listeningStatsDataStore.edit { prefs ->
-            prefs[Keys.STATS_JSON] = json.encodeToString(empty)
-        }
-        DazzWazzItWidgetProvider.syncAndRefresh(context, empty, LocalDate.now().toString())
-    }
-
     private fun decode(raw: String?): ListeningStatsData {
         if (raw.isNullOrBlank()) return ListeningStatsData()
         return runCatching { json.decodeFromString<ListeningStatsData>(raw) }
