@@ -856,7 +856,8 @@ internal fun PortableWalkmanCassetteDeck(
                                     contentDescription = "Fullscreen artwork and lyrics",
                                     testTag = "artwork_fullscreen",
                                     onClick = artwork.open,
-                                    modifier = Modifier.focusRequester(artwork.focus).weight(1f),
+                                    modifier = Modifier.focusRequester(artwork.focus).weight(1f)
+                                        .then(app.dazzit.player.ui.components.rememberRotateSwipe().modifier),
                                 )
                             }
                             WalkmanTactileButton(

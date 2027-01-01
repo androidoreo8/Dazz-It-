@@ -1,5 +1,16 @@
 # Status
 
+## nightly.8 candidate: what is proven so far (`candidate/nightly-8`, 2027-01-01)
+
+- Verified on the Galaxy S24, signed in, build `2dafce43`, add-on not used: YouTube search, two Kevin MacLeod songs (CC BY) playing inside Dazz It!, a jump to 38 seconds, and playing on with the home screen in front. No crash. This is the first time YouTube is proven inside the app.
+- Verified on the same build: the Edge Deck fades, moves and grows, and a tap on the tonearm brings the controls back. The outline was loose around the arm and is redrawn since (not seen yet).
+- Added since, not run on a phone: when a YouTube song is the last in the queue, similar songs follow by themselves; play counts no longer show as the album; the Home heading stays on one line; "Filter AI music" is on by default.
+- Swiping up on the full screen button turns the screen with the phone's left side down, swiping down with its right side down, and either swipe in landscape goes back to portrait. It works while auto-rotate is off, and closing the player gives rotation back to the phone. dazu! and dazhu keep their own button. Assumed: large tablets on Android 16 follow it through the manifest property; check on the Y700.
+- Cloud builds have a quick mode: one 64-bit app plus every test, without the release lint. Releases still run both ABIs and all gates, and now attach the YouTube add-on.
+- The sections below were written before the builds; "not built" there means at the time of writing.
+
+Built by: Claude Opus 5.6, Claude Sonnet 5.6.
+
 ## Immersive view on the cassette and CD players (`feature/immersive-machines`, on `candidate/nightly-8`, not built)
 
 - Classic, Portable, Open Reel, CD Player and CD Tray now join the immersive view. An outline of the machine replaces the full screen button's ring; a tap anywhere on the machine except its own buttons brings the controls back.

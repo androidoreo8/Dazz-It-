@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
@@ -71,12 +72,14 @@ internal fun ArtworkEntryButton(
     val entry = LocalArtworkEntry.current ?: return
     // The immersive view's outline starts from this button.
     val stage = LocalImmersiveStage.current
+    val rotate = rememberRotateSwipe()
     IconButton(
         onClick = entry.open,
-        modifier = Modifier.focusRequester(entry.focus).size(48.dp).testTag("artwork_fullscreen")
+        modifier = Modifier.focusRequester(entry.focus).size(48.dp).testTag("artwork_fullscreen").then(rotate.modifier)
             .onGloballyPositioned { stage?.button = it },
     ) {
-        Icon(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics", iconModifier, tint = tint)
+        Icon(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics",
+            iconModifier.graphicsLayer { rotationZ = rotate.turn() }, tint = tint)
     }
 }
 
@@ -101,6 +104,7 @@ internal fun ArtworkFullscreenHost(
     cancelDrag: (() -> Unit)?,
     deck: @Composable () -> Unit,
 ) {
+    ReleaseRotationWithPlayer()
     val style = state.settings.playerUiStyle
     val rhythm = style == PlayerUiStyle.DAZU_OSU || style == PlayerUiStyle.DAZHU_GD
     val eligible = state.activeTrack != null && !AbCompareSessionBus.maskSpoilers && LocalUnlockFirst.current == null
@@ -238,7 +242,7 @@ internal fun ArtworkFullscreenHost(
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).onFocusChanged { focused = it.hasFocus }.focusGroup(),
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             ArtworkButton(Icons.Rounded.FullscreenExit, "Exit fullscreen", "artwork_exit",
-                                Modifier.focusRequester(exitFocus)) { close() }
+                                Modifier.focusRequester(exitFocus).then(rememberRotateSwipe().modifier)) { close() }
                             ArtworkButton(Icons.Rounded.KeyboardArrowDown, "Minimize player", "artwork_minimize", click = minimize)
                         }
                     }
