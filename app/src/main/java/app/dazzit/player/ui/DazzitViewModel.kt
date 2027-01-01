@@ -1379,6 +1379,7 @@ class DazzitViewModel internal constructor(
         bypassMechanicalGate: Boolean = false,
     ) {
         unreadable.reset()
+        if (recordInHistory) _uiState.update { if (it.playOrder.isEmpty()) it else it.copy(playOrder = emptyList()) }
         choose(track, recordInHistory, false, bypassMechanicalGate)
     }
 
@@ -1776,8 +1777,7 @@ class DazzitViewModel internal constructor(
         if (next == null) {
             if (failedTrack != null) return
             val st = _uiState.value
-            if (st.playbackMode == PlaybackMode.SMART_DJ && st.playableLibrary().isNotEmpty() &&
-                (st.localOnly || st.activeTrack?.videoId == null || st.streaming.mixed)) {
+            if (st.canStartNextDjSet(manual)) {
                 startSmartDjImpl(seedTracks = st.queue, moodPivotDelta = 1, deckResume = deckResume)
             } else if (!manual) markQueueStopped()
             return

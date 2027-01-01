@@ -270,6 +270,7 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
         ?: state.queue.firstOrNull { it.id == trackId }
         ?: state.upNextQueue.firstOrNull { it.id == trackId }
         ?: state.smartDjUpcoming.firstOrNull { it.id == trackId }
+        ?: state.playOrder.firstOrNull { it.id == trackId }
         ?: return
     if (!state.allowsPlayback(nextTrack) || nextTrack.uri != candidate.uri) return
     songReader = if (candidate.progressive) mixClaims.reader(candidate.streamToken) ?: return else null
@@ -304,8 +305,14 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
 
     _uiState.update { st ->
         val consume = st.playbackMode != PlaybackMode.REPEAT_ONE
-        val newUpNext = if (consume) st.upNextQueue.after(nextTrack.id) else st.upNextQueue
-        val newSmartDj = if (st.smartDjUpcoming === st.upNextQueue) newUpNext
+        val wrap = st.playbackMode == PlaybackMode.REPEAT_ALL && st.playOrder.isNotEmpty() &&
+            st.upNextQueue.none { st.allowsPlayback(it) }
+        val newUpNext = when {
+            wrap -> st.repeatFrom(st.activeTrack?.id).after(nextTrack.id)
+            consume -> st.upNextQueue.after(nextTrack.id)
+            else -> st.upNextQueue
+        }
+        val newSmartDj = if (wrap || st.smartDjUpcoming === st.upNextQueue) newUpNext
             else if (consume) st.smartDjUpcoming.after(nextTrack.id) else st.smartDjUpcoming
         st.copy(
             activeTrack = nextTrack,

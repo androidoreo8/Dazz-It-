@@ -148,6 +148,54 @@ class PlaybackQueueTest {
         }
     }
 
+    @Test fun repeatAllWrapsTheChosenOrderAndRestoresItsTail() {
+        for (online in listOf(false, true)) {
+            val order = listOf(a, c, c).map { if (online) it.copy(videoId = it.id) else it }
+            val flow = MutableStateFlow(initial.copy(
+                activeTrack = order.last(), playOrder = order, playbackMode = PlaybackMode.REPEAT_ALL,
+                streaming = initial.streaming.copy(mixed = false),
+                settings = initial.settings.copy(queueAutoContinueEnabled = false),
+            ))
+            val queue = PlaybackQueue(flow)
+            val memory = SmartSessionMemory()
+            assertEquals(order.first(), TransitionPreview().peek(flow.value, c.id, memory))
+            for (expected in order + order.first()) {
+                assertEquals(expected, queue.advance(false, memory)?.track)
+                flow.value = flow.value.copy(activeTrack = expected)
+            }
+            assertEquals(order.drop(1), flow.value.upNextQueue)
+            assertEquals(order, flow.value.playOrder)
+            assertEquals(order.first(), queue.advance(true, memory, steps = 3)?.track)
+        }
+    }
+
+    @Test fun repeatAllResumesInsideTheListAfterGoingBackWithAnEmptyTail() {
+        val state = initial.copy(playbackMode = PlaybackMode.REPEAT_ALL, playOrder = listOf(a, c))
+        assertEquals(c, nextTrack(state)?.track)
+        assertEquals(a, queueDestination(state, true, 2) { _, _, _ -> error("Repeat") }?.next?.track)
+    }
+
+    @Test fun repeatAllAlsoWorksForOneSong() {
+        val state = initial.copy(playbackMode = PlaybackMode.REPEAT_ALL)
+        assertEquals(a, nextTrack(state.copy(playOrder = listOf(a)))?.track)
+        assertEquals(a, nextTrack(state.copy(queue = listOf(a)))?.track)
+    }
+
+    @Test fun djCompletesTheCurrentSetButOnlyRefillsAutomaticallyWhenEnabledAndActive() {
+        val flow = MutableStateFlow(initial.copy(playbackMode = PlaybackMode.SMART_DJ, smartDjActive = true,
+            upNextQueue = listOf(c), smartDjUpcoming = listOf(c),
+            settings = initial.settings.copy(queueAutoContinueEnabled = false)))
+        val queue = PlaybackQueue(flow)
+        assertEquals(c, queue.advance(false, SmartSessionMemory())?.track)
+        assertNull(queue.advance(false, SmartSessionMemory()))
+        assertFalse(flow.value.canStartNextDjSet(manual = false))
+        assertTrue(flow.value.canStartNextDjSet(manual = true))
+        flow.value = flow.value.copy(settings = initial.settings.copy(queueAutoContinueEnabled = true))
+        assertTrue(flow.value.canStartNextDjSet(manual = false))
+        queue.clearUpNext()
+        assertFalse(flow.value.canStartNextDjSet(manual = false))
+    }
+
     @Test fun queueEditsDuringStartupWinEvenWhenCleared() {
         val saved = listOf(b)
         assertEquals(saved, initial.restoreUpNext(saved, edited = false).upNextQueue)
