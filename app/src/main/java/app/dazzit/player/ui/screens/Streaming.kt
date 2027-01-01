@@ -57,6 +57,7 @@ import java.util.Locale
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -351,6 +352,20 @@ internal fun MusicHomeFeedList(
         }
     }
 
+    // A search drops the tall rows above its header, so results start on screen.
+    val searching = feedState.query.isNotBlank()
+    val searchQuery = feedState.query
+    val searchReload = feedState.reload
+    // Runs before the next measure, so the old position is still readable. Always a jump.
+    SideEffect {
+        feedState.requests.searchScroll(
+            searchQuery,
+            searchReload,
+            homeListState.firstVisibleItemIndex,
+            homeListState.firstVisibleItemScrollOffset,
+        )?.let { (index, offset) -> homeListState.requestScrollToItem(index, offset) }
+    }
+
     BrowseList(
         state = homeListState,
         modifier = modifier
@@ -368,8 +383,8 @@ internal fun MusicHomeFeedList(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
-        if (topContent != null) item(key = "home_speed_dial") { topContent() }
-        item(key = "home_soundscape_hero") {
+        if (topContent != null && !searching) item(key = "home_speed_dial") { topContent() }
+        if (!searching) item(key = "home_soundscape_hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -583,7 +598,7 @@ internal fun MusicHomeFeedList(
                 HomeFindYourMoodShelf(
                     horizontalPadding = horizontalPadding,
                     onSelectMood = { title, query ->
-                        feedState.query = query
+                        feedState.search(query)
                         onOpenRadio(title, query)
                     },
                 )
@@ -920,9 +935,12 @@ internal fun MusicHomeFeedList(
 
         // Section Header for Mode-Driven Song List
         item(key = "home_feed_header") {
+            val clearStatusBar = searching &&
+                app.dazzit.player.ui.components.LocalAppUiShell.current != app.dazzit.player.ui.components.AppUiShell.OBBY
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (clearStatusBar) Modifier.statusBarsPadding() else Modifier)
                     .padding(horizontal = horizontalPadding),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {

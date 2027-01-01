@@ -166,6 +166,10 @@ fun HomeScreen(
         }
     }
 
+    BackHandler(enabled = feedState.query.isNotBlank()) {
+        feedState.clearSearch()
+    }
+
     BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
         batchSelection.clear()
     }
