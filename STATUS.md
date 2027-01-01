@@ -4,7 +4,11 @@
 
 - Verified on the Galaxy S24, signed in, build `2dafce43`, add-on not used: YouTube search, two Kevin MacLeod songs (CC BY) playing inside Dazz It!, a jump to 38 seconds, and playing on with the home screen in front. No crash. This is the first time YouTube is proven inside the app.
 - Verified on the same build: the Edge Deck fades, moves and grows, and a tap on the tonearm brings the controls back. The outline was loose around the arm and is redrawn since (not seen yet).
-- Added since, not run on a phone: when a YouTube song is the last in the queue, similar songs follow by themselves; play counts no longer show as the album; the Home heading stays on one line; "Filter AI music" is on by default.
+- Verified on the S24, build `b80f45bc`: 25 similar YouTube songs joined the queue in Shuffle and the next one started by itself; swiping the full screen button turned the screen left, right and back; Open Reel fades, grows and comes back with a tap, in portrait and landscape.
+- Found there and fixed since, not run yet: similar songs never joined in Smart DJ, or when Play was pressed while the account was still loading; the album line could show raw data; queue rows had no online covers; a tap beside the faded reels opened Stream Info; the minimize button covered the lyrics bar in landscape.
+- New, not run yet: in the immersive view the cassette, reel, CD and Full Platter machines keep to the upper half when the song has lyrics and take the whole screen when it has none. The Edge Deck keeps its approved golden-ratio place.
+- Removed at the owner's request: the Smart DJ mood tags on the players ("Deep Textures" and the others) and the Discovery/Library tags in the queue. Smart DJ still opens from the action dock or More.
+- Open: an online song was once found paused at 0:00 after about a minute, while being tapped in landscape. Not reproduced.
 - Swiping up on the full screen button turns the screen with the phone's left side down, swiping down with its right side down, and either swipe in landscape goes back to portrait. It works while auto-rotate is off, and closing the player gives rotation back to the phone. dazu! and dazhu keep their own button. Assumed: large tablets on Android 16 follow it through the manifest property; check on the Y700.
 - Cloud builds have a quick mode: one 64-bit app plus every test, without the release lint. Releases still run both ABIs and all gates, and now attach the YouTube add-on.
 - The sections below were written before the builds; "not built" there means at the time of writing.

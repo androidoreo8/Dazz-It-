@@ -110,6 +110,7 @@ fun TrackActionsSheet(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = "${track.title} artwork",
+                    coverUrl = track.coverUrl,
                     maxDimPx = 336,
                     modifier = Modifier
                         .size(48.dp)

@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -1842,7 +1841,7 @@ fun SmartDjSheet(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = uiState.smartDjChapterTitle ?: "Smart DJ",
+                    text = "Smart DJ",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -1872,13 +1871,6 @@ fun SmartDjSheet(
             }
         }
 
-        if (!uiState.smartDjNote.isNullOrBlank()) {
-            Text(
-                text = uiState.smartDjNote,
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
 
         Row(
             modifier = Modifier
@@ -2261,6 +2253,7 @@ fun QueueSheet(
                 StitchTrackArtwork(
                     uri = active.uri,
                     contentDescription = "${active.title} artwork",
+                    coverUrl = active.coverUrl,
                     maxDimPx = 336,
                     modifier = Modifier
                         .size(42.dp)
@@ -2282,7 +2275,6 @@ fun QueueSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                QueueSourceBadge(isStream = active.videoId != null)
                 val unlock = app.dazzit.player.ui.hig.LocalUnlockFirst.current
                 val model = LocalAudioTools.current
                 if (model != null && !active.isReferenceTone && upNext.none { it.isReferenceTone }) {
@@ -2472,6 +2464,7 @@ fun QueueSheet(
                         StitchTrackArtwork(
                             uri = track.uri,
                             contentDescription = "${track.title} artwork",
+                            coverUrl = track.coverUrl,
                             maxDimPx = 336,
                             modifier = Modifier
                                 .size(40.dp)
@@ -2489,18 +2482,13 @@ fun QueueSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            // The tag drops to its own line when it would crowd out the artist.
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = track.artist,
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.align(Alignment.CenterVertically),
-                                )
-                                QueueSourceBadge(isStream = track.videoId != null)
-                            }
+                            Text(
+                                text = track.artist,
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         if (resolvedStopAfter != null) {
                             val isStopArmed = uiState.stopAfterTrackId == track.id
@@ -2534,27 +2522,6 @@ fun QueueSheet(
     }
 }
 
-@Composable
-private fun QueueSourceBadge(isStream: Boolean) {
-    val label = if (isStream) "Discovery" else "Library"
-    val bg = if (isStream) {
-        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    }
-    val fg = if (isStream) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-    Text(
-        text = label,
-        style = MonoSmStyle,
-        color = fg,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    )
-}
 
 /**
  * Clean Apple-style "More" action sheet triggered by long-pressing Title or Artist in ANY of the
@@ -2594,6 +2561,7 @@ fun PlayerMoreActionsSheet(
             StitchTrackArtwork(
                 uri = track?.uri,
                 contentDescription = track?.title,
+                coverUrl = track?.coverUrl.orEmpty(),
                 maxDimPx = 336,
                 modifier = Modifier
                     .size(48.dp)

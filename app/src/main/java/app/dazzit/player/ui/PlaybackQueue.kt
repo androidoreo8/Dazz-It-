@@ -38,7 +38,8 @@ internal fun nextTrack(
         return (active ?: state.queue.firstOrNull { it.id == currentId && state.allowsPlayback(it) })
             ?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.REPEAT) }
     }
-    if (state.upNextQueue.isNotEmpty() && !state.smartDjActive) {
+    // Smart DJ keeps its own list for the library; an online song follows its station.
+    if (state.upNextQueue.isNotEmpty() && (!state.smartDjActive || active?.videoId != null)) {
         state.upNextQueue.firstOrNull { state.allowsPlayback(it) }?.let { return NextTrack(it, Origin.QUEUED) }
     }
     if (!state.localOnly && active?.videoId != null && !state.streaming.mixed) return null

@@ -503,10 +503,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.TITLE) {
                         CoverFlowTrackHeader(
                             activeTrack = activeTrack,
-                            smartDjActive = uiState.smartDjActive,
-                            smartDjTitle = uiState.smartDjChapterTitle,
                             textAlpha = { textAlpha },
-                            onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
                         )
@@ -602,10 +599,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.TITLE) {
                         CoverFlowTrackHeader(
                             activeTrack = activeTrack,
-                            smartDjActive = uiState.smartDjActive,
-                            smartDjTitle = uiState.smartDjChapterTitle,
                             textAlpha = { textAlpha },
-                            onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
                         )
@@ -1089,10 +1083,7 @@ private fun CoverFlowStageBody(
 @Composable
 private fun CoverFlowTrackHeader(
     activeTrack: LibraryTrack?,
-    smartDjActive: Boolean,
-    smartDjTitle: String?,
     textAlpha: () -> Float,
-    onOpenSmartDj: () -> Unit,
     onOpenInfo: () -> Unit,
     onLongPressHeader: () -> Unit = {},
 ) {
@@ -1105,25 +1096,6 @@ private fun CoverFlowTrackHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (smartDjActive) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                    .clickable(onClick = onOpenSmartDj)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                Text(
-                    text = smartDjTitle ?: "Live",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-            }
-        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()

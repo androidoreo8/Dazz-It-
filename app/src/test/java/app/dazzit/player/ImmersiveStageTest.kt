@@ -33,12 +33,12 @@ class ImmersiveStageTest {
     }
 
     @Test
-    fun recordSitsOnTheGoldenPointAndStaysWhole() {
+    fun recordStaysWholeAndLeavesTheLowerHalfToTheLyrics() {
         val moved = placed(Rect(4f, 100f, 396f, 492f), centred = false)
         assertEquals(200f, moved.center.x, 0.1f)
-        assertEquals(850f * 0.382f, moved.center.y, 0.1f)
         assertEquals(388f, moved.width, 0.1f)
-        assertTrue(moved.bottom <= 850f * 0.618f + 0.1f)
+        assertEquals(425f, moved.bottom, 0.1f)
+        assertTrue(moved.top >= 0f)
     }
 
     @Test
@@ -48,7 +48,7 @@ class ImmersiveStageTest {
 
     @Test
     fun aTallMachineRisesToClearTheLyrics() {
-        assertEquals(850f * 0.618f, placed(Rect(0f, 0f, 200f, 500f), centred = false).bottom, 0.1f)
+        assertEquals(425f, placed(Rect(0f, 0f, 200f, 500f), centred = false).bottom, 0.1f)
     }
 
     @Test

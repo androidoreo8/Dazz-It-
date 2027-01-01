@@ -88,7 +88,7 @@ internal data class ImmersiveMove(val x: Float, val y: Float, val scale: Float)
 internal data class ImmersivePlan(val withLyrics: ImmersiveMove, val centred: ImmersiveMove)
 
 /**
- * Puts the machine's centre on the golden point (0.382 of the height) with its bottom no lower than 0.618,
+ * Keeps the whole machine in the upper half of the screen, over the lyrics,
  * or in the middle when there are no lyrics to make room for. It rises before it shrinks.
  * In [split] landscape the lyrics sit beside it, so it stays in the left half for them.
  * [machine] is in stage px, [origin] is the stage's place on a screen of [width] x [height].
@@ -110,10 +110,11 @@ internal fun immersiveMove(
             scale = scale,
         )
     }
-    val centreAt = height * if (centred) 0.5f else 0.382f
-    val floor = height * if (centred) 0.854f else 0.618f
+    // Lyrics get the lower half. Without them the machine has the whole screen.
+    val centreAt = height * if (centred) 0.5f else 0.28f
+    val floor = height * if (centred) 0.93f else 0.5f
     val top = height * 0.04f
-    val scale = minOf(width * 0.97f / machine.width, (floor - top) / machine.height).coerceIn(0.7f, 1.618f)
+    val scale = minOf(width * 0.97f / machine.width, (floor - top) / machine.height).coerceIn(0.6f, 1.618f)
     val cy = minOf(centreAt, floor - machine.height * scale / 2f)
     return ImmersiveMove(
         x = width / 2f - origin.x - scale * machine.center.x,

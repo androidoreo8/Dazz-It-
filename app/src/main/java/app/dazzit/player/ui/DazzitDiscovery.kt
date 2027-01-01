@@ -52,7 +52,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
 internal fun DazzitUiState.wantsStation() = !localOnly && isPlaying && activeTrack?.videoId != null &&
     upNextQueue.isEmpty() && !streaming.mixed && settings.queueAutoContinueEnabled &&
     stopAfterTrackId != activeTrack.id &&
-    playbackMode in setOf(PlaybackMode.SEQUENTIAL, PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)
+    playbackMode != PlaybackMode.REPEAT_ONE && playbackMode != PlaybackMode.REPEAT_ALL
 
 /** Keeps a YouTube song going with YouTube's own station, once nothing else is waiting. */
 internal fun DazzitViewModel.continueWithStation() {
@@ -64,6 +64,8 @@ internal fun DazzitViewModel.continueWithStation() {
     onlineScope.launch {
         val found = withContext(Dispatchers.IO) { runCatching { stationTracks(id, attempt.session, attempt) } }
         found.onFailure {
+            // The account was still loading, as right after opening the app. The next position update asks again.
+            if (!attempt.current && stationSeed == seed.id) stationSeed = null
             if (it is kotlinx.coroutines.CancellationException) throw it
             delay(15_000L)
             if (stationSeed == seed.id) stationSeed = null
@@ -71,6 +73,7 @@ internal fun DazzitViewModel.continueWithStation() {
         val heard = playHistory.mapTo(mutableSetOf()) { it.id }
         val next = onePerRecording(listOf(seed) + found.getOrDefault(emptyList()))
             .filter { it.id != seed.id && it.id !in heard }.take(25)
+        if (!attempt.current && stationSeed == seed.id) stationSeed = null
         if (next.isEmpty() || !attempt.current) return@launch
         _uiState.update { if (it.activeTrack?.id == seed.id && it.wantsStation()) it.copy(upNextQueue = next) else it }
     }

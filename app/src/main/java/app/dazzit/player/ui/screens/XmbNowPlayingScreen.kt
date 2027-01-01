@@ -600,32 +600,6 @@ fun XmbNowPlayingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
                 ) {
-                    if (uiState.smartDjActive) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                                .clickable { showSmartDjSheet = true }
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .testTag("player_smart_dj_pill"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = "Open Smart DJ",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = uiState.smartDjChapterTitle ?: "Live",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                     AnimatedContent(
                         targetState = activeTrack?.id,
                         transitionSpec = {

@@ -194,9 +194,10 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
 
 private val playCount = Regex("""[\d.,]+\s?[KMB]? (?:plays|views)""")
 
+/** The album's own link text. Menu rows link to the album too, but hold their text in an object. */
 private fun JSONObject.albumName(): String? = objects(this).firstOrNull {
     it.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
-        ?.startsWith("MPRE") == true && it.optString("text").isNotBlank()
+        ?.startsWith("MPRE") == true && (it.opt("text") as? String)?.isNotBlank() == true
 }?.optString("text")
 
 /** YouTube's own station for a song, without the song itself. */

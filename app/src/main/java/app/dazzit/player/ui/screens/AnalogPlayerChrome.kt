@@ -555,7 +555,7 @@ internal fun AnalogNowPlayingShell(
                             ) {
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
                                     CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
-                                        stageVisual(activeTrack, progress) { showInfoSheet = true }
+                                        stageVisual(activeTrack, progress) { if (!immersiveStage.active) showInfoSheet = true }
                                     }
                                 }
                             }
@@ -637,31 +637,6 @@ internal fun AnalogNowPlayingShell(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
                 ) {
-                    if (uiState.smartDjActive) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                                .clickable { showSmartDjSheet = true }
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = "Open Smart DJ",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = uiState.smartDjChapterTitle ?: "Live",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -818,7 +793,7 @@ internal fun AnalogNowPlayingShell(
                         ),
                 ) {
                     CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
-                        stageVisual(activeTrack, progress) { showInfoSheet = true }
+                        stageVisual(activeTrack, progress) { if (!immersiveStage.active) showInfoSheet = true }
                     }
                 }
                 Row(
@@ -944,7 +919,8 @@ internal fun AnalogNowPlayingShell(
             if (settings.hintHighlights) ImmersiveHint(immersiveStage)
         }
 
-        if (!isImmersiveLyricsFullscreen && !immersive) {
+        // Beside the lyrics it would cover their own bar, which has a close button. Back still minimizes.
+        if (!isImmersiveLyricsFullscreen && !immersive && !(isSplitLandscape && uiState.showLyrics)) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,
                 isLandscape = isSplitLandscape,
