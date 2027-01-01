@@ -19,6 +19,8 @@ Nothing here blocks P2, P2.5 or the beta, and none of it starts without the owne
 
 **Where things stand (28 Dec 2026):** build 148 is the last nightly with new features. After it only fixes go in. `v2.0.0-beta.1` follows about a week of trouble-free daily use by the owner, and stable follows a couple of weeks of beta use by others. What was built, and its limits, is in [AUDIT.md](AUDIT.md).
 
+Owner decisions, 2027-01-02. Order after the beta: 1) Dazz Draw and Mixtape library views on one draw system; 2) device and profile sync; 3) Mixxit+, then word-timed lyrics and the optional dazu! "Stem maps" mode (approved for the list); 4) Dazzmosphere, then Dazzhhh (the same feature as Dynamic NC); 5) online Dazz Off, on the leaderboard server (`leaderboard-worker`) if possible.
+
 ## Check on hardware first
 
 - MixxIt!: real AAC / Opus and local transitions, manual Next, beat timing, tempo tails, going offline during a blend, DAC relock.
