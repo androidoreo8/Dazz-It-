@@ -251,6 +251,34 @@ fun recordListeningDurationInStats(
 private fun parseIsoDate(raw: String): LocalDate? =
     runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
 
+/** Counters only. The play log belongs to this device and is left alone. */
+internal fun ListeningStatsData.minus(other: ListeningStatsData): ListeningStatsData {
+    fun <T> Map<String, T>.less(more: Map<String, T>, zero: T, take: (T, T) -> T) =
+        mapValues { (key, value) -> more[key]?.let { take(value, it) } ?: value }.filterValues { it != zero }
+    val daily = dailyPlays.less(other.dailyPlays, 0) { a, b -> (a - b).coerceAtLeast(0) }
+    val dailyTime = dailyMs.less(other.dailyMs, 0L) { a, b -> (a - b).coerceAtLeast(0L) }
+    return copy(
+        totalListeningMs = (totalListeningMs - other.totalListeningMs).coerceAtLeast(0L),
+        totalPlays = (totalPlays - other.totalPlays).coerceAtLeast(0),
+        losslessListeningMs = (losslessListeningMs - other.losslessListeningMs).coerceAtLeast(0L),
+        tracks = tracks.mapValues { (id, old) ->
+            val extra = other.tracks[id] ?: return@mapValues old
+            old.copy(
+                plays = (old.plays - extra.plays).coerceAtLeast(0),
+                listenMs = (old.listenMs - extra.listenMs).coerceAtLeast(0L),
+            )
+        }.filterValues { it.plays > 0 || it.listenMs > 0L },
+        hourlyPlays = hourlyPlays.mapIndexed { hour, plays ->
+            (plays - other.hourlyPlays.getOrElse(hour) { 0 }).coerceAtLeast(0)
+        },
+        activeDates = activeDates.filterTo(linkedSetOf()) {
+            it !in other.activeDates || it in daily || it in dailyTime
+        },
+        dailyMs = dailyTime,
+        dailyPlays = daily,
+    )
+}
+
 fun computeCurrentStreak(activeDates: Set<String>, todayIso: String = LocalDate.now().toString()): Int {
     val parsed = activeDates.mapNotNull(::parseIsoDate).toSet()
     if (parsed.isEmpty()) return 0
@@ -636,6 +664,16 @@ class ListeningStatsRepository(private val context: Context) {
         var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
             latest = mergeListeningStats(snapshot(prefs), incoming)
+            prefs[Keys.STATS_JSON] = json.encodeToString(latest)
+        }
+        DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())
+    }
+
+    /** Undo of a device sync. Anything played since stays counted. */
+    internal suspend fun subtract(extra: ListeningStatsData) {
+        var latest = ListeningStatsData()
+        context.listeningStatsDataStore.edit { prefs ->
+            latest = snapshot(prefs).minus(extra)
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())

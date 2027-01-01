@@ -1341,3 +1341,34 @@ class DualDazzProbe(wiredId: Int, bluetoothId: Int) : AutoCloseable {
     fun sample(): DualDazzResult = DualDazzResult.UNAVAILABLE
     override fun close() = Unit
 }
+
+fun syncMerge(local: String, incoming: String): String? = null
+data class SyncUpdate(var profile: String, var links: Map<String, String>)
+fun syncUpdate(
+    profile: String, device: String, base: String?, facts: String, links: Map<String, String>,
+): SyncUpdate? = null
+fun syncCollapse(profile: String, device: String, links: Map<String, String>): SyncUpdate? = null
+fun syncView(profile: String, library: String): String? = null
+
+fun syncIdentity(): ByteArray? = null
+fun syncListen(identity: ByteArray, local: String, peer: ByteArray?): ProfileLink? = null
+fun syncConnect(
+    identity: ByteArray,
+    local: String,
+    address: String,
+    port: UShort,
+    peer: ByteArray?,
+    invitation: String?,
+): ProfileLink? = null
+
+class ProfileLink private constructor() : AutoCloseable {
+    fun port(): UShort = 0u
+    fun invitation(): String? = null
+    fun authenticate(): String? = null
+    fun confirm(): ByteArray? = null
+    fun exchange(profile: String): String? = null
+    fun cancel() = Unit
+    override fun close() = Unit
+}
+
+fun syncPortableSetting(key: String, value: String): Boolean = false

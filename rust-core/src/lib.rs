@@ -38,6 +38,7 @@ pub mod servers;
 pub mod social_recap;
 mod stems;
 pub mod stream;
+mod sync;
 pub mod telemetry;
 pub mod usb;
 mod visual_scan;

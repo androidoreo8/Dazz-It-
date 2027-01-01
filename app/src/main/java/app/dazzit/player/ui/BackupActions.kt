@@ -36,6 +36,7 @@ import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.data.mergeBackupPlaylists
+import app.dazzit.player.sync.ProfilePlan
 import app.dazzit.player.ui.screens.PlayerControls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -182,7 +183,12 @@ class BackupActions internal constructor(
         }
     }
 
-    internal suspend fun buildBackupJson(selected: Set<BackupSection>): String {
+    internal val ready get() = state.value.isStartupReady && playlistsReady()
+
+    internal suspend fun buildBackupJson(selected: Set<BackupSection>): String =
+        BackupBundleCodec.encode(buildBundle(selected))
+
+    internal suspend fun buildBundle(selected: Set<BackupSection>): BackupBundle {
         val current = state.value
         val user = settings.settingsFlow.first()
         val lists = current.customPlaylists.takeIf { BackupSection.PLAYLISTS in selected }
@@ -213,7 +219,7 @@ class BackupActions internal constructor(
             val pack = DeclarativeThemePack.fromCurrentSettings(user)
             BackupThemeSnapshot(user.activeThemePackName, DeclarativeThemePack.exportJson(pack))
         } else null
-        return BackupBundleCodec.encode(BackupBundle(
+        return BackupBundle(
             schemaVersion = BackupBundle.CURRENT_SCHEMA_VERSION,
             appVersion = BuildConfig.VERSION_NAME,
             includedSections = selected.map { it.name }.sorted(),
@@ -227,8 +233,34 @@ class BackupActions internal constructor(
             linkedTracks = linked,
             eq = eq,
             themes = theme,
-        ))
+        )
     }
+
+    /** Changes from another device. Every step can safely run again after an interruption. */
+    internal suspend fun applyProfile(plan: ProfilePlan) {
+        if (plan.putPlaylists.isNotEmpty() || plan.dropPlaylists.isNotEmpty()) writeLock.withLock {
+            val put = plan.putPlaylists.associateBy { it.id }
+            while (true) {
+                val before = state.value.customPlaylists
+                val known = before.mapTo(hashSetOf()) { it.id }
+                val next = before.filterNot { it.id in plan.dropPlaylists }.map { put[it.id] ?: it } +
+                    plan.putPlaylists.filterNot { it.id in known }
+                playlists.save(next)
+                val updated = state.updateAndGet {
+                    if (it.customPlaylists === before) it.copy(customPlaylists = next) else it
+                }
+                if (updated.customPlaylists === next) break
+            }
+        }
+        SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists)
+        StanShelfStore.sync(context, plan.addShelf, plan.dropShelf)
+        settings.changeLikedTracks(plan.like, plan.unlike)
+        if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true)
+        if (plan.settings.isNotEmpty()) restoreSettings(plan.settings)
+        if (plan.history != ListeningStatsData()) stats.restore(plan.history)
+    }
+
+    internal suspend fun forgetPlays(extra: ListeningStatsData) = stats.subtract(extra)
 
     internal suspend fun applyBackupJson(text: String, selected: Set<BackupSection>): BackupRestoreSummary {
         val bundle = BackupBundleCodec.decode(text).getOrThrow()

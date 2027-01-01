@@ -1,8 +1,28 @@
 # Device sync plan
 
-Status: idea approved in outline by the owner on 29 Dec 2026, not started. One profile across the listener's own devices, with no server or account. Stage 1 is the profile, stage 2 is files, USB comes last. Drafted by DeepSeek V4.1 Flash Free; not reviewed line by line.
+Status updated 2 Jan 2027. Stage 1 is built: Settings, Advanced, Backup and restore, My devices. Not yet tried between two phones. Stage 2 is files, USB comes last.
 
-Design study only. Verified = read in code/docs; assumed = needs prototype/hardware check.
+## Stage 1 as built
+
+Shared: likes, star ratings, custom playlists, Home pins, pinned artists, play counts and a short list of settings (`portable` in `rust-core/src/sync/model.rs`). Never shared: sign-ins, addresses, file locations, online song IDs, layouts, output, equalizer, queue, audio files.
+
+**No work during playback.** Starting a sync compares this device's facts with the facts saved after the last sync (`update.rs`) and adds only the differences to the journal. Two devices that changed the same rating or setting keep the one synced last. Settings are not shared at the first meeting, only changes made after it.
+
+**Counts.** What each device had before its first sync is a floor and the higher number wins, because both may come from one backup. Everything after that is one running count per device, added together. Later entries replace earlier ones, so the journal does not grow with listening. Limits: 8 MiB, 65,536 changes.
+
+**Songs** match by artist, title and album within two seconds, or by equal tags. A song missing here keeps its place in the shared profile and appears once its file does. Retagging a file makes it a new song for sync. Odd titles are blanked and skipped, never fatal.
+
+**Playlists** keep the same entry IDs, so edits on two devices join. Identical playlists restored on two devices from one backup become one.
+
+**Applying.** The plan (`ProfilePlan.kt`) holds only differences. It is saved with its undo before anything is written, every step can run twice, and an interrupted one finishes at the next start. Undo restores what the last sync replaced, keeps what was played since, and gives the journal a new writer ID.
+
+**Connection.** Both devices keep My devices open and press Sync now. Discovery gives a route, never trust. A QR code carries the public key and a one-time secret, both people compare a code, and each device remembers the other's key. [Noise](https://noiseprotocol.org/noise.html) XKpsk0 pairs and KK syncs, through [snow](https://docs.rs/crate/snow/0.10.3) with its pure Rust resolver. The crate has had no formal audit. Android wraps the keys with Keystore AES-GCM in storage that backups skip. The two-minute limit covers connecting and transfer, not the review. A VPN has to be off.
+
+### To check on two devices
+
+Expired and reused codes, a refused comparison, leaving the app during transfer, syncing twice, missing songs, a restored backup, undo, forget, and that layouts, output, accounts and files never change.
+
+## Original design study
 
 **Platform-neutral base.** Put sync in new `rust-core/src/sync/` behind `api.rs`: versioned envelope (`formatVersion: 1`, canonical JSON/CBOR, unknown fields kept), migrations, IDs, merge rules, pairing, TLS/HTTP, resume journal. Platforms provide discovery, keystore signing, file pickers/storage and UI.
 

@@ -4074,6 +4074,125 @@ impl PersonalSongPreview {
     }
 }
 
+/// Profile journals and local library facts contain no paths or account data.
+#[uniffi::export]
+pub fn sync_merge(local: String, incoming: String) -> Option<String> {
+    crate::sync::merge(&local, &incoming)
+}
+
+/// The journal with this phone's latest edits, and its playlist links.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncUpdate {
+    pub profile: String,
+    pub links: std::collections::HashMap<String, String>,
+}
+
+impl SyncUpdate {
+    fn pack((profile, links): (String, crate::sync::update::Links)) -> Self {
+        Self {
+            profile,
+            links: links.into_iter().collect(),
+        }
+    }
+}
+
+/// Add what changed here since `base`, the facts saved after the last sync.
+#[uniffi::export]
+pub fn sync_update(
+    profile: String,
+    device: String,
+    base: Option<String>,
+    facts: String,
+    links: std::collections::HashMap<String, String>,
+) -> Option<SyncUpdate> {
+    let links = links.into_iter().collect();
+    crate::sync::update::update(&profile, &device, base.as_deref(), &facts, links)
+        .map(SyncUpdate::pack)
+}
+
+/// Join identical playlists that two phones restored from one backup.
+#[uniffi::export]
+pub fn sync_collapse(
+    profile: String,
+    device: String,
+    links: std::collections::HashMap<String, String>,
+) -> Option<SyncUpdate> {
+    let links = links.into_iter().collect();
+    crate::sync::update::collapse(&profile, &device, links).map(SyncUpdate::pack)
+}
+
+#[uniffi::export]
+pub fn sync_view(profile: String, library: String) -> Option<String> {
+    crate::sync::view(&profile, &library)
+}
+
+/// Wrap the returned bytes immediately with the platform keystore.
+#[uniffi::export]
+pub fn sync_identity() -> Option<Vec<u8>> {
+    crate::sync::transport::identity()
+}
+
+#[derive(uniffi::Object)]
+pub struct ProfileLink {
+    endpoint: crate::sync::transport::Endpoint,
+}
+
+#[uniffi::export]
+pub fn sync_listen(
+    identity: Vec<u8>,
+    local: String,
+    peer: Option<Vec<u8>>,
+) -> Option<std::sync::Arc<ProfileLink>> {
+    let endpoint = crate::sync::transport::listen(identity, &local, peer)?;
+    Some(std::sync::Arc::new(ProfileLink { endpoint }))
+}
+
+#[uniffi::export]
+pub fn sync_connect(
+    identity: Vec<u8>,
+    local: String,
+    address: String,
+    port: u16,
+    peer: Option<Vec<u8>>,
+    invitation: Option<String>,
+) -> Option<std::sync::Arc<ProfileLink>> {
+    let endpoint =
+        crate::sync::transport::connect(identity, &local, &address, port, peer, invitation)?;
+    Some(std::sync::Arc::new(ProfileLink { endpoint }))
+}
+
+#[uniffi::export]
+impl ProfileLink {
+    pub fn port(&self) -> u16 {
+        self.endpoint.port()
+    }
+
+    pub fn invitation(&self) -> Option<String> {
+        self.endpoint.invitation()
+    }
+
+    pub fn authenticate(&self) -> Option<String> {
+        self.endpoint.authenticate()
+    }
+
+    pub fn confirm(&self) -> Option<Vec<u8>> {
+        self.endpoint.confirm()
+    }
+
+    pub fn exchange(&self, profile: String) -> Option<String> {
+        self.endpoint.exchange(&profile)
+    }
+
+    pub fn cancel(&self) {
+        self.endpoint.cancel();
+    }
+}
+
+#[uniffi::export]
+pub fn sync_portable_setting(key: String, value: String) -> bool {
+    crate::sync::portable(&key, &value)
+}
+
 #[cfg(test)]
 mod personal_draw_tests {
     use super::reveal_personal_song;

@@ -1096,6 +1096,7 @@ class MainActivity : ComponentActivity() {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
                 app.dazzit.player.share.DazzMeHub.Host(vm)
+                app.dazzit.player.ui.screens.MyDevices.Host(vm)
                 SharedTransitionLayout {
                 // Stop at the end instead of jumping to the top on a fast spin.
                 // Turning back from the first control still reaches the tab bar.

@@ -2,6 +2,7 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Device sync by GPT-6.3 Astra, private foundation only. Rust owns bounded v1 profile import, merge, review projection, QR pairing and encrypted Wi-Fi transfer. Android provides foreground discovery, Keystore wrapping, pinned peers and an atomic journal with first-merge undo. No app entry point yet. Live data writes, ongoing edit capture, backup journal round-trip, QR UI and device cards remain open. Source and dependency review only. CI, independent security review and two-phone checks pending. See [handoff](docs/DEVICE-SYNC-PLAN.md#stage-1-implementation-handoff).
 - Owner decisions 2027-01-02: beta.2 is approved and aims for stable-ready, with every parked idea before Android TV. "Release now" from the owner ships what is ready and moves the rest later.
 - Startup profile shipped. Verified on the A04: content shows after 1.4 to 1.5 s once Android has compiled the profile, 2.9 to 3.3 s right after a sideload.
 - Widdit: the host's pause, seek and skip reach the room, a cancelled request stays cancelled, and only the server can end a waiting request. Needs two phones to check.

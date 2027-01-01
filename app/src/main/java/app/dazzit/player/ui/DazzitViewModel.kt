@@ -2345,6 +2345,15 @@ class DazzitViewModel internal constructor(
         }
     }
 
+    internal val profileSync by lazy {
+        app.dazzit.player.sync.ProfileSync(getApplication<Application>(), backups) {
+            val current = _uiState.value
+            (current.savedTracks + current.linkedTracks +
+                current.queue.filter { it.uri?.scheme == "content" || it.uri?.scheme == "file" })
+                .filterNot { it.isReferenceTone }.distinctBy { it.id }
+        }
+    }
+
     // ---- Online Metadata, Cover Art & Library Diagnostics Tools ----
 
     fun setOnlineMetadataAndArtEnabled(enabled: Boolean) = setOnlineMetadataAndArtEnabledImpl(enabled)

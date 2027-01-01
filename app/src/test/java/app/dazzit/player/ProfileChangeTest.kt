@@ -1,0 +1,117 @@
+package app.dazzit.player
+
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.BackupAppData
+import app.dazzit.player.core.BackupBundle
+import app.dazzit.player.core.BackupPreference
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.SpeedDialPin
+import app.dazzit.player.data.SpeedDialState
+import app.dazzit.player.data.TrackStatEntry
+import app.dazzit.player.data.mergeListeningStats
+import app.dazzit.player.data.minus
+import app.dazzit.player.sync.ProfileView
+import app.dazzit.player.sync.profileChange
+import app.dazzit.player.sync.profileRef
+import app.dazzit.player.ui.LibraryTrack
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProfileChangeTest {
+    private fun track(id: String) =
+        LibraryTrack(id, "Title $id", "Sea", "Blue", LocalCodec.FLAC, AudioFormat(44100, 16, 2), 180000, 900)
+
+    private val library = listOf("a", "b", "c").map(::track)
+    private val songs = mapOf(
+        "A" to ProfileView.Song(listOf(0)), "B" to ProfileView.Song(listOf(1)),
+        "C" to ProfileView.Song(listOf(2)), "Far" to ProfileView.Song(),
+    )
+    private val aliases = songs.keys.associateWith { it }
+    private fun list(name: String, vararg songs: String) = ProfileView.Playlist(name, songs.map { ProfileView.Item(it) })
+    private val stat = TrackStatEntry("a", "Title a", "Sea", "Blue", "FLAC", true, 44100, 16, 3, 300)
+    private val own = CustomPlaylist("p", "Morning", listOf("a", "x", "b"), createdAtMs = 1)
+    private val snapshot = BackupBundle(
+        schemaVersion = 2,
+        history = ListeningStatsData(totalPlays = 3, totalListeningMs = 300, tracks = mapOf("a" to stat)),
+        appData = BackupAppData(
+            setOf("Sea"), SpeedDialState(listOf(SpeedDialPin(PinKind.SONG, "a", "Title a"))), setOf("a", "x"),
+            mapOf("a" to 3f),
+        ),
+        preferences = mapOf("dark_theme" to BackupPreference("boolean", "true")),
+        playlists = listOf(own),
+    )
+    private val before = ProfileView(
+        songs, aliases, likes = mapOf("A" to listOf("1")), ratings = mapOf("A" to 12),
+        pins = mapOf("song" to mapOf("A" to listOf("2")), "shelf" to mapOf("sea" to listOf("3"))),
+        playlists = mapOf("P" to list("Morning", "A", "B")),
+        totals = ProfileView.Count(3, 300), tracks = mapOf("A" to ProfileView.Count(3, 300)),
+    )
+    private val links = mapOf(profileRef("p") to "P")
+
+    @Test
+    fun anUnchangedProfileTouchesNothing() {
+        val change = profileChange(before, before, snapshot, library, links)
+        assertTrue(change.review.empty)
+        assertEquals(links, change.links)
+        assertEquals(ListeningStatsData(), change.plan.history)
+    }
+
+    @Test
+    fun changesFromTheOtherDeviceArriveAndCanBeUndone() {
+        val after = before.copy(
+            likes = mapOf("B" to listOf("4"), "Far" to listOf("5")),
+            ratings = mapOf("A" to 0, "B" to 17),
+            pins = mapOf("playlist" to mapOf("P" to listOf("6")), "shelf" to mapOf("sky" to listOf("7"))),
+            names = mapOf("sky" to "Sky"),
+            playlists = mapOf("P" to list("Evening", "C", "A", "Far"), "Q" to list("New", "B"), "R" to list("Gone", "Far")),
+            settings = mapOf("dark_theme" to "false"),
+            totals = ProfileView.Count(8, 900),
+            tracks = mapOf("A" to ProfileView.Count(5, 500), "B" to ProfileView.Count(3, 400)),
+        )
+        val change = profileChange(before, after, snapshot, library, links)
+        val plan = change.plan
+        assertEquals(setOf("b"), plan.like)
+        // "x" was liked here but the profile knows nothing about it.
+        assertEquals(setOf("a"), plan.unlike)
+        assertEquals(mapOf("a" to 0f, "b" to 4.25f), plan.ratings)
+        assertEquals(listOf("custom_playlist_p"), plan.addPins.map { it.id })
+        assertEquals(listOf("a"), plan.dropPins.map { it.id })
+        assertEquals(setOf("Sky"), plan.addShelf)
+        assertEquals(setOf("Sea"), plan.dropShelf)
+        val (evening, new) = plan.putPlaylists
+        assertEquals("Evening", evening.name)
+        assertEquals(listOf("c", "a", "x"), evening.trackIds)
+        assertEquals(listOf("b"), new.trackIds)
+        assertEquals("Q", change.links[profileRef(new.id)])
+        assertEquals(BackupPreference("boolean", "false"), plan.settings["dark_theme"])
+        assertEquals(1, change.review.missing)
+        assertEquals(5, change.review.plays)
+
+        val undo = change.undo
+        assertEquals(setOf("a"), undo.like)
+        assertEquals(mapOf("a" to 3f, "b" to 0f), undo.ratings)
+        assertEquals(listOf(own), undo.putPlaylists)
+        assertEquals(setOf(new.id), undo.dropPlaylists)
+        val history = requireNotNull(snapshot.history)
+        val joined = mergeListeningStats(history, plan.history)
+        assertEquals(8, joined.totalPlays)
+        val played = joined.copy(totalPlays = 9, totalListeningMs = 950)
+        val restored = played.minus(undo.history)
+        assertEquals(4, restored.totalPlays)
+        assertEquals(350, restored.totalListeningMs)
+        assertEquals(history.tracks, restored.tracks)
+    }
+
+    @Test
+    fun aPlaylistDeletedElsewhereIsRemovedAndKeptForUndo() {
+        val change = profileChange(before, before.copy(playlists = emptyMap()), snapshot, library, links)
+        assertEquals(setOf("p"), change.plan.dropPlaylists)
+        assertEquals(listOf("Morning"), change.review.removedPlaylists)
+        assertEquals(listOf(own), change.undo.putPlaylists)
+        assertTrue(change.links.isEmpty())
+    }
+}
