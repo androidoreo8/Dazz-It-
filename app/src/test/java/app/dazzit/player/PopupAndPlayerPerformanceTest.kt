@@ -14,6 +14,7 @@ import app.dazzit.player.ui.hig.popupBlurRadiusDp
 import app.dazzit.player.ui.hig.popupCaptureShrink
 import app.dazzit.player.ui.hig.popupInnerCardBorderColor
 import app.dazzit.player.ui.hig.popupInnerCardColor
+import app.dazzit.player.ui.hig.popupReadable
 import app.dazzit.player.ui.hig.popupTint
 import app.dazzit.player.ui.hig.popupTintForFinish
 import app.dazzit.player.ui.hig.softenPixels
@@ -67,6 +68,22 @@ class PopupAndPlayerPerformanceTest {
         assertTrue(popupTint(true, DEFAULT_CARD_TRANSPARENCY).alpha < 0.5f)
         assertTrue(popupTint(true, 0.2f).alpha > popupTint(true, 0.8f).alpha)
         assertEquals(1f, popupTint(true, 0f).alpha, 0.001f)
+    }
+
+    @Test
+    fun outputStatusTextStaysReadableOnPopupGlass() {
+        val statuses = listOf(Color(0xFF5EE38A), Color(0xFFF2994A))
+        for (dark in listOf(true, false)) for (transparency in listOf(0f, 0.2f, 0.5f, 0.8f)) {
+            val pixels = intArrayOf(0xFF000000.toInt(), 0xFF808080.toInt(), 0xFFFFFFFF.toInt())
+            tonePixels(pixels, dark, 1.25f)
+            for (pixel in pixels) for (status in statuses) {
+                val card = popupInnerCardColor(dark).compositeOver(popupTint(dark, transparency).compositeOver(Color(pixel)))
+                val text = popupReadable(status, dark, transparency)
+                assertTrue("$status on $card", contrast(text, card) >= 4.4f)
+                // The large score sits on a tinted chip.
+                assertTrue("$status on chip", contrast(text, status.copy(alpha = 0.16f).compositeOver(card)) >= 3f)
+            }
+        }
     }
 
     @Test

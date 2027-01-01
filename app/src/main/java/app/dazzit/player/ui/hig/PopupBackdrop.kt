@@ -30,8 +30,11 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -193,6 +196,20 @@ internal fun popupCustomSurfaceActive(): Boolean =
 internal fun popupTint(dark: Boolean, transparency: Float): Color =
     (if (dark) Color(0xFF121216) else Color(0xFFF7F7FC)).copy(alpha = popupCover(dark, transparency))
 
+/** Shifts a status colour just enough to read as text on popup glass, whatever cover is behind it. */
+internal fun popupReadable(color: Color, dark: Boolean, transparency: Float): Color {
+    val grey = if (dark) POPUP_MAX_LIGHT else 1f - POPUP_MAX_LIGHT
+    val plate = popupTint(dark, transparency).compositeOver(Color(grey, grey, grey))
+    val behind = popupInnerCardColor(dark).compositeOver(plate).luminance() + 0.05f
+    val ink = if (dark) Color.White else Color.Black
+    return (0..20).firstNotNullOfOrNull { step ->
+        lerp(color, ink, step / 20f).takeIf {
+            val text = it.luminance() + 0.05f
+            maxOf(text, behind) / minOf(text, behind) >= 4.5f
+        }
+    } ?: ink
+}
+
 /** Solid at 0, about half at the default setting, and mostly picture from the middle up. */
 private fun popupCover(dark: Boolean, transparency: Float): Float {
     val solid = 1f - transparency.coerceIn(0f, MAX_CARD_TRANSPARENCY) / MAX_CARD_TRANSPARENCY
@@ -243,8 +260,11 @@ private suspend fun capture(
     val bitmap = withContext(Dispatchers.Default) {
         Bitmap.createBitmap(size.width / shrink, size.height / shrink, Bitmap.Config.ARGB_8888)
     }
-    val copied = suspendCancellableCoroutine { continuation ->
-        PixelCopy.request(window, bitmap, { continuation.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+    // Before Android 14 the request itself waits for the copy, so it must not run on the main thread.
+    val copied = withContext(Dispatchers.Default) {
+        suspendCancellableCoroutine { continuation ->
+            PixelCopy.request(window, bitmap, { continuation.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+        }
     }
     if (!copied) {
         bitmap.recycle()

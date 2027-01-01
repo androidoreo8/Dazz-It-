@@ -716,6 +716,11 @@ fun XmbAudioPipelineSheet(
         OutputStatus.LOSSY -> PipelineAmberDot
         OutputStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val onDark = app.dazzit.player.ui.hig.rememberHigColors().isDark
+    val seeThrough = app.dazzit.player.ui.hig.LocalCardTransparency.current
+    val accentText = remember(accent, onDark, seeThrough) {
+        app.dazzit.player.ui.hig.popupReadable(accent, onDark, seeThrough)
+    }
 
     app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
@@ -748,7 +753,7 @@ fun XmbAudioPipelineSheet(
                             "Conservative Fallback (Native Core Unloaded)"
                         },
                         style = MonoSmStyle,
-                        color = accent,
+                        color = accentText,
                     )
                 }
                 FidelityStatusPill(status = uiState.outputStatus)
@@ -858,7 +863,7 @@ fun XmbAudioPipelineSheet(
                             Text(
                                 text = "AUDIO FIDELITY SCORE",
                                 style = MonoSmStyle,
-                                color = accent,
+                                color = accentText,
                             )
                             Text(
                                 text = fidelityScore.tierLabel,
@@ -877,7 +882,7 @@ fun XmbAudioPipelineSheet(
                             Text(
                                 text = "${fidelityScore.score}",
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = accent,
+                                color = accentText,
                                 modifier = Modifier.testTag("pipeline_fidelity_score_value"),
                             )
                             Text(
@@ -941,7 +946,7 @@ fun XmbAudioPipelineSheet(
                     Icon(
                         imageVector = Icons.Outlined.GraphicEq,
                         contentDescription = null,
-                        tint = accent,
+                        tint = accentText,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.size(8.dp))
