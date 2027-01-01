@@ -331,9 +331,6 @@ class LocalAudioEngine(
 
     fun usbDuckGain(): Float = duckGainTargetRef.get()
 
-    /** The level a DAC without its own volume control should get. */
-    fun softwareGain(): Float = playbackGain(volumeRef.get(), duckGainTargetRef.get(), appliesSystemVolume = false)
-
     // Query once, outside the render loop. Fixed-volume devices need the in-app level.
     private val systemControlsLevel = !audioManager.isVolumeFixed
     private fun managedGain() = playbackGain(volumeRef.get(), duckGainTargetRef.get(), systemControlsLevel)

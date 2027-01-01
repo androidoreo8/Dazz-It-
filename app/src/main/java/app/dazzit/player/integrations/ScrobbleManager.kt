@@ -22,7 +22,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
@@ -418,12 +417,6 @@ class ScrobbleManager(
         refreshAccountStatus(service, connected = false, username = null, error = null)
     }
 
-    fun flushOfflineQueueAsync() {
-        scope.launch {
-            flushOfflineQueueInternal()
-        }
-    }
-
     suspend fun flushOfflineQueue(): Int = withContext(Dispatchers.IO) {
         flushOfflineQueueInternal()
     }
@@ -699,7 +692,4 @@ class ScrobbleManager(
     private fun extractListenBrainzError(body: String): String =
         runCatching { JSONObject(body).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: body.take(120)
-
-    @Suppress("unused")
-    private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }

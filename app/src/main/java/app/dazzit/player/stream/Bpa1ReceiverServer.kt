@@ -345,13 +345,6 @@ class Bpa1ReceiverServer(
         aoaThread = null
     }
 
-    fun sendBufferReportNow(): Boolean {
-        if (packetCredit) return false
-        val out = activeControlOut ?: return false
-        val report = listener.queryBufferReport() ?: return false
-        return writeControlMessage(out, report)
-    }
-
     private fun acceptControlLoop(server: ServerSocket) {
         while (running.get() && !server.isClosed) {
             val socket = try {

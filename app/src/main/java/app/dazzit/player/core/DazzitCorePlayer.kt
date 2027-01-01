@@ -200,10 +200,6 @@ class DazzitCorePlayer(
 
     fun currentFacts(): OutputFacts? = synchronized(lock) { facts }
 
-    fun currentSource(): TrackSource? = synchronized(lock) { source }
-
-    fun currentSourceFormat(): AudioFormat? = synchronized(lock) { sourceFormat }
-
     fun isDspActive(): Boolean = synchronized(lock) {
         ditherActive || dsdDecimatingActive || (eq?.let { PeqEngine.changesAudio(it) } == true)
     }
