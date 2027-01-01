@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -1402,6 +1403,8 @@ internal fun DeckRichCard(
 
     Box(
         modifier = modifier
+            // Kept as a picture. Otherwise every tilt draws the cover, corners and text from scratch.
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(
