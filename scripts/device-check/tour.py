@@ -111,19 +111,30 @@ def state():
 
 
 def clock():
-    return re.findall(r'text="-?(\d+:\d\d)"', d.dump_hierarchy())
+    """Times shown by the app itself, not the status bar."""
+    nodes = re.findall(r"<node [^>]*>", d.dump_hierarchy())
+    return [m.group(1) for n in nodes if f'package="{APP}"' in n for m in [re.search(r'text="-?(\d+:\d\d)"', n)] if m]
+
+
+def wake():
+    """The player hides its text and buttons after a while."""
+    w, h = d.window_size()
+    d.click(w // 2, int(h * 0.3))
+    time.sleep(1.5)
 
 
 def settings_home():
-    for _ in range(4):
-        if find("Player UI Studio"):
-            return
-        d.press("back")
-        time.sleep(1)
+    for _ in range(5):
         if d.app_current().get("package") != APP:
             start()
-    tap("Settings", need=False)
-    tap("Player UI", need=False)  # Settings reopens on the tab used last.
+        if find("Player UI Studio"):
+            return
+        if tap("Settings", wait=2, need=False):
+            tap("Player UI", wait=2, need=False)  # Settings reopens on the tab used last.
+            if find("Player UI Studio"):
+                return
+        d.press("back")
+        time.sleep(1)
 
 
 def first_run():
@@ -164,6 +175,7 @@ def play_something():
     # The session only reports a position that drifts, so read the clock on the player itself.
     tap("Open Player", need=False)
     time.sleep(3)
+    wake()
     first = clock()
     time.sleep(5)
     second = clock()
@@ -194,6 +206,7 @@ def players():
         tap("Back to Settings", need=False)
         tap("Open Player")
         time.sleep(3)
+        wake()
         shot(f"player {name}")
         w, h = args.size.split("x")
         shell(f"wm size {h}x{w}")
@@ -241,6 +254,191 @@ def tabs():
         shot(f"tabs {name}")
     shell(f"wm size {args.size}")
     time.sleep(6)
+
+
+def scroll_to(label, tries=10):
+    w, h = d.window_size()
+    for _ in range(tries):
+        node = find(label)
+        if node and node.info["bounds"]["bottom"] < h * 0.85:
+            return node
+        d.swipe(w // 2, int(h * 0.7), w // 2, int(h * 0.35), 0.3)
+        time.sleep(1)
+    return None
+
+
+def look(finish, transparency=None):
+    """Settings > Advanced, where the finish and Card transparency live."""
+    settings_home()
+    if not find("Advanced"):
+        node = find("Player UI")
+        if node:
+            box, w = node.info["bounds"], d.window_size()[0]
+            for _ in range(5):
+                if find("Advanced"):
+                    break
+                y = (box["top"] + box["bottom"]) // 2
+                d.swipe(int(w * 0.8), y, int(w * 0.25), y, 0.2)
+                time.sleep(0.8)
+    tap("Advanced")
+    if not scroll_to("Finish"):
+        problem("no Finish setting")
+        return
+    if not find(finish):
+        tap("Finish")
+    scroll_to(finish)
+    tap(finish)
+    if transparency is not None and scroll_to("Card transparency"):
+        row = find("Card transparency").info["bounds"]
+        slider = [n for n in d(className="android.widget.SeekBar") if n.info["bounds"]["top"] >= row["top"]]
+        if slider:
+            b = slider[0].info["bounds"]
+            d.click(int(b["left"] + (b["right"] - b["left"]) * (0.05 + 0.9 * transparency / 0.8)), (b["top"] + b["bottom"]) // 2)
+            time.sleep(1)
+    shot(f"look {finish} {transparency}")
+
+
+def popups():
+    for finish, transparency in (("Liquid Glass", None), ("Acrylic", None), ("Frosted", None), ("Prism", None), ("Liquid Glass", 0.8)):
+        look(finish, transparency)
+        for _ in range(3):
+            if find("Open Player"):
+                break
+            d.press("back")
+            time.sleep(1)
+        tap("Open Player")
+        time.sleep(2)
+        wake()
+        name = f"{finish} {transparency or 'default'}"
+        shot(f"player {name}")
+        for sheet in ("Pipeline", "Queue"):
+            if not tap(sheet, need=False):
+                tap("More actions", need=False)
+                if not tap(sheet, need=False):
+                    w, h = d.window_size()
+                    d.swipe(int(w * 0.85), int(h * 0.93), int(w * 0.2), int(h * 0.93), 0.2)
+                    time.sleep(1)
+                    if not tap(sheet):
+                        continue
+            time.sleep(2)
+            shot(f"{sheet} {name}")
+            if sheet == "Pipeline":
+                w, h = d.window_size()
+                for _ in range(4):
+                    d.swipe(w // 2, int(h * 0.8), w // 2, int(h * 0.3), 0.2)
+                    time.sleep(0.5)
+                time.sleep(1)
+                shot(f"{sheet} end {name}")
+            d.press("back")
+            time.sleep(1.5)
+            if not find("Queue") and not find("Pipeline"):
+                tap("Open Player", need=False)
+        d.press("back")
+        time.sleep(1)
+
+
+def open_deck(name):
+    settings_home()
+    if not tap("Player UI Studio"):
+        return False
+    for _ in range(7):
+        if find(name):
+            break
+        w, h = d.window_size()
+        chips = d(text="Default") if d(text="Default").exists else None
+        y = chips.info["bounds"]["top"] + 20 if chips else int(h * 0.22)
+        d.swipe(int(w * 0.8), y, int(w * 0.25), y, 0.2)
+        time.sleep(0.7)
+    if not tap(name):
+        return False
+    tap("Back to Settings", need=False)
+    tap("Open Player")
+    time.sleep(3)
+    return True
+
+
+def moving(what):
+    """Playback has to run once the deck settles."""
+    time.sleep(7)
+    wake()
+    first = clock()
+    time.sleep(4)
+    second = clock()
+    print(what, state(), first, second, flush=True)
+    shot(what)
+    if first == second:
+        problem(f"{what}: playback stopped, {first} {state()}")
+        media("play")
+        time.sleep(5)
+
+
+def quick(*keys, gap=0.35):
+    shell("; ".join(f"cmd media_session dispatch {k}; sleep {gap}" for k in keys))
+
+
+def mash():
+    """Presses that land while a deck is still moving."""
+    for name, opener in (("Vinyl Turntable", None), ("CD Player", "CD lid"), ("CD Tray", "CD tray"), ("Cassette Tape", "cassette door")):
+        if not open_deck(name):
+            continue
+        media("play")
+        moving(f"{name} start")
+        film = "/sdcard/mash.mp4"
+        camera = threading.Thread(target=lambda: shell(f"screenrecord --time-limit 14 {film}"))
+        camera.start()
+        time.sleep(1)
+        quick("next", "next", "next")
+        time.sleep(4)
+        quick("next", "previous")
+        camera.join()
+        adb("pull", film, str(out / f"mash-{name.lower().replace(' ', '-')}.mp4"))
+        moving(f"{name} after quick skips")
+        if not opener:
+            continue
+        media("pause")
+        time.sleep(3)
+        node = find(f"Open {opener}") or find("Eject cassette door")
+        if not node:
+            problem(f"{name}: nothing to open")
+            continue
+        node.click()
+        time.sleep(0.4)
+        quick("play")
+        moving(f"{name} play while opening")
+        media("pause")
+        time.sleep(3)
+        node = find(f"Open {opener}") or find("Eject cassette door")
+        if node:
+            node.click()
+            time.sleep(3)
+            shot(f"{name} open")
+            quick("next")
+            time.sleep(1)
+            node = find(f"Close {opener}") or find("Eject cassette door")
+            if node:
+                node.click()
+                time.sleep(0.3)
+            quick("play")
+            moving(f"{name} new song while open")
+        d.press("back")
+        time.sleep(1)
+
+
+def covers():
+    """Every Library page and Home, with songs that have no cover, for a few sweeps each."""
+    for round_ in range(3):
+        for page in ("Home", "Library"):
+            tap(page, need=False)
+            time.sleep(2.5)
+            for tab in ("Albums", "Artists", "Music") if page == "Library" else ():
+                tap(tab, need=False)
+                time.sleep(1.5)
+                if not round_:
+                    shot(f"covers {page} {tab}")
+        if d.app_current().get("package") != APP:
+            problem("the app closed")
+            start()
+    shot("covers end")
 
 
 def restart():

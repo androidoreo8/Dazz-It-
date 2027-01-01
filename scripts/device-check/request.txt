@@ -1,2 +1,2 @@
-52441415062
-lyrics,settings,restart,players
+53076912809
+covers,settings,players,restart,covers
