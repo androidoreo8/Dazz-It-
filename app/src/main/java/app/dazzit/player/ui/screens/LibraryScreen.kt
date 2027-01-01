@@ -619,6 +619,7 @@ fun LibraryScreen(
     }
 
     val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
+    val sideDockWidth = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
     SpotlightContextMenuHost(
         dockHeightPx = measuredDockHeight.intValue,
         target = spotlightTarget,
@@ -644,6 +645,10 @@ fun LibraryScreen(
         // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
         val floatingDock = libraryStageUnderlapsDock(currentTheme, adaptive.isLandscape) && !searchExpanded
         val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
+        // On a phone held sideways the buttons fill the lower right corner, so the stage keeps to their left.
+        val stageEnd = if (adaptive.isLandscape && adaptive.heightDp < 520.dp && !searchExpanded &&
+            currentTheme != LibraryTheme.CLUSTER && currentTheme != LibraryTheme.WALL_3D
+        ) with(density) { sideDockWidth.intValue.toDp() } else 0.dp
 
         Box(
             modifier = Modifier
@@ -1135,6 +1140,7 @@ fun LibraryScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .padding(end = stageEnd)
                                             .dapCollection(
                                                 count = catItems.size,
                                                 index = safeIdx,
@@ -1602,10 +1608,11 @@ fun LibraryScreen(
                 val placement = if (adaptive.isLandscape) {
                     val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
                     Modifier.align(Alignment.BottomEnd)
+                        .padding(start = subpageRailInset)
+                        .onSizeChanged { sideDockWidth.intValue = it.width }
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(
-                            start = subpageRailInset,
                             end = cornerMargins.end,
                             bottom = if (hideBottomChromeForKeyboard) 0.dp else cornerMargins.bottom,
                         )
