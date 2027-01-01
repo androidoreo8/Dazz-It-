@@ -25,6 +25,7 @@ internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
     _uiState.update {
         it.copy(
             smartDjActive = false,
+            playOrder = tracks,
             smartDjChapterTitle = playlist.title,
             smartDjNote = playlist.subtitle,
             smartDjUpcoming = remaining,
@@ -32,25 +33,29 @@ internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
             statusEvent = statusMessage(playlist.title),
         )
     }
-    selectTrackAndPlay(first)
+    unreadable.reset()
+    choose(first, history = true, switching = false)
 }
 
 internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, startIndex: Int, shuffle: Boolean) {
     if (tracks.isEmpty()) return
     val state = _uiState.value
-    val ordered = if (shuffle) onePerRecording(state.playableTracks(tracks)).shuffled()
-        else state.playableTracks(tracks.drop(startIndex.coerceIn(0, tracks.lastIndex)))
-    val first = ordered.firstOrNull() ?: return
-    val remaining = ordered.drop(1)
+    val playable = state.playableTracks(tracks)
+    val ordered = if (shuffle) onePerRecording(playable).shuffled() else playable
+    val start = if (shuffle) 0 else tracks.take(startIndex.coerceIn(0, tracks.lastIndex)).count { state.allowsPlayback(it) }
+    val first = ordered.getOrNull(start) ?: return
+    val remaining = ordered.drop(start + 1)
     upNextEdited = true
     _uiState.update {
         it.copy(
             smartDjActive = false,
+            playOrder = ordered,
             upNextQueue = remaining,
             smartDjUpcoming = remaining,
         )
     }
-    selectTrackAndPlay(first)
+    unreadable.reset()
+    choose(first, history = true, switching = false)
 }
 
 internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
@@ -73,6 +78,7 @@ internal fun DazzitViewModel.removeFromUpNextImpl(index: Int) {
 
 internal fun DazzitViewModel.clearUpNextImpl() {
     upNextEdited = true
+    stationRequests.dismiss(_uiState.value.activeTrack?.id)
     playbackQueue.clearUpNext()
 }
 
@@ -86,6 +92,7 @@ internal fun DazzitViewModel.removeTrackFromLibraryImpl(track: LibraryTrack) {
         }
         state.copy(
             queue = updatedQueue,
+            playOrder = state.playOrder.filterNot { it.id == track.id },
             upNextQueue = updatedUpNext,
             smartDjUpcoming = updatedUpNext,
             customPlaylists = updatedPlaylists,
@@ -260,6 +267,7 @@ internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, m
         it.copy(
             playbackMode = PlaybackMode.SMART_DJ,
             smartDjActive = true,
+            playOrder = emptyList(),
             smartDjChapterTitle = djSet.chapterTitle,
             smartDjNote = djSet.curatorNote,
             smartDjUpcoming = upcoming,

@@ -53,13 +53,15 @@ internal class RenewingLink(first: Stream, private val renew: (() -> Stream)?) {
     private var stream = first
     private var renewed = 0
 
-    fun <T> use(block: (Stream) -> T): T {
+    fun <T> use(videoId: String? = null, reader: Boolean = true, block: (Stream) -> T): T {
         while (true) {
             val failure = try {
                 return block(stream).also { renewed = 0 }
             } catch (e: ExpiredStreamLink) {
+                if (videoId != null) invalidateResolvedStreamCache(videoId, stream)
                 e
             } catch (e: YouTubeAccessDenied) {
+                if (videoId != null) invalidateResolvedStreamCache(videoId, stream)
                 if (e.statusCode != 403) throw e
                 e
             }
@@ -68,6 +70,7 @@ internal class RenewingLink(first: Stream, private val renew: (() -> Stream)?) {
             stream = try {
                 renew.invoke()
             } catch (e: kotlinx.coroutines.CancellationException) {
+                if (!reader) throw e
                 // The account changed or the cache was cleared; this reader is on its way out.
                 throw failure
             }
@@ -98,6 +101,7 @@ internal fun openRanges(
     intro: StreamIntro? = null,
     open: StreamConnection = ::connect,
     renew: (() -> Stream)? = null,
+    videoId: String? = null,
     nowMs: () -> Long = System::currentTimeMillis,
 ): ReadAhead? {
     if (mode == CacheMode.FULL) return null
@@ -108,7 +112,10 @@ internal fun openRanges(
     if (warm == null) window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
     val link = RenewingLink(stream, renew)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
-        val response = link.use { range(it, start, count, open, nowMs()) }
+        val response = link.use(videoId) {
+            if (it !== stream && (stream.itag <= 0 || stream.itag != it.itag)) throw IOException("Stream format changed")
+            range(it, start, count, open, nowMs())
+        }
         // A new link must lead to the very same file, or the song would break at the seam.
         if (response == null || response.first != length) throw IOException("Range unavailable")
         response.second

@@ -127,6 +127,7 @@ data class DazzitUiState(
     val smartDjNote: String? = null,
     val smartDjUpcoming: List<LibraryTrack> = emptyList(),
     val upNextQueue: List<LibraryTrack> = emptyList(),
+    val playOrder: List<LibraryTrack> = emptyList(),
     val customPlaylists: List<CustomPlaylist> = emptyList(),
     val activeLyrics: TrackLyrics? = null,
     val activeTrackLyricsOffsetMs: Int = 0,

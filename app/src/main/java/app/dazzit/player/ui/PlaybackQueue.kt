@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlin.math.abs
 import kotlin.random.Random
 
-internal enum class Origin { REPEAT, QUEUED, DJ, LIBRARY }
+internal enum class Origin { REPEAT, QUEUED, ORDER, DJ, LIBRARY }
 internal data class NextTrack(val track: LibraryTrack, val origin: Origin)
 
 /** Failed songs stay excluded until a song finishes or the listener makes another choice. */
@@ -25,6 +25,25 @@ internal class UnreadableTracks {
 internal fun DazzitUiState.restoreUpNext(saved: List<LibraryTrack>, edited: Boolean): DazzitUiState =
     if (edited || upNextQueue.isNotEmpty() || isPlaying || saved.isEmpty()) this
     else copy(upNextQueue = saved.filter { allowsPlayback(it) })
+
+internal fun DazzitUiState.canStartNextDjSet(manual: Boolean) =
+    playbackMode == PlaybackMode.SMART_DJ && (manual || smartDjActive && settings.queueAutoContinueEnabled) &&
+        (localOnly || activeTrack?.videoId == null || streaming.mixed) && playableLibrary().isNotEmpty()
+
+/** Keep the complete chosen list, including songs before the starting index, across queue consumption. */
+internal fun DazzitUiState.repeatOrder(): List<LibraryTrack> {
+    if (playbackMode != PlaybackMode.REPEAT_ALL) return emptyList()
+    val order = playableTracks(playOrder)
+    if (localOnly || streaming.mixed || activeTrack == null) return order
+    return order.filter { sameQueueSource(activeTrack, it) }
+}
+
+/** Previous can return to an earlier song after the tail has already been consumed. */
+internal fun DazzitUiState.repeatFrom(currentId: String?): List<LibraryTrack> {
+    val order = repeatOrder()
+    val current = order.indexOfLast { it.id == currentId }
+    return if (current < 0 || current == order.lastIndex) order else order.drop(current + 1)
+}
 
 /** Shared decision for skip, automatic completion, external senders and decoder preload. */
 internal fun nextTrack(
@@ -42,14 +61,19 @@ internal fun nextTrack(
     if (state.upNextQueue.isNotEmpty() && (!state.smartDjActive || active?.videoId != null)) {
         state.upNextQueue.firstOrNull { state.allowsPlayback(it) }?.let { return NextTrack(it, Origin.QUEUED) }
     }
-    if (!state.localOnly && active?.videoId != null && !state.streaming.mixed) return null
+    if (state.playbackMode == PlaybackMode.REPEAT_ALL && state.playOrder.isNotEmpty()) {
+        return state.repeatFrom(currentId).firstOrNull()?.let { NextTrack(it, Origin.ORDER) }
+    }
+    if (!state.localOnly && active?.videoId != null && !state.streaming.mixed) {
+        return if (state.playbackMode == PlaybackMode.REPEAT_ALL) NextTrack(active, Origin.REPEAT) else null
+    }
     if (state.playbackMode == PlaybackMode.SMART_DJ) {
         return state.smartDjUpcoming.firstOrNull { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.DJ) }
     }
     // All consumers, including gapless preloads and manual skips, share this boundary.
     if (!state.settings.queueAutoContinueEnabled && state.playbackMode != PlaybackMode.REPEAT_ALL) return null
     val library = state.playableLibrary()
-    if (library.isEmpty() || (!manual && library.size == 1)) return null
+    if (library.isEmpty() || (!manual && library.size == 1 && state.playbackMode != PlaybackMode.REPEAT_ALL)) return null
     val track = when (state.playbackMode) {
         PlaybackMode.SHUFFLE -> shuffle?.invoke(0.65f)
         PlaybackMode.SMART_SHUFFLE -> shuffle?.invoke(null)
@@ -183,11 +207,12 @@ internal fun previousDestination(
     if (steps <= 0) return null
     // While Next is resolving online, the audible song hasn't entered history yet.
     var target = state.activeTrack.takeIf { undoNext }
-    val library = state.playableLibrary()
+    val order = state.repeatOrder()
+    val library = order.ifEmpty { state.playableLibrary() }
     val passed = mutableSetOf<String>()
     repeat(if (target == null) steps else steps - 1) {
         val current = target ?: from
-        if (!state.localOnly && current?.videoId != null && !state.streaming.mixed && history.isEmpty()) return target
+        if (!state.localOnly && current?.videoId != null && !state.streaming.mixed && history.isEmpty() && order.isEmpty()) return target
         target = if (history.isEmpty() && passed.isNotEmpty() &&
             (state.playbackMode == PlaybackMode.SHUFFLE || state.playbackMode == PlaybackMode.SMART_SHUFFLE)
         ) LibraryShuffle.pick(state.copy(activeTrack = current), memory, 0.65f, passed = passed) ?: return target
@@ -219,6 +244,7 @@ internal fun queueDestination(
         val next = nextTrack(cursor, manual = manual) { shuffle(cursor, it, passed) } ?: return destination
         val pending = when (next.origin) {
             Origin.QUEUED -> cursor.upNextQueue
+            Origin.ORDER -> cursor.repeatFrom(cursor.activeTrack?.id)
             Origin.DJ -> cursor.smartDjUpcoming
             else -> null
         }
@@ -245,6 +271,7 @@ internal class PlaybackQueue(
 ) {
     // Clearing an already-empty tail is a user edit too. StateFlow conflates equal empty lists.
     private val revision = java.util.concurrent.atomic.AtomicLong()
+    val editRevision get() = revision.get()
 
     /** A connection failure has no provider action. Only a confirmed unavailable song is removed. */
     fun onStreamFailure(track: LibraryTrack, take: QueueConsumption?, action: StreamFailureAction? = null) {
@@ -254,6 +281,7 @@ internal class PlaybackQueue(
             state.update { st ->
                 st.copy(
                     queue = st.queue.filterNot(::same),
+                    playOrder = st.playOrder.filterNot(::same),
                     upNextQueue = st.upNextQueue.filterNot(::same),
                     smartDjUpcoming = st.smartDjUpcoming.filterNot(::same),
                 )
@@ -269,10 +297,11 @@ internal class PlaybackQueue(
     }
 
     fun enqueue(track: LibraryTrack, first: Boolean) {
+        revision.incrementAndGet()
         state.update { st ->
             if (!st.allowsPlayback(track)) return@update st.copy(statusEvent = statusMessage("Switch to Mixed to queue online tracks"))
             val anchor = st.activeTrack ?: st.upNextQueue.firstOrNull()
-            if (!st.localOnly && !st.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
+            if (anchor != null && !st.sameQueueSource(anchor, track))
                 return@update st.copy(statusEvent = statusMessage("Enable Mixed Queue"))
             val queue = buildList {
                 if (first) add(track)
@@ -325,6 +354,7 @@ internal class PlaybackQueue(
     }
 
     fun removeFromUpNext(index: Int) {
+        revision.incrementAndGet()
         state.update { state ->
             if (index !in state.upNextQueue.indices) return@update state
             val updated = state.upNextQueue.toMutableList().apply { removeAt(index) }
@@ -333,6 +363,7 @@ internal class PlaybackQueue(
     }
 
     fun moveUpNext(fromIndex: Int, toIndex: Int) {
+        revision.incrementAndGet()
         state.update { state ->
             val list = state.upNextQueue.toMutableList()
             if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {

@@ -5,6 +5,7 @@ import android.net.Uri
 import app.dazzit.player.hardware.StreamDownloadCandidate
 import app.dazzit.player.hardware.StreamDownloadManager
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.beginTrackSelection
 import app.dazzit.player.ui.matchOfflineRecording
 import app.dazzit.player.ui.readerRefusal
 import app.dazzit.player.ui.skipUnreadable
@@ -96,7 +97,7 @@ class StreamRefusalPathTest {
 
     @Test fun fullDownloadDenialStaysTypedAndGuestEvenAfterSignedInResolution() {
         for (code in listOf(401, 403, 429)) {
-            val http = Replies { if (it == 1) 200 to playable() else code to "" }
+            val http = Replies { if (it % 2 == 1) 200 to playable() else code to "" }
             val songs = SongCache(app, http) {}
             val failure = assertThrows(YouTubeAccessDenied::class.java) {
                 songs.prepare(track, StreamSettings(mode = CacheMode.FULL), EmptyCoroutineContext,
@@ -104,7 +105,7 @@ class StreamRefusalPathTest {
             }
             assertEquals(code, failure.statusCode)
             assertEquals(false, failure.usedSavedSession)
-            assertEquals(listOf(true, false), http.authorized)
+            assertEquals(List(if (code == 403) 6 else 2) { it % 2 == 0 }, http.authorized)
         }
     }
 
@@ -141,6 +142,22 @@ class StreamRefusalPathTest {
             assertNull(url)
             assertEquals(1, calls)
         }
+    }
+
+    @Test fun qualityLimitsSelectDifferentFormatsAndKeepSeparateCachedLinks() {
+        val formats = listOf(48_000, 64_001, 96_000, 192_000).joinToString(",") {
+            """{"mimeType":"audio/mp4","url":"https://media.googlevideo.com/file","bitrate":$it}"""
+        }
+        val http = Replies { 200 to """{"streamingData":{"adaptiveFormats":[$formats]}}""" }
+        fun resolve(limit: Int) = resolveStream(id, Resolver.InnerTube, open = http, maxKbps = limit)
+        val low = resolve(64)
+        assertEquals(48, low.kbps)
+        assertEquals(192, resolve(256).kbps)
+        assertEquals(96, resolve(128).kbps)
+        assertEquals(48, resolve(32).kbps)
+        assertEquals(192, resolve(0).kbps)
+        assertSame(low, resolve(64))
+        assertEquals(5, http.authorized.size)
     }
 
     @Test fun linkExpiresAtProviderDeadlineAndRefreshUsesTheSameSession() {
@@ -197,6 +214,33 @@ class StreamRefusalPathTest {
             )
         }
         return vm
+    }
+
+    @Test fun delayedArtistRadioCannotUndoAClearOrANewerSelection() {
+        for (clear in listOf(true, false)) {
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val vm = player(Replies {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                200 to results
+            })
+            vm.clearUpNext()
+            val original = vm.uiState.value.activeTrack
+            vm.startArtistRadio("Absent artist")
+            val job = requireNotNull(vm.radioJob)
+            try {
+                await { started.count == 0L }
+                if (clear) vm.clearUpNext() else vm.beginTrackSelection()
+            } finally {
+                release.countDown()
+            }
+            await { job.isCompleted }
+            assertEquals(!clear, job.isCancelled)
+            assertTrue(vm.uiState.value.upNextQueue.isEmpty())
+            assertEquals(original, vm.uiState.value.activeTrack)
+            assertNull(vm.streamJob)
+        }
     }
 
     @Test fun introDenialStopsPreparationLaterTicksAndAutomaticAdvanceButAllowsPlay() {
@@ -581,6 +625,24 @@ class StreamRefusalPathTest {
         vm.musicLogin.signOut(clearWebViewCookies = false)
         assertTrue(first !== resolveStream(id, Resolver.InnerTube, open = http))
         assertEquals(listOf(false, false), http.authorized)
+    }
+
+    @Test fun terminalRefusalEvictsOnlyTheLastFailedResolution() {
+        val http = Replies { 200 to playable() }
+        fun resolve() = resolveStream(id, Resolver.InnerTube, open = http)
+        val first = resolve()
+        var last = first
+        val renewing = RenewingLink(first) { resolve().also { last = it } }
+        assertThrows(YouTubeAccessDenied::class.java) {
+            renewing.use(id) { throw YouTubeAccessDenied(403, false) }
+        }
+        assertEquals(3, http.authorized.size)
+        val newer = resolve()
+        assertNotSame(last, newer)
+        assertThrows(YouTubeAccessDenied::class.java) {
+            RenewingLink(last, null).use(id) { throw YouTubeAccessDenied(403, false) }
+        }
+        assertSame(newer, resolve())
     }
 
     @Test fun aLinkThatDiesMidSongIsRenewedTwiceAtMost() {

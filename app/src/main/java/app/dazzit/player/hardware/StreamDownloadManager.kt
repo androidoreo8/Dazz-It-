@@ -19,10 +19,12 @@ import app.dazzit.player.net.useCancellableResponse
 import app.dazzit.player.sandbox.ModuleNetworkInterceptor
 import app.dazzit.player.stream.Resolver
 import app.dazzit.player.stream.StreamAttempt
-import app.dazzit.player.stream.isYouTubeDenial
+import app.dazzit.player.stream.Stream
+import app.dazzit.player.stream.copyAudio
+import app.dazzit.player.stream.renewStream
+import app.dazzit.player.stream.transferAudio
 import app.dazzit.player.stream.SongCache
 import app.dazzit.player.stream.StreamSettings
-import app.dazzit.player.stream.YouTubeAccessDenied
 import app.dazzit.player.stream.throwIfCancelledOrRefused
 import app.dazzit.player.stream.searchCatalogueRanked
 import app.dazzit.player.stream.connect
@@ -54,6 +56,9 @@ data class StreamDownloadCandidate(
     val fileExtension: String,
     val moduleId: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    val videoId: String? = null,
+    val resolver: Resolver? = null,
+    val stream: Stream? = null,
 ) {
     override fun toString() = "StreamDownloadCandidate(codec=$codec, bitrateKbps=$bitrateKbps)"
 }
@@ -281,15 +286,15 @@ object StreamDownloadManager {
                 attempt = attempt,
                 securityRepository = securityRepository,
             )
-            val best = selectBestDownloadCandidate(candidates, settings.preferCdQuality)
+            val selected = selectBestDownloadCandidate(candidates, settings.preferCdQuality)
                 ?: return@withContext DownloadTrackResult(
                     succeeded = false,
                     message = "No downloadable stream available for ${track.title}",
                 )
 
-            withDownloadFile(context.cacheDir, best.fileExtension) { tempAudio ->
-                downloadBytesToFile(
-                    candidate = best,
+            withDownloadFile(context.cacheDir, selected.fileExtension) { tempAudio ->
+                val best = downloadBytesToFile(
+                    candidate = selected,
                     destFile = tempAudio,
                     attempt = attempt,
                     securityRepository = securityRepository,
@@ -298,7 +303,6 @@ object StreamDownloadManager {
 
                 ensureActive()
                 attempt.checkCurrent()
-                val probed = probeAudioFile(tempAudio, best)
                 val highResArtUrl = upgradeYouTubeArtworkUrl(track.coverUrl)
                 val coverBytes = if (settings.downloadIncludeArt && highResArtUrl.isNotBlank()) {
                     fetchCoverBytesBestEffort(highResArtUrl)
@@ -332,6 +336,7 @@ object StreamDownloadManager {
                     }
                 }
 
+                val probed = probeAudioFile(tempAudio, best)
                 val safeBaseName = freeBaseName(
                     hiddenDownloadsDir(context),
                     sanitizeFileName("${track.artist.ifBlank { "Unknown Artist" }} - ${track.title.ifBlank { "Track" }}"),
@@ -443,25 +448,33 @@ object StreamDownloadManager {
 
         if (!resolvedVideoId.isNullOrBlank()) {
             downloadAttempt {
-                val stream = streamSettings.resolve(listOf(Resolver.Direct)) { resolver ->
+                val candidate = streamSettings.resolve(listOf(Resolver.Direct)) { resolver ->
                     ensureActive()
-                    resolveStream(resolvedVideoId, resolver, attempt.session, attempt)
+                    val stream = resolveStream(resolvedVideoId, resolver, attempt.session, attempt)
+                    youtubeCandidate(resolvedVideoId, resolver, stream)
                 }
-                val isOpus = stream.codec == LocalCodec.OPUS
-                out += StreamDownloadCandidate(
-                    sourceLabel = "YouTube Music",
-                    url = stream.url,
-                    codec = stream.codec,
-                    sampleRate = stream.rate.takeIf { it > 0 } ?: if (isOpus) 48_000 else 44_100,
-                    bitDepth = 16,
-                    bitrateKbps = stream.kbps,
-                    mimeType = if (isOpus) "audio/webm" else "audio/mp4",
-                    fileExtension = if (isOpus) "opus" else "m4a",
-                )
+                out += candidate
             }
         }
 
         return out
+    }
+
+    private fun youtubeCandidate(id: String, resolver: Resolver, stream: Stream): StreamDownloadCandidate {
+        val isOpus = stream.codec == LocalCodec.OPUS
+        return StreamDownloadCandidate(
+            sourceLabel = "YouTube Music",
+            url = stream.url,
+            codec = stream.codec,
+            sampleRate = stream.rate.takeIf { it > 0 } ?: if (isOpus) 48_000 else 44_100,
+            bitDepth = 16,
+            bitrateKbps = stream.kbps,
+            mimeType = if (isOpus) "audio/webm" else "audio/mp4",
+            fileExtension = if (isOpus) "opus" else "m4a",
+            videoId = id,
+            resolver = resolver,
+            stream = stream,
+        )
     }
 
     private fun queryWebModuleDownloadCandidates(
@@ -583,7 +596,7 @@ object StreamDownloadManager {
         attempt: StreamAttempt,
         securityRepository: ModuleSecurityRepository,
         allowLocalHttp: Boolean,
-    ) {
+    ): StreamDownloadCandidate {
         ensureActive()
         attempt.checkCurrent()
         if (candidate.moduleId != null) {
@@ -602,51 +615,27 @@ object StreamDownloadManager {
             candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
             client.newCall(reqBuilder.build()).useCancellableResponse { resp ->
                 if (resp.code == 401 || resp.code == 403 || resp.code == 429) throw DownloadDenied()
-                if (!resp.isSuccessful) throw IOException("Module download HTTP ${resp.code}")
                 val body = resp.body ?: throw IOException("Empty download body")
+                val size = body.contentLength()
+                if (resp.code != 200 || resp.header("Content-Range") != null || size !in 1L..MAX_AUDIO_DOWNLOAD_BYTES)
+                    throw IOException("Incomplete module download")
                 body.byteStream().use { src ->
-                    destFile.outputStream().use { dst ->
-                        val buf = ByteArray(65536)
-                        var total = 0L
-                        while (true) {
-                            ensureActive()
-                            attempt.checkCurrent()
-                            val n = src.read(buf)
-                            if (n == -1) break
-                            total += n
-                            if (total > MAX_AUDIO_DOWNLOAD_BYTES) throw IOException("Download exceeds 512 MB limit")
-                            dst.write(buf, 0, n)
-                        }
-                        if (total == 0L) throw IOException("Zero-byte download")
+                    copyAudio(src, destFile, 0L, size, resp.header("Content-Type")) {
+                        ensureActive()
+                        attempt.checkCurrent()
                     }
                 }
             }
-        } else {
-            val conn = attempt(candidate.url)
-            try {
-                val code = conn.responseCode
-                if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, false)
-                if (code !in 200..299) throw IOException("Stream HTTP $code")
-                conn.inputStream.use { src ->
-                    destFile.outputStream().use { dst ->
-                        val buf = ByteArray(65536)
-                        var total = 0L
-                        while (true) {
-                            ensureActive()
-                            attempt.checkCurrent()
-                            val n = src.read(buf)
-                            if (n == -1) break
-                            total += n
-                            if (total > MAX_AUDIO_DOWNLOAD_BYTES) throw IOException("Download exceeds 512 MB limit")
-                            dst.write(buf, 0, n)
-                        }
-                        if (total == 0L) throw IOException("Zero-byte download")
-                    }
-                }
-            } finally {
-                conn.disconnect()
-            }
+            return candidate
         }
+        val id = requireNotNull(candidate.videoId)
+        val resolver = requireNotNull(candidate.resolver)
+        val stream = transferAudio(id, requireNotNull(candidate.stream), destFile, MAX_AUDIO_DOWNLOAD_BYTES,
+            attempt, { attempt.renewStream(id, resolver) }) {
+            ensureActive()
+            attempt.checkCurrent()
+        }
+        return youtubeCandidate(id, resolver, stream)
     }
 
     private data class ProbedAudio(
@@ -666,10 +655,17 @@ object StreamDownloadManager {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.path)
+            var readable = false
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i)
                 val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
                 if (mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
+                    if (extractor.readSampleData(java.nio.ByteBuffer.allocate(256 * 1024), 0) <= 0) {
+                        extractor.unselectTrack(i)
+                        continue
+                    }
+                    readable = true
                     if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     }
@@ -685,8 +681,7 @@ object StreamDownloadManager {
                     break
                 }
             }
-        } catch (_: Exception) {
-            // Fall back cleanly to candidate metadata
+            if (!readable) throw IOException("No readable audio track")
         } finally {
             runCatching { extractor.release() }
         }

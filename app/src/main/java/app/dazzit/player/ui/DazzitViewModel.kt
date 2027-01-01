@@ -649,10 +649,18 @@ class DazzitViewModel internal constructor(
         onPlaybackSessionChanged = ::resetStreamSession
     }
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, onlineScope)
-    val songs: SongCache = SongCache(application, openStreamConnection) { refreshSavedSongCount() }
+    private fun playbackLimitKbps(): Int {
+        val settings = _uiState.value.settings
+        val network = app.dazzit.player.hardware.ArtworkVideo.network(getApplication())
+        return if (network == app.dazzit.player.hardware.VideoNetwork.MOBILE) settings.streamQualityCellular.maxBitrateKbps
+        else settings.streamQualityWifi.maxBitrateKbps
+    }
+
+    val songs: SongCache = SongCache(application, openStreamConnection, ::playbackLimitKbps) { refreshSavedSongCount() }
     internal val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     internal var exploreSearchJob: Job? = null
+    internal var radioJob: Job? = null
     @Volatile internal var dacItTx: DacItSender? = null
     internal val dacItRx = java.util.concurrent.atomic.AtomicReference<DacItReceiver?>(null)
     internal val outgoing = java.util.concurrent.atomic.AtomicReference<DacSession?>(null)
@@ -957,7 +965,7 @@ class DazzitViewModel internal constructor(
     internal val mixClaims = app.dazzit.player.stream.MixStreamClaims()
     internal var introRequest: Pair<String, String>? = null
     internal var lastIntroAttempt = 0L
-    @Volatile internal var stationSeed: String? = null
+    internal val stationRequests = StationRequests()
     internal var introJob: Job? = null
 
     internal var systemVolumeReceiverRegistered = false
@@ -1379,6 +1387,7 @@ class DazzitViewModel internal constructor(
         bypassMechanicalGate: Boolean = false,
     ) {
         unreadable.reset()
+        if (recordInHistory) _uiState.update { if (it.playOrder.isEmpty()) it else it.copy(playOrder = emptyList()) }
         choose(track, recordInHistory, false, bypassMechanicalGate)
     }
 
@@ -1776,8 +1785,7 @@ class DazzitViewModel internal constructor(
         if (next == null) {
             if (failedTrack != null) return
             val st = _uiState.value
-            if (st.playbackMode == PlaybackMode.SMART_DJ && st.playableLibrary().isNotEmpty() &&
-                (st.localOnly || st.activeTrack?.videoId == null || st.streaming.mixed)) {
+            if (st.canStartNextDjSet(manual)) {
                 startSmartDjImpl(seedTracks = st.queue, moodPivotDelta = 1, deckResume = deckResume)
             } else if (!manual) markQueueStopped()
             return
