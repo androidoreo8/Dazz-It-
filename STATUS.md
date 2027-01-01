@@ -2,6 +2,14 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Owner decisions 2027-01-02: beta.2 is approved and aims for stable-ready, with every parked idea before Android TV. "Release now" from the owner ships what is ready and moves the rest later.
+- Startup profile shipped. Verified on the A04: content shows after 1.4 to 1.5 s once Android has compiled the profile, 2.9 to 3.3 s right after a sideload.
+- Widdit: the host's pause, seek and skip reach the room, a cancelled request stays cancelled, and only the server can end a waiting request. Needs two phones to check. Player features inside rooms in progress (`feature/widdit-features-2`).
+- Backup also keeps MixxIt! switches, Draw sounds, keep screen on, auto pause rules and the update channel, and checks a file before changing anything. Device check pending.
+- Rolling cover drum: Player UI Studio, Default, Artwork. Device check pending.
+- Review by GPT-6.3 Astra merged: Wheel and Tray carried over and shared correctly, Mixtape stays inside the open category and available files, screen reader page actions, Book and Door Flip alignment. About 3,500 lines of unused code removed.
+- Seen sideways on the A04: the mini player covered Card Deck, Door Flip, Book and Default. Fixed in code, build pending.
+- In progress on their own branches: `feature/device-sync`, `feature/dazzmosphere`, `feature/cast-youtube` (then online Draw). Mixxit+ still has no separation model that is good enough, clearly licensed and phone-sized.
 - Beta 2 performance work by GPT-6.3 Astra: XMB builds its mesh in one pass per ribbon at the existing frame rate. Default arcs and the letter rail update less often during scrolling, cover preloads match card limits, and the mini player and navigation bars do less work. Source review and separate checks of mesh coordinates and card ordering passed. CI, visual checks and A04 frame times pending.
 - Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
 - Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.

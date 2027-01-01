@@ -2,7 +2,7 @@
 
 ## Parked ideas (owner reminder, 2027-01-02)
 
-Nothing here blocks P2, P2.5 or the beta, and none of it starts without the owner saying so. Check the code and recover the full spec first. This list wins where the older table below differs.
+The owner approved all of it on 2027-01-02, before Android TV. Check the code and recover the full spec first. This list wins where the older table below differs.
 
 | Idea | In the app today | Still parked |
 |---|---|---|
@@ -10,7 +10,7 @@ Nothing here blocks P2, P2.5 or the beta, and none of it starts without the owne
 | Dazz Me | Release QR, playlist references, appearance, EQ and DACIt codes, local quiz codes, stats totals (P2.5 device check open) | Song, album and playlist files; Listening Pressing and rare Draw cards; opt-in peer pulls; Dazz Off lobby; layout and settings presets; verified APK; Widdit joining with host approval; challenges; Lyric Posters; selective backup |
 | Dazz Off online | Offline rules and scoring tests | Servers, matchmaking and verified scoring |
 | Mixxit+ (Stem Mixer) | Plan only, after P2.5 and the beta | On-device vocals, drums, bass and other; licensed model of comparable quality; cache, solo, mute, A/B, levels per song; slow-device safeguards; no competitor code |
-| Rolling cover drum | None | A variation of the Default player, for the phase that adds new player looks: covers sit on a drum, and each one tilts back and dims as it rolls away from the middle (owner, 2027-01-02) |
+| Rolling cover drum | Written, device check open | A variation of the Default player, for the phase that adds new player looks: covers sit on a drum, and each one tilts back and dims as it rolls away from the middle (owner, 2027-01-02) |
 | Star rating | 1 to 5 stars in the song menu | Long-press Play, quarter stars and the reveal; after the beta. Not the same as the intro line rarity, which is in |
 | Google Cast | Local files and server songs, in code | YouTube songs |
 | Dazzhhh, Dynamic NC, Dazzmosphere, device and profile sync | Plans only. Sync reuses secure pairing (`DEVICE-SYNC-PLAN.md`) | All of it |
