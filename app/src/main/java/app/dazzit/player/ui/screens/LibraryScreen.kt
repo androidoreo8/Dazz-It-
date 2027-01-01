@@ -1144,9 +1144,9 @@ fun LibraryScreen(
                                             LibraryTheme.BOOK -> 720
                                             LibraryTheme.MIXTAPE -> null
                                             LibraryTheme.DEFAULT -> if (wheelStyle) null else uiState.settings.arcConfig.artResolution.maxDimPx
-                                            LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
+                                            LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.cardPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
-                                            LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.maxDimPx
+                                            LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.cardPx
                                             LibraryTheme.WALL_3D -> uiState.settings.wall3DConfig.artResolution.maxDimPx
                                             LibraryTheme.COVER_FLOW -> uiState.settings.coverFlowConfig.artResolution.maxDimPx
                                         }

@@ -1278,7 +1278,7 @@ fun DoorFlipLibraryStage(
                     DeckRichCard(
                         item = item,
                         gradientStyle = safeConfig.gradientStyle,
-                        artResolutionPx = safeConfig.artResolution.maxDimPx,
+                        artResolutionPx = safeConfig.artResolution.cardPx,
                         showGlow = isFrontDoor,
                         borderColor = if (isFrontDoor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         onClick = {

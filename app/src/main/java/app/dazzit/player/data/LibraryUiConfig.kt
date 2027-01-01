@@ -26,7 +26,10 @@ enum class ArtResolution(
     FAST("Fast", 140),
     BALANCED("Balanced", 280),
     CRISP("Crisp", 480),
-    FULL("Full", 0),
+    FULL("Full", 0);
+
+    /** For a large card. More than this cannot be seen there and only costs memory and time. */
+    val cardPx: Int get() = if (maxDimPx == 0) 1200 else maxDimPx
 }
 
 /**

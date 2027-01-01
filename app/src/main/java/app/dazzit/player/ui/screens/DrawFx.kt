@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.runVisualizerFrames
 import app.dazzit.player.ui.components.visualizerVisible
@@ -149,15 +151,16 @@ private fun DrawScope.glint(at: Offset, arm: Float, color: Color) {
 }
 
 /** One band of light crossing a cover, like foil being tilted. Nothing is drawn outside 0..1. */
-internal fun Modifier.foil(strength: Float, progress: () -> Float): Modifier = drawWithContent {
+internal fun Modifier.foil(strength: Float, corner: Dp = 0.dp, progress: () -> Float): Modifier = drawWithContent {
     drawContent()
     val p = progress()
     if (strength <= 0f || p <= 0f || p >= 1f) return@drawWithContent
     val x = size.width * (-.7f + 2.1f * p)
-    drawRect(Brush.linearGradient(
+    drawRoundRect(Brush.linearGradient(
         0f to Color.Transparent, .42f to Color.White.copy(alpha = strength * .45f), .5f to Color.White.copy(alpha = strength),
         .58f to Color.White.copy(alpha = strength * .45f), 1f to Color.Transparent,
-        start = Offset(x, 0f), end = Offset(x + size.width * .55f, size.height * .3f)))
+        start = Offset(x, 0f), end = Offset(x + size.width * .55f, size.height * .3f)),
+        cornerRadius = CornerRadius(corner.toPx()))
 }
 
 /** The record lights up as it is pulled. The rim fills once per full pull. */

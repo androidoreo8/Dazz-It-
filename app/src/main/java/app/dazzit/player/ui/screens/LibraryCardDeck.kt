@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -41,7 +42,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // Cards below this depth show only their edges, so they skip the artwork.
-private const val PRINTED = 4
+private const val PRINTED = 2
 
 /** A steady -1..1 per card, so every card keeps its own slightly careless angle. */
 internal fun cardLean(slot: Int): Float {
@@ -114,8 +115,8 @@ fun CardDeckLibraryStage(
                     .zIndex(if (slot <= base) 40f + slot - base else 30f - (slot - base))
                     .graphicsLayer {
                         val r = slot - turn.position
+                        // Every card clips itself. The shape here is only for the shadow.
                         this.shape = corners
-                        clip = true
                         cameraDistance = 14f * density
                         if (r >= 0f) {
                             rotationZ = 2.2f * cfg.stackSpread * r + 1.7f * cardLean(slot) * min(r, 1f)
@@ -123,7 +124,8 @@ fun CardDeckLibraryStage(
                             translationY = (-3f * cfg.stackSpread * r).dp.toPx()
                             scaleX = (1f - .028f * r).coerceAtLeast(.6f)
                             alpha = (layers - r).coerceIn(0f, 1f)
-                            shadowElevation = if (deep) 0f else 5.dp.toPx()
+                            // Deeper cards are hidden by the ones above, so their shadows never show.
+                            shadowElevation = if (deep || r > 2f) 0f else 5.dp.toPx()
                         } else {
                             val t = min(-r, 1f)
                             val under = (-r - 1f).coerceAtLeast(0f)
@@ -140,29 +142,32 @@ fun CardDeckLibraryStage(
                         scaleY = scaleX
                     }
                 if (slot - base > PRINTED) {
-                    Box(place.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    Box(place.background(MaterialTheme.colorScheme.surfaceContainerHigh, corners)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, corners))
                 } else {
                     val item = items[slot]
-                    DeckRichCard(
-                        item = item,
-                        gradientStyle = cfg.gradientStyle,
-                        artResolutionPx = cfg.artResolution.maxDimPx,
-                        showGlow = cfg.showGlow && slot == top,
-                        borderColor = if (slot == top) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        onClick = { if (slot == top) onActivateItem(item) else onActiveIndexChange(slot) },
-                        onLongClick = onLongPressItem?.let { open -> { open(item) } },
-                        modifier = place
-                            .foil(if (deep) 0f else .3f) { turn.position - slot }
-                            .drawWithContent {
-                                drawContent()
-                                val r = slot - turn.position
-                                // Everything but the card in hand sits a little in the shade.
-                                val shade = if (r < 0f) .34f * min(-r, 1f) else .12f * min(abs(r), 3f)
-                                if (shade > .004f) drawRect(Color.Black, alpha = shade)
-                            }
-                            .then(if (slot == top) Modifier.testTag("card_deck_top") else Modifier),
-                    )
+                    // The moving parts stay on this box, so the card inside is not rebuilt as the deck advances.
+                    Box(place
+                        .foil(if (deep) 0f else .3f, 16.dp) { turn.position - slot }
+                        .drawWithContent {
+                            drawContent()
+                            val r = slot - turn.position
+                            // Everything but the card in hand sits a little in the shade.
+                            val shade = if (r < 0f) .34f * min(-r, 1f) else .12f * min(abs(r), 3f)
+                            if (shade > .004f) drawRoundRect(Color.Black, cornerRadius = CornerRadius(16.dp.toPx()), alpha = shade)
+                        }
+                        .then(if (slot == top) Modifier.testTag("card_deck_top") else Modifier)) {
+                        DeckRichCard(
+                            item = item,
+                            gradientStyle = cfg.gradientStyle,
+                            artResolutionPx = cfg.artResolution.cardPx,
+                            showGlow = cfg.showGlow && slot == top,
+                            borderColor = if (slot == top) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            onClick = { if (slot == top) onActivateItem(item) else onActiveIndexChange(slot) },
+                            onLongClick = onLongPressItem?.let { open -> { open(item) } },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
