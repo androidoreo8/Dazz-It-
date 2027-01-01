@@ -49,16 +49,21 @@ internal fun DazzitViewModel.setInterfaceSoundsEnabledImpl(enabled: Boolean) {
     viewModelScope.launch { settingsStore.setInterfaceSoundsEnabled(enabled) }
 }
 
-internal fun DazzitViewModel.playInterfaceSoundImpl(sound: InterfaceSound) {
+internal fun DazzitViewModel.interfaceSoundSettings(): app.dazzit.player.data.UserSettings? {
     val state = _uiState.value
-    if (!interfaceSoundAllowed(state) { uiSoundsBlocked(state) }) return
-    if (!interfaceSoundLimiter.tryAcquire(android.os.SystemClock.elapsedRealtime())) return
+    if (state.settings.uiSoundVolume <= 0f || !interfaceSoundAllowed(state) { uiSoundsBlocked(state) }) return null
+    if (!interfaceSoundLimiter.tryAcquire(android.os.SystemClock.elapsedRealtime())) return null
+    return state.settings
+}
+
+internal fun DazzitViewModel.playInterfaceSoundImpl(sound: InterfaceSound) {
+    val settings = interfaceSoundSettings() ?: return
     UiSoundEngine.playPlayerSfx(
         context = getApplication(),
         sfx = PlayerUiSfx.UI_TICK,
         enabled = true,
-        channel = state.settings.libraryUiSoundChannel,
-        volume = state.settings.uiSoundVolume * 0.25f,
+        channel = settings.libraryUiSoundChannel,
+        volume = settings.uiSoundVolume * 0.25f,
         rate = sound.rate,
     )
 }

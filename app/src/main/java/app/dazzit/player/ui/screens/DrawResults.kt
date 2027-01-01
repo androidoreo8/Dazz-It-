@@ -1,0 +1,156 @@
+package app.dazzit.player.ui.screens
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.hig.*
+import java.io.IOException
+import kotlinx.coroutines.launch
+
+/** Shared landing coordinates keep the revealed sleeve in place as its controls appear. */
+internal class DrawLanding(width: Dp, height: Dp) {
+    val wide = width > height
+    val coverHeight = if (wide) height else (height - 254.dp).coerceIn(height * .34f, height * .62f)
+    val side = minOf(coverHeight, width * (if (wide) .42f else .82f), 420.dp) * .92f
+    val offsetX = if (wide) width * -.28f else 0.dp
+    val offsetY = (coverHeight - height) * .5f
+}
+
+@Composable
+internal fun DrawDetails(draw: DazzDraw, vm: DazzitViewModel, bookmarks: LibraryDrawSaved, saved: Set<String>?) {
+    val pick = draw.picks[draw.index]
+    val track = pick.track
+    val colors = rememberHigColors()
+    val sample = remember(vm, track) { DrawSample(vm) }
+    LaunchedEffect(draw.closing) { if (draw.closing) sample.stop() }
+    val selection = remember(pick) { listOf(pick) }
+    fun accept(action: DrawAction) {
+        sample.stop()
+        draw.accept(vm, selection, action)
+    }
+    val tint = drawColor(pick.tier.tint)
+    val bookmark = remember(track) { track.drawKey() }
+    val stored = bookmark in saved.orEmpty()
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val landing = DrawLanding(maxWidth, maxHeight)
+        val wide = landing.wide
+        val coverHeight = landing.coverHeight
+        val side = landing.side
+        Box(Modifier.height(coverHeight).fillMaxWidth(if (wide) .44f else 1f), contentAlignment = Alignment.Center) {
+            DrawCover(track, Modifier.size(side).border(2.dp, tint, ContinuousRoundedShape(HigRadius.control)))
+        }
+        Box(Modifier.align(Alignment.BottomEnd).fillMaxWidth(if (wide) .56f else 1f)
+            .height(if (wide) maxHeight else maxHeight - coverHeight), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
+                .padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(pick.tier.line, style = HigType.footnote, color = tint, textAlign = TextAlign.Center)
+                Text(track.title, style = HigType.title3, color = colors.label, textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (track.artist.isNotBlank()) Text(track.artist, style = HigType.subheadline,
+                    color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                HigButton("Play now", { accept(DrawAction.Play) }, Modifier.fillMaxWidth(),
+                    size = HigButtonSize.Large, leadingIcon = Icons.Outlined.PlayArrow)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DrawIcon(Icons.Outlined.SkipNext, "Play next", { accept(DrawAction.Next) })
+                    DrawIcon(Icons.AutoMirrored.Outlined.PlaylistAdd,
+                        if (pick.queued) "Move to front of queue" else "Add to queue", { accept(DrawAction.Add) },
+                        Modifier.testTag("dazz_draw_accept"))
+                    DrawIcon(if (stored) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        if (stored) "Remove saved pick" else "Save pick", {
+                            if (!saving && draw.valid(vm, pick)) {
+                                saving = true
+                                scope.launch {
+                                    try {
+                                        bookmarks.setSaved(bookmark, !stored)
+                                        saveError = false
+                                    } catch (_: IOException) {
+                                        saveError = true
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            } else if (!saving) saveError = true
+                        }, Modifier.testTag("dazz_draw_save"), if (stored) colors.accent else colors.label,
+                        enabled = saved != null && !saving)
+                }
+                if (saveError) Text("Couldn’t save pick", color = colors.label)
+                LibraryDrawPreview(vm, track, sample) { draw.valid(vm, pick) }
+                Again(draw)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Again(draw: DazzDraw) {
+    HigButton("Pull again", { draw.arm(draw.count) }, Modifier.fillMaxWidth().testTag("dazz_draw_another"),
+        style = HigButtonStyle.Plain)
+}
+
+@Composable
+internal fun DrawSummary(draw: DazzDraw, vm: DazzitViewModel) {
+    val picks = draw.picks
+    val colors = rememberHigColors()
+    val scroll = rememberScrollState()
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val columns = if (maxWidth < 360.dp && maxHeight > 540.dp) 3 else 5
+        Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
+            .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val best = picks[draw.best]
+            Text(best.track.title, color = colors.label, style = HigType.title3, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(best.tier.line, color = drawColor(best.tier.tint), style = HigType.footnote)
+            for (start in picks.indices step columns) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(columns) { col ->
+                        val at = start + col
+                        val pick = picks.getOrNull(at)
+                        if (pick == null) Spacer(Modifier.weight(1f)) else {
+                            val rare = at == draw.best
+                            val tint = drawColor(pick.tier.tint)
+                            val label = listOf(pick.track.title, pick.track.artist, pick.tier.line)
+                                .filter(String::isNotBlank).joinToString(", ")
+                            DrawCover(pick.track, Modifier.weight(1f).aspectRatio(1f)
+                                .semantics { contentDescription = label }
+                                .higPressable({ draw.details(at) }, role = Role.Button)
+                                .border(if (rare) 3.dp else 1.dp, if (rare) tint else tint.copy(alpha = .55f),
+                                    ContinuousRoundedShape(HigRadius.control))
+                                .padding(if (rare) 4.dp else 1.dp), 192)
+                        }
+                    }
+                }
+            }
+            HigButton("Play all", { draw.accept(vm, picks, DrawAction.Play) }, Modifier.fillMaxWidth(),
+                size = HigButtonSize.Large, leadingIcon = Icons.Outlined.PlayArrow)
+            HigButton("Add all", { draw.accept(vm, picks, DrawAction.Add) }, Modifier.fillMaxWidth(),
+                style = HigButtonStyle.Tinted)
+            Again(draw)
+        }
+    }
+}

@@ -47,7 +47,10 @@ internal fun wheelRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, 
     val build = RowBuilder(ui, vm, host)
     val state = host.state
     return when (page.kind) {
-        WheelKind.ROOT -> remember(ui.activeTrack, host) { build.root() }
+        WheelKind.ROOT -> {
+            val draw = app.dazzit.player.ui.components.openDazzDraw(app.dazzit.player.ui.screens.DrawSource.Row)
+            remember(ui.activeTrack, host, draw) { build.root(draw) }
+        }
         WheelKind.CATEGORY -> {
             val items = libraryItems(page, page.category, "", ui)
             remember(items, ui.activeTrack?.id) { items?.let { build.category(page.category, it) } }
@@ -130,8 +133,9 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
     private fun category(title: String, icon: ImageVector, category: LibraryCategory) =
         page(title, icon) { WheelPage(WheelKind.CATEGORY, title, category) }
 
-    fun root(): List<WheelRow> = buildList {
-        ui.activeTrack?.let { add(link("Now Playing", Icons.Outlined.PlayCircle, it.title, host.openPlayer)) }
+    fun root(draw: (() -> Unit)?): List<WheelRow> = buildList {
+        add(WheelRow("Now Playing", if (ui.activeTrack == null) "Player" else "Now Playing",
+            ui.activeTrack?.title.orEmpty(), Icons.Outlined.PlayCircle, menu = draw, open = host.openPlayer))
         add(category("Music", Icons.Outlined.MusicNote, LibraryCategory.SONGS))
         add(category("Albums", Icons.Outlined.Album, LibraryCategory.ALBUMS))
         add(category("Artists", Icons.Outlined.Person, LibraryCategory.ARTISTS))

@@ -38,6 +38,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.dazzit.player.ui.screens.DazzDraw
+import app.dazzit.player.ui.screens.DrawSource
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -532,10 +536,23 @@ fun StitchPrimaryNavRail(
 
 /** Holding the Player tab pulls a song from the library. */
 @Composable
-internal fun openDazzDraw(): (() -> Unit)? {
+internal fun openDazzDraw(source: DrawSource = DrawSource.Tab): DrawTrigger? {
     val draw = LocalDazzDraw.current ?: return null
-    return { draw.open = true }
+    return remember(draw, source) { DrawTrigger(draw, source) }
 }
+
+internal class DrawTrigger(private val draw: DazzDraw, private val source: DrawSource) : () -> Unit {
+    var center = Offset.Zero
+        set(value) {
+            field = value
+            if (draw.open && draw.source == source) draw.origin = value
+        }
+
+    override fun invoke() = draw.show(center, source)
+}
+
+internal fun Modifier.drawOrigin(hold: DrawTrigger?): Modifier =
+    if (hold == null) this else onGloballyPositioned { hold.center = it.boundsInWindow().center }
 
 /** One tab of any navigation bar. [hold] also answers a long press of a wheel player's centre button. */
 internal fun Modifier.navTab(
@@ -543,9 +560,9 @@ internal fun Modifier.navTab(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource?,
     indication: Indication? = null,
-    hold: (() -> Unit)?,
+    hold: DrawTrigger?,
     onClick: () -> Unit,
-): Modifier = semantics { this.selected = selected }.combinedClickable(
+): Modifier = drawOrigin(hold.takeIf { enabled }).semantics { this.selected = selected }.combinedClickable(
     interactionSource = interactionSource,
     indication = indication,
     enabled = enabled,

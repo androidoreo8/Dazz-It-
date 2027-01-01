@@ -42,6 +42,10 @@ import app.dazzit.player.dap.shouldUseLetterJumpBurst
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.components.AppUiShell
+import app.dazzit.player.ui.components.DrawTrigger
+import app.dazzit.player.ui.components.drawOrigin
+import app.dazzit.player.ui.components.openDazzDraw
+import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.components.LocalAppUiShell
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.stableItemKeys
@@ -182,7 +186,7 @@ private fun WheelPageView(
                 )
                 Text(page.title, style = title, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
-                if (rows.isNotEmpty()) Text("${index + 1}/${rows.size}", style = look.type(HigType.caption1),
+                if (rows.isNotEmpty()) Text("${index + 1} of ${rows.size}", style = look.type(HigType.caption1),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -224,7 +228,9 @@ private fun WheelRowView(
             .then(if (focused) Modifier.background(accent) else Modifier)
             // The wheel keeps its own highlight, so these rows never take Compose focus.
             .focusProperties { canFocus = false }
-            .clickable(onClick = click)
+            .then(if (row.menu is DrawTrigger) Modifier.drawOrigin(row.menu)
+                .higPressable(onClick = click, onLongClickLabel = "Dazz Draw", onLongClick = row.menu)
+                else Modifier.clickable(onClick = click))
             .semantics { selected = focused }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -251,19 +257,25 @@ private fun WheelRowView(
 @Composable
 private fun MiniLine(ui: DazzitUiState, look: WheelLook, open: () -> Unit) {
     val track = ui.activeTrack ?: return
+    val draw = openDazzDraw(app.dazzit.player.ui.screens.DrawSource.Strip)
     Spacer(Modifier.height(4.dp))
     NavigationGlass(Modifier.fillMaxWidth(), look.shape, coverTinted = true) {
         Row(
-            Modifier.fillMaxWidth().height(40.dp).focusProperties { canFocus = false }.clickable(onClick = open)
-                .semantics { contentDescription = "Now Playing" }.padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().height(44.dp).focusProperties { canFocus = false }
+                .clickable(onClick = open).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(if (ui.isPlaying) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
                 if (ui.isPlaying) "Playing" else "Paused", Modifier.size(18.dp).rateSongOnHold(),
                 tint = MaterialTheme.colorScheme.primary)
-            Text("${track.title} · ${track.artist}", style = look.type(HigType.footnote),
-                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Leave the transport icon's long press to ratings.
+            Box(Modifier.weight(1f).fillMaxHeight().focusProperties { canFocus = false }
+                .drawOrigin(draw).higPressable(onClick = open, onLongClickLabel = "Dazz Draw", onLongClick = draw)
+                .semantics { contentDescription = "Now Playing" }, contentAlignment = Alignment.CenterStart) {
+                Text("${track.title}  ${track.artist}", style = look.type(HigType.footnote),
+                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

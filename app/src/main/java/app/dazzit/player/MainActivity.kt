@@ -1293,7 +1293,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    val dazzDraw = remember { app.dazzit.player.ui.screens.DazzDraw() }
+                    val dazzDraw = androidx.lifecycle.viewmodel.compose.viewModel<app.dazzit.player.ui.screens.DazzDraw>()
                     CompositionLocalProvider(
                         LocalWheelHost provides wheelHost,
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
