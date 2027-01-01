@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,10 +61,15 @@ import app.dazzit.player.hardware.artworkScale
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlinx.coroutines.delay
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** A track plus the local clip uri the user explicitly attached to it (Player UI Studio picker). */
 internal data class HomePreviewItem(val track: LibraryTrack, val clipUri: String)
+
+internal const val HOME_PREVIEW_SHELF_KEY = "home_visual_preview"
+
+internal fun homePreviewShelfVisible(visibleKeys: List<Any?>): Boolean =
+    visibleKeys.any { it == HOME_PREVIEW_SHELF_KEY }
 
 internal object HomePreviewBudget {
     const val MAX_DURATION_MS = 3_000L
@@ -72,13 +79,13 @@ internal object HomePreviewBudget {
     fun isLocalClipUri(uri: String): Boolean =
         uri.startsWith("content://", ignoreCase = true) || uri.startsWith("file://", ignoreCase = true)
 
-    // Measured facts only: duration and size come from the prepared player, fps from the
-    // container when it reports one. Unknown fps (null) is accepted and reported as a
-    // limitation rather than guessed.
+    // Measured facts only, conservative on unknowns: duration and size come from the
+    // prepared player; fps must be reported by the container and within budget.
+    // An unreported frame rate falls back to static artwork instead of being guessed.
     fun accepts(durationMs: Long, width: Int, height: Int, fps: Double?): Boolean =
         durationMs in 1..MAX_DURATION_MS &&
             width > 0 && height > 0 && maxOf(width, height) <= MAX_DIMENSION_PX &&
-            (fps == null || (fps > 0.0 && fps <= MAX_FPS))
+            fps != null && fps > 0.0 && fps <= MAX_FPS
 }
 
 internal fun homePreviewAllowed(
@@ -90,9 +97,12 @@ internal fun homePreviewAllowed(
     screenInteractive: Boolean,
     expandedPlayerActive: Boolean,
     scrollSettled: Boolean,
+    outerItemVisible: Boolean,
+    outerScrollSettled: Boolean,
     hasLocalClip: Boolean,
 ): Boolean = optIn && motionEnabled && !deepPerformance && !weakChipset &&
-    lifecycleStarted && screenInteractive && !expandedPlayerActive && scrollSettled && hasLocalClip
+    lifecycleStarted && screenInteractive && !expandedPlayerActive && scrollSettled &&
+    outerItemVisible && outerScrollSettled && hasLocalClip
 
 /**
  * The single Home preview slot. Binding increments a monotonic generation, so a stale
@@ -126,121 +136,234 @@ internal class HomePreviewSlot {
     fun isCurrent(gen: Int): Boolean = gen != 0 && gen == activeGeneration
 }
 
+/** Serializes every transport operation onto one queue (prod: one HandlerThread). */
+internal fun interface PreviewExecutor {
+    fun post(task: () -> Unit)
+}
+
+/** The slice of MediaPlayer the engine needs. Faked in unit tests. */
+internal interface PreviewTransport {
+    var onPrepared: (() -> Unit)?
+    var onError: (() -> Unit)?
+    var onVideoSizeChanged: ((Int, Int) -> Unit)?
+
+    fun reset()
+    fun setSurface(surface: Any)
+    fun load(uri: String)
+    fun prepareAsync()
+    fun start()
+    fun release()
+
+    val videoWidth: Int
+    val videoHeight: Int
+    val durationMs: Long
+}
+
+private class MediaPlayerPreviewTransport(context: Context) : PreviewTransport {
+    private val appContext = context.applicationContext
+    private val player = MediaPlayer()
+
+    override var onPrepared: (() -> Unit)? = null
+        set(value) {
+            field = value
+            player.setOnPreparedListener { value?.invoke() }
+        }
+    override var onError: (() -> Unit)? = null
+        set(value) {
+            field = value
+            player.setOnErrorListener { _, _, _ -> value?.invoke(); true }
+        }
+    override var onVideoSizeChanged: ((Int, Int) -> Unit)? = null
+        set(value) {
+            field = value
+            player.setOnVideoSizeChangedListener { _, w, h -> value?.invoke(w, h) }
+        }
+
+    override fun reset() = player.reset()
+    override fun setSurface(surface: Any) {
+        player.setSurface(Surface(surface as SurfaceTexture))
+    }
+    override fun load(uri: String) {
+        player.setVolume(0f, 0f)
+        player.isLooping = true
+        player.setDataSource(appContext, Uri.parse(uri))
+    }
+    override fun prepareAsync() = player.prepareAsync()
+    override fun start() = player.start()
+    override fun release() = player.release()
+    override val videoWidth: Int get() = player.videoWidth
+    override val videoHeight: Int get() = player.videoHeight
+    override val durationMs: Long get() = player.duration.toLong()
+}
+
 /**
- * One reusable decoder for the whole shelf: a single HandlerThread and a single
- * MediaPlayer. Every operation is posted to that one worker, so a rebind always runs
- * reset() on the previous source before setDataSource on the next — release-before-rebind
- * is serialized by the queue, never raced. Callbacks carry the slot generation they were
- * loaded under and are dropped when the slot has moved on. Silent, looping, local only.
+ * One reusable decoder core for the whole shelf, and process-wide at most one engine
+ * (see [HomePreviewEngineHolder]). Every operation is posted to the single executor
+ * queue, so a rebind always runs reset() on the previous source before loading the
+ * next, and a lease release (player release) queued before a later bind always runs
+ * first — ownership is serialized by the queue, never raced across remounts.
+ *
+ * Each load publishes an immutable identity (generation + uri) atomically on the
+ * executor before prepareAsync, and registers listeners capturing that exact identity.
+ * Callbacks re-enter through the executor and are honored only when the captured
+ * identity is still the published one and the slot generation is still current.
  */
-private class HomePreviewDecoder(private val context: Context, private val slot: HomePreviewSlot) {
+internal class HomePreviewEngine(
+    val slot: HomePreviewSlot,
+    private val executor: PreviewExecutor,
+    private val transportFactory: () -> PreviewTransport,
+    private val fpsProbe: (String) -> Double?,
+    private val mainPoster: (() -> Unit) -> Unit,
+) {
     var onReady: (gen: Int, width: Int, height: Int) -> Unit = { _, _, _ -> }
+    var onSize: (gen: Int, width: Int, height: Int) -> Unit = { _, _, _ -> }
     var onFail: (gen: Int) -> Unit = {}
 
-    private val appContext = context.applicationContext
-    private val main = Handler(Looper.getMainLooper())
-    private val thread = HandlerThread("HomePreview").apply { start() }
-    private val worker = Handler(thread.looper)
-    private val closed = AtomicBoolean(false)
+    private data class Load(val gen: Int, val uri: String)
 
-    @Volatile private var loadGen = 0
-    @Volatile private var loadUri = ""
-    private var player: MediaPlayer? = null
-    private var surface: Surface? = null
+    private val published = AtomicReference<Load?>(null)
+    private var transport: PreviewTransport? = null
 
-    private fun fail(gen: Int) {
-        main.post { if (slot.isCurrent(gen)) onFail(gen) }
+    private fun postFail(load: Load) {
+        mainPoster { if (slot.isCurrent(load.gen)) onFail(load.gen) }
     }
 
-    fun bind(gen: Int, clipUri: String, surfaceTexture: SurfaceTexture) {
-        if (closed.get()) return
-        worker.post {
-            if (closed.get()) return@post
-            loadGen = gen
-            loadUri = clipUri
+    fun bind(gen: Int, clipUri: String, surface: Any) {
+        executor.post {
+            val load = Load(gen, clipUri)
+            published.set(load)
             runCatching {
-                if (!HomePreviewBudget.isLocalClipUri(clipUri)) error("remote clip")
-                val mp = player ?: MediaPlayer().also { created ->
-                    player = created
-                    created.setOnPreparedListener { ready -> onPrepared(loadGen, loadUri, ready) }
-                    created.setOnErrorListener { _, _, _ ->
-                        fail(loadGen)
-                        true
-                    }
-                    created.setOnVideoSizeChangedListener { _, w, h ->
-                        val g = loadGen
-                        main.post { if (slot.isCurrent(g)) onReadySize(g, w, h) }
+                val t = transport ?: transportFactory().also { transport = it }
+                t.reset()
+                t.onPrepared = { executor.post { handlePrepared(load) } }
+                t.onError = {
+                    executor.post {
+                        if (published.get() === load && slot.isCurrent(gen)) {
+                            published.compareAndSet(load, null)
+                            runCatching { t.reset() }
+                            postFail(load)
+                        }
                     }
                 }
-                mp.reset()
-                surface?.release()
-                surface = Surface(surfaceTexture)
-                mp.setSurface(surface)
-                mp.setVolume(0f, 0f)
-                mp.isLooping = true
-                mp.setDataSource(appContext, Uri.parse(clipUri))
-                mp.prepareAsync()
+                t.onVideoSizeChanged = { w, h ->
+                    executor.post {
+                        if (published.get() === load && slot.isCurrent(gen)) {
+                            mainPoster { if (slot.isCurrent(gen)) onSize(gen, w, h) }
+                        }
+                    }
+                }
+                if (!HomePreviewBudget.isLocalClipUri(clipUri)) error("remote clip")
+                t.setSurface(surface)
+                t.load(clipUri)
+                t.prepareAsync()
             }.onFailure {
-                runCatching { player?.reset() }
-                fail(gen)
+                published.compareAndSet(load, null)
+                runCatching { transport?.reset() }
+                postFail(load)
             }
         }
     }
 
-    private fun onReadySize(gen: Int, width: Int, height: Int) {
-        // Size-only updates before prepared: keep the callback surface small and let
-        // onPrepared deliver the authoritative measured size.
-        if (width > 0 && height > 0) onSizeOnly(gen, width, height)
+    private fun handlePrepared(load: Load) {
+        if (published.get() !== load || !slot.isCurrent(load.gen)) return
+        val t = transport ?: return
+        runCatching {
+            val fps = fpsProbe(load.uri)
+            if (!HomePreviewBudget.accepts(t.durationMs, t.videoWidth, t.videoHeight, fps)) {
+                published.compareAndSet(load, null)
+                t.reset()
+                postFail(load)
+                return@runCatching
+            }
+            t.start()
+            val w = t.videoWidth
+            val h = t.videoHeight
+            mainPoster { if (slot.isCurrent(load.gen)) onReady(load.gen, w, h) }
+        }.onFailure {
+            published.compareAndSet(load, null)
+            postFail(load)
+        }
     }
 
-    var onSizeOnly: (gen: Int, width: Int, height: Int) -> Unit = { _, _, _ -> }
+    fun stop() {
+        executor.post {
+            published.set(null)
+            runCatching { transport?.reset() }
+        }
+    }
 
-    private fun onPrepared(gen: Int, clipUri: String, ready: MediaPlayer) {
-        worker.post {
-            if (closed.get() || gen != loadGen || !slot.isCurrent(gen)) return@post
-            runCatching {
-                val width = ready.videoWidth
-                val height = ready.videoHeight
-                val duration = ready.duration.toLong()
-                val fps = runCatching {
+    /** Lease dropped to zero: release the player on the same queue. A later bind
+     *  re-creates it after this task, so release always precedes re-acquisition. */
+    fun releasePlayer() {
+        executor.post {
+            published.set(null)
+            runCatching { transport?.release() }
+            transport = null
+        }
+    }
+}
+
+/** Prod executor: the HandlerThread is created lazily on the first queued task —
+ *  acquiring an engine while every gate is false never starts a thread. */
+private class LazyWorkerExecutor : PreviewExecutor {
+    private val lock = Any()
+    private var handler: Handler? = null
+
+    override fun post(task: () -> Unit) {
+        val h = synchronized(lock) {
+            handler ?: Handler(HandlerThread("HomePreview").apply { start() }.looper).also { handler = it }
+        }
+        h.post(task)
+    }
+}
+
+/**
+ * Process-wide single engine with lease counting. Acquire happens only when a bind is
+ * actually attempted (all gates already passed at the call site); losing the last
+ * lease queues the player release on the engine's own worker.
+ */
+internal object HomePreviewEngineHolder {
+    private var engine: HomePreviewEngine? = null
+    private var leases = 0
+
+    @Synchronized
+    fun acquire(context: Context): HomePreviewEngine {
+        val current = engine ?: create(context.applicationContext).also { engine = it }
+        leases++
+        return current
+    }
+
+    @Synchronized
+    fun release(engineToRelease: HomePreviewEngine) {
+        if (engineToRelease !== engine) return
+        leases--
+        if (leases <= 0) {
+            leases = 0
+            engineToRelease.releasePlayer()
+        }
+    }
+
+    private fun create(appContext: Context): HomePreviewEngine {
+        val slot = HomePreviewSlot()
+        val main = Handler(Looper.getMainLooper())
+        return HomePreviewEngine(
+            slot = slot,
+            executor = LazyWorkerExecutor(),
+            transportFactory = { MediaPlayerPreviewTransport(appContext) },
+            fpsProbe = { uri ->
+                runCatching {
                     val retriever = MediaMetadataRetriever()
                     try {
-                        retriever.setDataSource(appContext, Uri.parse(clipUri))
+                        retriever.setDataSource(appContext, Uri.parse(uri))
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
                             ?.toDoubleOrNull()
                     } finally {
                         retriever.release()
                     }
                 }.getOrNull()
-                if (!HomePreviewBudget.accepts(duration, width, height, fps)) {
-                    ready.reset()
-                    fail(gen)
-                    return@runCatching
-                }
-                ready.start()
-                main.post { if (slot.isCurrent(gen)) onReady(gen, width, height) }
-            }.onFailure { fail(gen) }
-        }
-    }
-
-    fun stop() {
-        worker.post {
-            loadGen = 0
-            runCatching { player?.reset() }
-            surface?.release()
-            surface = null
-        }
-    }
-
-    fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        worker.post {
-            runCatching { player?.release() }
-            player = null
-            surface?.release()
-            surface = null
-            thread.quitSafely()
-        }
+            },
+            mainPoster = { task -> main.post(task) },
+        )
     }
 }
 
@@ -280,8 +403,10 @@ private fun rememberHomePreviewScreenInteractive(): Boolean {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
+        // Screen on/off are system broadcasts; NOT_EXPORTED still receives them and
+        // keeps the receiver unreachable from other apps.
         val registered = runCatching {
-            ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }.isSuccess
         interactive = power?.isInteractive ?: true
         onDispose {
@@ -293,14 +418,16 @@ private fun rememberHomePreviewScreenInteractive(): Boolean {
 
 /**
  * Opt-in featured shelf: one user-attached local clip animates, on the settled,
- * centered tile only. Every other tile is the normal static artwork, and the tile box
- * never changes size, so starting/stopping a preview cannot shift Home layout.
- * No light sampling: VideoLight is deliberately not used here.
+ * centered tile only, and only while this shelf itself is actually visible in the
+ * outer Home list and that list has settled. Every other tile is the normal static
+ * artwork, and the tile box never changes size, so starting/stopping a preview cannot
+ * shift Home layout. No light sampling: VideoLight is deliberately not used here.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeVisualPreviewShelf(
     items: List<HomePreviewItem>,
+    homeListState: LazyListState,
     horizontalPadding: Dp,
     expandedPlayerActive: Boolean,
     onSelectTrack: (LibraryTrack) -> Unit,
@@ -314,8 +441,26 @@ internal fun HomeVisualPreviewShelf(
     val lifecycleStarted = rememberHomePreviewLifecycleStarted()
     val screenInteractive = rememberHomePreviewScreenInteractive()
 
-    val slot = remember { HomePreviewSlot() }
-    val decoder = remember(context, slot) { HomePreviewDecoder(context, slot) }
+    // Outer-list intersection: this shelf's own BrowseList item must be on screen,
+    // and the outer vertical scroll must have settled, before anything may play.
+    val outerItemVisible by remember(homeListState) {
+        derivedStateOf {
+            homePreviewShelfVisible(homeListState.layoutInfo.visibleItemsInfo.map { it.key })
+        }
+    }
+    var outerScrollSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(outerItemVisible, homeListState.isScrollInProgress) {
+        if (!outerItemVisible || homeListState.isScrollInProgress) {
+            outerScrollSettled = false
+        } else {
+            delay(250)
+            outerScrollSettled = true
+        }
+    }
+
+    var engine by remember { mutableStateOf<HomePreviewEngine?>(null) }
+    val leaseRef = remember { AtomicReference<HomePreviewEngine?>(null) }
+    var preparedGen by remember { mutableIntStateOf(0) }
     var visibleGen by remember { mutableIntStateOf(0) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
@@ -324,18 +469,21 @@ internal fun HomeVisualPreviewShelf(
     var textureView by remember { mutableStateOf<TextureView?>(null) }
 
     SideEffect {
-        decoder.onReady = { gen, w, h ->
-            videoWidth = w
-            videoHeight = h
-            visibleGen = gen
-        }
-        decoder.onSizeOnly = { _, w, h ->
-            videoWidth = w
-            videoHeight = h
-        }
-        decoder.onFail = { gen ->
-            failedKey = slot.activeKey?.takeIf { gen == slot.activeGeneration }
-            visibleGen = 0
+        engine?.let { e ->
+            e.onReady = { gen, w, h ->
+                videoWidth = w
+                videoHeight = h
+                preparedGen = gen
+            }
+            e.onSize = { _, w, h ->
+                videoWidth = w
+                videoHeight = h
+            }
+            e.onFail = { gen ->
+                failedKey = e.slot.activeKey?.takeIf { gen == e.slot.activeGeneration }
+                preparedGen = 0
+                visibleGen = 0
+            }
         }
     }
 
@@ -359,6 +507,8 @@ internal fun HomeVisualPreviewShelf(
         screenInteractive = screenInteractive,
         expandedPlayerActive = expandedPlayerActive,
         scrollSettled = settledPage >= 0,
+        outerItemVisible = outerItemVisible,
+        outerScrollSettled = outerScrollSettled,
         hasLocalClip = true,
     )
     val activeItem = if (allowed) items.getOrNull(settledPage) else null
@@ -371,32 +521,48 @@ internal fun HomeVisualPreviewShelf(
         })
     }
 
+    fun resetTexture() {
+        visibleGen = 0
+        preparedGen = 0
+        videoWidth = 0
+        videoHeight = 0
+        textureView?.setTransform(Matrix())
+    }
+
     LaunchedEffect(videoWidth, videoHeight, textureView) {
         textureView?.let(::transform)
     }
 
     // Single binding point. Any change of tile, surface, gate or lifecycle re-runs this:
     // leaving invalidates the generation first, then the queued reset runs on the worker
-    // before the next load, so a stale frame can never be posted to the new tile.
+    // before the next load, so a stale frame can never be posted to the new tile. The
+    // shared engine is leased only here — when a bind is genuinely attempted — so no
+    // decoder thread exists while every gate is false.
     LaunchedEffect(activeKey, surfaceTexture) {
         val item = activeItem
         val st = surfaceTexture
         if (item == null || st == null || failedKey == activeKey) {
-            slot.leave()
-            decoder.stop()
-            visibleGen = 0
+            engine?.slot?.leave()
+            engine?.stop()
+            resetTexture()
             return@LaunchedEffect
         }
-        videoWidth = 0
-        videoHeight = 0
-        val gen = slot.bind("${item.track.id}\n${item.clipUri}")
-        decoder.bind(gen, item.clipUri, st)
+        val e = engine ?: HomePreviewEngineHolder.acquire(context).also { acquired ->
+            engine = acquired
+            leaseRef.set(acquired)
+        }
+        resetTexture()
+        val gen = e.slot.bind("${item.track.id}\n${item.clipUri}")
+        e.bind(gen, item.clipUri, st)
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            slot.leave()
-            decoder.close()
+            leaseRef.getAndSet(null)?.let { leased ->
+                leased.slot.leave()
+                leased.stop()
+                HomePreviewEngineHolder.release(leased)
+            }
         }
     }
 
@@ -446,7 +612,9 @@ internal fun HomeVisualPreviewShelf(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = if (visibleGen != 0 && visibleGen == slot.activeGeneration) 1f else 0.001f
+                                    alpha = if (visibleGen != 0 &&
+                                        visibleGen == (engine?.slot?.activeGeneration ?: 0)
+                                    ) 1f else 0.001f
                                 },
                             factory = { ctx ->
                                 TextureView(ctx).apply {
@@ -468,7 +636,17 @@ internal fun HomeVisualPreviewShelf(
                                             return true
                                         }
 
-                                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                                            // Reveal only a frame this surface actually posted,
+                                            // for the generation the engine has prepared.
+                                            val activeGen = engine?.slot?.activeGeneration ?: 0
+                                            if (surfaceTexture === st && preparedGen != 0 &&
+                                                preparedGen == activeGen
+                                            ) {
+                                                visibleGen = activeGen
+                                                transform(tv)
+                                            }
+                                        }
                                     }
                                 }
                             },

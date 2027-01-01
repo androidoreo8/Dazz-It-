@@ -592,6 +592,7 @@ internal fun MusicHomeFeedList(
             item(key = "home_visual_preview") {
                 HomeVisualPreviewShelf(
                     items = previewItems,
+                    homeListState = homeListState,
                     horizontalPadding = horizontalPadding,
                     expandedPlayerActive = uiState.artworkVideo != null &&
                         uiState.settings.trackArtworkVideoEnabled,
