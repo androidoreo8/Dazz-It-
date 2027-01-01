@@ -15,8 +15,9 @@ Based on v2.0.5-nightly.5. The owner approved decks and popup glass for this nig
 - Galaxy S24, clean install: first start, look chooser, tutorial and adding songs all work.
 - Fixed from that test: on a phone in light mode, panels had a white navigation bar over their last row.
 - Fixed from that test: a touch blocker behind the open player cancelled swipes that began with a small finger movement, so most normal-speed swipes did nothing. In the app since 2026-12-22.
-- Vinyl on the S24: single and quick skips, Next then Previous, pause and play during a swap, and skipping while paused all end on the right song and state.
-- Open until this build is checked: CI, and the other decks with their variants on a real phone.
+- Fixed from that test: pausing just after a headset or lock screen skip on Open Reel left the song playing with both reels off.
+- Verified: [CI 53117724607](https://github.com/androidoreo8/Dazz-It-/actions/runs/53117724607) passed (Rust, both APKs, app tests). On the S24: Vinyl Full Platter and Edge Deck, Cassette Classic, Portable and Open Reel, CD Player and CD Tray end on the right song and state after quick skips, Next then Previous, and pause and play during a swap. Swipes of 150 to 500 ms all work (checked on Edge Deck). Bare-reel swipes change the song and stay paused. No crash logged.
+- Not verified: Surfans, Y700, and streamed songs on the decks.
 
 Built by: Gemini Helium, GPT-6.3 Astra, Claude Opus 5.6. Reviewed by: GPT-6.3 Astra, DeepSeek V4.1 Flash Free (decks and popup glass), Claude Opus 5.6.
 
