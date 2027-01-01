@@ -74,6 +74,13 @@ internal fun PlayerUiStudioStyleControls(
 
             PlayerUiStyle.DEFAULT -> {
                 val cfg = settings.defaultPlayerConfig
+                SegmentedOptionRow(
+                    label = "Artwork",
+                    options = listOf(false to "Cover", true to "Drum"),
+                    selected = cfg.coverDrum,
+                    tagPrefix = "default_player_artwork",
+                    onSelect = { onUpdateDefaultPlayerConfig(cfg.copy(coverDrum = it)) },
+                )
                 SettingsSwitchRow(
                     icon = Icons.Outlined.AutoAwesome,
                     title = "Waves in Player",

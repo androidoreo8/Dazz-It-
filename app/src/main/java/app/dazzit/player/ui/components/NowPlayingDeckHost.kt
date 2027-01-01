@@ -412,6 +412,8 @@ fun NowPlayingDeckHost(
             onSheetDragCancel = onSheetDragCancel,
             hero = if (style == PlayerUiStyle.SPECTRUM) {
                 { app.dazzit.player.ui.screens.SpectrumStage(uiState, it) }
+            } else if (uiState.settings.defaultPlayerConfig.coverDrum) {
+                { app.dazzit.player.ui.screens.CoverDrumStage(uiState, { vm.skipNext() }, { vm.skipPrevious() }, it) }
             } else {
                 null
             },

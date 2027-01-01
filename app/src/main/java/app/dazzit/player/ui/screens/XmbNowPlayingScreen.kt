@@ -347,7 +347,7 @@ fun XmbNowPlayingScreen(
                 settings.spotifyCanvasEnabled && !settings.canvasOnNowPlayingPoster && !uiState.showLyrics && !perfActive,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (defaultCfg.showArtworkWaveOverlay && hero == null) {
+            if (defaultCfg.showArtworkWaveOverlay && settings.playerUiStyle != app.dazzit.player.data.PlayerUiStyle.SPECTRUM) {
                 XmbSilkWaveBackdrop(
                     modifier = Modifier.fillMaxSize(),
                     alpha = 0.28f,
