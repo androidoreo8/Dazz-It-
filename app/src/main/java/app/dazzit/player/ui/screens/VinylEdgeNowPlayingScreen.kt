@@ -468,7 +468,8 @@ fun VinylEdgeNowPlayingScreen(
         motionEnabled = if (adaptive.useSplitLandscapeLayout) animateMotion else motion.enabled,
         motionSpeed = motion.speed,
     )
-    val platterAngle = { basePlatterAngle.value + motorKickDeg.value + scratchOffsetDeg }
+    val recordGrip = rememberRecordGrip(animateMotion, motion.clampedSpeed)
+    val platterAngle = { basePlatterAngle.value + motorKickDeg.value + scratchOffsetDeg + recordGrip.degrees }
 
     val latestIsPlaying by rememberUpdatedState(uiState.isPlaying)
     val latestIsGatePending by rememberUpdatedState(uiState.isMechanicalGatePending)
@@ -870,7 +871,7 @@ fun VinylEdgeNowPlayingScreen(
 
                 // Unified pointer handler:
                 // 1) Wide invisible seek bar beneath tonearm -> radial seek + tonearm tracking
-                // 2) Left vinyl platter -> horizontal swipe to swap records, vertical scratch spin
+                // 2) Left vinyl platter -> needle down: only gives a little. Needle up: swipe to swap records, or spin it
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1022,32 +1023,43 @@ fun VinylEdgeNowPlayingScreen(
                                         }
                                     }
                                 } else {
-                                    // Vinyl platter gestures: horizontal swipe swap record, vertical scratch spin
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) {
-                                            val taken = change.isConsumed
-                                            // A scratched record carries on from where it was left.
-                                            if (dragged && !taken && abs(totalDx) > liveWidth * 0.22f && abs(totalDx) > abs(totalDy) * 1.15f) {
-                                                swapRecord(if (totalDx < 0f) 1 else -1)
+                                    var needleWasDown = false
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            val needleDown = latestIsPlaying || isEngagingPlay
+                                            needleWasDown = needleWasDown || needleDown
+                                            if (!change.pressed) {
+                                                val taken = change.isConsumed
+                                                // A record turned by hand carries on from where it was left.
+                                                if (dragged && !taken && !needleWasDown && abs(totalDx) > liveWidth * 0.22f && abs(totalDx) > abs(totalDy) * 1.15f) {
+                                                    swapRecord(if (totalDx < 0f) 1 else -1)
+                                                }
+                                                break
                                             }
-                                            break
-                                        }
-                                        val delta = change.position - change.previousPosition
-                                        totalDx += delta.x
-                                        totalDy += delta.y
-                                        if (!dragged && hypot(totalDx, totalDy) > 14f) {
-                                            dragged = true
-                                        }
-                                        if (dragged) {
-                                            if (abs(totalDy) > abs(totalDx)) {
+                                            val delta = change.position - change.previousPosition
+                                            totalDx += delta.x
+                                            totalDy += delta.y
+                                            if (!dragged && hypot(totalDx, totalDy) > 14f) {
+                                                dragged = true
+                                                if (needleDown) emitPlayerSfx(PlayerUiSfx.VINYL_LOCKED_RESIST)
+                                            }
+                                            if (dragged) {
                                                 change.consume()
-                                                scratchOffsetDeg = (scratchOffsetDeg + delta.y * 0.35f) % SPIN_WRAP_DEGREES
-                                            } else {
-                                                change.consume()
+                                                val deck = liveGeometry
+                                                val turn = recordTurnDegrees(
+                                                    deck.discCenter, change.previousPosition, change.position, deck.discRadiusPx * 0.3f,
+                                                )
+                                                if (needleDown) {
+                                                    recordGrip.pull(turn)
+                                                } else if (abs(totalDy) > abs(totalDx)) {
+                                                    scratchOffsetDeg = (scratchOffsetDeg + turn) % SPIN_WRAP_DEGREES
+                                                }
                                             }
                                         }
+                                    } finally {
+                                        recordGrip.release()
                                     }
                                 }
                             }

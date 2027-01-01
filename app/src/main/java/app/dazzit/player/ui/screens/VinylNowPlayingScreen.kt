@@ -293,7 +293,8 @@ fun VinylNowPlayingScreen(
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val platterAngle = { basePlatterAngle.value + motorKickDeg.value }
+    val recordGrip = rememberRecordGrip(animateMotion, motion.clampedSpeed)
+    val platterAngle = { basePlatterAngle.value + motorKickDeg.value + recordGrip.degrees }
 
     // Physical cueing & disc-swap state
     var isTonearmLifted by remember { mutableStateOf(false) }
@@ -320,7 +321,6 @@ fun VinylNowPlayingScreen(
     var isDiscHeld by remember { mutableStateOf(false) }
     var isDiscSwiping by remember { mutableStateOf(false) }
     var discTargetTxPx by remember { mutableFloatStateOf(0f) }
-    var discLockedResistXPx by remember { mutableFloatStateOf(0f) }
     var isSpindleSeatingResist by remember { mutableStateOf(false) }
     var suppressNextCueSfx by remember { mutableStateOf(false) }
 
@@ -873,7 +873,7 @@ fun VinylNowPlayingScreen(
                 armAngleAnim.snapTo(targetArmDeg)
             }
         }
-        val grooveStrainDeg = discLockedResistXPx * 0.18f
+        val grooveStrainDeg = recordGrip.degrees * 0.08f
         val grooveSeekJitterDeg = when (grooveSeekOscTick) {
             1 -> -0.7f
             2 -> 0.85f
@@ -1076,7 +1076,7 @@ fun VinylNowPlayingScreen(
                     modifier = Modifier
                         .size(discDiameterDp)
                         .graphicsLayer {
-                            translationX = discFollowTxPx + discLockedResistXPx + swapSlideRatio.value * discDiameterPx
+                            translationX = discFollowTxPx + swapSlideRatio.value * discDiameterPx
                             translationY = with(density) { discLiftDp.toPx() }
                             scaleX = combinedDiscScale
                             scaleY = combinedDiscScale
@@ -1090,9 +1090,6 @@ fun VinylNowPlayingScreen(
                                     rotationX = 4f
                                     rotationY = (discFollowTxPx / discDiameterPx * 9f).coerceIn(-4.5f, 4.5f)
                                     rotationZ = (discFollowTxPx * 0.014f).coerceIn(-2f, 2f)
-                                }
-                                isDiscSwiping && uiState.isPlaying -> {
-                                    rotationZ = discLockedResistXPx * 0.08f
                                 }
                             }
                         }
@@ -1365,7 +1362,6 @@ fun VinylNowPlayingScreen(
                         val spindleClearancePx = 22.dp.toPx()
                         val swipeSwapThresholdPx = 45.dp.toPx()
                         val spindleTugThresholdPx = 42.dp.toPx()
-                        val resistMaxPx = 14.dp.toPx()
                         val discRadiusPx = platterRadiusPx * (380f / 400f)
                         val discDiameterPxLocal = (discRadiusPx * 2f).coerceAtLeast(1f)
 
@@ -1550,7 +1546,6 @@ fun VinylNowPlayingScreen(
                                         }
                                         isDiscHeld = false
                                         isDiscSwiping = false
-                                        discLockedResistXPx = 0f
 
                                         if (!moved) {
                                             if (!latestIsPlaying) {
@@ -1558,7 +1553,7 @@ fun VinylNowPlayingScreen(
                                             }
                                             if (!taken) latestOnTapStage()
                                         } else if (latestIsPlaying) {
-                                            if (abs(dxTotal) > 12.dp.toPx()) {
+                                            if (abs(recordGrip.degrees) > 4f) {
                                                 emitPlayerSfx(PlayerUiSfx.VINYL_LOCKED_RESIST)
                                             }
                                         } else if (!taken && horizontalLocked && abs(dxTotal) > swipeSwapThresholdPx) {
@@ -1588,6 +1583,9 @@ fun VinylNowPlayingScreen(
                                             horizontalLocked = true
                                             isDiscHeld = false
                                             isDiscSwiping = true
+                                        } else if (latestIsPlaying) {
+                                            // The sheet keeps this drag. The record only gives under the finger.
+                                            isDiscHeld = false
                                         } else {
                                             isDiscHeld = false
                                             isDiscSwiping = false
@@ -1595,11 +1593,16 @@ fun VinylNowPlayingScreen(
                                             return@awaitEachGesture
                                         }
                                     }
+                                    if (moved && latestIsPlaying) {
+                                        recordGrip.pull(
+                                            recordTurnDegrees(
+                                                platterCenter, change.previousPosition, change.position, discRadiusPx * 0.3f,
+                                            ),
+                                        )
+                                    }
                                     if (horizontalLocked) {
                                         change.consume()
-                                        if (latestIsPlaying) {
-                                            discLockedResistXPx = (dxTotal * 0.14f).coerceIn(-resistMaxPx, resistMaxPx)
-                                        } else {
+                                        if (!latestIsPlaying) {
                                             val absDx = abs(dxTotal)
                                             val sgn = if (dxTotal < 0f) -1f else 1f
                                             val nextTx = if (absDx <= spindleClearancePx) {
@@ -1615,7 +1618,7 @@ fun VinylNowPlayingScreen(
                             } finally {
                                 isDiscHeld = false
                                 isDiscSwiping = false
-                                discLockedResistXPx = 0f
+                                recordGrip.release()
                             }
                         }
                     },
