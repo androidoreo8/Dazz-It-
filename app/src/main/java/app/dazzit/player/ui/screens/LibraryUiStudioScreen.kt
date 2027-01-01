@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.DoorSliding
 import androidx.compose.material.icons.outlined.GridView
@@ -127,6 +128,7 @@ fun LibraryUiStudioScreen(
 
     val resetActiveTheme: () -> Unit = {
         when (activeTheme) {
+            LibraryTheme.WHEEL -> Unit
             LibraryTheme.DEFAULT -> onResetArcConfig()
             LibraryTheme.CARD_DECK -> onResetCardDeckConfig()
             LibraryTheme.CLUSTER -> onResetClusterConfig()
@@ -183,7 +185,7 @@ fun LibraryUiStudioScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                TextButton(
+                if (activeTheme != LibraryTheme.WHEEL) TextButton(
                     onClick = resetActiveTheme,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -212,6 +214,7 @@ fun LibraryUiStudioScreen(
                 items(LibraryTheme.entries, key = { it.name }) { theme ->
                     val selected = theme == activeTheme
                     val icon = when (theme) {
+                        LibraryTheme.WHEEL -> Icons.Outlined.ViewList
                         LibraryTheme.DEFAULT -> Icons.Outlined.Apps
                         LibraryTheme.CARD_DECK -> Icons.Outlined.Style
                         LibraryTheme.CLUSTER -> Icons.Outlined.GridView
@@ -290,7 +293,7 @@ fun LibraryUiStudioScreen(
                 // Active Library UI Customization Panel (reuses shared panels from LibrarySettingsComponents)
                 item(key = "library_custom_header") {
                     Text(
-                        text = "${activeTheme.title} Customization",
+                        text = if (activeTheme == LibraryTheme.WHEEL) "Using Wheel" else "${activeTheme.title} Customization",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 4.dp, start = 2.dp),
@@ -311,6 +314,7 @@ fun LibraryUiStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (activeTheme) {
+                                LibraryTheme.WHEEL -> Text("Scroll to browse, tap the center to open, or hold a row for options.")
                                 LibraryTheme.DEFAULT -> ArcCustomizationPanel(
                                     selectedVariant = settings.defaultLibraryStyle,
                                     config = settings.arcConfig,
@@ -446,6 +450,7 @@ private fun LibraryUiLivePreviewCard(
                 contentAlignment = Alignment.Center,
             ) {
                 when (theme) {
+                    LibraryTheme.WHEEL -> WheelPreview(previewIndex)
                     LibraryTheme.DEFAULT -> {
                         val cfg = settings.arcConfig
                         val style = settings.defaultLibraryStyle

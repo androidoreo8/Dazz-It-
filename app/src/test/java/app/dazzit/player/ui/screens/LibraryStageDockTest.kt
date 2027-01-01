@@ -11,6 +11,7 @@ class LibraryStageDockTest {
         for (translucent in listOf(true, false)) {
             val underlap = libraryStageUnderlapsDock(LibraryTheme.DEFAULT, landscape = false, translucent = translucent)
             assertFalse(underlap)
+            assertFalse(libraryStageUnderlapsDock(LibraryTheme.WHEEL, landscape = false, translucent = translucent))
             // 1248 × 1996 portrait example, with the stage starting below the filters.
             val top = 270
             val bottom = if (underlap) 1996 else 1574
@@ -23,7 +24,7 @@ class LibraryStageDockTest {
             assertTrue(libraryStageUnderlapsDock(theme, landscape = true, translucent = false))
             assertTrue(libraryStageUnderlapsDock(theme, landscape = true, translucent = true))
             assertFalse(libraryStageUnderlapsDock(theme, landscape = false, translucent = false))
-            if (theme != LibraryTheme.DEFAULT) {
+            if (theme != LibraryTheme.DEFAULT && theme != LibraryTheme.WHEEL) {
                 assertTrue(libraryStageUnderlapsDock(theme, landscape = false, translucent = true))
             }
         }

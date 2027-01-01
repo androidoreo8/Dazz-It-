@@ -214,6 +214,10 @@ enum class LibraryTheme(
     COVER_FLOW(
         title = "Flow",
         subtitle = "Covers or discs",
+    ),
+    WHEEL(
+        title = "Wheel",
+        subtitle = "Titles and artists",
     );
 
     companion object {
