@@ -4,7 +4,6 @@ import app.dazzit.player.core.AppPowerPolicy
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
-import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.data.LibraryIndexState
 import app.dazzit.player.integrations.ScrobbleConfig
 import app.dazzit.player.data.PerformanceTelemetry
@@ -18,6 +17,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -226,6 +226,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
     }
     viewModelScope.launch(startupExceptionHandler) {
         // Client constructors open encrypted stores. Keep them off the splash path.
+        awaitFirstScreen()
         val manager = withContext(Dispatchers.IO) { scrobbleManager }
         val st = _uiState.value
         manager.updateConfig(if (st.localOnly) ScrobbleConfig() else st.settings.scrobbleConfig)
@@ -234,6 +235,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         }
     }
     viewModelScope.launch(startupExceptionHandler) {
+        awaitFirstScreen()
         val client = withContext(Dispatchers.IO) { discordClient }
         updateDiscordConfig(_uiState.value.settings)
         client.status.collect { discordSnap ->
@@ -241,6 +243,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         }
     }
     viewModelScope.launch(startupExceptionHandler) {
+        awaitFirstScreen()
         statsRepo.statsFlow.collect { stats ->
             val (summary, silentCounts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 computeDazzWazzItSummary(stats) to stats.tracks.mapValues { it.value.plays }
@@ -258,15 +261,11 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         val loaded = runCatching { libraryIndexRepo.load() }.getOrDefault(LibraryIndexState())
         // All Storage is a one-time scan, including upgrades from a sticky index.
         indexState = loaded.copy(includeAllStorage = false)
-        val (restoredTracks, homePlaylists) = kotlinx.coroutines.withContext(Dispatchers.Default) {
-            val tracks = loaded.tracks.map { it.toLibraryTrack() }
-            tracks to SmartAudioEngine.generateHomePlaylists(tracks)
-        }
+        val restoredTracks = withContext(Dispatchers.Default) { loaded.tracks.map { it.toLibraryTrack() } }
         libraryIndexReady = true
         _uiState.update {
             it.copy(
                 queue = restoredTracks,
-                homePlaylists = homePlaylists,
                 libraryFolders = loaded.folderEntries,
                 includeAllStorageInIndex = false,
                 lastScanEpochMs = loaded.lastScanEpochMs,
@@ -296,6 +295,11 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             state.copy(linkedTracks = (state.linkedTracks + saved.map { it.toLibraryTrack() }).distinctBy { it.id })
         }
     }
+}
+
+/** Work nobody is waiting for starts after the saved library can be used. */
+private suspend fun DazzitViewModel.awaitFirstScreen() {
+    _uiState.first { it.isStartupReady }
 }
 
 /** Restore Up Next before persisting subsequent queue changes. */

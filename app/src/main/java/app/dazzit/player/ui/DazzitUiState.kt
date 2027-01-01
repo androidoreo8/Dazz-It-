@@ -17,7 +17,6 @@ import app.dazzit.player.core.UsbDacInfo
 import app.dazzit.player.core.dsp.CrossfeedLevel
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.PeqEngine
-import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DazzWazzItSummary
 import app.dazzit.player.data.ListeningStatsData
@@ -101,7 +100,6 @@ data class DazzitUiState(
     val opusReport: String = "Awaiting playback",
     val activeTrack: LibraryTrack? = null,
     val queue: List<LibraryTrack> = emptyList(),
-    val homePlaylists: List<SmartPlaylist> = emptyList(),
     val playbackState: PlaybackState = PlaybackState.Stopped,
     val outputStatus: OutputStatus = OutputStatus.IDLE,
     val outputFacts: OutputFacts? = null,

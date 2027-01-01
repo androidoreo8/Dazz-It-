@@ -85,7 +85,6 @@ internal fun DazzitViewModel.removeTrackFromLibraryImpl(track: LibraryTrack) {
         }
         state.copy(
             queue = updatedQueue,
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
             upNextQueue = updatedUpNext,
             smartDjUpcoming = updatedUpNext,
             customPlaylists = updatedPlaylists,
@@ -221,7 +220,6 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
             val updatedPlaylists = listOf(newPl) + state.customPlaylists
             state.copy(
                 queue = updatedQueue,
-                homePlaylists = if (newCueSlices.isEmpty()) state.homePlaylists else SmartAudioEngine.generateHomePlaylists(updatedQueue),
                 customPlaylists = updatedPlaylists,
                 statusEvent = statusMessage("Imported ${parsed.name} (${matched.size} tracks · ${parsed.format.extension.uppercase()})"),
             )
