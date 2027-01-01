@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.shownTrack
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.BatchActionPopupHost
@@ -101,7 +102,7 @@ fun HomeScreen(
     onOpenExplore: (String) -> Unit = {},
     onOpenRadio: (String, String) -> Unit = { _, _ -> },
 ) {
-    val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+    val activeOrFirst = uiState.shownTrack
     val vm = playerModel()
     val feedState = rememberMusicHomeFeedState(vm, uiState)
     val motion = LocalDazzitMotion.current

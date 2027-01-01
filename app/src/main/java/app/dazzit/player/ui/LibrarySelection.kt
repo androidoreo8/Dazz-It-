@@ -22,6 +22,16 @@ internal fun LibraryTrack.canPlayOffline(): Boolean {
 
 internal fun DazzitUiState.allowsPlayback(track: LibraryTrack) = !localOnly || track.canPlayOffline()
 
+/** The mini player and the full player name the same song. With nothing chosen, it is the one Play would start. */
+internal val DazzitUiState.shownTrack: LibraryTrack?
+    get() = activeTrack ?: queue.firstOrNull { allowsPlayback(it) }
+
+internal fun DazzitUiState.withShownTrack(): DazzitUiState {
+    if (activeTrack != null) return this
+    val next = shownTrack ?: return this
+    return copy(activeTrack = next, durationMs = next.durationMs)
+}
+
 internal fun DazzitUiState.playableTracks(tracks: List<LibraryTrack>) =
     if (localOnly) tracks.filter { it.canPlayOffline() } else tracks
 

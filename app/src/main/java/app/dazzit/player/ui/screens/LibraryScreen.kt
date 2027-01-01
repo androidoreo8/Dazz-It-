@@ -108,6 +108,7 @@ import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.ui.components.speedDialActions
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.shownTrack
 import app.dazzit.player.ui.allowsPlayback
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.LibraryTrack
@@ -1254,7 +1255,7 @@ fun LibraryScreen(
                 if (!floatingDock) Spacer(modifier = Modifier.height(dockInset))
             }
 
-            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+            val activeOrFirst = uiState.shownTrack
             val showFloatingPill = activeDrillDownItem == null && !isEmptyUnfilteredLibrary
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }

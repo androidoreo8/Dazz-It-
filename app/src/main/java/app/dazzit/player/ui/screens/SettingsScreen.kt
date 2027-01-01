@@ -137,6 +137,7 @@ import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.data.formatFadeSeconds
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.shownTrack
 import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.subpageRailInset
 import app.dazzit.player.ui.components.bounceRejectOverscroll
@@ -1364,7 +1365,7 @@ fun SettingsScreen(
                 if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
             }
 
-            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+            val activeOrFirst = uiState.shownTrack
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
             val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
