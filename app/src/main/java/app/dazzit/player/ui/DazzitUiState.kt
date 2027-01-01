@@ -90,6 +90,12 @@ data class BatchEnrichProgress(
 // Each refusal owns one action, even if two tracks produce the same message.
 class YouTubeOffer internal constructor(val videoId: String, val message: String)
 
+// Identity is intentional. Even two consecutive posts of the same string are distinct events.
+// Ordinary state copies keep the event, including its optional action, intact.
+class StatusEvent internal constructor(val text: String, val offer: YouTubeOffer? = null)
+
+internal fun statusMessage(text: String?): StatusEvent? = text?.let { StatusEvent(it) }
+
 data class DazzitUiState(
     val streaming: StreamSettings = StreamSettings(),
     val opusReport: String = "Awaiting playback",
@@ -106,8 +112,7 @@ data class DazzitUiState(
     val playbackMode: PlaybackMode = PlaybackMode.SMART_SHUFFLE,
     val showLyrics: Boolean = false,
     val xmbDockIndex: Int = 2,
-    val transientStatus: String? = null,
-    private val youTubeOffer: YouTubeOffer? = null,
+    val statusEvent: StatusEvent? = null,
     val eqEnabled: Boolean = false,
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */
@@ -212,9 +217,11 @@ data class DazzitUiState(
     val automixStatus: app.dazzit.player.core.AutomixStatus = app.dazzit.player.core.AutomixStatus(),
     val stopAfterTrackId: String? = null,
 ) {
-    // Other features can replace the pill text directly via copy().
-    val currentYouTubeOffer: YouTubeOffer?
-        get() = youTubeOffer?.takeIf { it.message == transientStatus }
+    val transientStatus: String? get() = statusEvent?.text
+    val currentYouTubeOffer: YouTubeOffer? get() = statusEvent?.offer
+
+    internal fun clearStatusIfCurrent(expected: StatusEvent): DazzitUiState =
+        if (statusEvent === expected) copy(statusEvent = null) else this
 
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.

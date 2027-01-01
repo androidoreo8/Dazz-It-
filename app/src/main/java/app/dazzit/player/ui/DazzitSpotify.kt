@@ -220,7 +220,7 @@ internal fun DazzitViewModel.signOutSpotifyImpl() {
         it.copy(
             spotifyPlaylists = emptyList(),
             activeSpotifyCanvasUrl = null,
-            transientStatus = "Spotify disconnected",
+            statusEvent = statusMessage("Spotify disconnected"),
         )
     }
 }
@@ -230,7 +230,7 @@ internal fun DazzitViewModel.clearSpotifyCanvasCacheImpl() {
     _uiState.update {
         it.copy(
             activeSpotifyCanvasUrl = null,
-            transientStatus = "Spotify Canvas cache cleared",
+            statusEvent = statusMessage("Spotify Canvas cache cleared"),
         )
     }
 }

@@ -175,9 +175,9 @@ internal fun DazzitViewModel.importCustomUiSoundImpl(uri: Uri) {
                 volume = _uiState.value.settings.uiSoundVolume,
                 channel = _uiState.value.settings.libraryUiSoundChannel,
             )
-            _uiState.update { it.copy(transientStatus = "Loaded: $label") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Loaded: $label")) }
         } else {
-            _uiState.update { it.copy(transientStatus = "Could not load sound") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Could not load sound")) }
         }
     }
 }
@@ -272,6 +272,6 @@ internal fun DazzitViewModel.setActiveTrackLyricsOffsetMsImpl(offsetMs: Int) {
 internal fun DazzitViewModel.clearLyricsCacheImpl() {
     viewModelScope.launch(Dispatchers.IO) {
         LyricsResolver.clearOnlineCache(getApplication())
-        _uiState.update { it.copy(transientStatus = "Lyrics cache cleared") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Lyrics cache cleared")) }
     }
 }

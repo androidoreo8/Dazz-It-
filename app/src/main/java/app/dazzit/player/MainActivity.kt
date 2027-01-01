@@ -745,10 +745,16 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent.createChooser(shareIntent, "Share Dazz Wazzit!"))
             }
 
-            LaunchedEffect(uiState.transientStatus, uiState.settings.hudFadeSeconds) {
-                if (uiState.transientStatus != null && uiState.settings.hudFadeSeconds > 0) {
+            // An expanded (pinned) status pill never times out; collapsing restarts this timer.
+            val statusPillPin = vm.statusPillPin.value
+            val statusEvent = uiState.statusEvent
+            LaunchedEffect(statusEvent, uiState.settings.hudFadeSeconds, statusPillPin) {
+                if (app.dazzit.player.ui.components.statusPillAutoDismissAllowed(
+                        uiState.transientStatus, uiState.settings.hudFadeSeconds, statusPillPin,
+                    )
+                ) {
                     delay(uiState.settings.hudFadeSeconds * 1000L)
-                    vm.clearTransientStatus()
+                    if (vm.statusPillPin.value == null && statusEvent != null) vm.clearTransientStatus(statusEvent)
                 }
             }
 

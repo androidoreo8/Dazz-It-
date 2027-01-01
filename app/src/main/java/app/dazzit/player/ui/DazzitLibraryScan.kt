@@ -84,7 +84,7 @@ internal fun DazzitViewModel.addUrisToLibraryImpl(uris: List<Uri>) {
         state.copy(
             queue = updated,
             homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
-            transientStatus = "Added ${added.size} file${if (added.size == 1) "" else "s"}",
+            statusEvent = statusMessage("Added ${added.size} file${if (added.size == 1) "" else "s"}"),
         )
     }
     persistCurrentQueueSnapshot()
@@ -136,7 +136,7 @@ internal fun DazzitViewModel.scanLibraryImpl(depth: LibraryScanDepth) {
         val existingTracks = buildPersistedFromCurrentQueue()
         if (existingTracks.none { !it.isReferenceTone }) {
             _uiState.update {
-                it.copy(transientStatus = "Add files, a folder, or scan storage first")
+                it.copy(statusEvent = statusMessage("Add files, a folder, or scan storage first"))
             }
             return
         }
@@ -149,7 +149,7 @@ internal fun DazzitViewModel.scanLibraryImpl(depth: LibraryScanDepth) {
             _uiState.update {
                 it.copy(
                     lastScanEpochMs = now,
-                    transientStatus = "Library checked · ${existingTracks.count { t -> !t.isReferenceTone }} tracks",
+                    statusEvent = statusMessage("Library checked · ${existingTracks.count { t -> !t.isReferenceTone }} tracks"),
                 )
             }
         }
@@ -167,7 +167,7 @@ internal fun DazzitViewModel.scanAllStorageImpl(depth: LibraryScanDepth) {
     val app = getApplication<Application>()
     if (!LibraryScanner.hasAllStorageAudioPermission(app)) {
         _uiState.update {
-            it.copy(transientStatus = "Audio storage permission required")
+            it.copy(statusEvent = statusMessage("Audio storage permission required"))
         }
         return
     }
@@ -234,7 +234,7 @@ private fun DazzitViewModel.runManualTracksRefresh(existingTracks: List<Persiste
                         isScanningLibrary = false,
                         scanProgressLabel = null,
                         lastScanEpochMs = now,
-                        transientStatus = "Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks",
+                        statusEvent = statusMessage("Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks"),
                     )
                 }
                 triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
@@ -320,7 +320,7 @@ private fun DazzitViewModel.runLibraryScan(
                         isScanningLibrary = false,
                         scanProgressLabel = null,
                         lastScanEpochMs = now,
-                        transientStatus = summaryMsg ?: state.transientStatus,
+                        statusEvent = summaryMsg?.let { StatusEvent(it) } ?: state.statusEvent,
                     )
                 }
                 if (_uiState.value.activeTrack == null && uiTracks.firstOrNull { !it.isReferenceTone } != null) {

@@ -28,7 +28,7 @@ internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
             smartDjNote = playlist.subtitle,
             smartDjUpcoming = remaining,
             upNextQueue = remaining,
-            transientStatus = playlist.title,
+            statusEvent = statusMessage(playlist.title),
         )
     }
     selectTrackAndPlay(first)
@@ -89,7 +89,7 @@ internal fun DazzitViewModel.removeTrackFromLibraryImpl(track: LibraryTrack) {
             upNextQueue = updatedUpNext,
             smartDjUpcoming = updatedUpNext,
             customPlaylists = updatedPlaylists,
-            transientStatus = "Removed from library",
+            statusEvent = statusMessage("Removed from library"),
         )
     }
     persistCurrentQueueSnapshot()
@@ -146,7 +146,7 @@ internal fun DazzitViewModel.toggleLikeTrackImpl(track: LibraryTrack?) {
         val updatedLikes = if (nowLiked) currentLikes + target.id else currentLikes - target.id
         state.copy(
             settings = state.settings.copy(likedTrackIds = updatedLikes),
-            transientStatus = null,
+            statusEvent = null,
         )
     }
     viewModelScope.launch { settingsStore.toggleTrackLiked(target.id) }
@@ -200,7 +200,7 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
             val summary = result.summary
             playlists.change { current ->
                 current.copy(customPlaylists = listOf(playlist) + current.customPlaylists,
-                    transientStatus = "Imported · $summary")
+                    statusEvent = statusMessage("Imported · $summary"))
             }
             return@launch
         }
@@ -223,7 +223,7 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
                 queue = updatedQueue,
                 homePlaylists = if (newCueSlices.isEmpty()) state.homePlaylists else SmartAudioEngine.generateHomePlaylists(updatedQueue),
                 customPlaylists = updatedPlaylists,
-                transientStatus = "Imported ${parsed.name} (${matched.size} tracks · ${parsed.format.extension.uppercase()})",
+                statusEvent = statusMessage("Imported ${parsed.name} (${matched.size} tracks · ${parsed.format.extension.uppercase()})"),
             )
         }
         if (parsed.format == PlaylistFormat.CUE) {
@@ -285,7 +285,7 @@ internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, m
             smartDjNote = djSet.curatorNote,
             smartDjUpcoming = upcoming,
             upNextQueue = upcoming,
-            transientStatus = "Smart DJ · ${djSet.chapterTitle}",
+            statusEvent = statusMessage("Smart DJ · ${djSet.chapterTitle}"),
         )
     }
 

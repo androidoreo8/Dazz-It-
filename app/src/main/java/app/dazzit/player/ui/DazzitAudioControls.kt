@@ -109,7 +109,7 @@ internal fun DazzitViewModel.stopAndResetImpl() {
             isPlaying = false,
             positionMs = 0L,
             playbackState = PlaybackState.Stopped,
-            transientStatus = "Stopped",
+            statusEvent = statusMessage("Stopped"),
         )
     }
     discordClient.onPlaybackChanged(
@@ -151,7 +151,7 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         (state.isPlaying || state.playbackState is PlaybackState.Paused)) {
         approvedDac = null
         stopAndReset()
-        _uiState.update { it.copy(transientStatus = "Native DSD stopped. Use DAC volume.") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Native DSD stopped. Use DAC volume.")) }
     }
     val prevVol = state.volume
     if (!volume01.isFinite()) return
@@ -166,7 +166,7 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         try {
             if (audioManager.getStreamVolume(stream) != step) audioManager.setStreamVolume(stream, step, 0)
         } catch (_: SecurityException) {
-            _uiState.update { it.copy(transientStatus = "Use the device volume keys.") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Use the device volume keys.")) }
         }
         val actual = audioManager.getStreamVolume(stream).coerceIn(0, max)
         if (actual != step) setTransientStatus("Android kept a different media volume. Check device volume controls.")
@@ -350,7 +350,7 @@ internal fun DazzitViewModel.pinCurrentEqToActiveDeviceImpl() {
     viewModelScope.launch {
         settingsStore.saveDeviceEqBinding(deviceKey, binding)
         _uiState.update {
-            it.copy(transientStatus = "Pinned ${st.eqPreset.name} to ${st.activeOutputDeviceName}")
+            it.copy(statusEvent = statusMessage("Pinned ${st.eqPreset.name} to ${st.activeOutputDeviceName}"))
         }
     }
 }
@@ -361,7 +361,7 @@ internal fun DazzitViewModel.unpinEqForActiveDeviceImpl() {
     viewModelScope.launch {
         settingsStore.removeDeviceEqBinding(deviceKey)
         _uiState.update {
-            it.copy(transientStatus = "Cleared EQ pin for ${st.activeOutputDeviceName}")
+            it.copy(statusEvent = statusMessage("Cleared EQ pin for ${st.activeOutputDeviceName}"))
         }
     }
 }
@@ -413,7 +413,7 @@ internal fun DazzitViewModel.applyDeviceEqBindingIfPresent(deviceType: OutputDev
             eqPreset = parsed,
             eqError = null,
             settings = nextSettings,
-            transientStatus = "Auto-EQ · ${binding.presetName}",
+            statusEvent = statusMessage("Auto-EQ · ${binding.presetName}"),
         )
     }
     syncDspChain(settings = nextSettings)
@@ -464,7 +464,7 @@ internal fun DazzitViewModel.setGaplessPlaybackEnabledImpl(enabled: Boolean) {
     _uiState.update {
         it.copy(
             settings = it.settings.copy(gaplessPlaybackEnabled = enabled),
-            transientStatus = if (enabled) "True gapless pre-buffering enabled" else "Gapless pre-buffering off",
+            statusEvent = statusMessage(if (enabled) "True gapless pre-buffering enabled" else "Gapless pre-buffering off"),
         )
     }
     viewModelScope.launch { settingsStore.setGaplessPlaybackEnabled(enabled) }
@@ -481,7 +481,7 @@ internal fun DazzitViewModel.setReplayGainSettingsImpl(mode: String, preampDb: F
                 replayGainFallbackDb = clampedFallback,
                 replayGainPreventClipping = preventClipping,
             ),
-            transientStatus = if (mode == "OFF") "ReplayGain off (Bit-Perfect allowed)" else "ReplayGain $mode active",
+            statusEvent = statusMessage(if (mode == "OFF") "ReplayGain off (Bit-Perfect allowed)" else "ReplayGain $mode active"),
         )
     }
     viewModelScope.launch {

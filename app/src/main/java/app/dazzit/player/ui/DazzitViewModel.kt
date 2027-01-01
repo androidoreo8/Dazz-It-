@@ -186,7 +186,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _uiState.update { it.copy(transientStatus = "Could not save playlists") }
+                    _uiState.update { it.copy(statusEvent = statusMessage("Could not save playlists")) }
                 }
             }
         }
@@ -334,10 +334,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         st.copy(
                             usbDacName = deviceName ?: st.usbDacName ?: "USB Audio DAC",
                             usbDacInfo = dacInfo ?: st.usbDacInfo,
-                            transientStatus = if (initialUsbScanDone && st.usbDacName == null) {
-                                "USB DAC attached · ${deviceName ?: "UAC2"}"
+                            statusEvent = if (initialUsbScanDone && st.usbDacName == null) {
+                                StatusEvent("USB DAC attached · ${deviceName ?: "UAC2"}")
                             } else {
-                                st.transientStatus
+                                st.statusEvent
                             },
                         )
                     }
@@ -361,7 +361,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             usbSupportedRatesHz = emptyList(),
                             usbLockedRateHz = null,
                             usbSelectedAltSummary = null,
-                            transientStatus = "USB DAC disconnected",
+                            statusEvent = statusMessage("USB DAC disconnected"),
                         )
                     }
                     refreshActiveOutputDevice(autoApplyEq = true)
@@ -840,7 +840,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onError(message: String) {
             appendProbeLog("ERROR: $message")
-            _uiState.update { it.copy(transientStatus = message) }
+            _uiState.update { it.copy(statusEvent = statusMessage(message)) }
         }
     }
 
@@ -1089,7 +1089,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             pauseMain(st.activeTrack, st)
         }
         _uiState.update { it.copy(usbLockedRateHz = null, usbSelectedAltSummary = null,
-            directDsdPath = null, transientStatus = "USB released") }
+            directDsdPath = null, statusEvent = statusMessage("USB released")) }
     }
 
     override fun setTierABitPerfectEnabled(enabled: Boolean) {
@@ -1103,7 +1103,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         pendingNative = null
         _uiState.update { it.copy(nativePrompt = false) }
         if (!accepted) {
-            _uiState.update { it.copy(directDsdPath = if (track == null) it.directDsdPath else "Cancelled", transientStatus = "USB request cancelled") }
+            _uiState.update { it.copy(directDsdPath = if (track == null) it.directDsdPath else "Cancelled", statusEvent = statusMessage("USB request cancelled")) }
             return
         }
         val generation = permissionGeneration
@@ -1113,7 +1113,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             awaitingPermission = false
             if (!_uiState.value.settings.tierBUsbExclusiveEnabled) return@requestPlaybackPermission
             if (id == null || id != expected) {
-                _uiState.update { it.copy(dsdReport = "USB access denied.", transientStatus = "USB access denied. Retry playback.") }
+                _uiState.update { it.copy(dsdReport = "USB access denied.", statusEvent = statusMessage("USB access denied. Retry playback.")) }
             } else {
                 approvedDac = id
                 if (track != null) selectTrackAndPlay(track, recordInHistory = false)
@@ -1136,7 +1136,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         streamJob?.cancel()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { songs.trim(0) }
-            _uiState.update { it.copy(transientStatus = "Cache cleared", savedSongCount = 0, savedTracks = emptyList()) }
+            _uiState.update { it.copy(statusEvent = statusMessage("Cache cleared"), savedSongCount = 0, savedTracks = emptyList()) }
         }
     }
 
@@ -1179,7 +1179,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
             }
             if (_uiState.value.activeTrack?.id != current.id) return@launch
-            if (alternate == null) _uiState.update { it.copy(transientStatus = "No match found") }
+            if (alternate == null) _uiState.update { it.copy(statusEvent = statusMessage("No match found")) }
             else choose(alternate, false, true)
         }
     }
@@ -1512,18 +1512,20 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             it.copy(
                 playbackMode = PlaybackMode.SMART_SHUFFLE,
                 smartDjActive = false,
-                transientStatus = "Smart Shuffle · ${chosen.title}",
+                statusEvent = statusMessage("Smart Shuffle · ${chosen.title}"),
             )
         }
         selectTrackAndPlay(chosen)
     }
 
+    internal val statusPillPin = androidx.compose.runtime.mutableStateOf<app.dazzit.player.ui.components.StatusPillPin?>(null)
+
     fun setTransientStatus(message: String?) {
-        _uiState.update { it.copy(transientStatus = message, youTubeOffer = null) }
+        _uiState.update { it.copy(statusEvent = statusMessage(message)) }
     }
 
-    fun clearTransientStatus() {
-        _uiState.update { it.copy(transientStatus = null, youTubeOffer = null) }
+    internal fun clearTransientStatus(expected: StatusEvent) {
+        _uiState.update { it.clearStatusIfCurrent(expected) }
     }
 
     fun dismissMiniplayer() {
@@ -1540,7 +1542,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     fun restartTrack() {
         seekTo(0L)
-        _uiState.update { it.copy(transientStatus = "Restarted") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Restarted")) }
     }
 
     private fun unregisterSystemVolumeObserver() {
@@ -1618,7 +1620,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val nextId = if (st.stopAfterTrackId == trackId) null else trackId
             st.copy(
                 stopAfterTrackId = nextId,
-                transientStatus = if (nextId != null) "Playback will stop after selected track" else "Stop-after cleared",
+                statusEvent = statusMessage(if (nextId != null) "Playback will stop after selected track" else "Stop-after cleared"),
             )
         }
     }
@@ -1631,7 +1633,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val ordered = withContext(Dispatchers.Default) { harmonyOrder(before, active) }
             _uiState.update {
                 if (it.upNextQueue !== before) it
-                else it.copy(upNextQueue = ordered, transientStatus = "Queue ordered by BPM & Camelot key")
+                else it.copy(upNextQueue = ordered, statusEvent = statusMessage("Queue ordered by BPM & Camelot key"))
             }
         }
     }
@@ -1664,7 +1666,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val st = _uiState.value
         val activeId = st.activeTrack?.id
         if (st.stopAfterTrackId != null && activeId != null && st.stopAfterTrackId == activeId) {
-            _uiState.update { it.copy(stopAfterTrackId = null, transientStatus = "Stopped after track") }
+            _uiState.update { it.copy(stopAfterTrackId = null, statusEvent = statusMessage("Stopped after track")) }
             markQueueStopped()
             return
         }
@@ -2052,11 +2054,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     latestVersion = if (available) "Phase 8 Preview" else null,
                     downloadUrl = null,
                 ),
-                transientStatus = if (available) {
+                statusEvent = statusMessage(if (available) {
                     "App update pill preview active (backend in Phase 8)"
                 } else {
                     "App update pill preview cleared"
-                },
+                }),
             )
         }
     }

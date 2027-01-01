@@ -129,7 +129,7 @@ internal fun DazzitViewModel.scanMetadataConflictsImpl() {
             state.copy(
                 metadataConflicts = found.distinctBy { it.trackId },
                 isScanningConflicts = false,
-                transientStatus = if (found.isEmpty()) "No differing metadata or cover conflicts" else "${found.size} metadata conflict(s) found",
+                statusEvent = statusMessage(if (found.isEmpty()) "No differing metadata or cover conflicts" else "${found.size} metadata conflict(s) found"),
             )
         }
     }
@@ -159,7 +159,7 @@ internal fun DazzitViewModel.rejectMetadataConflictImpl(trackId: String) {
     _uiState.update { state ->
         state.copy(
             metadataConflicts = state.metadataConflicts.filterNot { it.trackId == trackId },
-            transientStatus = "Rejected metadata replacement",
+            statusEvent = statusMessage("Rejected metadata replacement"),
         )
     }
 }
@@ -183,7 +183,7 @@ internal fun DazzitViewModel.massApproveMetadataConflictsImpl() {
         _uiState.update {
             it.copy(
                 metadataConflicts = emptyList(),
-                transientStatus = "Corrected ${list.size} track(s)",
+                statusEvent = statusMessage("Corrected ${list.size} track(s)"),
             )
         }
     }
@@ -200,7 +200,7 @@ internal fun DazzitViewModel.massRejectMetadataConflictsImpl() {
     _uiState.update {
         it.copy(
             metadataConflicts = emptyList(),
-            transientStatus = "Rejected ${list.size} conflict(s)",
+            statusEvent = statusMessage("Rejected ${list.size} conflict(s)"),
         )
     }
 }
@@ -223,7 +223,7 @@ internal fun DazzitViewModel.scanPotentialDuplicatesImpl() {
             it.copy(
                 potentialDuplicates = groups,
                 isScanningDuplicates = false,
-                transientStatus = if (groups.isEmpty()) "No duplicates found" else "${groups.size} duplicate group(s) found",
+                statusEvent = statusMessage(if (groups.isEmpty()) "No duplicates found" else "${groups.size} duplicate group(s) found"),
             )
         }
     }
@@ -237,7 +237,7 @@ internal fun DazzitViewModel.approveDuplicateGroupImpl(groupId: String, keepTrac
         _uiState.update { state ->
             state.copy(
                 potentialDuplicates = state.potentialDuplicates.filterNot { it.groupId == groupId },
-                transientStatus = "Kept best copy · removed ${dropIds.size}",
+                statusEvent = statusMessage("Kept best copy · removed ${dropIds.size}"),
             )
         }
     }
@@ -280,7 +280,7 @@ internal fun DazzitViewModel.rejectDuplicateGroupImpl(groupId: String) {
     _uiState.update { state ->
         state.copy(
             potentialDuplicates = state.potentialDuplicates.filterNot { it.groupId == groupId },
-            transientStatus = "Marked as not duplicate",
+            statusEvent = statusMessage("Marked as not duplicate"),
         )
     }
 }
@@ -293,7 +293,7 @@ internal fun DazzitViewModel.massCleanPotentialDuplicatesImpl() {
     }.toMap()
     removeLibraryCopies(swaps)
     _uiState.update {
-        it.copy(potentialDuplicates = emptyList(), transientStatus = "Cleaned ${swaps.size} duplicate track(s)")
+        it.copy(potentialDuplicates = emptyList(), statusEvent = statusMessage("Cleaned ${swaps.size} duplicate track(s)"))
     }
 }
 
@@ -308,7 +308,7 @@ internal fun DazzitViewModel.massRejectPotentialDuplicatesImpl() {
     _uiState.update {
         it.copy(
             potentialDuplicates = emptyList(),
-            transientStatus = "Rejected ${groups.size} duplicate group(s)",
+            statusEvent = statusMessage("Rejected ${groups.size} duplicate group(s)"),
         )
     }
 }
@@ -333,7 +333,7 @@ internal fun DazzitViewModel.applyRepairMetadataAndCoverImpl(
         _uiState.update { state ->
             state.copy(
                 metadataConflicts = state.metadataConflicts.filterNot { it.trackId == track.id },
-                transientStatus = resultMsg,
+                statusEvent = statusMessage(resultMsg),
             )
         }
     }
@@ -590,7 +590,7 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                     conflictsFound = conflictsFound,
                     summaryMessage = doneSummary,
                 ),
-                transientStatus = doneSummary,
+                statusEvent = statusMessage(doneSummary),
             )
         }
     }

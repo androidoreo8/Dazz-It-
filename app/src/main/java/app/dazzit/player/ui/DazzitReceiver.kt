@@ -64,7 +64,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 streamUnderruns = 0,
                 streamSequenceGaps = 0,
                 isMiniplayerVisible = true,
-                transientStatus = "Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}",
+                statusEvent = statusMessage("Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}"),
             )
         }
 
@@ -196,7 +196,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                     appendProbeLog("Receiver playback failed")
                     _uiState.update { state ->
                         if (state.activeTrack?.id != peerTrack.id) state
-                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, transientStatus = "Receiver playback failed")
+                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, statusEvent = statusMessage("Receiver playback failed"))
                     }
                 }
             },
@@ -300,10 +300,10 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                     streamBufferMs = 0,
                     streamUnderruns = 0,
                     outputStatus = corePlayer.currentStatus(),
-                    transientStatus = if (reason != null) "Sender disconnected" else cur.transientStatus,
+                    statusEvent = if (reason != null) StatusEvent("Sender disconnected") else cur.statusEvent,
                 )
             } else {
-                cur.copy(transientStatus = if (reason != null) "Sender disconnected" else cur.transientStatus)
+                cur.copy(statusEvent = if (reason != null) StatusEvent("Sender disconnected") else cur.statusEvent)
             }
         }
         if (wasPeerTrack) {

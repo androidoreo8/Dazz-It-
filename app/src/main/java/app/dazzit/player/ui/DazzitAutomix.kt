@@ -100,7 +100,7 @@ internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTra
             val unmetered = app.dazzit.player.hardware.ArtworkVideo.network(ctx) ==
                 app.dazzit.player.hardware.VideoNetwork.WIFI
             app.dazzit.player.data.VocalStemPackStore.fetchMissingEngine(ctx, unmetered)?.let { message ->
-                _uiState.update { it.copy(transientStatus = message) }
+                _uiState.update { it.copy(statusEvent = statusMessage(message)) }
             }
             val renderer = app.dazzit.player.core.VocalStemPreRenderer
             if (renderer.preRenderOutroStem(ctx, curUri, cur.durationMs).isSuccess) {
@@ -306,7 +306,7 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
             smartDjNote = if (st.smartDjActive) {
                 "${st.smartDjChapterTitle ?: "Smart DJ"} · Playing ${nextTrack.title}"
             } else st.smartDjNote,
-            transientStatus = null,
+            statusEvent = null,
         )
     }
     appendProbeLog("Gapless transition -> ${nextTrack.title} (${nextTrack.format.formatted()})")

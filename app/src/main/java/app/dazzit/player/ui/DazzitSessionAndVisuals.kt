@@ -232,7 +232,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
     val local = settings.homeFeedMode == HomeFeedMode.LOCAL
     _uiState.update {
         if (local && it.activeDownloadLabel != null) {
-            it.copy(settings = settings, activeDownloadLabel = null, transientStatus = "Stopped downloads in Local mode")
+            it.copy(settings = settings, activeDownloadLabel = null, statusEvent = statusMessage("Stopped downloads in Local mode"))
         } else it.copy(settings = settings)
     }
     onlineScope.setEnabled(!local)
@@ -294,11 +294,11 @@ internal fun DazzitViewModel.setSpotifyUnofficialEnabledImpl(enabled: Boolean) {
             settings = it.settings.copy(spotifyUnofficialEnabled = enabled),
             spotifyPlaylists = if (enabled) it.spotifyPlaylists else emptyList(),
             activeSpotifyCanvasUrl = if (enabled) it.activeSpotifyCanvasUrl else null,
-            transientStatus = if (enabled) {
+            statusEvent = statusMessage(if (enabled) {
                 "Spotify enabled (Unofficial, may break)"
             } else {
                 "Spotify disabled"
-            },
+            }),
         )
     }
     if (enabled) {
@@ -312,7 +312,7 @@ internal fun DazzitViewModel.setWebModulesEnabledImpl(enabled: Boolean) {
     _uiState.update {
         it.copy(
             settings = it.settings.copy(webModulesEnabled = enabled),
-            transientStatus = if (enabled) "Sandboxed Web Modules enabled" else "Web Modules disabled",
+            statusEvent = statusMessage(if (enabled) "Sandboxed Web Modules enabled" else "Web Modules disabled"),
         )
     }
     if (!enabled) _uiState.value.settings.addonSources.sources
@@ -379,7 +379,7 @@ internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
         settingsStore.setLiquidGlassEnabled(enabled)
         _uiState.update {
-            it.copy(transientStatus = if (enabled) "Surface effects on" else "Surface effects off")
+            it.copy(statusEvent = statusMessage(if (enabled) "Surface effects on" else "Surface effects off"))
         }
     }
 }
@@ -401,11 +401,11 @@ internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
         settingsStore.setDeepPerformanceMode(enabled)
         _uiState.update {
             it.copy(
-                transientStatus = if (enabled) {
+                statusEvent = statusMessage(if (enabled) {
                     "Performance Mode on — motion frozen"
                 } else {
                     "Performance Mode off"
-                },
+                }),
             )
         }
     }
@@ -429,7 +429,7 @@ internal fun DazzitViewModel.setDirectSourceStreamEnabledImpl(enabled: Boolean) 
 internal fun DazzitViewModel.triggerPidazzItImpl() {
     val state = _uiState.value
     val active = state.activeTrack ?: run {
-        _uiState.update { it.copy(transientStatus = "Play a song first to Pidazz It!") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Play a song first to Pidazz It!")) }
         return
     }
     viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -470,7 +470,7 @@ internal fun DazzitViewModel.triggerPidazzItImpl() {
                             label = bestLocal.tier.label,
                             detail = "Upgraded to ${bestLocal.sourceLabel}",
                         ),
-                        transientStatus = "Upgraded to ${bestLocal.sourceLabel}",
+                        statusEvent = statusMessage("Upgraded to ${bestLocal.sourceLabel}"),
                     )
                 }
             }
@@ -488,7 +488,7 @@ internal fun DazzitViewModel.triggerPidazzItImpl() {
                         label = "Best available",
                         detail = addonNote,
                     ),
-                    transientStatus = addonNote,
+                    statusEvent = statusMessage(addonNote),
                 )
             }
         }
@@ -652,10 +652,10 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
     sleepTimerJob?.cancel()
     sleepTimerJob = null
     if (minutes == null || minutes <= 0) {
-        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer off") }
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, statusEvent = statusMessage("Sleep timer off")) }
         return
     }
-    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, transientStatus = "Sleep timer · ${minutes}m") }
+    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, statusEvent = statusMessage("Sleep timer · ${minutes}m")) }
     sleepTimerJob = viewModelScope.launch {
         val duration = minutes.toLong() * 60_000L
         val deadline = android.os.SystemClock.uptimeMillis() + duration
@@ -675,6 +675,6 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
         if (_uiState.value.isPlaying) {
             togglePlayPause(bypassMechanicalGate = true)
         }
-        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer paused playback") }
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, statusEvent = statusMessage("Sleep timer paused playback")) }
     }
 }

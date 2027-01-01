@@ -23,7 +23,7 @@ internal fun DazzitViewModel.cycleVerificationCheckImpl(itemId: String) {
 internal fun DazzitViewModel.resetVerificationChecklistImpl() {
     viewModelScope.launch {
         settingsStore.resetVerificationChecklist()
-        _uiState.update { it.copy(transientStatus = "Verification checklist reset") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Verification checklist reset")) }
     }
 }
 
