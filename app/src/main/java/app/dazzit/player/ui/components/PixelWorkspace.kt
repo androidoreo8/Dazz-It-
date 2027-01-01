@@ -108,7 +108,7 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
                 Box(
                     Modifier.weight(1f).defaultMinSize(
                         minHeight = if (adaptive.isShortWindow) HigSpacing.minTouch
-                        else (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp),
+                        else (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(HigSpacing.minTouch),
                     )
                         .then(key)
                         .selectable(selected, role = Role.Tab) { select(tab) }

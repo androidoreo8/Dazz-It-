@@ -5,7 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -204,7 +204,7 @@ fun ObbyFloatingIconNavBar(
                 }
             }
             Row(
-                modifier = Modifier.padding(horizontal = innerHPad, vertical = innerVPad).navPill(
+                modifier = Modifier.selectableGroup().padding(horizontal = innerHPad, vertical = innerVPad).navPill(
                     pill,
                     navSelectionColor(),
                     slotMap = { pos -> if (hasSharedPill) mapNavPillSlot(pos, tabSlotIndices) else pos },

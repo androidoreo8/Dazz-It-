@@ -7,7 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -262,6 +263,7 @@ fun StitchPrimaryNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
                     .navPill(pillState, navSelectionColor(indicatorAlpha), tint = pillTint) { row ->
@@ -319,7 +321,8 @@ fun StitchPrimaryNavBar(
                                     }
                                 }
                                 .then(if (clickableEnabled) Modifier.applePressScale(0.97f) else Modifier)
-                                .clickable(
+                                .selectable(
+                                    selected = selected,
                                     enabled = clickableEnabled,
                                     interactionSource = interactionSource,
                                     indication = null,
@@ -456,7 +459,7 @@ fun StitchPrimaryNavRail(
     ) {
     val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
     Column(
-        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1)
+        modifier = Modifier.selectableGroup().padding(if (landscape) HigSpacing.half else HigSpacing.x1)
             .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true, tint = pillTint) { bar ->
                 NavTrack(tabHeight + tabGap.toPx(), bar.width, tabHeight, tabTop)
             },
@@ -486,7 +489,8 @@ fun StitchPrimaryNavRail(
                     })
                     .clip(if (landscape) CircleShape else RoundedCornerShape(14.dp))
                     .applePressScale(0.97f)
-                    .clickable(
+                    .selectable(
+                        selected = selected,
                         interactionSource = interactionSource,
                         indication = null,
                         role = Role.Tab,
