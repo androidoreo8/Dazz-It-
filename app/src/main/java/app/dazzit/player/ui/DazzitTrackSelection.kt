@@ -132,8 +132,11 @@ internal fun DazzitViewModel.choose(
                         val candidates = if (replacement != null) listOf(track.copy(
                             id = "yt:$replacement", videoId = replacement, uri = null, streamUnavailable = false,
                         )) else app.dazzit.player.stream.rankedMatches(track, findMatches(track, failures))
+                        var refused = false
                         candidates.take(3).firstNotNullOfOrNull { ytTrack ->
-                            try {
+                            // Explicit provider refusals are terminal: stop
+                            // matching instead of retrying other candidates.
+                            if (refused) null else try {
                                 songs.prepare(
                                     ytTrack.copy(coverUrl = ytTrack.coverUrl.ifBlank { track.coverUrl }),
                                     options, coroutineContext, musicLogin.session,
@@ -141,6 +144,7 @@ internal fun DazzitViewModel.choose(
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Exception) {
                                 failures.record(e)
+                                if (e.isTerminalProviderRefusal()) refused = true
                                 reader?.close()
                                 reader = null
                                 null
@@ -249,7 +253,15 @@ internal fun DazzitViewModel.choose(
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
             playbackQueue.onStreamFailure(track, consumed, action)
-            val message = playbackFailureMessage(failure, playbackSession?.hasValidAuth == true)
+            // Attribute the failure to the session actually used at attempt
+            // start, never to a merely saved account; a session that changed
+            // mid-attempt is stale and its result is not blamed on the new one.
+            val outcome = app.dazzit.player.stream.playbackAuthOutcome(
+                failure,
+                savedSessionPresentAtStart = playbackSession?.hasValidAuth == true,
+                staleSession = app.dazzit.player.stream.playbackSessionStale(playbackSession, musicLogin.session),
+            )
+            val message = playbackFailureMessage(failure, outcome)
             _uiState.update { it.withStreamFailure(action, track.videoId, message) }
             return@launch
         }

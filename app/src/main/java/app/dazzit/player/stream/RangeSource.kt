@@ -23,7 +23,12 @@ private fun range(url: String, start: Long, count: Int): Pair<Long, ByteArray>? 
     try {
         c.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
         c.setRequestProperty("Accept-Encoding", "identity")
-        if (c.responseCode != 206) return null
+        val code = c.responseCode
+        // Explicit media refusals stay typed and terminal instead of collapsing
+        // to null (which callers treated as "try a full download/another path").
+        // Direct stream URLs carry no saved session, so these are guest refusals.
+        if (code == 401 || code == 403) throw YouTubeAccessDenied(code, usedSavedSession = false)
+        if (code != 206) return null
         val header = c.getHeaderField("Content-Range") ?: return null
         val total = header.substringAfterLast('/').toLongOrNull() ?: return null
         if (total !in 1L..256_000_000L || start >= total) throw IOException("Invalid stream length")

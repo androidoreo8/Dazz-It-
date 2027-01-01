@@ -64,7 +64,7 @@ private fun fetch(
         }
         val code = c.responseCode
         if (code == 401 && session != null) throw InnerTubeSessionExpiredException(code)
-        if (code == 403) throw YouTubeAccessDenied()
+        if (code == 403) throw YouTubeAccessDenied(usedSavedSession = session?.hasValidAuth == true)
         if (code >= 400) {
             throw IOException("InnerTube HTTP $code")
         }
@@ -115,6 +115,10 @@ internal fun request(
             // only transport/HTTP failures and expired-session handling below
             // (pre-existing attempts) continue the loop.
             return fetch(url = url, body = payload, session = attemptSession, origin = origin)
+        } catch (e: YouTubeAccessDenied) {
+            // Explicit provider refusal is terminal: never retry another
+            // origin, version or anonymous attempt around it.
+            throw e
         } catch (e: InnerTubeSessionExpiredException) {
             if (endpoint == "player") throw e
             sessionError = e
@@ -124,7 +128,7 @@ internal fun request(
             lastError = e
             val msg = e.message.orEmpty()
             val retryable = msg.contains("HTTP 400") || msg.contains("HTTP 401") ||
-                msg.contains("HTTP 403") || msg.contains("HTTP 429") || msg.contains("HTTP 5")
+                msg.contains("HTTP 429") || msg.contains("HTTP 5")
             if (!retryable) throw e
         }
     }
@@ -459,6 +463,8 @@ private object InnerTubeMedia {
             c.doOutput = true
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
+            // This resolver sends no saved session; refusals are guest refusals.
+            if (code == 401 || code == 403) throw YouTubeAccessDenied(code, usedSavedSession = false)
             if (code >= 400) throw IOException("InnerTube player HTTP $code")
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -470,7 +476,12 @@ private object InnerTubeMedia {
     suspend fun pictureUrl(id: String, awaitProbe: suspend () -> Boolean): String? {
         for (client in CLIENTS) {
             if (!awaitProbe()) return null
-            val raw = runCatching { postRustSpec(id, client) }.getOrNull() ?: continue
+            val raw = try {
+                postRustSpec(id, client)
+            } catch (e: Exception) {
+                if (e.isTerminalProviderRefusal()) return null
+                null
+            } ?: continue
             val adaptive = runCatching {
                 JSONObject(raw).optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
             }.getOrNull() ?: continue
@@ -494,6 +505,9 @@ private object InnerTubeMedia {
         for (client in CLIENTS) {
             try {
                 val raw = postRustSpec(id, client)
+                // A playability refusal is terminal across clients; this
+                // resolver sends no saved session, so it is a guest refusal.
+                playerPlayabilityError(JSONObject(raw))?.let { throw PlayerRefusal(it.message.orEmpty(), usedSavedSession = false) }
                 val parsed = JSONObject(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, 0u))
                 val arr = parsed.optJSONArray("streams") ?: continue
                 val out = mutableListOf<Stream>()
@@ -519,6 +533,10 @@ private object InnerTubeMedia {
             } catch (e: LinkageError) {
                 throw IOException("Rust InnerTube resolver unavailable", e)
             } catch (e: Exception) {
+                // Explicit refusals (typed, or a sign-in/age refusal the Rust
+                // parser reports) stop here; no other client is tried.
+                if (e.isTerminalProviderRefusal() ||
+                    streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED) throw e
                 lastErr = e
                 if (signInErr == null && streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED) {
                     signInErr = e
@@ -554,8 +572,16 @@ internal suspend fun youtubeMusicVideoUrl(
     }
 }
 
-internal class YouTubeAccessDenied : IOException("YouTube access denied (HTTP 403)")
-internal class PlayerRefusal(message: String) : IOException(message)
+internal class YouTubeAccessDenied(
+    val statusCode: Int = 403,
+    /** True when the failing request sent a saved session, false for guest, null when unknown. */
+    val usedSavedSession: Boolean? = null,
+) : IOException("YouTube access denied (HTTP $statusCode)")
+
+internal class PlayerRefusal(
+    message: String,
+    val usedSavedSession: Boolean? = null,
+) : IOException(message)
 
 private data class CachedResolvedStream(
     val scope: Any?,

@@ -48,6 +48,23 @@ class ReadAheadTest {
         } finally { reader.close(); file.delete() }
     }
 
+    @Test(timeout = 5000) fun explicitRangeRefusalIsNotRetried() {
+        val file = File.createTempFile("song", ".test")
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val reader = ReadAhead(file, BLOCK * 2L, BufferWindow(CacheMode.AUTO, 128),
+            ByteArray(BLOCK), { _, _ ->
+                calls.incrementAndGet()
+                throw YouTubeAccessDenied(403, usedSavedSession = false)
+            }, {})
+        try {
+            assertTrue(runCatching {
+                reader.commitWhenComplete { fail("Refused song must not publish") }
+                reader.read(BLOCK.toLong(), ByteArray(1), 0, 1)
+            }.exceptionOrNull() is IOException)
+            assertEquals(1, calls.get())
+        } finally { reader.close(); file.delete() }
+    }
+
     @Test(timeout = 5000) fun shortRangeDoesNotPublish() {
         val file = File.createTempFile("song", ".test")
         val reader = ReadAhead(file, BLOCK * 2L, BufferWindow(CacheMode.AUTO, 128),

@@ -141,6 +141,8 @@ internal class ReadAhead(
                 val bytes = try {
                     fetch(start, count)
                 } catch (e: IOException) {
+                    // Explicit provider refusals are terminal: no range retry.
+                    if (e.isTerminalProviderRefusal()) throw e
                     synchronized(lock) { if (closed) return }
                     fetch(start, count)
                 }

@@ -79,11 +79,77 @@ internal fun streamFailureAction(error: Throwable): StreamFailureAction {
 internal fun streamFailureDropsTrack(action: StreamFailureAction): Boolean =
     action == StreamFailureAction.TRACK_UNAVAILABLE
 
+/**
+ * Which account state actually produced a playback failure, as opposed to a
+ * merely saved local account. A saved account that was never sent (guest or
+ * anonymous-client attempts), was rejected, or changed mid-attempt must not
+ * be conflated. Carries no credential material.
+ */
+internal enum class PlaybackAuthOutcome {
+    /** The saved session was sent and rejected by the provider (401). */
+    SESSION_REJECTED,
+    /** The saved session was sent and the request was refused for another reason. */
+    SESSION_USED_REFUSED,
+    /** The failing request was made without a saved session (guest/anonymous). */
+    GUEST,
+    /** The saved session changed while the attempt was in flight; do not attribute. */
+    STALE_SESSION,
+    /** Cannot tell which attempt produced the failure. */
+    UNKNOWN,
+}
+
+/** True when the session captured at attempt start is no longer the live one (presence or credentials changed). */
+internal fun playbackSessionStale(atStart: InnerTubeSession?, now: InnerTubeSession?): Boolean {
+    if (atStart == null || now == null) return (atStart == null) != (now == null)
+    return atStart.cookieHeader != now.cookieHeader || atStart.sapisid != now.sapisid
+}
+
+/** Derives the actual account outcome for a failure; never from the live saved account alone. */
+internal fun playbackAuthOutcome(
+    error: Throwable,
+    savedSessionPresentAtStart: Boolean,
+    staleSession: Boolean,
+): PlaybackAuthOutcome {
+    if (staleSession) return PlaybackAuthOutcome.STALE_SESSION
+    for (cause in generateSequence(error) { it.cause }.take(8)) {
+        when (cause) {
+            is InnerTubeSessionExpiredException ->
+                if (cause.statusCode == 401) return PlaybackAuthOutcome.SESSION_REJECTED
+            is YouTubeAccessDenied -> return when (cause.usedSavedSession) {
+                true -> PlaybackAuthOutcome.SESSION_USED_REFUSED
+                false -> PlaybackAuthOutcome.GUEST
+                null -> if (savedSessionPresentAtStart) PlaybackAuthOutcome.UNKNOWN else PlaybackAuthOutcome.GUEST
+            }
+            is PlayerRefusal -> return when (cause.usedSavedSession) {
+                true -> PlaybackAuthOutcome.SESSION_USED_REFUSED
+                false -> PlaybackAuthOutcome.GUEST
+                null -> if (savedSessionPresentAtStart) PlaybackAuthOutcome.UNKNOWN else PlaybackAuthOutcome.GUEST
+            }
+            else -> Unit
+        }
+    }
+    // No typed refusal: with no saved session at start every attempt was guest.
+    return if (!savedSessionPresentAtStart) PlaybackAuthOutcome.GUEST else PlaybackAuthOutcome.UNKNOWN
+}
+
+/**
+ * An explicit provider refusal (access denied, player playability refusal or
+ * a rejected session) anywhere in the chain. Terminal: it must not be
+ * retried through another origin, client, resolver or range request.
+ * Transient transport and format failures are not terminal.
+ */
+internal fun Throwable.isTerminalProviderRefusal(): Boolean =
+    generateSequence(this) { it.cause }.take(8).any {
+        it is YouTubeAccessDenied || it is PlayerRefusal ||
+            (it is InnerTubeSessionExpiredException && it.statusCode == 401)
+    }
+
 /** Never expose raw player responses or infer an expired login from an access denial. */
-internal fun playbackFailureMessage(error: Throwable, signedIn: Boolean): String {
+internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutcome): String {
     val action = streamFailureAction(error)
     for (cause in generateSequence(error) { it.cause }.take(8)) {
-        if (cause is YouTubeAccessDenied) return "YouTube denied playback for this request (403)."
+        if (cause is YouTubeAccessDenied)
+            return "YouTube denied playback for this request (${cause.statusCode})."
         if (cause is InnerTubeSessionExpiredException && cause.statusCode == 401)
             return "YouTube rejected this session (401). Sign in again in Sources."
         val reason = cause.message.orEmpty().lowercase()
@@ -92,8 +158,10 @@ internal fun playbackFailureMessage(error: Throwable, signedIn: Boolean): String
         if ("not a bot" in reason || "automated" in reason && "traffic" in reason)
             return "YouTube requested a verification check. Open YouTube to continue."
     }
-    if (signedIn && action == StreamFailureAction.SIGN_IN_REQUIRED)
-        return "YouTube requested sign-in despite a saved account. Check your session in Sources."
+    // Only blame the saved account when this failing request actually used it.
+    if (outcome == PlaybackAuthOutcome.SESSION_USED_REFUSED &&
+        action == StreamFailureAction.SIGN_IN_REQUIRED)
+        return "YouTube requested sign-in on the saved account used for this request. Check your session in Sources."
     return streamFailureMessage(action)
 }
 

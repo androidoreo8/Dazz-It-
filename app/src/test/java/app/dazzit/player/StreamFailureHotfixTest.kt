@@ -9,7 +9,12 @@ import app.dazzit.player.stream.StreamSettings
 import app.dazzit.player.stream.SongCache
 import app.dazzit.player.stream.Resolver
 import app.dazzit.player.stream.YouTubeAccessDenied
+import app.dazzit.player.stream.PlaybackAuthOutcome
+import app.dazzit.player.stream.PlayerRefusal
+import app.dazzit.player.stream.isTerminalProviderRefusal
+import app.dazzit.player.stream.playbackAuthOutcome
 import app.dazzit.player.stream.playbackFailureMessage
+import app.dazzit.player.stream.playbackSessionStale
 import app.dazzit.player.stream.StreamFailureAction
 import app.dazzit.player.stream.officialYouTubeVideoId
 import app.dazzit.player.stream.officialYouTubeWatchUrl
@@ -73,15 +78,17 @@ class StreamFailureHotfixTest {
             assertSame(failure, result.exceptionOrNull())
             assertEquals(1, attempts)
         }
-        assertTrue(playbackFailureMessage(refused, true).contains("saved account"))
-        assertTrue(playbackFailureMessage(refused, false).contains("Sign in"))
-        assertTrue(playbackFailureMessage(YouTubeAccessDenied(), true).contains("403"))
-        assertTrue(playbackFailureMessage(InnerTubeSessionExpiredException(401), true).contains("401"))
+        assertTrue(playbackFailureMessage(refused,
+            playbackAuthOutcome(refused, savedSessionPresentAtStart = true, staleSession = false)).contains("Sign in"))
+        assertFalse(playbackFailureMessage(refused,
+            playbackAuthOutcome(refused, savedSessionPresentAtStart = true, staleSession = false)).contains("saved account"))
+        assertTrue(playbackFailureMessage(YouTubeAccessDenied(), PlaybackAuthOutcome.SESSION_USED_REFUSED).contains("403"))
+        assertTrue(playbackFailureMessage(InnerTubeSessionExpiredException(401), PlaybackAuthOutcome.SESSION_REJECTED).contains("401"))
         val bot = IOException("LOGIN_REQUIRED: Sign in to confirm you're not a bot · PRIVATE")
         val age = IOException("LOGIN_REQUIRED: Sign in to confirm your age")
-        assertTrue(playbackFailureMessage(bot, true).contains("verification"))
-        assertFalse(playbackFailureMessage(bot, true).contains("PRIVATE"))
-        assertTrue(playbackFailureMessage(age, true).contains("age verification"))
+        assertTrue(playbackFailureMessage(bot, PlaybackAuthOutcome.UNKNOWN).contains("verification"))
+        assertFalse(playbackFailureMessage(bot, PlaybackAuthOutcome.UNKNOWN).contains("PRIVATE"))
+        assertTrue(playbackFailureMessage(age, PlaybackAuthOutcome.UNKNOWN).contains("age verification"))
     }
 
     @Test fun signInRefusalsClassifyAsSignIn() {
@@ -312,6 +319,81 @@ class StreamFailureHotfixTest {
             ShadowLooper.idleMainLooper(16L, java.util.concurrent.TimeUnit.MILLISECONDS)
             Thread.sleep(10L)
         }
+    }
+
+    @Test fun authOutcomeDistinguishesUsedGuestStaleAndUnknown() {
+        val used = PlayerRefusal("YouTube player: LOGIN_REQUIRED: Please sign in", usedSavedSession = true)
+        assertEquals(PlaybackAuthOutcome.SESSION_USED_REFUSED,
+            playbackAuthOutcome(used, savedSessionPresentAtStart = true, staleSession = false))
+        assertTrue(playbackFailureMessage(used, PlaybackAuthOutcome.SESSION_USED_REFUSED).contains("saved account used"))
+
+        val guest = PlayerRefusal("YouTube player: LOGIN_REQUIRED: Please sign in", usedSavedSession = false)
+        assertEquals(PlaybackAuthOutcome.GUEST,
+            playbackAuthOutcome(guest, savedSessionPresentAtStart = true, staleSession = false))
+        val guestMessage = playbackFailureMessage(guest, PlaybackAuthOutcome.GUEST)
+        assertTrue(guestMessage.contains("Sign in"))
+        assertFalse(guestMessage.contains("saved account"))
+
+        // No saved session at start: every attempt was guest, whatever the type.
+        assertEquals(PlaybackAuthOutcome.GUEST,
+            playbackAuthOutcome(IOException("boom"), savedSessionPresentAtStart = false, staleSession = false))
+        // Unattributed typed refusals with a saved session stay unknown.
+        assertEquals(PlaybackAuthOutcome.UNKNOWN,
+            playbackAuthOutcome(PlayerRefusal("YouTube player: LOGIN_REQUIRED: Please sign in"),
+                savedSessionPresentAtStart = true, staleSession = false))
+        // A rejected (401) session is distinct from merely used.
+        assertEquals(PlaybackAuthOutcome.SESSION_REJECTED,
+            playbackAuthOutcome(IOException("wrap", InnerTubeSessionExpiredException(401)),
+                savedSessionPresentAtStart = true, staleSession = false))
+        // Wrapped guest 403 stays guest.
+        assertEquals(PlaybackAuthOutcome.GUEST,
+            playbackAuthOutcome(IOException("wrap", YouTubeAccessDenied(403, usedSavedSession = false)),
+                savedSessionPresentAtStart = true, staleSession = false))
+        // Stale wins over every attribution.
+        assertEquals(PlaybackAuthOutcome.STALE_SESSION,
+            playbackAuthOutcome(used, savedSessionPresentAtStart = true, staleSession = true))
+        assertFalse(playbackFailureMessage(used, PlaybackAuthOutcome.STALE_SESSION).contains("saved account"))
+        assertFalse(playbackFailureMessage(used, PlaybackAuthOutcome.UNKNOWN).contains("saved account"))
+    }
+
+    @Test fun staleSessionDetectionUsesPresenceAndCredentialsOnly() {
+        val session = InnerTubeSession("fixture-cookie", "fixture-sapisid")
+        assertFalse(playbackSessionStale(null, null))
+        assertFalse(playbackSessionStale(session, session.copy(accountName = "New Name")))
+        assertTrue(playbackSessionStale(session, null))
+        assertTrue(playbackSessionStale(null, session))
+        assertTrue(playbackSessionStale(session, InnerTubeSession("other-cookie", "fixture-sapisid")))
+        assertTrue(playbackSessionStale(session, InnerTubeSession("fixture-cookie", "other-sapisid")))
+    }
+
+    @Test fun wrappedRefusalsAreTerminalAndNeverFallBack() {
+        val wrapped = IOException("wrap", YouTubeAccessDenied(403, usedSavedSession = false))
+        assertTrue(wrapped.isTerminalProviderRefusal())
+        assertTrue(IOException("wrap", PlayerRefusal("YouTube player: LOGIN_REQUIRED: Please sign in")).isTerminalProviderRefusal())
+        assertTrue(IOException("wrap", InnerTubeSessionExpiredException(401)).isTerminalProviderRefusal())
+        assertFalse(IOException("InnerTube HTTP 500").isTerminalProviderRefusal())
+        assertFalse(IOException("No playable stream (cipher-protected formats only)").isTerminalProviderRefusal())
+
+        var attempts = 0
+        val failure = runCatching {
+            StreamSettings(fallback = true).resolve<String> { attempts++; throw wrapped }
+        }.exceptionOrNull()
+        assertSame(wrapped, failure)
+        assertEquals(1, attempts)
+    }
+
+    @Test fun fallbackRefusalIsSurfacedWhenPrimaryFailsTransiently() {
+        val primary = IOException("InnerTube HTTP 500")
+        val refused = PlayerRefusal("YouTube player: LOGIN_REQUIRED: Please sign in", usedSavedSession = false)
+        var attempts = 0
+        val failure = runCatching {
+            StreamSettings(fallback = true).resolve<String> { resolver ->
+                attempts++
+                throw if (resolver == Resolver.InnerTube) primary else refused
+            }
+        }.exceptionOrNull()
+        assertSame(refused, failure)
+        assertEquals(2, attempts)
     }
 
     @Test fun playabilityErrorPassesOkResponses() {
