@@ -15,6 +15,7 @@ use crate::decode::{DecodeSession, DecodedFormat};
 use crate::dsp::chain::{DynamicsSettings, RustDspChain};
 use crate::dsp::convolver::{ImpulseWave, MAX_FILE_BYTES};
 use crate::dsp::crossfeed::CrossfeedLevel;
+use crate::dsp::dazzmosphere::Settings as RoomSettings;
 use crate::dsp::limiter::LookaheadLimiterSettings;
 use crate::dsp::loudness::Iso226LoudnessSettings;
 use crate::dsp::peq::DualChannelPeqConfig;
@@ -133,6 +134,7 @@ pub(crate) fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<Im
 struct DspConfig {
     peq: DualChannelPeqConfig,
     crossfeed: CrossfeedLevel,
+    room: RoomSettings,
     loudness: Iso226LoudnessSettings,
     limiter: LookaheadLimiterSettings,
     texture: TextureSettings,
@@ -153,6 +155,7 @@ impl Default for DspConfig {
         Self {
             peq: DualChannelPeqConfig::default(),
             crossfeed: CrossfeedLevel::Off,
+            room: RoomSettings::default(),
             loudness: Iso226LoudnessSettings::default(),
             limiter: LookaheadLimiterSettings::default(),
             texture: TextureSettings::default(),
@@ -187,6 +190,7 @@ impl DspConfig {
 
         peq_active
             || self.crossfeed.is_active()
+            || self.room.enabled
             || loudness_active
             || self.texture.enabled()
             || self.tube.is_active()
@@ -200,6 +204,7 @@ impl DspConfig {
 
     // Executed at setup or on the producer, never from the sink's audio callback.
     fn apply_effects(&self, chain: &mut RustDspChain) {
+        chain.set_dazzmosphere(self.room);
         chain.set_tube_amp(self.tube);
         chain.set_r2r_dac(self.dac);
         chain.set_dynamics(self.dynamics);
@@ -1393,6 +1398,10 @@ impl PlaybackEngine {
         self.shared.update_dsp(|cfg| cfg.peq = config);
     }
 
+    pub fn set_dsp_dazzmosphere(&self, settings: RoomSettings) {
+        self.shared.update_dsp(|cfg| cfg.room = settings);
+    }
+
     pub fn set_dsp_crossfeed(&self, level: CrossfeedLevel) {
         self.shared.update_dsp(|cfg| cfg.crossfeed = level);
     }
@@ -2260,6 +2269,11 @@ mod tests {
         engine.set_dsp_peq(Some(sample_peq_boost()));
         assert!(engine.is_dsp_active());
         engine.set_dsp_peq(None);
+        assert!(!engine.is_dsp_active());
+
+        engine.set_dsp_dazzmosphere(RoomSettings::new(true, 30.0, 1.5, 0.3, 17.5, 0.5));
+        assert!(engine.is_dsp_active());
+        engine.set_dsp_dazzmosphere(RoomSettings::default());
         assert!(!engine.is_dsp_active());
 
         engine.set_dsp_crossfeed(CrossfeedLevel::Light);
