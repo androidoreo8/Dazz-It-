@@ -201,22 +201,12 @@ fun PlayerUiStudioScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("player_ui_studio_edit_layout"),
                     ) {
-                        Text("Edit Layout")
+                        Text("Layout")
                     }
                 }
-                TextButton(
-                    onClick = resetActiveStyle,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("player_ui_studio_reset"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.RestartAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Reset")
+                // An icon leaves the title its full width on a phone.
+                IconButton(onClick = resetActiveStyle, modifier = Modifier.testTag("player_ui_studio_reset")) {
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset", tint = MaterialTheme.colorScheme.primary)
                 }
             }
 
