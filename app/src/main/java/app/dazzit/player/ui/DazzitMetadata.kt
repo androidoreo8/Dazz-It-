@@ -528,7 +528,7 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                 )
                 if (payload != null && payload.rawText.isNotBlank()) {
                     if (saveDest == LyricsSaveDestination.SEPARATE_LRC) {
-                        val lrcRes = AudioTagWriter.writeLrcSidecar(ctx, uri, payload.rawText)
+                        val lrcRes = AudioTagWriter.writeLrcSidecar(ctx, uri, payload.rawText, track.id)
                         if (writes.record(label(lrcRes), lrcRes, sidecar = true)) {
                             lrcRes.writtenSidecarUri?.let { sidecarUriStr ->
                                 runCatching { Uri.parse(sidecarUriStr) }.getOrNull()?.let { parsed ->

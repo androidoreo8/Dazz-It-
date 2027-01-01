@@ -39,6 +39,7 @@ object AudioTagWriter {
         context: Context,
         audioUri: Uri,
         lrcText: String,
+        trackId: String = audioUri.toString(),
     ): TagWriteResult = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) {
             return@withContext TagWriteResult(succeeded = false, message = "Lyrics text empty")
@@ -60,7 +61,7 @@ object AudioTagWriter {
                         message = "Saved ${lrcFile.name}",
                     )
                 } catch (e: Exception) {
-                    writeLrcAppFallback(context, baseName, lrcBytes)
+                    writeLrcAppFallback(context, baseName, trackId, lrcBytes)
                 }
             }
         }
@@ -113,18 +114,25 @@ object AudioTagWriter {
         }
 
         // 3. Fallback to app-specific external Lyrics directory + customLrcUris binding
-        writeLrcAppFallback(context, baseName, lrcBytes)
+        writeLrcAppFallback(context, baseName, trackId, lrcBytes)
+    }
+
+    // Old bindings still point to their original files until a new save succeeds.
+    internal fun fallbackLyricsName(baseName: String, trackId: String): String {
+        val safeName = baseName.replace(Regex("""[\\/:*?"<>|]"""), "_").take(70).ifBlank { "lyrics" }
+        val suffix = MetadataAndArtResolver.sha256Hex(trackId).take(24)
+        return "$safeName-$suffix.lrc"
     }
 
     private fun writeLrcAppFallback(
         context: Context,
         baseName: String,
+        trackId: String,
         lrcBytes: ByteArray,
     ): TagWriteResult {
         val dir = context.getExternalFilesDir("Lyrics") ?: File(context.filesDir, "lyrics_sidecars")
         if (!dir.exists()) dir.mkdirs()
-        val safeName = baseName.replace(Regex("""[\\/:*?"<>|]"""), "_").take(80).ifBlank { "lyrics" }
-        val outFile = File(dir, "$safeName.lrc")
+        val outFile = File(dir, fallbackLyricsName(baseName, trackId))
         return try {
             outFile.writeBytes(lrcBytes)
             TagWriteResult(
