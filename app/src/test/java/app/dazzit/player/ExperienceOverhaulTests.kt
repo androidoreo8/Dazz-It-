@@ -2012,37 +2012,40 @@ class ExperienceOverhaulTests {
         var studioSettings by mutableStateOf(
             UserSettings(animationsEnabled = false, playerUiStyle = PlayerUiStyle.VINYL),
         )
-        val playerStudioView = ComposeView(activity)
-        activity.setContentView(playerStudioView)
-        playerStudioView.setContent {
-            DazzitTheme(
-                darkTheme = true,
-                motionConfig = DazzitMotionConfig(enabled = false),
-            ) {
-                ProvideDazzitAdaptive {
-                    PlayerUiStudioScreen(
-                        uiState = DazzitUiState(activeTrack = sampleTrack, settings = studioSettings),
-                        onBack = {},
-                        onSelectPlayerUiStyle = { studioSettings = studioSettings.copy(playerUiStyle = it) },
-                        onSelectSeekbarStyle = { studioSettings = studioSettings.copy(seekbarStyle = it) },
-                        onSetPlayerUiSoundsEnabled = { studioSettings = studioSettings.copy(playerUiSoundsEnabled = it) },
-                        onSetPlayerUiSoundChannel = { studioSettings = studioSettings.copy(playerUiSoundChannel = it) },
-                        onUpdateDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = it) },
-                        onResetDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = DefaultPlayerConfig()) },
-                        onUpdateCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = it) },
-                        onResetCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = CoverFlowPlayerConfig()) },
-                        onUpdateCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = it) },
-                        onResetCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = CassettePlayerConfig()) },
-                        onUpdateVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = it) },
-                        onResetVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = VinylPlayerConfig()) },
-                        onUpdateCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = it) },
-                        onResetCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = CdPlayerConfig()) },
-                        onUpdateCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = it) },
-                        onResetCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = CdTrayPlayerConfig()) },
-                    )
+        // Each call opens the screen afresh with whatever was chosen so far.
+        fun openStudio() = ComposeView(activity).also { view ->
+            activity.setContentView(view)
+            view.setContent {
+                DazzitTheme(
+                    darkTheme = true,
+                    motionConfig = DazzitMotionConfig(enabled = false),
+                ) {
+                    ProvideDazzitAdaptive {
+                        PlayerUiStudioScreen(
+                            uiState = DazzitUiState(activeTrack = sampleTrack, settings = studioSettings),
+                            onBack = {},
+                            onSelectPlayerUiStyle = { studioSettings = studioSettings.copy(playerUiStyle = it) },
+                            onSelectSeekbarStyle = { studioSettings = studioSettings.copy(seekbarStyle = it) },
+                            onSetPlayerUiSoundsEnabled = { studioSettings = studioSettings.copy(playerUiSoundsEnabled = it) },
+                            onSetPlayerUiSoundChannel = { studioSettings = studioSettings.copy(playerUiSoundChannel = it) },
+                            onUpdateDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = it) },
+                            onResetDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = DefaultPlayerConfig()) },
+                            onUpdateCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = it) },
+                            onResetCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = CoverFlowPlayerConfig()) },
+                            onUpdateCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = it) },
+                            onResetCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = CassettePlayerConfig()) },
+                            onUpdateVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = it) },
+                            onResetVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = VinylPlayerConfig()) },
+                            onUpdateCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = it) },
+                            onResetCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = CdPlayerConfig()) },
+                            onUpdateCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = it) },
+                            onResetCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = CdTrayPlayerConfig()) },
+                        )
+                    }
                 }
             }
         }
+        var playerStudioView = openStudio()
         assertNotNull(findByTag(playerStudioView, "player_studio_preview"))
         assertTrue(clickByTag(playerStudioView, "vinyl_full_disc_artwork_toggle"))
         assertTrue(studioSettings.vinylPlayerConfig.fullDiscArtwork)
@@ -2052,9 +2055,11 @@ class ExperienceOverhaulTests {
         assertNull(findByTag(playerStudioView, "player_studio_style_cd_tray"))
         assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
         assertEquals(PlayerUiStyle.CD_PLAYER, studioSettings.playerUiStyle)
+        playerStudioView = openStudio()
         scrollListsTo(playerStudioView, "cd_deck_variation_tray")
         assertTrue(clickByTag(playerStudioView, "cd_deck_variation_tray"))
         assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
+        playerStudioView = openStudio()
         assertTrue(clickByTag(playerStudioView, "player_studio_style_vinyl"))
         assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
         assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)

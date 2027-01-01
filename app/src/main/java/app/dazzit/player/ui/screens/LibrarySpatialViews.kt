@@ -1007,7 +1007,8 @@ fun DoorFlipLibraryStage(
                 var dragStartDoor = 0f
                 var totalDragX = 0f
                 val velocityTracker = VelocityTracker()
-                val dragScale = 210f * (0.75f + safeConfig.doorWeight * 0.25f)
+                // One door per good pull on any screen, so its swing stays under the finger.
+                val dragScale = 130.dp.toPx() * (0.75f + safeConfig.doorWeight * 0.25f)
                 detectHorizontalDragGestures(
                     onDragStart = {
                         val currentPos = doorPos.value
@@ -1029,11 +1030,8 @@ fun DoorFlipLibraryStage(
                             val continuous = latestConfig.continuousScroll && mode != LibraryScrollMode.ONE_STEP
                             liveDoorPos = if (continuous) {
                                 val stepDelta = when (mode) {
-                                    LibraryScrollMode.EXPONENTIAL -> {
-                                        val raw = -sensDelta / dragScale
-                                        sign(raw) * (abs(raw) + 0.45f * (exp(min(abs(raw) * 2.6f, 2.0f)) - 1f))
-                                    }
-                                    LibraryScrollMode.LINEAR -> -sensDelta / dragScale
+                                    // Only a throw accelerates. Under the finger the door keeps pace with it.
+                                    LibraryScrollMode.EXPONENTIAL, LibraryScrollMode.LINEAR -> -sensDelta / dragScale
                                     LibraryScrollMode.FIXED -> -sensDelta / (dragScale * 1.1f)
                                     LibraryScrollMode.ONE_STEP -> -sensDelta / (dragScale * 1.1f)
                                 }
@@ -1244,7 +1242,8 @@ fun DoorFlipLibraryStage(
             }
         }
 
-        val doorFitW = min(safeConfig.doorWidthDp, (maxWidth.value * 0.86f).coerceAtLeast(150f))
+        // Narrow screens leave room for the letter strip on both sides, so the door stays centred.
+        val doorFitW = min(safeConfig.doorWidthDp, min(maxWidth.value * 0.86f, maxWidth.value - 92f).coerceAtLeast(150f))
         val doorFitH = min(safeConfig.doorHeightDp, ((maxHeight - dock).value * 0.88f).coerceAtLeast(180f))
         val doorScale = min(doorFitW / safeConfig.doorWidthDp, doorFitH / safeConfig.doorHeightDp).coerceIn(0.45f, 1.30f)
 

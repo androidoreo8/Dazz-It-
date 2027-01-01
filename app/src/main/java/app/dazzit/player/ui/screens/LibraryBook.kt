@@ -324,9 +324,9 @@ private fun DrawScope.bentLeaf(
         val layer = if (facing) front else back
         if (layer == null) drawRect(paper.page, size = page) else drawLayer(layer)
         val shade = sin(angle)
-        drawRect(Color.Black, Offset(left, 0f), Size(wide, page.height), alpha = (if (facing) .46f else .3f) * shade)
+        drawRect(Color.Black, Offset(left - .7f, 0f), Size(wide + 1.4f, page.height), alpha = (if (facing) .46f else .3f) * shade)
         val shine = sin(2f * angle)
-        if (shine != 0f) drawRect(Color.White, Offset(left, 0f), Size(wide, page.height), alpha = .08f * abs(shine))
+        if (shine != 0f) drawRect(Color.White, Offset(left - .7f, 0f), Size(wide + 1.4f, page.height), alpha = .08f * abs(shine))
         canvas.restore()
     }
 }

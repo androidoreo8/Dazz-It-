@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -258,7 +259,7 @@ private fun Cassette(tape: Mixtape, spinning: Boolean, modifier: Modifier) {
                     translationY = (p - 1f) * size.height * 1.15f
                     rotationZ = (1f - p) * 2.5f
                 }
-                .clip(ContinuousRoundedShape(14.dp)).background(Color(0xFF1B1B20))) {
+                .clip(ContinuousRoundedShape(14.dp)).background(Color(0xFF1B1B20)).border(1.dp, Color.White.copy(alpha = .14f), ContinuousRoundedShape(14.dp))) {
                 Label(tape, Modifier.padding(start = 12.dp, end = 12.dp, top = 11.dp).fillMaxWidth().fillMaxHeight(.74f))
                 Canvas(Modifier.fillMaxSize()) { shell(turn, colors.accent) }
             }
@@ -276,7 +277,7 @@ private fun Label(tape: Mixtape, modifier: Modifier) {
             }
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = .72f), .34f to Color.Black.copy(alpha = .1f), 1f to Color.Black.copy(alpha = .35f))))
+            0f to Color.Black.copy(alpha = .88f), .16f to Color.Black.copy(alpha = .78f), .38f to Color.Black.copy(alpha = .1f), 1f to Color.Black.copy(alpha = .35f))))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tape.title, Modifier.weight(1f), style = HigType.headline, color = Color.White, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
@@ -315,7 +316,7 @@ private fun DrawScope.shell(turn: Float, accent: Color) {
 internal fun MixtapePreview(index: Int) {
     val accent = rememberHigColors().accent
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxHeight(.7f).aspectRatio(1.62f).clip(ContinuousRoundedShape(12.dp)).background(Color(0xFF1B1B20))) {
+        Box(Modifier.fillMaxHeight(.7f).aspectRatio(1.62f).clip(ContinuousRoundedShape(12.dp)).background(Color(0xFF1B1B20)).border(1.dp, Color.White.copy(alpha = .14f), ContinuousRoundedShape(12.dp))) {
             Box(Modifier.padding(8.dp).fillMaxWidth().fillMaxHeight(.74f).clip(ContinuousRoundedShape(7.dp))
                 .background(accent.copy(alpha = .5f)))
             Canvas(Modifier.fillMaxSize()) { shell(index * 24f, accent) }

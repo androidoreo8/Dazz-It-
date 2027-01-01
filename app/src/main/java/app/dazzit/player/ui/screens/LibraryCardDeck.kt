@@ -76,7 +76,7 @@ fun CardDeckLibraryStage(
     var lift by remember { mutableFloatStateOf(0f) }
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val fit = minOf(maxWidth.value * .76f / cfg.cardWidthDp, maxHeight.value * .86f / cfg.cardHeightDp, 1f)
+        val fit = minOf(maxWidth.value * .73f / cfg.cardWidthDp, maxHeight.value * .86f / cfg.cardHeightDp, 1f)
         val width = (cfg.cardWidthDp * fit).dp
         val height = (cfg.cardHeightDp * fit).dp
         // On a phone the pile peeks in from the edge. Wider screens show all of it.
