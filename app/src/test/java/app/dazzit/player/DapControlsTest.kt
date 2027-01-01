@@ -164,4 +164,26 @@ class DapControlsTest {
         controls.clear()
         assertTrue(send(KeyEvent.ACTION_UP))
     }
+
+    @Test fun wheelLayoutHandlesBackAndDpadWheel() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        val actions = mutableListOf<Action>()
+        fun send(code: Int, kind: Int, ms: Long = 0) = controls.dispatch(
+            KeyEvent(100L, 100L + ms, kind, code, 0), { error("unexpected") }) { actions.add(it) }
+        val back = KeyEvent.KEYCODE_BACK
+        assertFalse(send(back, KeyEvent.ACTION_DOWN))
+        controls.wheelLayout = { true }
+        assertTrue(send(back, KeyEvent.ACTION_DOWN))
+        assertTrue(send(back, KeyEvent.ACTION_UP, 60))
+        assertTrue(send(back, KeyEvent.ACTION_DOWN))
+        assertTrue(send(back, KeyEvent.ACTION_UP, 600))
+        assertTrue(send(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_UP))
+        // Once the wheel is known to send D-pad keys, volume stays volume.
+        assertFalse(send(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN))
+        assertEquals(listOf(Action.BACK, Action.PLAYER_HOME, Action.LATER), actions)
+    }
 }

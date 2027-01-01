@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +103,16 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.Action as DapAction
+import app.dazzit.player.dap.WHEEL_LAYOUT
+import app.dazzit.player.dap.WHEEL_STALE_MS
+import app.dazzit.player.dap.WheelAccel
+import app.dazzit.player.dap.WheelLayout
+import app.dazzit.player.ui.wheel.LocalWheelHost
+import app.dazzit.player.ui.wheel.WheelHost
+import app.dazzit.player.ui.wheel.WheelShellState
+import app.dazzit.player.ui.wheel.WheelText
+import app.dazzit.player.ui.wheel.WheelTextDialog
+import app.dazzit.player.ui.wheel.rememberWheelLayoutOn
 import app.dazzit.player.dap.dapPlayback
 import app.dazzit.player.dap.DapApps
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
@@ -112,7 +123,17 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
-    internal val dapControls by lazy { DapControls(this) }
+    internal val dapControls by lazy {
+        DapControls(this).also { controls -> controls.wheelLayout = { wheelLayout.value } }
+    }
+    private val wheelState = WheelShellState()
+    private val wheelLayout = mutableStateOf(false)
+    private var wheelOnList = false
+    private var wheelPlayerOpen = false
+    private var wheelMoved = false
+    private val wheelText = mutableStateOf<WheelText?>(null)
+    private var wheelModal: ((DapAction) -> Boolean)? = null
+    private val wheelBurst = WheelAccel()
     internal val dapKeys = mutableStateOf(false)
     internal val dapWindows = mutableMapOf<android.view.View, DapWindow>()
     internal var mainDapWindow: DapWindow? = null
@@ -179,12 +200,110 @@ class MainActivity : ComponentActivity() {
     /** Reverse steps back. On a top page it goes to the tab bar, then leaves unless this is Home. */
     private fun dapBack(surface: DapWindow) {
         if (dapControls.enabled() && !onBackPressedDispatcher.hasEnabledCallbacks()) {
-            if (surface.toLast()) return
+            // The wheel layout has no tab bar to jump to.
+            if (!wheelLayout.value && surface.toLast()) return
             val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                 PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
             if (home == packageName) return
         }
         onBackPressedDispatcher.onBackPressed()
+    }
+
+    private fun wheelSelect(surface: DapWindow) {
+        dapKeys.value = true
+        val field = if (wheelLayout.value) surface.textField() else null
+        if (field != null) wheelText.value = field
+        else surface.navigate(DapAction.SELECT) { dapBack(surface) }
+        surface.view.invalidate()
+    }
+
+    /** Keys the wheel layout and its pickers answer themselves. False leaves them to the ordinary handling. */
+    private fun wheelKey(surface: DapWindow, action: DapAction, sentMs: Long): Boolean {
+        val turn = when (action) {
+            DapAction.EARLIER -> -1
+            DapAction.LATER -> 1
+            else -> 0
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        // Old turns are dropped, so a busy moment never leaves the wheel running on by itself.
+        if (turn != 0 && wheelLayout.value && now - sentMs > WHEEL_STALE_MS) return true
+        if (wheelModal?.invoke(action) == true) return true
+        if (turn != 0) wheelMoved = true
+        val main = surface === mainDapWindow && !surface.menu
+        if (main && wheelOnList && wheelState.handler?.invoke(action) == true) {
+            dapKeys.value = true
+            return true
+        }
+        when (action) {
+            // On the player, Play stays Play until the wheel has picked out a button.
+            DapAction.PLAY_SELECT ->
+                if (main && wheelPlayerOpen && !wheelMoved) player.dapPlayback(DapAction.PLAY) else wheelSelect(surface)
+            DapAction.SELECT -> wheelSelect(surface)
+            DapAction.PREVIOUS, DapAction.NEXT ->
+                if (surface.target?.invoke(action) != true) player.dapPlayback(action)
+            DapAction.ITEM_MENU -> {
+                dapKeys.value = true
+                if (!surface.itemMenu()) DapRadialQuickMenuBus.toggle()
+            }
+            DapAction.EARLIER, DapAction.LATER -> {
+                dapKeys.value = true
+                val steps = if (wheelLayout.value) minOf(2, wheelBurst.record(now, turn)) else 1
+                surface.navigate(action, steps) { dapBack(surface) }
+                surface.view.invalidate()
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    /** The wheel layout for this frame, or null when the ordinary screens are in charge. */
+    @androidx.compose.runtime.Composable
+    private fun bindWheel(
+        place: Any?,
+        playerOpen: Boolean,
+        onList: Boolean,
+        openPlayer: () -> Unit,
+        openSettings: () -> Unit,
+        navigate: (Any) -> Unit,
+        openOutput: () -> Unit,
+    ): WheelHost? {
+        val on = rememberWheelLayoutOn()
+        androidx.compose.runtime.SideEffect {
+            wheelLayout.value = on
+            wheelPlayerOpen = playerOpen
+            wheelOnList = on && onList && !playerOpen
+        }
+        LaunchedEffect(playerOpen) { wheelMoved = false }
+        // A screen opened from the list shows its highlight straight away.
+        LaunchedEffect(place) {
+            if (on && !onList && !playerOpen && dapKeys.value) {
+                kotlinx.coroutines.delay(300)
+                mainDapWindow?.takeIf { it.view.hasWindowFocus() }?.enter()
+            }
+        }
+        wheelText.value?.let { field ->
+            WheelTextDialog(field, bind = { wheelModal = it }, close = { wheelText.value = null })
+        }
+        val toPlayer by rememberUpdatedState(openPlayer)
+        val settings by rememberUpdatedState(openSettings)
+        val go by rememberUpdatedState(navigate)
+        val output by rememberUpdatedState(openOutput)
+        return remember(on) {
+            if (!on) null else WheelHost(
+                state = wheelState,
+                openPlayer = { toPlayer() },
+                openSettings = { settings() },
+                navigate = { go(it) },
+                openOutput = { output() },
+                openApps = if (dapControls.enabled()) ({ openDapApps() }) else null,
+                switchMode = {
+                    dapControls.toggleNavMode()
+                    dapKeys.value = dapControls.isNavMode()
+                },
+                leave = { dapPrefs().edit().putString(WHEEL_LAYOUT, WheelLayout.OFF.name).apply() },
+                typeText = { wheelText.value = it },
+            )
+        }
     }
 
     internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
@@ -211,8 +330,8 @@ class MainActivity : ComponentActivity() {
                 // The first press only shows where focus is.
                 if (surface.enter()) surface.forward(key) else true
             }) { action ->
-                when (action) {
-                    DapAction.BACK, DapAction.SELECT, DapAction.EARLIER, DapAction.LATER, DapAction.NEXT_REGION -> {
+                if (!wheelKey(surface, action, event.eventTime)) when (action) {
+                    DapAction.BACK, DapAction.NEXT_REGION -> {
                         dapKeys.value = true
                         surface.navigate(action) { dapBack(surface) }
                         surface.view.invalidate()
@@ -665,6 +784,11 @@ class MainActivity : ComponentActivity() {
                     isPlayerExpanded = true
                 } else {
                     isPlayerExpanded = false
+                    wheelState.toRoot()
+                    if (wheelLayout.value) {
+                        // Pop rather than switch tabs, which would restore the screens just left.
+                        navController.popBackStack(navController.graph.findStartDestination().id, false)
+                    }
                     navigateTopLevel(PrimaryNavTab.HOME)
                 }
             }
@@ -1039,7 +1163,19 @@ class MainActivity : ComponentActivity() {
                     }
                     // Pause root XMB wallpaper whenever an opaque detail/sub route or modal covers the window
                     // while keeping `playerCovers` scoped strictly to the foreground player & app visibility.
+                    val onWheelList = dest?.hasRoute<HomeRoute>() == true || dest?.hasRoute<LibraryRoute>() == true
+                    val wheelHost = bindWheel(
+                        place = backStackEntry?.id,
+                        playerOpen = isPlayerExpanded || isNowPlayingRoute,
+                        onList = onWheelList,
+                        openPlayer = { isPlayerExpanded = true },
+                        openSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
+                        navigate = { navController.navigate(it) },
+                        openOutput = { showOutputHubSheet = true },
+                    )
                     val wallpaperObscured = !splashOverlayActive && (
+                        // The wheel list holds the wallpaper still.
+                        (wheelHost != null && onWheelList) ||
                         (dest != null && activeTopTab == null) ||
                             isNowPlayingRoute ||
                             showOutputHubSheet ||
@@ -1200,6 +1336,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     CompositionLocalProvider(
+                        LocalWheelHost provides wheelHost,
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
                         LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,

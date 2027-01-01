@@ -39,6 +39,10 @@ internal fun DapSettings(close: () -> Unit) {
     var home by remember { mutableStateOf(pm.getComponentEnabledSetting(alias) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) }
     var f20 by remember { mutableStateOf(context.dapPrefs().getBoolean(F20, false)) }
     var reverse by remember { mutableStateOf(context.dapPrefs().getBoolean(REVERSE_WHEEL, false)) }
+    var layout by remember {
+        mutableStateOf(WheelLayout.entries.firstOrNull { it.name == context.dapPrefs().getString(WHEEL_LAYOUT, null) }
+            ?: WheelLayout.AUTO)
+    }
     var mappings by remember { mutableStateOf(Button.entries.associateWith { context.mapping(it) }) }
     fun save(values: Map<Button, Action>) {
         val editor = context.dapPrefs().edit()
@@ -77,6 +81,24 @@ internal fun DapSettings(close: () -> Unit) {
             }
             if (home) TextButton(onClick = { context.chooseHome() }) { Text("Choose Home app") }
             TextButton(onClick = { activity?.openDapApps() }) { Text("Open apps") }
+            Text("Wheel layout")
+            app.dazzit.player.ui.hig.HigSegmentedControl(WheelLayout.entries.map { it.label }, layout.ordinal, { at ->
+                val choice = WheelLayout.entries[at]
+                layout = choice
+                // Asking for the layout asks for its keys too.
+                if (choice == WheelLayout.ON && !f20) {
+                    context.enableF20()
+                    f20 = true
+                }
+                context.dapPrefs().edit().putString(WHEEL_LAYOUT, choice.name).apply()
+            })
+            Text("A one-list layout for small wheel players.", style = MaterialTheme.typography.bodySmall)
+            var help by remember { mutableStateOf(false) }
+            app.dazzit.player.ui.hig.HigNavigationRow("Wheel buttons", { help = !help })
+            if (help) WHEEL_HELP.forEach { (key, what) ->
+                // Rows take a press so the wheel can walk down them.
+                app.dazzit.player.ui.hig.HigListRow(title = key, subtitle = what, onClick = {})
+            }
             Text("Remaps apply only inside the player.", style = MaterialTheme.typography.bodySmall)
             app.dazzit.player.ui.hig.HigToggleRow(
                 title = "F20 navigation",
@@ -103,7 +125,7 @@ internal fun DapSettings(close: () -> Unit) {
                     )
                     Text("Hold Center for one second to unlock the keys.", style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Hold Play to switch modes or Center for the quick menu.",
+                Text("Standard layout: hold Play to switch modes or Center for the quick menu.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("In Nav, hold Reverse for Player or Home and Forward for apps.",
                     style = MaterialTheme.typography.bodySmall)
