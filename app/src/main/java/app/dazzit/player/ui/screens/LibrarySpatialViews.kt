@@ -1462,12 +1462,15 @@ internal fun DeckRichCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CodecChip(label = item.codecLabel, isHiRes = item.isHiRes)
+                // Half a time reads as a wrong one, so a narrow card leaves it out.
+                var fits by remember { mutableStateOf(true) }
                 Text(
                     text = item.durationLabel,
                     style = MonoSmStyle,
-                    color = titleColor,
+                    color = titleColor.copy(alpha = if (fits) titleColor.alpha else 0f),
                     maxLines = 1,
                     softWrap = false,
+                    onTextLayout = { fits = !it.hasVisualOverflow },
                 )
             }
         }
