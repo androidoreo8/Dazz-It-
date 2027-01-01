@@ -85,8 +85,9 @@ object ArtworkVideo {
     internal suspend fun find(
         context: Context,
         track: LibraryTrack,
-        canvasUrl: String?,
+        awaitProbe: suspend () -> Boolean,
         mayDownload: () -> Boolean,
+        resolveCanvas: suspend () -> String?,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
         val saved = File(store(context), songKey(track) + ".mp4")
         fun cached(source: ClipSource) = ArtworkClip(
@@ -96,7 +97,8 @@ object ArtworkVideo {
             saved.setLastModified(System.currentTimeMillis())
             return@withContext cached(ClipSource.CACHE)
         }
-        val allowed = runCatching { mayDownload() }.getOrDefault(false)
+        val canvasUrl = resolveCanvas()
+        val allowed = awaitProbe()
         if (!allowed) return@withContext null
         // Reaching find with download allowed means Track Artwork Video was explicitly enabled.
         if (!artworkVideoFetchAllowed(
@@ -113,26 +115,29 @@ object ArtworkVideo {
         }
         val clip = canvasUrl ?: applePreview(track)
         if (clip != null) {
-            download(context, clip, saved, stillAllowed)?.let {
+            if (!awaitProbe()) return@withContext null
+            download(context, clip, saved, stillAllowed, awaitProbe)?.let {
                 return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
             }
         }
         ensureActive()
-        if (!stillAllowed()) return@withContext null
+        if (!awaitProbe() || !stillAllowed()) return@withContext null
         // A full video is streamed once per song. It is too long to keep.
-        runCatching { youtubeMusicVideoUrl(track.title, track.artist) }.getOrNull()?.takeIf { stillAllowed() }
+        runCatching {
+            youtubeMusicVideoUrl(track.title, track.artist) { awaitProbe() && stillAllowed() }
+        }.onFailure { ensureActive() }.getOrNull()?.takeIf { stillAllowed() }
             ?.let { ArtworkClip(ClipSource.STREAM, it) }
     }
 
     // A decoder failure must never initiate another unofficial lookup or overwrite
     // a clip that might just be unsupported on this device.
     internal suspend fun alternatePreview(
-        context: Context, track: LibraryTrack, mayDownload: () -> Boolean,
+        context: Context, track: LibraryTrack, awaitProbe: suspend () -> Boolean,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
-        if (!artworkVideoFetchAllowed(true, mayDownload(), screenInteractive(context),
+        if (!artworkVideoFetchAllowed(true, awaitProbe(), screenInteractive(context),
                 LowEndChipsetProfile.detect(context).isWeakChipset, explicitOptIn = true)
         ) return@withContext null
-        applePreview(track)?.takeIf { isAppleClip(it) && screenInteractive(context) && mayDownload() }
+        applePreview(track)?.takeIf { isAppleClip(it) && awaitProbe() && screenInteractive(context) }
             ?.let { ArtworkClip(ClipSource.PREVIEW, it) }
     }
 
@@ -208,8 +213,11 @@ object ArtworkVideo {
         }
     }
 
-    private suspend fun download(context: Context, url: String, target: File, mayDownload: () -> Boolean): String? =
+    private suspend fun download(
+        context: Context, url: String, target: File, mayDownload: () -> Boolean, awaitProbe: suspend () -> Boolean,
+    ): String? =
         downloads.withLock {
+            if (!awaitProbe() || !mayDownload()) return@withLock null
             val part = File(target.path + ".part")
             val connection = try { openHttp(URL(url)) } catch (_: IOException) { return@withLock null }
             try {

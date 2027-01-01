@@ -467,8 +467,9 @@ private object InnerTubeMedia {
     }
 
     /** Not synchronized: a slow picture must never hold up the sound. */
-    fun pictureUrl(id: String): String? {
+    suspend fun pictureUrl(id: String, awaitProbe: suspend () -> Boolean): String? {
         for (client in CLIENTS) {
+            if (!awaitProbe()) return null
             val raw = runCatching { postRustSpec(id, client) }.getOrNull() ?: continue
             val adaptive = runCatching {
                 JSONObject(raw).optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
@@ -529,7 +530,9 @@ private object InnerTubeMedia {
 }
 
 /** A small, silent picture stream of the artist's own upload, or null. */
-internal fun youtubeMusicVideoUrl(title: String, artist: String): String? {
+internal suspend fun youtubeMusicVideoUrl(
+    title: String, artist: String, awaitProbe: suspend () -> Boolean,
+): String? {
     if (title.isBlank() || artist.isBlank()) return null
     val found = request(
         endpoint = "search",
@@ -546,7 +549,7 @@ internal fun youtubeMusicVideoUrl(title: String, artist: String): String? {
                 candidateDurationSec = null,
             ).matched
     }?.videoId ?: return null
-    return InnerTubeMedia.pictureUrl(id)?.takeIf { url ->
+    return InnerTubeMedia.pictureUrl(id, awaitProbe)?.takeIf { url ->
         url.startsWith("https://") && URL(url).host.endsWith(".googlevideo.com")
     }
 }
