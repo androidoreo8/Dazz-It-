@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.dazzit.player.data.PerformanceTelemetry
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -195,6 +196,9 @@ internal fun uriMatchesFolder(uriString: String, folderPath: String): Boolean {
     return false
 }
 
+/** Bumped when a cover colour is cached, so the bar tint can look again. */
+internal val coverColorRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
 object EmbeddedArtCache {
     /** Drop references only. Compose may still be drawing the same bitmaps. */
     internal fun trim(level: Int) {
@@ -313,7 +317,9 @@ object EmbeddedArtCache {
                 sizes.getOrPut(rawUriKey) { mutableSetOf() }.add(maxDimPx)
                 cache.put(key, img)
             }
-            result.accent?.let { accentCache.put(rawUriKey, it) }
+            result.accent?.let {
+                if (accentCache.put(rawUriKey, it) != it) coverColorRevision.update { count -> count + 1 }
+            }
             img
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,7 +41,7 @@ internal fun navSelectionRimColor(visibility: Float = 1f): Color =
 internal fun navSelectionShadowColor(visibility: Float = 1f): Color =
     Color.Black.copy(alpha = 0.22f * visibility.coerceIn(0f, 1f))
 
-private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float) {
+private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float, tint: Color) {
     if (visibility <= 0f || bounds.isEmpty) return
     val shadow = navSelectionShadowColor(visibility)
     // Paint only the outer halo, so the droplet face never receives a dark undercoat.
@@ -55,6 +56,9 @@ private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float
         )
     }
     drawRoundRect(navSelectionColor(visibility), bounds.topLeft, bounds.size, CornerRadius(radius))
+    if (tint.alpha > 0f) {
+        drawRoundRect(tint.copy(alpha = tint.alpha * visibility), bounds.topLeft, bounds.size, CornerRadius(radius))
+    }
     val rim = 1.dp.toPx().coerceAtMost(bounds.size.minDimension / 2f)
     val inset = bounds.deflate(rim / 2f)
     drawRoundRect(
@@ -152,12 +156,13 @@ internal fun Modifier.navPill(
     rim: Boolean = true,
     vertical: Boolean = false,
     slotMap: (Float) -> Float = { it },
+    tint: State<Color>? = null,
     track: Density.(Size) -> NavTrack,
 ): Modifier = drawBehind {
     val pill = navPillBounds(track(size), size, slotMap(state.position.value), state.position.velocity, vertical, layoutDirection)
     if (pill.isEmpty) return@drawBehind
     val radius = (corner?.toPx() ?: (pill.minDimension / 2f)).coerceAtMost(pill.minDimension / 2f)
-    if (rim) drawDroplet(pill, radius, (color.alpha / 0.14f).coerceIn(0f, 1f))
+    if (rim) drawDroplet(pill, radius, (color.alpha / 0.14f).coerceIn(0f, 1f), tint?.value ?: Color.Transparent)
     else drawRoundRect(color, pill.topLeft, pill.size, CornerRadius(radius))
 }
 

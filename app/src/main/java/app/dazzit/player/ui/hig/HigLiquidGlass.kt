@@ -35,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -856,8 +857,10 @@ internal fun NavigationGlass(
     contentAlignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.TopStart,
     fallback: Modifier? = null,
     lightVelocity: () -> Offset = { Offset.Zero },
+    coverTinted: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val tint = if (coverTinted && !LocalDeepPerformanceMode.current) LocalCoverTint.current else null
     val liquid = liquidSurfaceActive()
     val colors = rememberHigColors()
     val nestedInBlur = LocalInsideHazeSurface.current || LocalInPopupGlass.current
@@ -870,6 +873,15 @@ internal fun NavigationGlass(
     Box(shell, contentAlignment = contentAlignment) {
         if (live && hazeState != null) {
             GlassBackdrop(Modifier.matchParentSize(), hazeState, shape, corner, style, lightVelocity)
+        }
+        // Over the finish, under the glyphs. The shell clips it to the bar's shape.
+        if (tint != null) {
+            Box(
+                Modifier.matchParentSize().drawBehind {
+                    val color = tint.wash.value
+                    if (color.alpha > 0f) drawRect(color)
+                },
+            )
         }
         when {
             live && liquid -> CompositionLocalProvider(

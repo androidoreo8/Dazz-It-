@@ -454,6 +454,7 @@ internal fun SettingsSwitchRow(
     title: String,
     checked: Boolean,
     tag: String,
+    subtitle: String? = null,
     onToggle: (Boolean) -> Unit,
 ) {
     val higColors = rememberHigColors()
@@ -477,12 +478,12 @@ internal fun SettingsSwitchRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = higColors.accent, modifier = Modifier.size(22.dp).higIconMorph(checked))
-        Text(
-            text = title,
-            style = HigType.body,
-            color = higColors.label,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(text = title, style = HigType.body, color = higColors.label)
+            if (subtitle != null) {
+                Text(text = subtitle, style = HigType.caption1, color = higColors.secondaryLabel)
+            }
+        }
         HigSwitch(checked = checked, onCheckedChange = onToggle)
     }
 }

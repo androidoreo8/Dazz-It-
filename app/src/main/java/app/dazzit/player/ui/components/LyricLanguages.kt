@@ -198,7 +198,7 @@ internal fun LyricLanguageSettings(before: @Composable () -> Unit = {}, after: @
         }
         if (settings.translateLyrics) {
             SettingsSwitchRow(Icons.Outlined.VerticalAlignTop, "Translation on top", settings.translationOnTop,
-                "lyrics_translation_on_top", vm::setTranslationOnTop)
+                "lyrics_translation_on_top", onToggle = vm::setTranslationOnTop)
         }
         SettingsNavRow(Icons.Outlined.Language, "Translate to", Locale.forLanguageTag(target).displayLanguage,
             { choosing = true }, "lyrics_translate_to")

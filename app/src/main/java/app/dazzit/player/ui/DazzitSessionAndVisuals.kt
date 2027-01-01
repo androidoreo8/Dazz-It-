@@ -400,6 +400,10 @@ internal fun DazzitViewModel.setWoodTintImpl(tint: app.dazzit.player.data.WoodTi
     viewModelScope.launch { settingsStore.setWoodTint(tint) }
 }
 
+internal fun DazzitViewModel.setCoverColoursEnabledImpl(enabled: Boolean) {
+    viewModelScope.launch { settingsStore.setCoverColoursEnabled(enabled) }
+}
+
 internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
         settingsStore.setLiquidGlassEnabled(enabled)

@@ -185,6 +185,7 @@ fun ObbyFloatingIconNavBar(
         app.dazzit.player.ui.hig.NavigationGlass(
             modifier = Modifier.testTag("obby_floating_nav_bar"),
             shape = pillShape,
+            coverTinted = true,
         ) {
             if (showBatteryBar) {
                 NavBatteryFadeLight(
@@ -196,6 +197,7 @@ fun ObbyFloatingIconNavBar(
                 )
             }
             val hasSharedPill = LocalNavPill.current != null
+            val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
             val tabSlotIndices = remember(items) {
                 listOf("Home", "Library", "Settings").mapNotNull { name ->
                     items.indexOfFirst { it.first == name }.takeIf { it >= 0 }
@@ -206,6 +208,7 @@ fun ObbyFloatingIconNavBar(
                     pill,
                     navSelectionColor(),
                     slotMap = { pos -> if (hasSharedPill) mapNavPillSlot(pos, tabSlotIndices) else pos },
+                    tint = pillTint,
                 ) {
                     // Same pill height/inset as the Daxx primary bar and the aligned subpage strips, centred on each item.
                     centeredNavPillTrack(stepDp.toPx(), itemWidthDp.toPx(), adaptive.navBarMinHeight)
@@ -507,6 +510,7 @@ fun ObbyFloatingMiniplayer(
         NavigationGlass(
             shape = pillShape,
             style = LiquidGlassStyle.MiniPlayer,
+            coverTinted = true,
             fallback = if (mpCfg.theme == app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL) {
                 Modifier
                     .clip(pillShape)

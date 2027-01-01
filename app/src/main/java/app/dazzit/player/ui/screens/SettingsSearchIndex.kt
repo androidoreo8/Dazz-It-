@@ -125,6 +125,7 @@ object SettingsSearchEngine {
 
         // ADVANCED
         IndexedSetting("surface_theme", "Theme Colors", "App shell, dark surfaces, accents and backgrounds", SettingsCategory.ADVANCED, listOf("theme", "color", "accent", "daxx", "obby", "oled", "dark", "shell", "gradient", "background")),
+        IndexedSetting("cover_colours", "Cover Colours", "Tint the bars with the album cover", SettingsCategory.ADVANCED, listOf("cover", "color", "colour", "album", "art", "tint", "bar", "mini player", "navigation")),
         IndexedSetting("backup", "Backup & Restore", "Export or import settings, playlists, EQ & themes", SettingsCategory.ADVANCED, listOf("backup", "restore", "export", "import", "json", "save")),
         IndexedSetting("updates", "App Updates & Release Channel", "Check GitHub Releases (Nightly / Beta / Stable)", SettingsCategory.ADVANCED, listOf("update", "updater", "release", "nightly", "beta", "stable", "version", "download")),
         IndexedSetting("content_and_background", "Filter AI music", "Manage the artist allowlist", SettingsCategory.ADVANCED, listOf("ai", "artist", "allowlist", "content")),

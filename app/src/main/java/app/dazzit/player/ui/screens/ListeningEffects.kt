@@ -44,7 +44,7 @@ internal fun PureModeRow() {
     val vm = LocalAudioTools.current ?: return
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     if (LocalGroupedRows.current) {
-        SettingsSwitchRow(Icons.Outlined.Spa, "Pure Mode", state.settings.pureMode, "pure_mode_toggle", vm::setPureMode)
+        SettingsSwitchRow(Icons.Outlined.Spa, "Pure Mode", state.settings.pureMode, "pure_mode_toggle", onToggle = vm::setPureMode)
         return
     }
     HigToggleRow(

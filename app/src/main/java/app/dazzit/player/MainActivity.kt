@@ -1187,6 +1187,12 @@ class MainActivity : ComponentActivity() {
                         app.dazzit.player.ui.components.LocalSongPosition provides songPosition,
                         LocalPlayerExtraActions provides playerExtraActions,
                         app.dazzit.player.ui.components.LocalNavPill provides app.dazzit.player.ui.components.rememberSharedNavPill(activeTopTab),
+                        app.dazzit.player.ui.hig.LocalCoverTint provides app.dazzit.player.ui.components.rememberCoverTint(
+                            uri = uiState.activeTrack?.uri,
+                            coverUrl = uiState.activeTrack?.coverUrl,
+                            trackId = uiState.activeTrack?.id,
+                            enabled = uiState.settings.coverColoursEnabled && !uiState.settings.deepPerformanceMode,
+                        ),
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
                             isExpanded = isPlayerExpanded,

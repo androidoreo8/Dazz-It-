@@ -26,6 +26,7 @@ import coil.ImageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
@@ -60,7 +61,7 @@ data class ResolvedPlayerElementColors(
 
 private val PaletteCache = LruCache<String, ArtworkPaletteColors>(48)
 
-private fun rgbToHsl(r: Float, g: Float, b: Float): FloatArray {
+internal fun rgbToHsl(r: Float, g: Float, b: Float): FloatArray {
     val cMax = max(r, max(g, b))
     val cMin = min(r, min(g, b))
     val delta = cMax - cMin
@@ -216,6 +217,17 @@ fun fallbackPaletteForKey(key: String?): ArtworkPaletteColors {
     )
 }
 
+/** The colour a player already sampled for this song, or null. Never loads artwork. */
+internal fun cachedArtworkColor(artworkUri: Uri?, coverUrl: String?, fallbackKey: String?): Color? =
+    PaletteCache.get(paletteCacheKey(artworkUri, coverUrl, fallbackKey))?.takeIf { it.isSampled }?.dominant
+
+private fun paletteCacheKey(artworkUri: Uri?, coverUrl: String?, fallbackKey: String?): String = when {
+    !coverUrl.isNullOrBlank() -> "url:$coverUrl"
+    artworkUri != null -> "uri:$artworkUri"
+    !fallbackKey.isNullOrBlank() -> "key:$fallbackKey"
+    else -> "empty"
+}
+
 @Composable
 fun rememberArtworkPalette(
     artworkUri: Uri?,
@@ -224,12 +236,7 @@ fun rememberArtworkPalette(
 ): ArtworkPaletteColors {
     val context = LocalContext.current
     val cacheKey = remember(artworkUri, coverUrl, fallbackKey) {
-        when {
-            !coverUrl.isNullOrBlank() -> "url:$coverUrl"
-            artworkUri != null -> "uri:$artworkUri"
-            !fallbackKey.isNullOrBlank() -> "key:$fallbackKey"
-            else -> "empty"
-        }
+        paletteCacheKey(artworkUri, coverUrl, fallbackKey)
     }
     var palette by remember(cacheKey) {
         mutableStateOf(PaletteCache.get(cacheKey) ?: fallbackPaletteForKey(fallbackKey ?: cacheKey))
@@ -281,6 +288,7 @@ fun rememberArtworkPalette(
         }
         if (sampled != null && sampled.isSampled) {
             PaletteCache.put(cacheKey, sampled)
+            app.dazzit.player.ui.components.coverColorRevision.update { it + 1 }
             palette = sampled
         }
     }

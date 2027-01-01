@@ -45,6 +45,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "smart_transitions", "smart_dj_voice" -> row(3, "settings_${id}_toggle", "behavior")
         "lockscreen_player" -> row(4, "settings_lockscreen_player")
         "surface_theme" -> SettingsDestination(0, "appearance_status")
+        "cover_colours" -> row(0, "settings_cover_colours_toggle", "appearance_status")
         "performance_mode" -> row(0, "deep_performance_mode_toggle", "perf_and_fps")
         "card_transparency" -> row(0, "card_transparency_slider", "perf_and_fps")
         "content_and_background", "repair_tracks", "background_playback" -> row(1, id)
