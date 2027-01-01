@@ -46,32 +46,35 @@ private fun range(stream: Stream, start: Long, count: Int, open: StreamConnectio
 
 /**
  * A song link that can go dead in the middle of a song: YouTube answers 403 although the song is still
- * allowed. One new link is asked for, and it has to work before another may be asked for. A new link that is
- * refused too, or a refusal from the new request itself, stays final.
+ * allowed. Some guest IDs only get the first 1 MB of a song, so the new link should come from a new guest ID.
+ * At most [RENEWALS] in a row; after that, or when the new request itself is refused, the refusal is final.
  */
 internal class RenewingLink(first: Stream, private val renew: (() -> Stream)?) {
     private var stream = first
-    private var fresh = false
+    private var renewed = 0
 
     fun <T> use(block: (Stream) -> T): T {
-        val failure = try {
-            return block(stream).also { fresh = false }
-        } catch (e: ExpiredStreamLink) {
-            e
-        } catch (e: YouTubeAccessDenied) {
-            if (e.statusCode != 403) throw e
-            e
+        while (true) {
+            val failure = try {
+                return block(stream).also { renewed = 0 }
+            } catch (e: ExpiredStreamLink) {
+                e
+            } catch (e: YouTubeAccessDenied) {
+                if (e.statusCode != 403) throw e
+                e
+            }
+            if (renew == null || renewed >= RENEWALS) throw failure
+            renewed++
+            stream = try {
+                renew.invoke()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // The account changed or the cache was cleared; this reader is on its way out.
+                throw failure
+            }
         }
-        if (renew == null || fresh) throw failure
-        stream = try {
-            renew.invoke()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // The account changed or the cache was cleared; this reader is on its way out.
-            throw failure
-        }
-        fresh = true
-        return block(stream).also { fresh = false }
     }
+
+    private companion object { const val RENEWALS = 2 }
 }
 
 internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =

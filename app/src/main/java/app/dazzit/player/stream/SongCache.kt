@@ -224,6 +224,7 @@ class SongCache internal constructor(
                 reader = openReader(id, stream, options, temp, warm, renew = {
                     attempt.checkCache()
                     invalidateResolvedStreamCache(id)
+                    InnerTubeMedia.forgetGuest()
                     resolveStream(id, resolver, session, attempt)
                 }, onRefusal = onRefusal)
                 attempt.checkCache()
