@@ -1429,6 +1429,7 @@ fun SettingsScreen(
                     onSeekTo = onSeekTo,
                     ownerTab = PrimaryNavTab.SETTINGS,
                     shareTransitionEnabled = shareMiniplayer,
+                    minHeight = navDockWidthDp(adaptive.isShortWindow, null).dp,
                 )
             }
             val actionDock: @Composable (Modifier) -> Unit = { placement ->

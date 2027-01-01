@@ -227,6 +227,7 @@ fun FolderFileManagerBrowser(
     onSyncPlaylistToSpotify: (String, List<LibraryTrack>) -> Unit,
     onExportFolderM3u8: (String, List<LibraryTrack>) -> Unit,
     modifier: Modifier = Modifier,
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val motion = LocalDazzitMotion.current
     var currentPathKey by rememberSaveable { mutableStateOf("") }
@@ -503,6 +504,7 @@ fun FolderFileManagerBrowser(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .padding(bottom = bottomInset)
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -516,7 +518,7 @@ fun FolderFileManagerBrowser(
                 LazyColumn(
                     state = rememberLazyListState(),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 128.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomInset + 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(

@@ -353,7 +353,7 @@ class HigLazyReorder<T> internal constructor(
         val size = info(active)?.size ?: return 0f
         val top = startOffset + dragged
         val above = list.layoutInfo.viewportStartOffset + edge - top
-        val below = top + size - (list.layoutInfo.viewportEndOffset - edge)
+        val below = top + size - (list.layoutInfo.viewportEndOffset - list.layoutInfo.afterContentPadding - edge)
         return when {
             above > 0f -> -(above / edge).coerceAtMost(1.5f) * edge * 0.22f
             below > 0f -> (below / edge).coerceAtMost(1.5f) * edge * 0.22f

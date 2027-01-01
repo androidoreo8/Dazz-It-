@@ -143,7 +143,6 @@ import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
@@ -165,13 +164,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
-// The portrait wheel centers its focused card in the stage. Reserve the measured
-// dock height for both wheel and rail, even when the dock surface is translucent.
-internal fun libraryStageUnderlapsDock(
-    theme: LibraryTheme,
-    landscape: Boolean,
-    translucent: Boolean,
-): Boolean = landscape || (translucent && theme != LibraryTheme.DEFAULT && theme != LibraryTheme.WHEEL)
+// The page always runs behind the bottom buttons. The portrait arcs and wheel only keep their
+// focused card centered above them; their other cards still carry on underneath.
+internal fun libraryStageUnderlapsDock(theme: LibraryTheme, landscape: Boolean): Boolean =
+    landscape || (theme != LibraryTheme.DEFAULT && theme != LibraryTheme.WHEEL)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -602,9 +598,7 @@ fun LibraryScreen(
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
         // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
-        val floatingDock = libraryStageUnderlapsDock(currentTheme, adaptive.isLandscape, dockUnderlapsPage()) &&
-            activeDrillDownItem == null && selectedCategory != LibraryCategory.FOLDERS &&
-            items.isNotEmpty() && !searchExpanded
+        val floatingDock = libraryStageUnderlapsDock(currentTheme, adaptive.isLandscape) && !searchExpanded
         val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
         Box(
@@ -983,6 +977,7 @@ fun LibraryScreen(
                             activeTrackId = uiState.activeTrack?.id,
                             showExportButton = selectedCategory == LibraryCategory.PLAYLISTS && drillItem.tracks.isNotEmpty(),
                             collapseState = collapseState,
+                            bottomInset = dockInset,
                             onPlayAll = { onPlayTrackList(drillItem.tracks, 0, false) },
                             onShuffleAll = { onPlayTrackList(drillItem.tracks, 0, true) },
                             onDownloadPlaylist = if (uiState.localOnly) null else {
@@ -1043,6 +1038,7 @@ fun LibraryScreen(
                                     tracks = filteredQueue,
                                     activeTrackId = uiState.activeTrack?.id,
                                     searchQuery = results.first,
+                                    bottomInset = dockInset,
                                     youtubeSignedIn = uiState.youtubeMusicPlaylists.isNotEmpty() || uiState.settings.youtubeMusicAutoSyncPlaylists,
                                     spotifyReady = uiState.settings.spotifyUnofficialEnabled,
                                     onPlayTracks = { list, idx -> onPlayTrackList(list, idx, false) },
@@ -1064,13 +1060,15 @@ fun LibraryScreen(
                                     },
                                 )
                             } else if (catItems.isEmpty() && !uiState.isScanningLibrary) {
-                                EmptyLibraryStage(
-                                    hasSearchFilter = searchQuery.isNotBlank() || isFilterActive,
-                                    onClearFilter = {
-                                        searchQuery = ""
-                                        activeFilterQuery = LibraryFilterQuery()
-                                    },
-                                )
+                                Box(Modifier.padding(bottom = dockInset)) {
+                                    EmptyLibraryStage(
+                                        hasSearchFilter = searchQuery.isNotBlank() || isFilterActive,
+                                        onClearFilter = {
+                                            searchQuery = ""
+                                            activeFilterQuery = LibraryFilterQuery()
+                                        },
+                                    )
+                                }
                             } else if (catItems.isNotEmpty()) {
                                 val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
                                 var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
@@ -1080,7 +1078,8 @@ fun LibraryScreen(
                                 val itemLetters = remember(catItems) { catItems.map { it.letter } }
                                 val latestCatItems by rememberUpdatedState(catItems)
                                 Row(
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxSize()
+                                        .padding(bottom = if (floatingDock) 0.dp else dockInset),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Box(
@@ -1253,7 +1252,6 @@ fun LibraryScreen(
                 }
             }
 
-                if (!floatingDock) Spacer(modifier = Modifier.height(dockInset))
             }
 
             val activeOrFirst = uiState.shownTrack
@@ -1303,6 +1301,7 @@ fun LibraryScreen(
                     onSeekTo = onSeekTo,
                     ownerTab = PrimaryNavTab.LIBRARY,
                     shareTransitionEnabled = shareMiniplayer,
+                    minHeight = navDockWidthDp(adaptive.isShortWindow, null).dp,
                 )
             }
             val addToLibrary: @Composable () -> Unit = {

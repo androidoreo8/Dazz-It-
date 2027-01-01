@@ -86,6 +86,7 @@ internal fun LibraryDrillDownOverlay(
     activeTrackId: String?,
     showExportButton: Boolean,
     collapseState: app.dazzit.player.ui.components.ScrollChromeCollapseState,
+    bottomInset: androidx.compose.ui.unit.Dp,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onDownloadPlaylist: (() -> Unit)?,
@@ -304,7 +305,7 @@ internal fun LibraryDrillDownOverlay(
                         .fillMaxHeight()
                         .dapScroll(drillListState)
                         .nestedScroll(collapseState.nestedScrollConnection),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -425,14 +426,16 @@ internal fun LibraryDrillDownOverlay(
                     }
                 }
                 if (drillBrowserItems.size > 1) {
-                    DrillScrollRail(
-                        items = drillBrowserItems,
-                        listState = drillListState,
-                        onSelectIndex = { idx ->
-                            drillScope.launch { drillListState.scrollToItem(idx) }
-                        },
-                        onToggleSort = { drillReverseSort = !drillReverseSort },
-                    )
+                    Box(Modifier.padding(bottom = bottomInset)) {
+                        DrillScrollRail(
+                            items = drillBrowserItems,
+                            listState = drillListState,
+                            onSelectIndex = { idx ->
+                                drillScope.launch { drillListState.scrollToItem(idx) }
+                            },
+                            onToggleSort = { drillReverseSort = !drillReverseSort },
+                        )
+                    }
                 }
             }
         }

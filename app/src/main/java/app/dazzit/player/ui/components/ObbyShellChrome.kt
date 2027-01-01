@@ -438,6 +438,7 @@ fun ObbyFloatingMiniplayer(
     bufferedMs: Long = 0L,
     coverUrl: String = "",
     isUnavailable: Boolean = false,
+    minHeight: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
@@ -483,7 +484,7 @@ fun ObbyFloatingMiniplayer(
     val artworkSize = if (adaptive.isShortWindow) 34.dp else if (adaptive.isLandscape) HigSpacing.x5 else if (isArtFocus) 50.dp else 44.dp
     val rowVPad = if (adaptive.isShortWindow) 0.dp else 8.dp
     val resolvedPillHeight = if (adaptive.isShortWindow) {
-        adaptive.miniplayerMinHeight
+        maxOf(adaptive.miniplayerMinHeight, minHeight)
     } else {
         maxOf(
             barHeight,

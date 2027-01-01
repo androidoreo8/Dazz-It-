@@ -197,6 +197,8 @@ fun StitchMiniplayerCard(
     ownerTab: PrimaryNavTab? = null,
     shareTransitionEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    /** The height of the buttons it sits beside, so both end level. */
+    minHeight: Dp = 0.dp,
 ) {
     val adaptive = LocalDazzitAdaptive.current
     if (LocalAppUiShell.current == AppUiShell.OBBY) {
@@ -213,6 +215,7 @@ fun StitchMiniplayerCard(
             coverUrl = track?.coverUrl.orEmpty(),
             isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
             modifier = modifier,
+            minHeight = minHeight,
         )
         return
     }
@@ -226,7 +229,7 @@ fun StitchMiniplayerCard(
     val artSize = if (isShort) 36.dp else if (isMini) 38.dp else 48.dp
     val playDiameter = if (isShort) 36.dp else if (isMini) 38.dp else 44.dp
     val isPixelShell = LocalAppUiShell.current == AppUiShell.PIXEL && !liquidSurfaceActive()
-    val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f)
+    val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f, minHeight)
     val artworkCorner = if (isPixelShell) 6.dp else concentricArtworkRadius(pillHeight, contentPadding, artSize)
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
