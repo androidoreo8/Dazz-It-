@@ -175,6 +175,8 @@ class RustAudioEngineBridgeTest {
         fun impulse() = ImpulseResponse("IR") { error("Comparing snapshots must not load PCM") }
         val initial = RustDspSnapshot(impulse = impulse())
         assertEquals(RustDspStage.entries, changes(initial, null))
+        val room = app.dazzit.player.core.dsp.Dazzmosphere(enabled = true)
+        assertEquals(listOf(RustDspStage.DAZZMOSPHERE), changes(initial.copy(dazzmosphere = room), initial))
         assertEquals(emptyList<RustDspStage>(), changes(initial.copy(), initial))
         val adjusted = initial.copy(
             tubeAmp = initial.tubeAmp.copy(drive = 0.6f),

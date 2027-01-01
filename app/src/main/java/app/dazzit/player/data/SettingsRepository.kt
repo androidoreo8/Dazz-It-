@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import app.dazzit.player.core.dsp.HeadphoneRooms
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.buffer
@@ -205,6 +206,7 @@ class SettingsRepository(private val context: Context) {
         val TREBLE_DB = floatPreferencesKey("treble_db")
         val CHANNEL_BALANCE = floatPreferencesKey("channel_balance")
         val PURE_MODE = booleanPreferencesKey("pure_mode")
+        val HEADPHONE_ROOMS = stringPreferencesKey("dazzmosphere_json")
         val CROSSFEED = stringPreferencesKey("crossfeed")
         val IMPULSE_ENABLED = booleanPreferencesKey("impulse_enabled")
         val IMPULSE_NAME = stringPreferencesKey("impulse_name")
@@ -541,6 +543,7 @@ class SettingsRepository(private val context: Context) {
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             channelBalance = (prefs[Keys.CHANNEL_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
             pureMode = prefs[Keys.PURE_MODE] ?: false,
+            headphoneRooms = cache.decode(prefs, Keys.HEADPHONE_ROOMS) { HeadphoneRooms() }.clamped(),
             crossfeed = app.dazzit.player.core.dsp.CrossfeedLevel.fromStoredName(prefs[Keys.CROSSFEED]),
             impulseEnabled = prefs[Keys.IMPULSE_ENABLED] ?: false,
             impulseName = prefs[Keys.IMPULSE_NAME].orEmpty(),
@@ -1180,6 +1183,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPureMode(enabled: Boolean) {
         save(Keys.PURE_MODE, enabled)
+    }
+
+    suspend fun setHeadphoneRooms(rooms: HeadphoneRooms) {
+        save(Keys.HEADPHONE_ROOMS, ConfigJson.encodeToString(rooms))
     }
 
     suspend fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) {

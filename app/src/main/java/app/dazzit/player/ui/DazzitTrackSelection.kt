@@ -491,7 +491,7 @@ private fun DazzitViewModel.playPrepared(
     val dspChangesAudio = stateSnapshot.soundDialActive() || DspChainComposer.changesAudio(
         peqEnabled = stateSnapshot.audible().eqEnabled,
         peqPreset = stateSnapshot.audible().eqPreset,
-        extras = stateSnapshot.dspExtras(),
+        extras = stateSnapshot.dspExtras(stateSnapshot.audible().settings, track),
     )
     val strictNative = isDsdSource && dsdMode == DsdOutputMode.NATIVE_RAW
     val allowTierA = !strictNative && stateSnapshot.settings.tierABitPerfectEnabled &&

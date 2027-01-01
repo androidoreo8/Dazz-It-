@@ -242,6 +242,10 @@ impl RustDspChain {
         self.set_peq(&DualChannelPeqConfig::from_mono(preset.clone()));
     }
 
+    pub fn reset_dazzmosphere(&mut self) {
+        self.room.reset();
+    }
+
     pub fn set_dazzmosphere(&mut self, settings: RoomSettings) {
         if self.room.active() != settings.enabled {
             self.crossfeed.reset();

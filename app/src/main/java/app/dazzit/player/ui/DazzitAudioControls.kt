@@ -372,7 +372,7 @@ internal fun DazzitViewModel.unpinEqForActiveDeviceImpl() {
 internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
     if (directUsbId() != null) return
     val info = audioProbe.activeOutputDeviceInfo()
-    val routeChanged = peqLibrary.refresh()
+    val routeChanged = peqLibrary.refresh() || _uiState.value.headphoneKey != peqLibrary.outputKey
     val prevType = lastAppliedDeviceType
     lastAppliedDeviceType = info.deviceType
     if (prevType != info.deviceType) {
@@ -387,12 +387,17 @@ internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
         st.copy(
             activeOutputDeviceType = info.deviceType,
             activeOutputDeviceName = info.displayName,
+            headphoneKey = peqLibrary.outputKey,
+            roomPreview = st.roomPreview.takeUnless { routeChanged || prevType != info.deviceType },
             outputFacts = if (st.activeTrack != null) freshFacts else st.outputFacts,
             outputStatus = if (st.activeTrack != null) corePlayer.currentStatus() else st.outputStatus,
         )
     }
     val settings = _uiState.value.settings
-    if (prevType != info.deviceType && settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
+    if ((prevType != info.deviceType || routeChanged) &&
+        (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF ||
+            settings.headphoneRooms.outputs.isNotEmpty() || app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled)
+    ) {
         syncDspChain()
     }
     if (autoApplyEq && settings.autoSwitchEqByDevice && (routeChanged || prevType != info.deviceType)) {

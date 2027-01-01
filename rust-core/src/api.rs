@@ -3166,6 +3166,10 @@ impl RustDspChainHandle {
         true
     }
 
+    pub fn reset_dazzmosphere(&self) {
+        self.inner.lock().unwrap().reset_dazzmosphere();
+    }
+
     pub fn drain_block(&self) -> u32 {
         let mut block = self.block.lock().unwrap();
         self.inner.lock().unwrap().drain_tail(&mut block) as u32

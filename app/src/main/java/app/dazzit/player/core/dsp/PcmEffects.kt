@@ -12,7 +12,10 @@ import kotlin.math.tanh
  * Per-output PCM filter state shared by local PCM, decimated DSD and receivers.
  * Never share instances between audio threads. Encoded DSD and direct PCM bypass this chain.
  */
-internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : AutoCloseable {
+internal class PcmEffects(
+    private val replay: ReplayGainProcessor? = null,
+    private val allowRoom: Boolean = true,
+) : AutoCloseable {
     companion object {
         @Volatile
         var globalChannelBalance: Float = 0f
@@ -25,6 +28,9 @@ internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : Aut
 
         @Volatile
         var globalCrossfeed: CrossfeedLevel = CrossfeedLevel.OFF
+
+        @Volatile
+        var globalDazzmosphere: Dazzmosphere = Dazzmosphere.Off
 
         @Volatile
         var globalImpulse: ImpulseResponse? = null
@@ -46,13 +52,18 @@ internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : Aut
         /** True when one of the shared effects is on, so untouched PCM must not be sent straight to the output. */
         fun anyGlobalActive(): Boolean = abs(globalChannelBalance) > 0.005f ||
             globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
-            globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
+            globalDazzmosphere.enabled || globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
             isIso226Active(globalIso226Loudness) || globalLookaheadLimiter.enabled
     }
 
     private var rate = 0
     private var channels = 0
     private var native: RustPcmEffects? = null
+    private var pitchBeforeRoom: Tuning432Processor? = null
+    val roomActive get() = native?.roomActive == true
+
+    fun resetRoom() = native?.resetRoom()
+
     private var fallback: KotlinPcmEffects? = null
     private var missingLibrary = false
     private var lastPreset: PeqPreset? = null
@@ -83,7 +94,8 @@ internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : Aut
             // Varispeed changes the output clock even with no sample processing.
             return tuning.enabled
         }
-        if (!missingLibrary && !shift && channels in 1..2 && rate in 8_000..768_000) {
+        val space = if (allowRoom) globalDazzmosphere else Dazzmosphere.Off
+        if (!missingLibrary && (!shift || space.enabled) && channels in 1..2 && rate in 8_000..768_000) {
             if (native == null) {
                 try {
                     native = RustPcmEffects(rate, channels)
@@ -97,10 +109,16 @@ internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : Aut
             }
             native?.let {
                 fallback = null
-                it.update(peq, amp, ladder)
+                // When using independent pitch, feed the existing shifter into one native chain.
+                if (shift) {
+                    if (pitchBeforeRoom == null) pitchBeforeRoom = Tuning432Processor(rate, channels)
+                    pitchBeforeRoom?.setShiftRatio(tuning.shiftRatio)
+                } else pitchBeforeRoom = null
+                it.update(peq, amp, ladder, space)
                 return true
             }
         }
+        pitchBeforeRoom = null
         // Never sandwich Kotlin pitch processing between native stages.
         native?.close()
         native = null
@@ -110,11 +128,13 @@ internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : Aut
     }
 
     fun afterSeek() {
+        pitchBeforeRoom?.reset()
         native?.reset()
         fallback?.afterSeek()
     }
 
     fun process(samples: FloatArray) {
+        pitchBeforeRoom?.processPitchShiftInPlace(samples)
         native?.process(samples, replay?.target)
         fallback?.process(samples, replay)
     }
@@ -127,6 +147,7 @@ internal class PcmEffects(private val replay: ReplayGainProcessor? = null) : Aut
     }
 
     override fun close() {
+        pitchBeforeRoom = null
         native?.close()
         native = null
         fallback = null

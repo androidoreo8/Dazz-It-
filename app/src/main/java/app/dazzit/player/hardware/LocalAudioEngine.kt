@@ -1394,6 +1394,7 @@ class LocalAudioEngine(
                         activeStreamToken = if (ready.candidate.progressive) ready.candidate.streamToken else 0L
                         activeExtractor = ready.extractor
                         activeCodec = ready.codec
+                        if (!wasMixing) effects.resetRoom()
                         activeTrackId = ready.candidate.trackId
                         activeUri = ready.candidate.uri
                         setReplayGain(ready.candidate.replayGainDb != null, ready.candidate.replayGainDb ?: 0f, glide = wasMixing)
@@ -1650,9 +1651,10 @@ class LocalAudioEngine(
                                 val currentTuning = tuning432Ref.get()
                                 val effectsActive = effects.update(sampleRate, channels, eqPresetRef.get(),
                                     tubeAmpRef.get(), r2rDacRef.get(), currentTuning)
-                                effects.process(floatSamples)
-
+                                // A single room and peak guard must hear both decks throughout the overlap.
+                                if (!effects.roomActive) effects.process(floatSamples)
                                 processMixBlock(floatSamples, automixEnabledNow, strictRelockNow)
+                                if (effects.roomActive) effects.process(floatSamples)
 
                                 // Outside the overlap the original integers go to the DAC untouched.
                                 if (usbInteger && !processingMix && !effectsActive && usbRoute.active && writeUsbRaw()) {
@@ -2198,7 +2200,7 @@ class LocalAudioEngine(
         var stream: java.io.InputStream? = null
         var track: AudioTrack? = null
         var filter: DsdFilter? = null
-        val effects = PcmEffects(replayGainProcessor)
+        val effects = PcmEffects(replayGainProcessor, allowRoom = false)
         var direct: DirectDsdOutput? = null
         fun releaseDirect(drain: Boolean, retain: Boolean = false) {
             val active = direct ?: return

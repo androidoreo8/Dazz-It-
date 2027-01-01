@@ -1324,6 +1324,7 @@ fun FileInfoSheet(
             if (dspExtras.tubeAmp.enabled) {
                 add(StreamInfoRowItem("Tube Amp", dspExtras.tubeAmp.topology.title))
             }
+            if (dspExtras.dazzmosphere.enabled) add(StreamInfoRowItem("Dazzmosphere", "On"))
             if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
                 add(StreamInfoRowItem("Crossfeed", dspExtras.crossfeed.title))
             }

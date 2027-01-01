@@ -1164,6 +1164,7 @@ class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     fun blockAddress(): ULong = missingNativeCore()
     fun blockSamples(): UInt = missingNativeCore()
     fun processBlock(count: UInt): Boolean = missingNativeCore()
+    fun resetDazzmosphere(): Unit = missingNativeCore()
     fun drainBlock(): UInt = missingNativeCore()
     fun reset(): Unit = missingNativeCore()
     override fun close() = Unit

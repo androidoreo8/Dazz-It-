@@ -540,6 +540,7 @@ internal fun LazyListScope.settingsDspPeqSection(
         }
     }
     item(key = "g_chain") {
+        val heard = uiState.dspExtras()
         val isoStatus by app.dazzit.player.data.Iso226LoudnessPrefs.state.collectAsStateWithLifecycle()
         val limiterStatus by app.dazzit.player.data.LookaheadLimiterPrefs.state.collectAsStateWithLifecycle()
         SettingsGroup(null) {
@@ -559,7 +560,8 @@ internal fun LazyListScope.settingsDspPeqSection(
                         if (settings.ditherSettings.enabled) "Dither" else null,
                         if (isoStatus.enabled) "Loudness" else null,
                         if (limiterStatus.enabled) "Limiter" else null,
-                        if (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
+                        if (heard.dazzmosphere.enabled) "Dazzmosphere" else null,
+                        if (heard.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
                         if (settings.impulseEnabled) "Correction" else null,
                     ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(", "),
                     icon = Icons.Outlined.Tune,

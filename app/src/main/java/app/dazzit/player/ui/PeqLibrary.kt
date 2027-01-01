@@ -33,7 +33,8 @@ class PeqLibrary internal constructor(
     private val entries = MutableStateFlow(sortedProfiles())
     private val outputName = MutableStateFlow<String?>(null)
     private val selection = MutableStateFlow<String?>(null)
-    private var outputKey: String? = null
+    internal var outputKey: String? = null
+        private set
 
     val profiles: StateFlow<List<PeqPreset>> = entries.asStateFlow()
     val device: StateFlow<String?> = outputName.asStateFlow()

@@ -46,6 +46,7 @@ internal fun UserSettings.withoutEffects(): UserSettings = copy(
     r2rDac = R2rDacSettings(),
     replayGainMode = ReplayGainMode.OFF.name,
     crossfeed = CrossfeedLevel.OFF,
+    headphoneRooms = app.dazzit.player.core.dsp.HeadphoneRooms(),
     impulseEnabled = false,
 )
 
@@ -100,7 +101,7 @@ internal class PlaybackDsp(
         }
         val isoLoudness = if (pure) Iso226LoudnessSettings() else Iso226LoudnessPrefs.state.value.copy(attenuationDb = attenuationDb)
         val limiter = if (pure) LookaheadLimiterSettings() else LookaheadLimiterPrefs.state.value
-        val local = st.dspExtras(settings).copy(
+        val local = st.dspExtras(settings, track).copy(
             iso226Loudness = isoLoudness,
             lookaheadLimiter = limiter,
         )
@@ -110,6 +111,7 @@ internal class PlaybackDsp(
         PcmEffects.globalChannelBalance = settings.channelBalance.coerceIn(-1f, 1f)
         PcmEffects.globalCompressorMode = if (easy.enabled) easy.compressorMode else EasyEqCompressorMode.OFF
         PcmEffects.globalOutputLimiter = (easy.enabled && easy.outputLimiter) || speaker.speakerProfileEnabled
+        PcmEffects.globalDazzmosphere = extras.dazzmosphere
         PcmEffects.globalCrossfeed = extras.crossfeed
         PcmEffects.globalImpulse = if (extras.impulseActive) impulses.find(settings.impulseName) else null
         PcmEffects.globalIso226Loudness = isoLoudness

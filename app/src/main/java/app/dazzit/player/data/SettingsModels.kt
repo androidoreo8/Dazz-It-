@@ -766,6 +766,7 @@ data class UserSettings(
     val trebleDb: Float = 0.0f,
     val channelBalance: Float = 0.0f,
     val pureMode: Boolean = false,
+    val headphoneRooms: app.dazzit.player.core.dsp.HeadphoneRooms = app.dazzit.player.core.dsp.HeadphoneRooms(),
     val crossfeed: app.dazzit.player.core.dsp.CrossfeedLevel = app.dazzit.player.core.dsp.CrossfeedLevel.OFF,
     val impulseEnabled: Boolean = false,
     val impulseName: String = "",
