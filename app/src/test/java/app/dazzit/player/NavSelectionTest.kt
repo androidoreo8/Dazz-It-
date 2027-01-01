@@ -11,6 +11,10 @@ import app.dazzit.player.ui.components.concentricArtworkRadius
 import app.dazzit.player.ui.components.NavTrack
 import app.dazzit.player.ui.components.navPillBounds
 import app.dazzit.player.ui.components.primaryNavTrack
+import app.dazzit.player.ui.components.centeredNavPillTrack
+import app.dazzit.player.ui.components.primaryNavPillHeight
+import app.dazzit.player.ui.components.subpageAlignsWithPrimary
+import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.components.navSelectionColor
 import app.dazzit.player.ui.components.navSelectionRimColor
 import app.dazzit.player.ui.components.navSelectionShadowColor
@@ -50,6 +54,45 @@ class NavSelectionTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun sharedPillHeightIsBarMinusFiveDpInsetsClamped() {
+        // Phone, tiny DAP and short-window bars all keep the same 5 dp top/bottom pill inset.
+        assertEquals(42.dp, primaryNavPillHeight(52.dp))
+        assertEquals(38.dp, primaryNavPillHeight(48.dp))
+        assertEquals(34.dp, primaryNavPillHeight(44.dp))
+        assertEquals(32.dp, primaryNavPillHeight(38.dp))
+        assertEquals(42.dp, primaryNavPillHeight(64.dp))
+    }
+
+    @Test
+    fun centeredPillStaysCentredOnItsItemAtEverySlot() {
+        // Obby-style track: items narrower than the stride (spacing or an inserted Search slot).
+        for (scale in listOf(1f, 2.625f)) with(Density(scale)) {
+            val item = 56.dp
+            val stride = 66.dp
+            val track = centeredNavPillTrack(stride.toPx(), item.toPx(), 52.dp)
+            assertEquals((item - 16.dp).toPx(), track.width, 0.01f)
+            assertEquals(8.dp.toPx(), track.inset, 0.01f)
+            assertEquals(42.dp.toPx(), track.height, 0.01f)
+            for (slot in 0..3) {
+                val pill = navPillBounds(track, Size(stride.toPx() * 4, 44.dp.toPx()), slot.toFloat(), 0f, false, LayoutDirection.Ltr)
+                val itemCentre = (stride * slot + item / 2).toPx()
+                assertEquals(itemCentre, pill.center.x, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun subpageAlignsWithPrimaryInDaxxAndObbyOnlyWhenHorizontal() {
+        for (shell in listOf(AppUiShell.XROSS_MEDIA_BAR, AppUiShell.OBBY)) {
+            assertTrue(subpageAlignsWithPrimary(false, false, shell))
+            assertFalse(subpageAlignsWithPrimary(true, true, shell))
+            assertFalse(subpageAlignsWithPrimary(false, true, shell))
+        }
+        // The Pixel keys and the landscape rail keep their own pill treatment.
+        assertFalse(subpageAlignsWithPrimary(false, false, AppUiShell.PIXEL))
     }
 
     @Test
