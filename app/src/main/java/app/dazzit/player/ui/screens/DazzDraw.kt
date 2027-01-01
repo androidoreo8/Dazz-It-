@@ -86,15 +86,24 @@ internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<Lib
     key(session) {
         LibraryDrawSheet(
             vm = vm,
-            catalog = { seen ->
+            catalog = { seen, queued ->
                 val live = vm.uiState.value
-                localDrawCatalog(library, library.asSequence(), unavailable, live.activeTrack?.id, live.upNextQueue, seen = seen)
+                localDrawCatalog(library, library.asSequence(), unavailable, live.activeTrack?.id,
+                    if (queued) emptyList() else live.upNextQueue, seen = seen)
             },
-            stillAllowed = { track ->
+            stillAllowed = { track, queued ->
                 val live = vm.uiState.value
-                canAcceptDraw(track, live.queue, live.activeTrack?.id, live.upNextQueue, UnavailableTracksStore.ids.value)
+                canAcceptDraw(track, live.queue, live.activeTrack?.id,
+                    if (queued) emptyList() else live.upNextQueue, UnavailableTracksStore.ids.value)
             },
-            onEnqueue = vm::enqueueTrack,
+            onAccept = { track, queued ->
+                val waiting = vm.uiState.value.upNextQueue.indexOfFirst { it.id == track.id }
+                when {
+                    !queued -> vm.enqueueTrack(track)
+                    waiting >= 0 -> vm.moveUpNext(waiting, 0)
+                    else -> vm.playNext(track)
+                }
+            },
             dismiss = { draw.open = false },
         )
     }
@@ -105,6 +114,8 @@ private data class DrawResult(
     val handle: UInt,
     val preview: PersonalSongPreview,
     val tier: DrawTier,
+    /** The whole library can already be waiting, so a pick then moves to the front instead. */
+    val queued: Boolean,
 )
 
 private fun PersonalSongPreview.discard() {
@@ -115,7 +126,7 @@ private fun PersonalSongPreview.discard() {
     }
 }
 
-private fun revealLocalSong(tracks: List<LibraryTrack>, plays: Map<String, Int>, liked: Set<String>): DrawResult? {
+private fun revealLocalSong(tracks: List<LibraryTrack>, plays: Map<String, Int>, liked: Set<String>, queued: Boolean): DrawResult? {
     if (tracks.isEmpty()) return null
     val handles = tracks.indices.map { (it + 1).toUInt() }
     val preview = revealPersonalSong(handles, Random.nextInt(handles.size).toUInt()) ?: return null
@@ -123,7 +134,7 @@ private fun revealLocalSong(tracks: List<LibraryTrack>, plays: Map<String, Int>,
     try {
         val handle = preview.handle() ?: return null
         val track = tracks.getOrNull(handle.toInt() - 1) ?: return null
-        return DrawResult(track, handle, preview, drawTier(track, tracks, plays, liked)).also { handedOff = true }
+        return DrawResult(track, handle, preview, drawTier(track, tracks, plays, liked), queued).also { handedOff = true }
     } finally {
         if (!handedOff) preview.discard()
     }
@@ -132,9 +143,9 @@ private fun revealLocalSong(tracks: List<LibraryTrack>, plays: Map<String, Int>,
 @Composable
 private fun LibraryDrawSheet(
     vm: DazzitViewModel,
-    catalog: (Set<String>) -> List<LibraryTrack>,
-    stillAllowed: (LibraryTrack) -> Boolean,
-    onEnqueue: (LibraryTrack) -> Unit,
+    catalog: (seen: Set<String>, queued: Boolean) -> List<LibraryTrack>,
+    stillAllowed: (LibraryTrack, queued: Boolean) -> Boolean,
+    onAccept: (LibraryTrack, queued: Boolean) -> Unit,
     dismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -167,7 +178,13 @@ private fun LibraryDrawSheet(
         val state = vm.uiState.value
         val liked = state.settings.likedTrackIds
         val filter = liked.takeIf { likedOnly }
-        val tracks = withContext(Dispatchers.Default) { drawChoices(catalog(previous), selected, filter) }
+        var queued = false
+        val tracks = withContext(Dispatchers.Default) {
+            drawChoices(catalog(previous, false), selected, filter).ifEmpty {
+                queued = true
+                drawChoices(catalog(previous, true), selected, filter)
+            }
+        }
         hasMore = tracks.size > 1
         if (tracks.isEmpty()) {
             error = "No more local songs to draw."
@@ -177,7 +194,7 @@ private fun LibraryDrawSheet(
             try {
                 withContext(Dispatchers.Default) {
                     pending = try {
-                        revealLocalSong(tracks, state.playCountsById, liked)
+                        revealLocalSong(tracks, state.playCountsById, liked, queued)
                     } catch (_: LinkageError) {
                         null
                     }
@@ -217,7 +234,7 @@ private fun LibraryDrawSheet(
                 HigToggleRow("Saved picks only", savedOnly, { savedOnly = it },
                     enabled = !revealing && saved != null)
                 HigToggleRow("Liked only", likedOnly, { likedOnly = it }, enabled = !revealing, showDivider = false)
-                Text("Draw from songs on this device, skipping the current song and queue.",
+                Text("Draw a song from this device. Songs not in your queue come first.",
                     style = HigType.footnote, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> {
@@ -227,11 +244,11 @@ private fun LibraryDrawSheet(
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(pick.track.artist, pick.track.album).filter { it.isNotBlank() }.joinToString(" · "),
                     style = HigType.subheadline, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                fun valid() = result === pick && stillAllowed(pick.track) &&
+                fun valid() = result === pick && stillAllowed(pick.track, pick.queued) &&
                     (!likedOnly || pick.track.id in vm.uiState.value.settings.likedTrackIds)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
                     HigButton(
-                        text = "Add to queue",
+                        text = if (pick.queued) "Play next" else "Add to queue",
                         onClick = accept@{
                             if (result !== pick) return@accept
                             val live = if (valid()) pick.handle else 0u
@@ -239,7 +256,7 @@ private fun LibraryDrawSheet(
                             result = null
                             pick.preview.close()
                             if (accepted) {
-                                onEnqueue(pick.track)
+                                onAccept(pick.track, pick.queued)
                                 dismiss()
                             } else {
                                 error = "The song or queue changed. Reopen Draw to try again."
