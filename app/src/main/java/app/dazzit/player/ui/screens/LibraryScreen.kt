@@ -434,7 +434,12 @@ fun LibraryScreen(
 
     app.dazzit.player.dap.DapPlace(activeDrillDownId, restore = activeDrillDownId == null)
 
-    val currentTheme = uiState.settings.libraryTheme
+    // A tape is made of songs. Albums, artists and search results still need a view to browse.
+    val currentTheme = uiState.settings.libraryTheme.let {
+        val songs = selectedCategory == LibraryCategory.SONGS || selectedCategory == LibraryCategory.SAVED ||
+            selectedCategory == LibraryCategory.LIKED
+        if (it == LibraryTheme.MIXTAPE && (!songs || searchQuery.isNotBlank())) LibraryTheme.DEFAULT else it
+    }
     val scrollMode = uiState.settings.libraryScrollMode
     val wheelStyle = currentTheme == LibraryTheme.DEFAULT &&
         uiState.settings.defaultLibraryStyle == app.dazzit.player.data.DefaultLibraryStyle.WHEEL
@@ -1088,6 +1093,19 @@ fun LibraryScreen(
                                         },
                                     )
                                 }
+                            } else if (catItems.isNotEmpty() && currentTheme == LibraryTheme.MIXTAPE) {
+                                LaunchedEffect(Unit) { headerReadout = null }
+                                val visible = remember(catItems) { catItems.map { it.primaryTrack } }
+                                MixtapeStage(
+                                    vm = vm,
+                                    visible = visible,
+                                    playing = uiState.activeTrack,
+                                    isPlaying = uiState.isPlaying,
+                                    bottom = dockInset,
+                                    onPlay = { list, at -> onPlayTrackList(list, at, false) },
+                                    onSave = onCreatePlaylist,
+                                    onMenu = { openSpotlightForTrack(it, null, null, null, null) },
+                                )
                             } else if (catItems.isNotEmpty()) {
                                 val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
                                 var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
@@ -1124,6 +1142,7 @@ fun LibraryScreen(
                                     ) {
                                         val prewarmDim = when (currentTheme) {
                                             LibraryTheme.BOOK -> 720
+                                            LibraryTheme.MIXTAPE -> null
                                             LibraryTheme.DEFAULT -> if (wheelStyle) null else uiState.settings.arcConfig.artResolution.maxDimPx
                                             LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
@@ -1148,6 +1167,7 @@ fun LibraryScreen(
                                             LocalStageDock provides if (floatingDock && !adaptive.isLandscape) dockInset else 0.dp,
                                         ) {
                                         when (currentTheme) {
+                                            LibraryTheme.MIXTAPE -> Unit
                                             LibraryTheme.BOOK -> {
                                                 LaunchedEffect(Unit) { headerReadout = null }
                                                 BookLibraryStage(

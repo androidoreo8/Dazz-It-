@@ -218,6 +218,10 @@ enum class LibraryTheme(
     BOOK(
         title = "Book",
         subtitle = "Turning pages",
+    ),
+    MIXTAPE(
+        title = "Mixtape",
+        subtitle = "Ten songs for you",
     );
 
     companion object {

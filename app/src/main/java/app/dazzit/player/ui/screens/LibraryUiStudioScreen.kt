@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.AudioFile
@@ -124,12 +125,13 @@ fun LibraryUiStudioScreen(
 ) {
     val settings = uiState.settings
     val activeTheme = settings.libraryTheme
+    val adjustable = activeTheme != LibraryTheme.BOOK && activeTheme != LibraryTheme.MIXTAPE
     val emitTick = LocalUiSoundTick.current
     var previewIndex by remember { mutableIntStateOf(0) }
 
     val resetActiveTheme: () -> Unit = {
         when (activeTheme) {
-            LibraryTheme.BOOK -> Unit
+            LibraryTheme.BOOK, LibraryTheme.MIXTAPE -> Unit
             LibraryTheme.DEFAULT -> onResetArcConfig()
             LibraryTheme.CARD_DECK -> onResetCardDeckConfig()
             LibraryTheme.CLUSTER -> onResetClusterConfig()
@@ -186,7 +188,7 @@ fun LibraryUiStudioScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (activeTheme != LibraryTheme.BOOK) TextButton(
+                if (adjustable) TextButton(
                     onClick = resetActiveTheme,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -216,6 +218,7 @@ fun LibraryUiStudioScreen(
                     val selected = theme == activeTheme
                     val icon = when (theme) {
                         LibraryTheme.BOOK -> Icons.AutoMirrored.Outlined.MenuBook
+                        LibraryTheme.MIXTAPE -> Icons.Outlined.Album
                         LibraryTheme.DEFAULT -> Icons.Outlined.Apps
                         LibraryTheme.CARD_DECK -> Icons.Outlined.Style
                         LibraryTheme.CLUSTER -> Icons.Outlined.GridView
@@ -292,7 +295,7 @@ fun LibraryUiStudioScreen(
                 }
 
                 // Active Library UI Customization Panel (reuses shared panels from LibrarySettingsComponents)
-                if (activeTheme != LibraryTheme.BOOK) item(key = "library_custom_header") {
+                if (adjustable) item(key = "library_custom_header") {
                     Text(
                         text = "${activeTheme.title} Customization",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -301,7 +304,7 @@ fun LibraryUiStudioScreen(
                     )
                 }
 
-                if (activeTheme != LibraryTheme.BOOK) item(key = "library_custom_panel") {
+                if (adjustable) item(key = "library_custom_panel") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -315,7 +318,7 @@ fun LibraryUiStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (activeTheme) {
-                                LibraryTheme.BOOK -> Unit
+                                LibraryTheme.BOOK, LibraryTheme.MIXTAPE -> Unit
                                 LibraryTheme.DEFAULT -> ArcCustomizationPanel(
                                     selectedVariant = settings.defaultLibraryStyle,
                                     config = settings.arcConfig,
@@ -452,6 +455,7 @@ private fun LibraryUiLivePreviewCard(
             ) {
                 when (theme) {
                     LibraryTheme.BOOK -> BookPreview(previewIndex)
+                    LibraryTheme.MIXTAPE -> MixtapePreview(previewIndex)
                     LibraryTheme.DEFAULT -> if (settings.defaultLibraryStyle == DefaultLibraryStyle.WHEEL) WheelPreview(previewIndex) else {
                         val cfg = settings.arcConfig
                         val style = settings.defaultLibraryStyle
