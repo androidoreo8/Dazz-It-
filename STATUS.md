@@ -1,9 +1,11 @@
 # Status
 
-## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
+## Next nightly (`v2.0.5-nightly.9`, build 207)
 
 - Verified on the Y700 (CI builds `c071e654` and `2834fb8b`, all tests green on the second): Library views centred, one background wave in Card Deck, waves keep moving, real folder names for songs from Android's media list, Dazz Draw from a hold on the Player tab with a pull that returns a song even when the whole library is queued, play mode button keeps the song (paused), Repeat One skip restarts without a disc change, normal skip still changes the disc, studio previews for five styles, grouped Player display sheet. CD Tray portrait centred. Not yet: listening checks of the shared Rust EQ and effects engine, other player styles, landscape, phones.
-- In progress (owner request 2027-01-02): a full gacha-style Dazz Draw and the Listening Pressing as an owned first vinyl. Text dividers such as slashes and dots are to be removed app-wide afterwards.
+- Verified on the Y700 and A04 (builds `b1fe50b0` and `43cd1c6d`, all tests green): quarter-star rating from a hold on play (3.25 kept, playback untouched), the liquid mini player seekbar, Dazz Draw entry, a ten pull, skip and results grid, and the Dazz Wazzit! record: unwrap, disc, back cover, share preview and hidden names. Not yet: single pulls with gold or violet, draw sounds by ear, landscape, 480x640, the wheel.
+- Background waves follow the bass hits and energy of the song (Move with Music, off by default on weak chips). The app's own output level only, no system audio capture.
+- Next, after nightly.9: remove text dividers such as slashes and dots app-wide.
 - Settings sheets group related controls and sliders. Library Indexing and Add & Scan count device tracks only. Build and compact-screen checks pending.
 - Dazz Wazzit! Card now opens a record sleeve made from local or cached covers. Turn it over for the songs and credits, or preview a PNG and hide names and covers. Totals QR format unchanged. Source reviewed only; CI, touch, wheel, memory and device checks pending.
 - Player UI Studio now scales the real music players with saved layouts, artwork and lyrics. Preview controls are silent, rhythm previews stay still. Build and device checks pending.
