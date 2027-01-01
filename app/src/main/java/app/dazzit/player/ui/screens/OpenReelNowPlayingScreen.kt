@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.animation.core.AnimationSpec
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.rememberDeckLight
 import androidx.compose.animation.core.Animatable
@@ -105,6 +108,46 @@ fun computeOpenReelRadii(
     return leftRadius to rightRadius
 }
 
+/** The second reel follows the first by this much, so they move as a pair. */
+private const val REEL_FORMATION_MS = 110L
+
+/** From the start of a landing until the next step may begin. */
+private const val REEL_LANDING_MS = 230L
+
+/** Where one reel is on its way off or onto the deck. A new skip carries on from wherever it is. */
+private class ReelFlight {
+    val slide = Animatable(0f)
+    val alpha = Animatable(1f)
+
+    suspend fun rest() {
+        slide.snapTo(0f)
+        alpha.snapTo(1f)
+    }
+
+    /** Ends as soon as the reel is out of sight. */
+    suspend fun leave(to: Float, glide: AnimationSpec<Float>) = coroutineScope {
+        val moving = launch { slide.animateTo(to, glide) }
+        alpha.animateTo(0f, glide)
+        moving.cancel()
+    }
+
+    suspend fun arrive(from: Float, fade: AnimationSpec<Float>, glide: AnimationSpec<Float>) = coroutineScope {
+        slide.snapTo(from * 0.5f)
+        launch { alpha.animateTo(1f, fade) }
+        slide.animateTo(0f, glide)
+    }
+}
+
+private fun Modifier.reelFlight(flight: ReelFlight) = graphicsLayer {
+    translationX = flight.slide.value * size.width * 0.72f
+    alpha = flight.alpha.value.coerceIn(0f, 1f)
+}
+
+@Composable
+private fun ReelLayer(flight: ReelFlight, draw: DrawScope.() -> Unit) {
+    Canvas(modifier = Modifier.fillMaxSize().reelFlight(flight), onDraw = draw)
+}
+
 /**
  * Mechanical transport phase for the Open Reel deck.
  * Playback is strictly forbidden unless both reels are mounted and tape is threaded.
@@ -183,8 +226,8 @@ internal fun OpenReelDeckStage(
     var prepareJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val prepareGen = remember { object { var value = 0L } }
 
-    val swapSlideRatio = remember { Animatable(0f) }
-    val swapAlpha = remember { Animatable(1f) }
+    val supplyFlight = remember { ReelFlight() }
+    val takeupFlight = remember { ReelFlight() }
     var swapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val latestOnPlaybackReady by rememberUpdatedState(onPlaybackReady)
@@ -226,8 +269,8 @@ internal fun OpenReelDeckStage(
             cancelPreparePlay()
             swapJob?.cancel()
             scope.launch {
-                swapSlideRatio.snapTo(0f)
-                swapAlpha.snapTo(1f)
+                supplyFlight.rest()
+                takeupFlight.rest()
             }
         }
         onDispose {
@@ -246,27 +289,28 @@ internal fun OpenReelDeckStage(
         isPreparingPlay = true
         prepareJob = scope.launch {
             try {
+                val landing = !leftReelMounted || !rightReelMounted
                 if (!leftReelMounted) {
                     transportPhase = OpenReelTransportPhase.MOUNTING
                     playSfx(PlayerUiSfx.REEL_MOUNT)
                     leftReelMounted = true
-                    if (animateMotion) delay(380L)
+                    if (animateMotion && !rightReelMounted) delay(REEL_FORMATION_MS)
                 }
                 if (!rightReelMounted) {
                     transportPhase = OpenReelTransportPhase.MOUNTING
                     playSfx(PlayerUiSfx.REEL_MOUNT)
                     rightReelMounted = true
-                    if (animateMotion) delay(380L)
                 }
+                if (landing && animateMotion) delay(REEL_LANDING_MS)
                 if (!tapeThreaded) {
                     transportPhase = OpenReelTransportPhase.THREADING
                     playSfx(PlayerUiSfx.REEL_THREAD)
                     tapeThreaded = true
-                    if (animateMotion) delay(440L)
+                    if (animateMotion) delay(340L)
                 }
                 if (prepareGen.value == myGen && shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)) {
                     playSfx(PlayerUiSfx.REEL_ENGAGE)
-                    if (animateMotion) delay(160L)
+                    if (animateMotion) delay(90L)
                     if (prepareGen.value != myGen || !swapCoord.isCurrent(deckGen) || !swapCoord.ownsPlayback()) return@launch
                     playSfx(PlayerUiSfx.REEL_SPINUP)
                     transportPhase = OpenReelTransportPhase.READY
@@ -312,39 +356,49 @@ internal fun OpenReelDeckStage(
         swapJob?.cancel()
         swapJob = scope.launch {
             try {
+                tapeThreaded = false
                 if (!start.wasAlreadySwapping) {
-                    tapeThreaded = false
                     playSfx(PlayerUiSfx.REEL_STOP)
-                    if (animateMotion) delay(120L)
-                    leftReelMounted = false
-                    rightReelMounted = false
                     playSfx(PlayerUiSfx.REEL_REWIND)
+                }
+                fun landing() = swapCoord.isCurrent(start.generation) && swapCoord.resumeAfterSwap
+                if (animateMotion) {
+                    // Like two aircraft in formation: the reel nearest the exit leads, the other follows a beat later.
+                    val away = if (start.dir > 0) -1.1f else 1.1f
+                    val supplyLeads = start.dir > 0
+                    coroutineScope {
+                        for (supply in listOf(supplyLeads, !supplyLeads)) launch {
+                            val flight = if (supply) supplyFlight else takeupFlight
+                            if (supply != supplyLeads) delay(REEL_FORMATION_MS)
+                            if (supply) leftReelMounted = false else rightReelMounted = false
+                            if (!start.wasAlreadySwapping) delay(70L)
+                            flight.leave(away, motion.smoothSpringSpec())
+                            playSfx(PlayerUiSfx.REEL_MOUNT)
+                            val arriving = launch {
+                                flight.arrive(-away, motion.smoothSpringSpec(), motion.momentumSpringSpec(dampingRatio = 0.9f, responseSeconds = 0.42f))
+                            }
+                            // It starts to settle onto the spindle while it is still gliding in.
+                            delay(REEL_LANDING_MS)
+                            if (landing()) {
+                                if (supply) leftReelMounted = true else rightReelMounted = true
+                            }
+                            arriving.join()
+                        }
+                    }
                 } else {
-                    // The reels may already be back on when the next skip arrives.
-                    tapeThreaded = false
                     leftReelMounted = false
                     rightReelMounted = false
-                }
-                if (animateMotion) {
-                    val outTarget = if (start.dir > 0) -1.1f else 1.1f
-                    val outAlpha = launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
-                    val outSlide = launch { swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec()) }
-                    outAlpha.join()
-                    outSlide.join()
-                    swapSlideRatio.snapTo(if (start.dir > 0) 1.1f else -1.1f)
-                    delay(24L)
                     playSfx(PlayerUiSfx.REEL_MOUNT)
-                    val inAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
-                    val inSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.34f)) }
-                    inAlpha.join()
-                    inSlide.join()
+                }
+                if (!landing()) {
+                    // Paused on the way: both reels wait in the hand.
+                    if (swapCoord.isCurrent(start.generation)) {
+                        leftReelMounted = false
+                        rightReelMounted = false
+                    }
                 } else {
-                    playSfx(PlayerUiSfx.REEL_MOUNT)
-                }
-                if (swapCoord.isCurrent(start.generation) && swapCoord.resumeAfterSwap) {
                     leftReelMounted = true
                     rightReelMounted = true
-                    if (animateMotion) delay(80L)
                     tapeThreaded = true
                     playSfx(PlayerUiSfx.REEL_THREAD)
                     if (animateMotion) delay(120L)
@@ -355,8 +409,8 @@ internal fun OpenReelDeckStage(
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
-                    swapSlideRatio.snapTo(0f)
-                    swapAlpha.snapTo(1f)
+                    supplyFlight.rest()
+                    takeupFlight.rest()
                 }
             }
         }
@@ -394,9 +448,10 @@ internal fun OpenReelDeckStage(
         if (!uiState.isPlaying || readyToPlay || swapCoord.isSwapping || isPreparingPlay) return@LaunchedEffect
         delay(1_500L)
         leftReelMounted = true
-        rightReelMounted = true
         playSfx(PlayerUiSfx.REEL_MOUNT)
-        if (animateMotion) delay(380L)
+        if (animateMotion) delay(REEL_FORMATION_MS)
+        rightReelMounted = true
+        if (animateMotion) delay(REEL_LANDING_MS)
         if (!leftReelMounted || !rightReelMounted) return@LaunchedEffect
         tapeThreaded = true
         playSfx(PlayerUiSfx.REEL_THREAD)
@@ -404,12 +459,12 @@ internal fun OpenReelDeckStage(
 
     val leftLift = animateFloatAsState(
         targetValue = if (leftReelMounted) 0f else 1f,
-        animationSpec = if (animateMotion) spring(dampingRatio = 0.74f, stiffness = 260f) else androidx.compose.animation.core.snap(),
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.86f, stiffness = 210f) else androidx.compose.animation.core.snap(),
         label = "openReelLeftLift",
     )
     val rightLift = animateFloatAsState(
         targetValue = if (rightReelMounted) 0f else 1f,
-        animationSpec = if (animateMotion) spring(dampingRatio = 0.74f, stiffness = 260f) else androidx.compose.animation.core.snap(),
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.86f, stiffness = 210f) else androidx.compose.animation.core.snap(),
         label = "openReelRightLift",
     )
     // A held reel is never perfectly still.
@@ -618,7 +673,10 @@ internal fun OpenReelDeckStage(
                 maxRadius = 0.86f,
             )
             Canvas(modifier = Modifier.fillMaxSize()) {
-                if (leftReelMounted && rightReelMounted) {
+                // The tape appears once both reels are down, not while one is still gliding in.
+                val down = maxOf(leftLift.value, rightLift.value) < 0.5f &&
+                    abs(supplyFlight.slide.value) < 0.03f && abs(takeupFlight.slide.value) < 0.03f
+                if (leftReelMounted && rightReelMounted && down) {
                     // Loose tape hangs above the head until it is threaded.
                     val slack = 1f - threadAnim.coerceIn(0f, 1f)
                     val lifted = Offset(0f, -slack * 30.dp.toPx())
@@ -645,37 +703,30 @@ internal fun OpenReelDeckStage(
                 )
             }
 
-            // Only the reels leave the deck when the song changes.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationX = swapSlideRatio.value * size.width * 0.72f
-                        alpha = swapAlpha.value
-                    },
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    for (side in intArrayOf(-1, 1)) {
-                        val left = side < 0
-                        val lift = if (left) leftLift.value else rightLift.value
-                        val pose = heldReelPose(side, lift, heldSeconds)
-                        val spot = (if (left) supplyCenter else takeupCenter) + Offset(pose.dx, pose.dy) * baseReelR
-                        val radius = baseReelR * pose.scale
-                        drawReelShadow(spot, radius, lift)
-                        drawOpenReelSpool(
-                            light = deckLight,
-                            center = spot,
-                            outerRadius = radius,
-                            tapeRadius = radius * if (left) leftPackRatio else rightPackRatio,
-                            angleDeg = (if (left) supplyAngle else takeupAngle) + pose.turn,
-                            metalBase = baseMetal,
-                            tapeColor = tapeColor,
-                            finish = config.reelFinish,
-                            accent = elementColors.primaryAccent,
-                        )
-                    }
-                }
-
+            // Only the reels leave the deck when the song changes, each on its own layer.
+            ReelLayer(takeupFlight) {
+                val pose = heldReelPose(1, rightLift.value, heldSeconds)
+                val spot = takeupCenter + Offset(pose.dx, pose.dy) * baseReelR
+                val radius = baseReelR * pose.scale
+                drawReelShadow(spot, radius, rightLift.value)
+                drawOpenReelSpool(
+                    light = deckLight, center = spot, outerRadius = radius, tapeRadius = radius * rightPackRatio,
+                    angleDeg = takeupAngle + pose.turn, metalBase = baseMetal, tapeColor = tapeColor,
+                    finish = config.reelFinish, accent = elementColors.primaryAccent,
+                )
+            }
+            ReelLayer(supplyFlight) {
+                val pose = heldReelPose(-1, leftLift.value, heldSeconds)
+                val spot = supplyCenter + Offset(pose.dx, pose.dy) * baseReelR
+                val radius = baseReelR * pose.scale
+                drawReelShadow(spot, radius, leftLift.value)
+                drawOpenReelSpool(
+                    light = deckLight, center = spot, outerRadius = radius, tapeRadius = radius * leftPackRatio,
+                    angleDeg = supplyAngle + pose.turn, metalBase = baseMetal, tapeColor = tapeColor,
+                    finish = config.reelFinish, accent = elementColors.primaryAccent,
+                )
+            }
+            Box(modifier = Modifier.fillMaxSize().reelFlight(supplyFlight)) {
                 // Album artwork integrated cleanly into the center hub of the supply (left) reel
                 val hubDiamDp = with(density) { (hubArtRadiusPx * 2f).toDp() }
                 Box(
