@@ -96,3 +96,15 @@ internal data class LetterPicker(val text: String = "", val cursor: Int = FIRST_
         const val FIRST_LETTER = 4
     }
 }
+
+/** The key map in words, shown once in the wheel layout and again in its settings. */
+internal val WHEEL_HELP = listOf(
+    "Wheel" to "Move. Turn fast to jump",
+    "Play" to "Select or open",
+    "Hold Play" to "Item menu",
+    "Back" to "Back",
+    "Hold Back" to "Now Playing or start",
+    "Previous / Next" to "Change song",
+    "Hold Previous / Next" to "Seek 10 s",
+    "Sliders" to "Select, turn, select",
+)
