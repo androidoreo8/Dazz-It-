@@ -191,6 +191,9 @@ data class PlayerExtraActions(
     val onOpenDacIt: () -> Unit = {},
     val onOpenPreDazz: () -> Unit = {},
     val onEditTags: (List<LibraryTrack>) -> Unit = {},
+    /** Null where nothing may be changed, such as over the lock screen. */
+    val onReplaceOwnLyrics: (() -> Unit)? = null,
+    val onKeepOwnLyrics: (() -> Unit)? = null,
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }

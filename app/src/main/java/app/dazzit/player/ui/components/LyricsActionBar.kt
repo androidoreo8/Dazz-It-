@@ -75,6 +75,7 @@ internal fun LyricsBottomActionBar(
                 style = HigType.footnote, color = colors.primary,
             )
         }
+        if (!compactPane) BetterLyricsOffer(track, lyrics)
         BoxWithConstraints(
             Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 .higMaterial(HigMaterial.Thin, ContinuousRoundedShape(HigRadius.menu)),
@@ -182,6 +183,42 @@ internal fun LyricsBottomActionBar(
                 }
             }
         }
+    }
+}
+
+/** Better timed lyrics stand in for the song's own. Saying nothing keeps both as they are. */
+@Composable
+private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
+    val actions = app.dazzit.player.ui.screens.LocalPlayerExtraActions.current
+    val replace = actions.onReplaceOwnLyrics ?: return
+    val keep = actions.onKeepOwnLyrics ?: return
+    if (track == null || (lyrics?.originalTiming ?: lyrics)?.insteadOf == null) return
+    var asking by remember(track.id) { mutableStateOf(false) }
+    Text(
+        "Better lyrics found · Replace yours?",
+        Modifier.testTag("lyrics_better_found")
+            .higPressable(onClick = { asking = true }, role = Role.Button)
+            .heightIn(min = HigSpacing.minTouch).wrapContentHeight(),
+        style = HigType.footnote, color = MaterialTheme.colorScheme.primary,
+    )
+    if (asking) {
+        val colors = rememberHigColors()
+        HigAlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Replace your lyrics?", style = HigType.headline, color = colors.label) },
+            text = {
+                Text(
+                    "The ones found follow the song more closely.",
+                    style = HigType.subheadline, color = colors.secondaryLabel,
+                )
+            },
+            dismissButton = {
+                HigButton("Keep mine", { asking = false; keep() }, style = HigButtonStyle.Gray)
+            },
+            confirmButton = {
+                HigButton("Replace", { asking = false; replace() }, style = HigButtonStyle.Filled)
+            },
+        )
     }
 }
 

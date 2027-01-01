@@ -1327,6 +1327,8 @@ class MainActivity : ComponentActivity() {
                                 navController.navigate(DazzWazzItRoute())
                             },
                             onEditTags = vm.tagEditor::open,
+                            onReplaceOwnLyrics = vm::replaceOwnLyrics,
+                            onKeepOwnLyrics = vm::keepOwnLyrics,
                             onOpenDacIt = {
                                 isPlayerExpanded = false
                                 navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
