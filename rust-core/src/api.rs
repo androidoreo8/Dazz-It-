@@ -2199,7 +2199,13 @@ impl StemPlayback {
         }
         let mut samples = bytes_to_f32_le(&pcm);
         self.reader
-            .mix(&mut samples, pts_us, rate, channels, levels.try_into().ok()?)
+            .mix(
+                &mut samples,
+                pts_us,
+                rate,
+                channels,
+                levels.try_into().ok()?,
+            )
             .then(|| samples.into_iter().flat_map(f32::to_le_bytes).collect())
     }
 }
