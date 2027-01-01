@@ -122,7 +122,11 @@ private fun NoisePanel(vm: DazzitViewModel, state: DazzitUiState, status: NoiseS
         },
         modifier = Modifier.testTag("dazzhhh_toggle"),
         enabled = saved.enabled || state.roomAvailable(),
-        subtitle = "The phone mic listens only with the app open and never saves or sends audio.",
+        showDivider = false,
+    )
+    Text(
+        "The phone mic listens only while the app is open. Its sound is never saved or sent.",
+        style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val reason = when {
         denied -> NoiseStatus.PERMISSION.message

@@ -94,6 +94,7 @@ private fun RoomPanel(vm: DazzitViewModel, state: DazzitUiState, saved: Dazzmosp
         modifier = Modifier.testTag("dazzmosphere_toggle"),
         subtitle = reason ?: "Replaces crossfeed on this output.",
         enabled = state.roomAvailable() || saved.enabled,
+        showDivider = false,
     )
     if (!value.enabled || reason != null) return
     val window = excerpt
