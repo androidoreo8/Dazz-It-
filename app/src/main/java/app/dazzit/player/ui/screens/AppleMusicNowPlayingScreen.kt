@@ -264,7 +264,23 @@ fun AppleMusicNowPlayingScreen(
             null
         }
     }
-    val lyricSnapshot: DazzleLyricSnapshot? = currentLines?.let { (line, next, index) ->
+    // Before the first line the intro prompt takes the mini line's place, in the same look.
+    val waitingForLyrics = !uiState.isLoadingLyrics &&
+        app.dazzit.player.hardware.LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectiveLyricsPosMs)
+    val introPrompt = if (!waitingForLyrics) null else remember(track?.title, track?.artist) {
+        app.dazzit.player.ui.components.introQuip(track?.title.orEmpty(), track?.artist.orEmpty()).text
+    }
+    app.dazzit.player.ui.components.AnnounceLyricIntro(
+        introPrompt.takeIf { uiState.settings.showBottomLyricsCaption && !uiState.showLyrics },
+    )
+    val lyricSnapshot: DazzleLyricSnapshot? = if (introPrompt != null) {
+        val first = lyrics?.lines?.firstOrNull { it.text.isNotBlank() }?.text?.trim()
+        DazzleLyricSnapshot(original = introPrompt, primary = introPrompt, secondary = null, nextLine =
+            if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                app.dazzit.player.ui.components.miniUpcomingText(first, autoRomanize, uiState.settings.swapRomanizationAsMain,
+                    songContext, japaneseReady)
+            else null, index = -1)
+    } else currentLines?.let { (line, next, index) ->
         val romanized = if (!autoRomanize) {
             null
         } else {

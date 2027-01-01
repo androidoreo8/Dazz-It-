@@ -265,7 +265,11 @@ internal fun BigWordsStage(
 
 @Composable
 private fun rememberPhrases(lyrics: TrackLyrics, line: LyricLine, index: Int, text: String): List<StagePhrase> =
-    remember(lyrics, index, text) { stagePhrases(text, lyricCues(line, text, lyrics.lines.getOrNull(index + 1)?.timeMs)) }
+    remember(lyrics, index, text) {
+        // The intro prompt has no time of its own, so all its words are there from the start.
+        val timed = if (line.timeMs == null) line.copy(timeMs = 0L, endMs = 1L) else line
+        stagePhrases(text, lyricCues(timed, text, lyrics.lines.getOrNull(index + 1)?.timeMs))
+    }
 
 @Composable
 private fun Phrase(phrase: StagePhrase, position: State<Long>, scale: Float, ink: Color, moving: Boolean) {

@@ -1,5 +1,9 @@
 # Status
 
+## Published: v2.0.5-nightly.7 (2027-01-01)
+
+- Tag run 53124934695 passed every job, and both signed APKs are attached. The ARMv8 file was installed on the Samsung A04 and opened with no crash.
+
 ## P2.5 QR scanning and status message buttons (`fix/p25-qr-and-pill`, not built)
 
 - "Scan with camera" and DACIt fingerprint scanning now read a full-size photo (kept in app cache, deleted after each result) instead of the small preview picture.
@@ -15,6 +19,15 @@
 - Not built or run here: CI and a signed-in phone check are open. Sign out and in again once to pick up the account number. No claim that songs play.
 
 Built by: Claude Sonnet 5.6.
+
+## Intro prompt as a lyric line (`feature/lyric-intro-line`, on `candidate/nightly-8`, not built)
+
+- The prompt before the first line is no longer a pill. Each lyric style and mini layout draws it as its own current line and hands over with its own line change. It cannot be tapped or shared.
+- All 87 existing lines and their odds are kept: 62% common (36 lines), 24% uncommon (24), 10% rare (16), 3.5% epic (10), 0.5% "Dazz It!".
+- A song used to show the same line forever, and the mini and main lyrics could differ. Now each listen rolls afresh and both show the same line.
+- New: intros shorter than 2 s show no prompt (there was no minimum before).
+- The Dazzle mini lyrics now show the prompt too; before, that spot was empty.
+- Open: CI build and tests, and a look on a device. Nothing was compiled.
 
 ## Next nightly candidate — streaming repair joined with the decks (`candidate/nightly-7`, no version yet)
 

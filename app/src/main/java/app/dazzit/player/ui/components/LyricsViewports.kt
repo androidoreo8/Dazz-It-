@@ -90,8 +90,6 @@ import app.dazzit.player.hardware.CjkLanguageContext
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
-import app.dazzit.player.hardware.PreIntroQuip
-import app.dazzit.player.hardware.QuipRarity
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -111,58 +109,6 @@ internal fun Modifier.softLyricEdges(): Modifier = this
             drawRect(mask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
         }
     }
-
-
-@Composable
-internal fun PreIntroQuipPill(
-    quip: PreIntroQuip,
-    modifier: Modifier = Modifier,
-) {
-    val accent = when (quip.rarity) {
-        QuipRarity.MYTHIC -> Color(0xFFFFD166)
-        QuipRarity.EPIC -> MaterialTheme.colorScheme.tertiary
-        QuipRarity.RARE -> MaterialTheme.colorScheme.primary
-        QuipRarity.UNCOMMON -> MaterialTheme.colorScheme.secondary
-        QuipRarity.COMMON -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val container = when (quip.rarity) {
-        QuipRarity.MYTHIC -> Color(0xFF2B210B).copy(alpha = 0.88f)
-        QuipRarity.EPIC, QuipRarity.RARE -> MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.86f)
-        else -> MaterialTheme.colorScheme.surfaceContainer.cardVeil(0.78f)
-    }
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(container)
-            .border(
-                width = if (quip.rarity == QuipRarity.MYTHIC) 1.2.dp else 1.dp,
-                color = accent.copy(alpha = if (quip.rarity == QuipRarity.MYTHIC) 0.75f else 0.30f),
-                shape = RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-            .testTag("lyrics_pre_intro_quip"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (quip.rarity == QuipRarity.MYTHIC || quip.rarity == QuipRarity.EPIC || quip.rarity == QuipRarity.RARE) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-            )
-        }
-        Text(
-            text = quip.text,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (quip.rarity == QuipRarity.MYTHIC) FontWeight.ExtraBold else FontWeight.Medium,
-            ),
-            color = if (quip.rarity == QuipRarity.MYTHIC) accent else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
 
 
 @Composable
@@ -387,7 +333,9 @@ internal fun MultiLineLyricsListViewport(
                         onClick = {
                             line.timeMs?.let(onSeekTo)
                         },
-                        onLongPress = onLongPressLine?.let { open -> { open(idx) } },
+                        // A synced line without a time is the intro prompt: nothing to share or seek.
+                        onLongPress = onLongPressLine?.takeUnless { lyrics.isSynced && line.timeMs == null }
+                            ?.let { open -> { open(idx) } },
                     )
                 }
             }
@@ -1029,10 +977,11 @@ internal fun PhraseStage(
                         val cutoff = (progress * lead.length).toInt().let {
                             if (lead.getOrNull(it)?.isLowSurrogate() == true) it + 1 else it
                         }
-                        val phrase = remember(lead, if (typed && animate) cutoff else lead.length) {
+                        val typing = typed && animate && line.timeMs != null
+                        val phrase = remember(lead, typing, if (typing) cutoff else lead.length) {
                             buildAnnotatedString {
                                 append(lead)
-                                if (typed && animate) addStyle(SpanStyle(color = Color.Transparent), cutoff, lead.length)
+                                if (typing) addStyle(SpanStyle(color = Color.Transparent), cutoff, lead.length)
                             }
                         }
                         Text(phrase, seekLine, color = ink, style = type,

@@ -185,12 +185,10 @@ fun BottomLyricsCaptionStrip(
         )
     }
     val showPreIntro = !isLoading && LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
-    val preIntroQuip = remember(trackTitle, trackArtist, lyrics?.lines?.size) {
-        val seed = (trackTitle.hashCode().toLong() shl 32) xor
-            (trackArtist.hashCode().toLong() * 31L) xor
-            (lyrics?.lines?.size?.toLong() ?: 0L)
-        LyricsIntroQuips.pickPreIntroQuip(seed)
+    val preIntroQuip = remember(trackTitle, trackArtist) {
+        introQuip(trackTitle, trackArtist)
     }
+    AnnounceLyricIntro(preIntroQuip.text.takeIf { showPreIntro })
     val cueIndex = remember(lyrics, activeIdx) { miniCueIndex(lyrics?.lines.orEmpty(), activeIdx) }
     val displayText = remember(lyrics, cueIndex, isLoading, showPreIntro, preIntroQuip) {
         when {
@@ -332,8 +330,13 @@ fun BottomLyricsCaptionStrip(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         val line = lyrics?.lines?.getOrNull(cueIndex)?.takeIf { it.text == text }
-                        val next = if (line != null && miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
-                            lyrics?.lines?.let { it.getOrNull(miniCueIndex(it, cueIndex + 1)) } else null
+                        val next = when {
+                            miniLayout != app.dazzit.player.data.MiniLyricLayout.NEXT -> null
+                            line != null -> lyrics?.lines?.let { it.getOrNull(miniCueIndex(it, cueIndex + 1)) }
+                            // The prompt is followed by the first sung line, as any line is by the next.
+                            text == preIntroQuip.text -> lyrics?.lines?.firstOrNull { it.text.isNotBlank() }
+                            else -> null
+                        }
                         MiniLyricContent(
                             miniLayout, line, effectivePosMs, lyrics?.lines?.getOrNull(cueIndex + 1)?.timeMs, primaryText, secondaryText,
                             if (miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
@@ -548,6 +551,17 @@ fun CanvasLyricsStage(
     val unsyncedHoldingIntro = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty() &&
         effectivePosMs < unsyncedIntroGuardMs
     val displayActiveLineIdx = if (autoScrollLockedOff && isSmartSynced) -1 else activeLineIdx
+
+    // The intro prompt is drawn by the chosen style as its first line. Reading with the follow locked leaves it out.
+    val preIntroQuip = remember(track?.title, track?.artist) {
+        introQuip(track?.title.orEmpty(), track?.artist.orEmpty())
+    }
+    val stage = remember(lyrics, preIntroQuip, autoScrollLockedOff) {
+        lyrics?.let { stageLyrics(it, preIntroQuip.text.takeUnless { autoScrollLockedOff }) }
+    }
+    val showPreIntro = !isLoading && !autoScrollLockedOff &&
+        LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
+    AnnounceLyricIntro(preIntroQuip.text.takeIf { showPreIntro })
 
     // Detect real user drag interactions so auto-scroll yields gracefully, then retakes control.
     LaunchedEffect(lyricsListState, track?.id) {
@@ -779,12 +793,17 @@ fun CanvasLyricsStage(
                     }
 
                     else -> {
-                        val showPreIntro = LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
-                        val preIntroQuip = remember(track?.id, track?.title, lyrics.lines.size) {
-                            val seed = ((track?.id ?: track?.title).orEmpty().hashCode().toLong() shl 32) xor
-                                (track?.artist.orEmpty().hashCode().toLong() * 31L) xor
-                                lyrics.lines.size.toLong()
-                            LyricsIntroQuips.pickPreIntroQuip(seed)
+                        val staged = stage ?: stageLyrics(lyrics, null)
+                        val stagedLyrics = staged.lyrics
+                        val stagedActiveIdx = staged.stagedIndex(displayActiveLineIdx, showPreIntro)
+                        val stagedScrollIdx = when {
+                            showPreIntro -> if (autoScrollFollowing) 0 else -1
+                            effectiveScrollLineIdx >= 0 -> staged.stagedIndex(effectiveScrollLineIdx, false)
+                            else -> -1
+                        }
+                        val openStagedPoster: (Int) -> Unit = { index ->
+                            val real = staged.realIndex(index)
+                            if (real >= 0) openPoster(real)
                         }
                         val effectiveSingleLine = !classic && lyrics.isSynced && !autoScrollLockedOff &&
                             (lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE || lyricsBehavior.singleLineOnly)
@@ -805,19 +824,19 @@ fun CanvasLyricsStage(
                             when {
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.BIG_WORDS -> {
                                     BigWordsStage(
-                                        lyrics, displayActiveLineIdx, wordPosition, fontScale,
+                                        stagedLyrics, stagedActiveIdx, wordPosition, fontScale,
                                         romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.SPOTLIGHT -> {
                                     SpotlightStage(
-                                        lyrics, displayActiveLineIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
+                                        stagedLyrics, stagedActiveIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
                                         romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }
                                 !autoScrollLockedOff && lyrics.isSynced && (animationStyle == LyricsAnimationStyle.CUE_CARDS ||
                                     animationStyle == LyricsAnimationStyle.TELETYPE) -> {
-                                    PhraseStage(lyrics, displayActiveLineIdx, effectivePosMs, fontScale,
+                                    PhraseStage(stagedLyrics, stagedActiveIdx, effectivePosMs, fontScale,
                                         animationStyle, lyricsWindowStyle, autoRomanize, swapRomanizationAsMain,
                                         romanizedLinesMap, animateEntry, false) {
                                         onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L))
@@ -825,8 +844,8 @@ fun CanvasLyricsStage(
                                 }
                                 lyrics.isSynced && !autoScrollLockedOff && animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
                                     MelodyKaraokeGuideViewport(
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         isPlaying = isPlaying,
                                         fontScale = fontScale,
@@ -838,8 +857,8 @@ fun CanvasLyricsStage(
 
                                 lyrics.isSynced && !autoScrollLockedOff && animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
                                     JapaneseKaraokeBouncingBallViewport(
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         isPlaying = isPlaying,
                                         fontScale = fontScale,
@@ -854,8 +873,8 @@ fun CanvasLyricsStage(
                                     CinemaLyricsViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
                                         swapRomanizationAsMain = swapRomanizationAsMain,
@@ -870,8 +889,8 @@ fun CanvasLyricsStage(
                                     KaraokeStageViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
@@ -886,8 +905,8 @@ fun CanvasLyricsStage(
                                     MinimalSingleLineViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         style = lyricsWindowStyle,
@@ -906,10 +925,10 @@ fun CanvasLyricsStage(
                                             val listComposable: @Composable (Modifier) -> Unit = { listMod ->
                                                 Box(modifier = listMod) {
                                                     MultiLineLyricsListViewport(
-                                                        lyrics = lyrics,
+                                                        lyrics = stagedLyrics,
                                                         listState = lyricsListState,
-                                                        scrollLine = effectiveScrollLineIdx,
-                                                        activeLineIdx = displayActiveLineIdx,
+                                                        scrollLine = stagedScrollIdx,
+                                                        activeLineIdx = stagedActiveIdx,
                                                         wordPosition = wordPosition,
                                                         controlsVisible = controlsVisible,
                                                         windowStyle = lyricsWindowStyle,
@@ -924,7 +943,7 @@ fun CanvasLyricsStage(
                                                         onSeekTo = { targetMs ->
                                                             onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                                         },
-                                                        onLongPressLine = openPoster,
+                                                        onLongPressLine = openStagedPoster,
                                                     )
                                                 }
                                             }
@@ -977,10 +996,10 @@ fun CanvasLyricsStage(
                                         }
                                     } else {
                                         MultiLineLyricsListViewport(
-                                            lyrics = lyrics,
+                                            lyrics = stagedLyrics,
                                             listState = lyricsListState,
-                                            scrollLine = effectiveScrollLineIdx,
-                                            activeLineIdx = displayActiveLineIdx,
+                                            scrollLine = stagedScrollIdx,
+                                            activeLineIdx = stagedActiveIdx,
                                             wordPosition = wordPosition,
                                             controlsVisible = controlsVisible,
                                             windowStyle = lyricsWindowStyle,
@@ -995,21 +1014,10 @@ fun CanvasLyricsStage(
                                             onSeekTo = { targetMs ->
                                                 onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                             },
-                                            onLongPressLine = openPoster,
+                                            onLongPressLine = openStagedPoster,
                                         )
                                     }
                                 }
-                            }
-
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = showPreIntro,
-                                enter = fadeIn(motion.tweenSpec(320)),
-                                exit = fadeOut(motion.tweenSpec(260)),
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 12.dp, start = 20.dp, end = 20.dp),
-                            ) {
-                                PreIntroQuipPill(quip = preIntroQuip)
                             }
                         }
                     }
@@ -1049,7 +1057,7 @@ fun CanvasLyricsStage(
                         {
                             openPoster(
                                 if (displayActiveLineIdx >= 0) displayActiveLineIdx
-                                else lyricsListState.firstVisibleItemIndex,
+                                else (stage?.realIndex(lyricsListState.firstVisibleItemIndex) ?: 0).coerceAtLeast(0),
                             )
                         }
                     } else {
