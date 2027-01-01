@@ -73,8 +73,9 @@ class WidditSessionController(
         }
     }
 
-    /** Sends the ordinary player's pause, seek and skip. Without control, this only keeps track. */
+    /** Guests send explicit commands only. */
     private fun sharePlayback() {
+        if (_state.value.role != WidditRoomRole.HOST) return
         val track = getCurrentTrack() ?: return
         val local = WidditLocalPlayback(track.id, track.title, track.artist, getIsPlaying(), getPositionMs())
         if (echo.sample(local, SystemClock.elapsedRealtime(), host = _state.value.role == WidditRoomRole.HOST)) {
@@ -84,7 +85,7 @@ class WidditSessionController(
 
     /** Server and file covers can carry sign-ins or private paths. Only public song covers leave the phone. */
     private fun sharedCover(track: LibraryTrack?): String =
-        track?.coverUrl?.takeIf { !track.videoId.isNullOrBlank() && it.startsWith("https://") }.orEmpty()
+        track?.coverUrl?.takeIf { !track.videoId.isNullOrBlank() && it.startsWith("https://") && '?' !in it && '@' !in it }.orEmpty()
 
     fun selectTransport(transport: WidditSyncTransport) {
         val current = _state.value
@@ -336,8 +337,7 @@ class WidditSessionController(
         val st = _state.value
         val room = st.room ?: return
         if (!canControl(st, room)) return
-        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_user"
-        val displayName = runCatching { repo.currentDisplayName() }.getOrDefault("Listener")
+        val displayName = resolvedDisplayName("Listener")
         val nextItem = WidditQueueItem(
             id = track.id,
             title = track.title,
@@ -346,7 +346,7 @@ class WidditSessionController(
             artworkUrl = sharedCover(track),
             durationMs = track.durationMs,
             source = if (!track.videoId.isNullOrBlank()) "stream" else "local",
-            addedByUid = uid,
+            addedByUid = "",
             addedByName = displayName,
         )
         val updatedQueue = (room.typedSharedQueue() + nextItem).take(WidditProtocol.MAX_SHARED_QUEUE)
@@ -403,7 +403,14 @@ class WidditSessionController(
         }
     }
 
-    fun broadcastLocalPlaybackState(track: LibraryTrack?, playing: Boolean, positionMs: Long) {
+    internal fun publishCommand() {
+        val track = getCurrentTrack() ?: return
+        val local = WidditLocalPlayback(track.id, track.title, track.artist, getIsPlaying(), getPositionMs())
+        echo.committed(local, SystemClock.elapsedRealtime())
+        broadcastLocalPlaybackState(track, local.playing, local.positionMs)
+    }
+
+    private fun broadcastLocalPlaybackState(track: LibraryTrack?, playing: Boolean, positionMs: Long) {
         val st = _state.value
         val room = st.room ?: return
         if (!canControl(st, room)) return

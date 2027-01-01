@@ -35,6 +35,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun DazzitViewModel.pauseLocallyForFocus() {
+    val state = _uiState.value
+    if (state.widditPlayback.onlineGuest) state.activeTrack?.let { pauseMain(it, state) }
+    else if (state.widditPlayback == WidditPlayback.OFFLINE_GUEST) stopDacIt()
+    else togglePlayPause()
+}
+
 internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState) {
     transportRevision++
     val positionMs = state.positionMs
@@ -71,7 +78,7 @@ internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState
 }
 
 internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, fromRoom: Boolean = false) {
-    if (!fromRoom && _uiState.value.widditPlayback == WidditPlayback.GUEST) return
+    if (!fromRoom && _uiState.value.transportLocked) return
     transportRevision++
     pendingDeckLoad?.let { it.resume = !it.resume; return }
     if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
@@ -97,6 +104,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, 
     }
     if (state.isPlaying) {
         pauseMain(track, state)
+        if (!fromRoom) publishGuestCommand()
         return
     }
 
@@ -153,6 +161,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, 
         }
         discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
         syncMediaSession(force = true)
+        if (!fromRoom) publishGuestCommand()
     } else {
         if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
             restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
@@ -168,7 +177,7 @@ internal fun DazzitViewModel.skipNextImpl(
     steps: Int = 1,
     deckResume: Boolean? = null,
 ) {
-    if (_uiState.value.widditPlayback == WidditPlayback.GUEST) return
+    if (_uiState.value.transportLocked) return
     transportRevision++
     // A deck already shows the loading song, so a skip counts from it. Cancelling first would hide it.
     if (pendingDeckLoad == null) waitingAdvance?.cancel()
@@ -196,7 +205,7 @@ internal fun DazzitViewModel.skipPreviousImpl(
     steps: Int = 1,
     deckResume: Boolean? = null,
 ) {
-    if (_uiState.value.widditPlayback == WidditPlayback.GUEST) return
+    if (_uiState.value.transportLocked) return
     transportRevision++
     if (pendingDeckLoad == null) waitingAdvance?.cancel()
     if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_PREV) }
@@ -388,7 +397,7 @@ internal fun DazzitViewModel.saveSignIn(save: suspend () -> Unit) {
 }
 
 internal fun DazzitViewModel.playNetworkStreamTrackImpl(track: LibraryTrack) {
-    if (_uiState.value.localOnly) return
+    if (_uiState.value.localOnly || _uiState.value.selectionLocked) return
     val current = _uiState.value.queue
     val updated = if (current.any { it.id == track.id }) current else (current + track)
     _uiState.update { it.copy(queue = updated, activeTrack = track) }
@@ -565,7 +574,9 @@ internal fun DazzitViewModel.snoozeUpdateLaterImpl(hours: Long) {
 }
 
 internal fun DazzitViewModel.persistPlaybackCheckpointImpl(force: Boolean) {
-    checkpoints.persist(_uiState.value, force, android.os.SystemClock.elapsedRealtime())
+    val state = _uiState.value
+    if (state.widditPlayback.joined) return
+    checkpoints.persist(state, force, android.os.SystemClock.elapsedRealtime())
 }
 
 internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded(offlineOnly: Boolean = false) {

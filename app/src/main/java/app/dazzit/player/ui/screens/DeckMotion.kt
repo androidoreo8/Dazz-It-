@@ -60,7 +60,7 @@ internal fun rememberDeckSwapCoordinator(
                 if (vm != null) vm.skipFromDeck(delta, resume)
                 else if (delta > 0) next() else previous()
             },
-            setLoadingResume = { vm?.pendingDeckLoad?.resume = it },
+            setLoadingResume = { vm?.setPendingDeckPlayback(it) },
             cancelGate = { cancel() },
             play = { token -> if (token != null) commit(token) else toggle() },
             canSkip = { dir -> vm?.canSkip(dir) ?: true },

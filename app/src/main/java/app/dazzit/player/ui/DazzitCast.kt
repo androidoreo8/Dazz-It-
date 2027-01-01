@@ -27,6 +27,8 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         playing = room.playing,
         durationMs = room.trackDurationMs,
     )
+    guestSelection = null
+    guestStartPending = false
     val cur = _uiState.value
     val match = cur.widditTrack(room)
     if (match == null) {
@@ -42,7 +44,7 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         return
     }
     if (match.id != cur.activeTrack?.id || cur.playbackState == PlaybackState.Stopped && room.playing ||
-        pendingDeckLoad != null) {
+        pendingDeckLoad != null || streamJob?.isActive == true) {
         // A selection may load asynchronously. Seeking or toggling here could affect the previous song.
         unreadable.reset()
         choose(match, history = true, switching = false, bypassMechanicalGate = true,
@@ -90,6 +92,10 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
 
     override fun castBegin(): app.dazzit.player.stream.cast.CastController.Start? {
         val before = _uiState.value
+        if (before.widditPlayback.joined) {
+            setTransientStatus("Leave Widdit before casting")
+            return null
+        }
         if (dacItRx.get() != null || outgoing.get() != null || before.receiverSnapshot.listening) {
             setTransientStatus("Disconnect DAC It! first")
             return null

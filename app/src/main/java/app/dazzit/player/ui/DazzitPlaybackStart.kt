@@ -63,6 +63,7 @@ internal fun DazzitViewModel.startPreparedTrack(
         statsRepo.recordPlayStart(track, playHour, playDate)
     }
 
+    guestStartPending = guestSelection == selectionId
     val currentSettings = _uiState.value.settings
     // A paused skip must load silently even if preparation outlives the deck or the screen.
     val keepPaused = deckLoad?.resume == false
@@ -364,7 +365,7 @@ internal fun DazzitViewModel.startPreparedTrack(
             onCompleted = ::postPlaybackCompletion,
             onError = ::postPlaybackFailure,
         )
-        resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
+        resumeSource?.takeIf { it.first == track.id }?.let { seekToImpl(it.second, fromRoom = true) }
         resumeSource = null
         persistPlaybackCheckpoint(force = true)
         scheduleAutomixBpmAnalysis(track)
@@ -435,6 +436,16 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     _uiState.update {
         if (it.activeTrack?.id != track.id || !it.isPlaying || it.isMechanicalGatePending) it
         else it.copy(positionMs = position, durationMs = duration, playbackState = playback)
+    }
+    if (guestStartPending && position > 0L) {
+        val generation = Thread.currentThread()
+        mainHandler.post {
+            if (guestStartPending && generation === localEngine.playbackThread && guestSelection == selectionId &&
+                _uiState.value.isPlaying && _uiState.value.activeTrack?.id == track.id) {
+                guestStartPending = false
+                publishGuestCommand()
+            }
+        }
     }
     syncMediaSession(force = false)
     persistPlaybackCheckpoint(force = false)

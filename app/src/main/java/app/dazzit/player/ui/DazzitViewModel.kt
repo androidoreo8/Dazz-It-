@@ -233,6 +233,8 @@ class DazzitViewModel internal constructor(
             removeCopies = ::removeLibraryCopies,
         )
     }
+    internal var guestSelection: Long? = null
+    @Volatile internal var guestStartPending = false
     internal var widditPersonalQueue: WidditPersonalQueue? = null
     internal val widditDelegate = lazy {
         app.dazzit.player.integrations.widdit.WidditSessionController(
@@ -247,6 +249,7 @@ class DazzitViewModel internal constructor(
             personalQueueSize = { _uiState.value.upNextQueue.size },
             onRoomChanged = {
                 if (it.active && !_uiState.value.widditPlayback.onlineGuest && !_uiState.value.widditPlayback.onlineHost) {
+                    if (castDelegate.isInitialized()) cast.stop()
                     leaveStreamForWiddit()
                 }
                 setWidditPlayback(it.playbackPolicy())
@@ -550,6 +553,7 @@ class DazzitViewModel internal constructor(
         override fun onPlayFromSession() {
             mainHandler.post {
                 transportRevision++
+                if (_uiState.value.transportLocked) return@post
                 if (setPendingDeckPlayback(true)) return@post
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
                 if (restoreFromRecapForExplicitPlay()) return@post
@@ -565,6 +569,7 @@ class DazzitViewModel internal constructor(
         override fun onPauseFromSession() {
             mainHandler.post {
                 transportRevision++
+                if (_uiState.value.transportLocked) return@post
                 if (setPendingDeckPlayback(false)) return@post
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PAUSE)
                 if (recapPreviewSession != null) {
@@ -590,7 +595,7 @@ class DazzitViewModel internal constructor(
         }
 
         override fun onStopFromSession() {
-            mainHandler.post { stopAndReset() }
+            mainHandler.post { if (!_uiState.value.transportLocked) stopAndReset() }
         }
 
         override fun onFocusLost() {
@@ -601,7 +606,7 @@ class DazzitViewModel internal constructor(
                 if (state.settings.usbPolicy.release == UsbRelease.FOCUS) {
                     localEngine.focusLost = true
                     if (state.isPlaying && directUsbId() != null) {
-                        togglePlayPause()
+                        pauseLocallyForFocus()
                         return@post
                     }
                 }
@@ -611,7 +616,7 @@ class DazzitViewModel internal constructor(
                     return@post
                 }
                 if (autoRules.pauseOnOtherMediaStart && state.isPlaying) {
-                    togglePlayPause()
+                    pauseLocallyForFocus()
                     setTransientStatus("Paused for other media")
                 }
             }
@@ -921,6 +926,7 @@ class DazzitViewModel internal constructor(
         }
 
     internal fun setPendingDeckPlayback(resume: Boolean): Boolean {
+        if (_uiState.value.transportLocked) return false
         val load = pendingDeckLoad ?: return false
         load.resume = resume
         return true
@@ -1308,6 +1314,7 @@ class DazzitViewModel internal constructor(
     }
 
     fun commitMechanicalPlayback(token: Long? = null) {
+        if (_uiState.value.transportLocked) return
         if (outgoing.get() != null) return
         if (restoreFromRecapForExplicitPlay()) return
         val st = _uiState.value
@@ -1349,6 +1356,7 @@ class DazzitViewModel internal constructor(
             if (st.positionMs == 0L) scrobbleManager.onTrackSelected(track, st.durationMs)
             discordClient.onPlaybackChanged(track, playing = true, posMs = st.positionMs, durMs = st.durationMs)
             syncMediaSession(force = true)
+            if (!guestStartPending) publishGuestCommand()
         } else {
             if (st.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
                 restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: st.positionMs
@@ -1375,7 +1383,7 @@ class DazzitViewModel internal constructor(
         recordInHistory: Boolean = true,
         bypassMechanicalGate: Boolean = false,
     ) {
-        if (_uiState.value.widditPlayback == WidditPlayback.GUEST) return
+        if (_uiState.value.selectionLocked) return
         unreadable.reset()
         if (recordInHistory) {
             _uiState.update { if (it.playOrder.isEmpty() && !it.libraryRun) it else it.copy(playOrder = emptyList(), libraryRun = false) }
@@ -1399,7 +1407,7 @@ class DazzitViewModel internal constructor(
     /** Whether a skip has somewhere to go. Players ask before they animate. 1 is next, -1 is previous. */
     fun canSkip(direction: Int): Boolean {
         val state = _uiState.value
-        if (state.widditPlayback == WidditPlayback.GUEST) return false
+        if (state.transportLocked) return false
         if (dacItRx.get() != null) return state.offlineRoom == null || state.guestControl
         if (direction > 0) {
             val from = pendingDeckLoad?.track ?: state.activeTrack
@@ -1495,6 +1503,7 @@ class DazzitViewModel internal constructor(
     fun pauseIfPlaying() = pauseIfPlayingImpl()
 
     fun stopQuizPlayback() {
+        if (_uiState.value.widditPlayback.followsHost) return
         // A pending stream can start after the quiz has closed, before isPlaying becomes true.
         streamJob?.cancel()
         cancelMechanicalGate()
@@ -1613,6 +1622,7 @@ class DazzitViewModel internal constructor(
     }
 
     fun shufflePlay() {
+        if (_uiState.value.selectionLocked) return
         val state = _uiState.value
         if (state.queue.isEmpty()) return
         val chosen = LibraryShuffle.pick(state, smartMemory) ?: return
@@ -1650,6 +1660,7 @@ class DazzitViewModel internal constructor(
     fun stopAndReset() = stopAndResetImpl()
 
     fun restartTrack() {
+        if (_uiState.value.transportLocked) return
         seekTo(0L)
         _uiState.update { it.copy(statusEvent = playbackNote("Restarted")) }
     }

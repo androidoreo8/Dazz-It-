@@ -7,6 +7,26 @@ import org.junit.Test
 class WidditPlaybackEchoTest {
     private fun song(id: String, playing: Boolean, at: Long) = WidditLocalPlayback(id, "Song $id", "Singer", playing, at)
 
+    @Test fun guestOutputLossBufferingAndRecoveryAreNeverCommands() {
+        val echo = WidditPlaybackEcho()
+        echo.received(song("a", true, 0), 0)
+        for (t in 0L..30_000L step 500) {
+            assertFalse(echo.sample(song("a", t < 500, 500), t, false))
+        }
+        assertFalse(echo.sample(song("a", true, 50_000), 31_000, false))
+        assertFalse(echo.sample(song("b", true, 0), 32_000, false))
+        assertFalse(echo.sample(song("b", true, 500), 32_500, false))
+    }
+
+    @Test fun committedMixReplacesAnUnsettledSongWithoutAnEcho() {
+        val echo = WidditPlaybackEcho()
+        echo.received(song("a", true, 0), 0)
+        echo.committed(song("b", true, 8_000), 500)
+        for (t in 1_000L..20_000L step 500) {
+            assertFalse(echo.sample(song("b", true, t + 7_500), t, true))
+        }
+    }
+
     @Test fun ordinaryPlaybackSendsNothing() {
         val echo = WidditPlaybackEcho()
         for (t in 0L..30_000L step 500) assertFalse(echo.sample(song("a", true, t), t, host = true))
@@ -35,7 +55,7 @@ class WidditPlaybackEchoTest {
         assertFalse(echo.sample(song("b", true, 1_400), 1_500, false))
         for (t in 2_000L..20_000L step 500) assertFalse(echo.sample(song("b", true, t - 100), t, false))
         assertFalse(echo.sample(song("b", false, 20_000), 20_500, false))
-        assertTrue(echo.sample(song("b", false, 20_000), 21_000, false))
+        assertFalse(echo.sample(song("b", false, 20_000), 21_000, false))
     }
 
     @Test fun aMissingSongDoesNotPullTheRoomBack() {

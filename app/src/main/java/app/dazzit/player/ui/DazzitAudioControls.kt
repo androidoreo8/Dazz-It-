@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = false) {
-    if (!fromRoom && _uiState.value.widditPlayback == WidditPlayback.GUEST) return
+    if (!fromRoom && _uiState.value.transportLocked) return
     waitingAdvance?.cancel()
     if (dacItRx.get() != null) {
         val rx = dacItRx.get() ?: return
@@ -69,6 +69,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = fa
         localEngine.seekTo(clamped)
     }
     _uiState.update { it.copy(positionMs = clamped) }
+    if (!fromRoom) publishGuestCommand()
     syncMediaSession(force = true)
     persistPlaybackCheckpoint(force = true)
 }

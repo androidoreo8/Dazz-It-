@@ -49,6 +49,7 @@ internal fun DazzitViewModel.choose(
     automatic: Boolean = false,
 ) {
     val policy = _uiState.value.widditPlayback
+    if (policy == WidditPlayback.OFFLINE_GUEST) return
     if (policy.onlineGuest && (automatic || policy == WidditPlayback.GUEST && deckLoad?.startPositionMs == null)) return
     // A new selection invalidates any official-player offer left by a previous
     // track's refusal, on every path (including early/local returns below).
@@ -63,6 +64,10 @@ internal fun DazzitViewModel.choose(
     }
     this.deckLoad = deckLoad
     val selection = selectionId
+    guestSelection = selection.takeIf {
+        policy == WidditPlayback.GUEST_CONTROL && deckLoad?.startPositionMs == null && !switching
+    }
+    guestStartPending = false
     val attempt = musicLogin.capture(songs)
     val state = _uiState.value
     val track = if (state.allowsPlayback(requested)) requested else {

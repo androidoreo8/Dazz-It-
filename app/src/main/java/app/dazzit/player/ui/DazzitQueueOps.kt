@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, startIndex: Int, shuffle: Boolean) {
-    if (tracks.isEmpty()) return
+    if (tracks.isEmpty() || _uiState.value.selectionLocked) return
     val state = _uiState.value
     val playable = state.playableTracks(tracks)
     val ordered = if (shuffle) onePerRecording(playable).shuffled() else playable
@@ -46,6 +46,7 @@ internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
 }
 
 internal fun DazzitViewModel.playFromUpNextImpl(index: Int) {
+    if (_uiState.value.selectionLocked) return
     var consumed: QueueConsumption? = null
     val track = playbackQueue.take(index) { consumed = it } ?: return
     upNextEdited = true

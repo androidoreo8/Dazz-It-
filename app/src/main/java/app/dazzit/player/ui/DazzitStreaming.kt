@@ -155,7 +155,7 @@ internal fun DazzitViewModel.sendDacItImpl(track: LibraryTrack?, options: DacItO
     }
 
 internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
-    if (_uiState.value.widditPlayback.joined) return false
+    if (_uiState.value.widditPlayback.joined || castActive) return false
     if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return false
     stopAndReset()
     if (options.room != null) setWidditPlayback(WidditPlayback.OFFLINE_GUEST)
@@ -312,6 +312,7 @@ internal fun DazzitViewModel.controlDacItImpl(code: Int) {
     }
     val rx = dacItRx.get() ?: return
     if (code == 0) return stopDacIt()
+    if (_uiState.value.transportLocked) return
     transmit(rx, byteArrayOf(code.toByte()))
 }
 
@@ -338,7 +339,7 @@ private fun DazzitViewModel.sendFiles(
     transfer: (Bpa1Sender, Bpa1Sender.Item?) -> Long,
 ): Boolean {
     val state = _uiState.value
-    if (state.widditPlayback.joined) return false
+    if (state.widditPlayback.joined || castActive) return false
     if (dacItRx.get() != null || state.receiverSnapshot.listening || outgoing.get() != null) return false
     if (!playerRoute && (track == null || !DacSession.supports(track))) return false
     val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
@@ -407,7 +408,7 @@ private fun DazzitViewModel.sendFiles(
 }
 
 internal fun DazzitViewModel.startStreamReceiverImpl(controlPort: Int, audioPort: Int): Boolean {
-    if (dacItRx.get() != null || outgoing.get() != null || castActive) return false
+    if (_uiState.value.widditPlayback.joined || dacItRx.get() != null || outgoing.get() != null || castActive) return false
     val ok = receiverServer.start(controlPort, audioPort)
     if (ok) {
         abandonRecapPreview()

@@ -39,6 +39,15 @@ class WidditPlaybackTest {
         assertFalse(WidditPlayback.OFFLINE_HOST.privateDecks)
     }
 
+    @Test fun offlineControlsNeverAllowReplacingTheReceiverWithLocalPlayback() {
+        val offline = state.copy(widditPlayback = WidditPlayback.OFFLINE_GUEST)
+        assertTrue(offline.transportLocked)
+        assertFalse(offline.copy(guestControl = true).transportLocked)
+        assertTrue(offline.copy(guestControl = true).selectionLocked)
+        assertTrue(state.copy(widditPlayback = WidditPlayback.GUEST).selectionLocked)
+        assertFalse(state.copy(widditPlayback = WidditPlayback.GUEST_CONTROL).selectionLocked)
+    }
+
     @Test fun roomClockBypassesSpeedAndPitchWithoutEditingTheProfile() {
         val saved = Tuning432Settings(enabled = true, referenceHz = 415.0, tempo = 1.2f)
         for (policy in WidditPlayback.entries.filter { it.joined }) {

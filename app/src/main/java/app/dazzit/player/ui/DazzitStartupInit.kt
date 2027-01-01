@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -361,7 +362,7 @@ internal suspend fun DazzitViewModel.keepUpNext() {
         restored
     }
     statsPersistScope.launch {
-        _uiState.map { it.upNextQueue }.distinctUntilChanged().conflate().collect { tracks ->
+        _uiState.filter { !it.widditPlayback.joined }.map { it.upNextQueue }.distinctUntilChanged().conflate().collect { tracks ->
             if (tracks == persisted) return@collect
             runCatching { upNextStore.save(tracks) }
                 .onSuccess { persisted = tracks }
