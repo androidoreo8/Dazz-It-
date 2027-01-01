@@ -9,6 +9,7 @@ import app.dazzit.player.core.withoutCopies
 import app.dazzit.player.data.LyricsSaveDestination
 import app.dazzit.player.hardware.ArtworkLoader
 import app.dazzit.player.hardware.AudioTagWriter
+import app.dazzit.player.hardware.TagWriteResult
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.MetadataAndArtResolver
 import app.dazzit.player.hardware.MetadataCoverConflict
@@ -412,6 +413,38 @@ private fun DazzitViewModel.applyTrackMetadataInMemory(
     }
 }
 
+internal class BatchWrites {
+    var lyrics = 0
+    var covers = 0
+    var tags = 0
+    private val failures = mutableListOf<String>()
+
+    fun record(file: String, result: TagWriteResult, metadata: Boolean = false,
+               cover: Boolean = false, embeddedLyrics: Boolean = false, sidecar: Boolean = false): Boolean {
+        if (result.succeeded && (if (sidecar) !result.writtenSidecarUri.isNullOrBlank() else result.writtenEmbedded)) {
+            if (metadata) tags++
+            if (cover) covers++
+            if (embeddedLyrics || sidecar) lyrics++
+            return true
+        }
+        val reason = when {
+            result.recoveryPath != null -> "Restore the original from ${result.recoveryPath}"
+            result.needsPermission || result.recoverableIntent != null -> "Allow file edits and try again"
+            sidecar -> "Couldn’t save separate lyrics"
+            else -> "Couldn’t save tags"
+        }
+        failures += "$file — $reason"
+        return false
+    }
+
+    fun summary(flagged: Int) = buildString {
+        append("Saved · $lyrics lyrics · $covers covers · $tags tags")
+        if (flagged > 0) append(" · $flagged flagged")
+        if (failures.isNotEmpty()) append("\nFailed (${failures.size})")
+        failures.forEach { append("\n$it") }
+    }
+}
+
 internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
     includeLyrics: Boolean,
     includeCover: Boolean,
@@ -426,9 +459,7 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
         val ctx = getApplication<Application>()
         val saveDest = _uiState.value.settings.lyricsSaveDestination
         var processed = 0
-        var lyricsWritten = 0
-        var coverWritten = 0
-        var metadataWritten = 0
+        val writes = BatchWrites()
         var conflictsFound = 0
         val discoveredConflicts = mutableListOf<MetadataCoverConflict>()
 
@@ -445,6 +476,7 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
         for (track in localTracks) {
             ensureActive()
             val uri = track.uri ?: continue
+            fun label(result: TagWriteResult) = if (result.succeeded) track.title else AudioTagWriter.queryDisplayName(ctx, uri)
             var targetTitle: String? = null
             var targetArtist: String? = null
             var targetAlbum: String? = null
@@ -497,8 +529,7 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                 if (payload != null && payload.rawText.isNotBlank()) {
                     if (saveDest == LyricsSaveDestination.SEPARATE_LRC) {
                         val lrcRes = AudioTagWriter.writeLrcSidecar(ctx, uri, payload.rawText)
-                        if (lrcRes.succeeded) {
-                            lyricsWritten++
+                        if (writes.record(label(lrcRes), lrcRes, sidecar = true)) {
                             lrcRes.writtenSidecarUri?.let { sidecarUriStr ->
                                 runCatching { Uri.parse(sidecarUriStr) }.getOrNull()?.let { parsed ->
                                     customLrcUris[track.id] = parsed
@@ -510,13 +541,6 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                         targetLyricsText = payload.rawText
                     }
                 }
-            }
-
-            if (targetCoverBytes != null) {
-                MetadataAndArtResolver.writeArtworkOverride(ctx, uri, targetCoverBytes)
-                ArtworkLoader.invalidateUri(ctx, uri)
-                EmbeddedArtCache.invalidateUri(uri)
-                coverWritten++
             }
 
             if (targetTitle != null || targetArtist != null || targetAlbum != null ||
@@ -531,17 +555,20 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                     coverBytes = targetCoverBytes,
                     lyricsText = targetLyricsText,
                 )
-                if (targetLyricsText != null && res.succeeded) {
-                    lyricsWritten++
+                val metadata = targetTitle != null || targetArtist != null || targetAlbum != null
+                val saved = writes.record(label(res), res, metadata, targetCoverBytes != null, targetLyricsText != null)
+                if (saved && targetCoverBytes != null) {
+                    MetadataAndArtResolver.writeArtworkOverride(ctx, uri, targetCoverBytes)
+                    ArtworkLoader.invalidateUri(ctx, uri)
+                    EmbeddedArtCache.invalidateUri(uri)
                 }
-                if (targetTitle != null || targetArtist != null || targetAlbum != null) {
+                if (saved && metadata) {
                     applyTrackMetadataInMemory(
                         trackId = track.id,
                         title = targetTitle ?: track.title,
                         artist = targetArtist ?: track.artist,
                         album = targetAlbum ?: track.album,
                     )
-                    metadataWritten++
                 }
             }
 
@@ -552,20 +579,19 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                         isRunning = true,
                         processed = processed,
                         total = localTracks.size,
-                        lyricsWritten = lyricsWritten,
-                        coverWritten = coverWritten,
-                        metadataWritten = metadataWritten,
+                        lyricsWritten = writes.lyrics,
+                        coverWritten = writes.covers,
+                        metadataWritten = writes.tags,
                         conflictsFound = conflictsFound,
                     )
                 )
             }
         }
 
-        if (metadataWritten > 0) {
+        if (writes.tags > 0) {
             persistCurrentQueueSnapshot()
         }
-        val doneSummary = "Done · $lyricsWritten lyrics · $coverWritten covers · $metadataWritten tags" +
-            if (conflictsFound > 0) " · $conflictsFound flagged" else ""
+        val doneSummary = writes.summary(conflictsFound)
         _uiState.update { st ->
             val mergedConflicts = if (discoveredConflicts.isNotEmpty()) {
                 (st.metadataConflicts + discoveredConflicts)
@@ -580,9 +606,9 @@ internal fun DazzitViewModel.startBatchEnrichMatchedSongsImpl(
                     isRunning = false,
                     processed = processed,
                     total = localTracks.size,
-                    lyricsWritten = lyricsWritten,
-                    coverWritten = coverWritten,
-                    metadataWritten = metadataWritten,
+                    lyricsWritten = writes.lyrics,
+                    coverWritten = writes.covers,
+                    metadataWritten = writes.tags,
                     conflictsFound = conflictsFound,
                     summaryMessage = doneSummary,
                 ),

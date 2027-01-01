@@ -682,7 +682,7 @@ object AudioTagWriter {
         buf[offset + 3] = (value and 0x7F).toByte()
     }
 
-    private fun queryDisplayName(context: Context, uri: Uri): String {
+    internal fun queryDisplayName(context: Context, uri: Uri): String {
         if (uri.scheme.equals("file", ignoreCase = true)) {
             return uri.path?.let { File(it).name } ?: "track"
         }
