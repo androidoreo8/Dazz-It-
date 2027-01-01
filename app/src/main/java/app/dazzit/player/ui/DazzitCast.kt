@@ -49,6 +49,12 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         it.startPositionMs = targetPos
         return
     }
+    // A repeat can have exactly the same tags and ID. A normal drift correction
+    // or a receiver recovering halfway through the song must not count again.
+    if (room.playing && cur.roomRestart(match.id, targetPos)) {
+        widditPlays.reset()
+        widditPlays.prepare(match.id, continuation = false)
+    }
     if (match.id != cur.activeTrack?.id || cur.playbackState == PlaybackState.Stopped && room.playing ||
         pendingDeckLoad != null || streamJob?.isActive == true) {
         // A failed remote stream must never leave the previous song audible.

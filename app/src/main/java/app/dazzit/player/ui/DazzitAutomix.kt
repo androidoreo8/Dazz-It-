@@ -283,7 +283,7 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
     if (!state.allowsPlayback(nextTrack) || nextTrack.uri != candidate.uri) return
     songReader = if (candidate.progressive) mixClaims.reader(candidate.streamToken) ?: return else null
     sharedSelection = selectionId.takeIf { shared != null }
-    sharedStartPending = false
+    hostStartPending = false
     if (shared != null) consumeWidditRequests(shared.count)
     unreadable.reset()
     listening.flush()

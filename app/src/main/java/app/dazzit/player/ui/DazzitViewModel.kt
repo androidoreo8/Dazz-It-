@@ -236,7 +236,7 @@ class DazzitViewModel internal constructor(
     internal val widditPlays = WidditPlays()
     internal var takingWidditRequest = false
     internal var sharedSelection: Long? = null
-    @Volatile internal var sharedStartPending = false
+    @Volatile internal var hostStartPending = false
     internal var guestRequest: app.dazzit.player.integrations.widdit.WidditQueueItem? = null
     internal var guestSelection: Long? = null
     @Volatile internal var guestStartPending = false
@@ -247,7 +247,7 @@ class DazzitViewModel internal constructor(
             scope = viewModelScope,
             getCurrentTrack = {
                 val st = _uiState.value
-                st.activeTrack.takeIf { st.widditPlayback.canPublish(st.playbackState) && pendingDeckLoad == null && !sharedStartPending &&
+                st.activeTrack.takeIf { st.widditPlayback.canPublish(st.playbackState) && pendingDeckLoad == null && !hostStartPending &&
                     !st.isMechanicalGatePending && st.playbackState !is PlaybackState.RenegotiatingHardware }
             },
             getIsPlaying = { _uiState.value.isPlaying },

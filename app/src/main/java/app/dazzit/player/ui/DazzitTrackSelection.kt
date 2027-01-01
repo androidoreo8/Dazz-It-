@@ -68,7 +68,7 @@ internal fun DazzitViewModel.choose(
     this.deckLoad = deckLoad
     val selection = selectionId
     sharedSelection = selection.takeIf { policy.onlineHost && deckLoad?.shared == true }
-    sharedStartPending = false
+    hostStartPending = false
     guestRequest = deckLoad?.guestRequest
     guestSelection = selection.takeIf {
         policy == WidditPlayback.GUEST_CONTROL && deckLoad?.startPositionMs == null && !switching

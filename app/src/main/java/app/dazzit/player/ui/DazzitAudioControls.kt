@@ -77,7 +77,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = fa
 internal fun DazzitViewModel.stopAndResetImpl() {
     transportRevision++
     sharedSelection = null
-    sharedStartPending = false
+    hostStartPending = false
     guestStartPending = false
     deckLoad = null
     serverBytes?.close()

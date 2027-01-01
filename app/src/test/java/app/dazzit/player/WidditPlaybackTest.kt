@@ -95,6 +95,14 @@ class WidditPlaybackTest {
         assertFalse(plays.heard(id))
     }
 
+    @Test fun remoteRepeatIsDistinctFromACorrectionOrLateResume() {
+        val guest = state.copy(widditPlayback = WidditPlayback.GUEST, positionMs = 59900, durationMs = 60000)
+        assertTrue(guest.roomRestart("a", 500))
+        assertFalse(guest.roomRestart("a", 35000))
+        assertFalse(guest.copy(positionMs = 15000).roomRestart("a", 0))
+        assertFalse(guest.roomRestart("b", 0))
+    }
+
     @Test fun changingPermissionsRefreshesMediaActionsEvenWhenPaused() {
         val session = app.dazzit.player.hardware.SessionPublication()
         assertTrue(session.stateChanged(2, "a", 500L, false, 0L))

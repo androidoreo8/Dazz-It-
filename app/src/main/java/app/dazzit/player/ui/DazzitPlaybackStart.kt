@@ -72,7 +72,8 @@ internal fun DazzitViewModel.startPreparedTrack(
     } else countPlay(track)
 
     guestStartPending = guestSelection == selectionId
-    sharedStartPending = sharedSelection == selectionId
+    hostStartPending = _uiState.value.widditPlayback.onlineHost && deckLoad?.startPositionMs == null &&
+        deckLoad?.resume != false && resumeSource == null
     val currentSettings = _uiState.value.settings
     // A paused skip must load silently even if preparation outlives the deck or the screen.
     val keepPaused = deckLoad?.resume == false
@@ -443,7 +444,7 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     }
     // Account for every delta, even between background position updates.
     scrobbleManager.onPositionProgress(track, position, duration)
-    if (!sharedStartPending && !guestStartPending && skipHiddenPosition(st, position, duration)) return
+    if (!hostStartPending && !guestStartPending && skipHiddenPosition(st, position, duration)) return
     if (position > 0) {
         if (st.widditPlayback.joined && widditPlays.heard(track.id)) countPlay(track)
         continueWithStation()
@@ -455,13 +456,13 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
         if (it.activeTrack?.id != track.id || !it.isPlaying || it.isMechanicalGatePending) it
         else it.copy(positionMs = position, durationMs = duration, playbackState = playback)
     }
-    if ((guestStartPending || sharedStartPending) && position > 0L) {
+    if ((guestStartPending || hostStartPending) && position > 0L) {
         val generation = Thread.currentThread()
         mainHandler.post {
             val live = _uiState.value
             if (generation !== localEngine.playbackThread || !live.isPlaying || live.activeTrack?.id != track.id) return@post
-            if (sharedStartPending && sharedSelection == selectionId && live.widditPlayback.onlineHost) {
-                sharedStartPending = false
+            if (hostStartPending && live.widditPlayback.onlineHost) {
+                hostStartPending = false
                 widditController.publishCommand()
             } else if (guestStartPending && guestSelection == selectionId && live.widditPlayback == WidditPlayback.GUEST_CONTROL) {
                 guestStartPending = false

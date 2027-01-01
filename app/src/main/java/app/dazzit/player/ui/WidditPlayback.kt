@@ -98,12 +98,16 @@ internal fun DazzitViewModel.consumeWidditRequests(count: Int) {
 internal fun DazzitViewModel.recoverSharedTrack(selection: Long): Boolean {
     if (sharedSelection != selection || selectionId != selection || !_uiState.value.widditPlayback.onlineHost) return false
     sharedSelection = null
-    sharedStartPending = false
+    hostStartPending = false
+    val failed = _uiState.value.activeTrack
     // Leave the failing preparation job before taking the next request.
     mainHandler.post {
         if (selectionId == selection && _uiState.value.widditPlayback.onlineHost) {
             deckLoad = null
-            advancePlayback(manual = false, bypassMechanicalGate = true)
+            // Recovery must escape Repeat One even if the decoder installed the broken song.
+            if (failed != null && _uiState.value.playbackMode == PlaybackMode.REPEAT_ONE) {
+                advancePlayback(manual = true, bypassMechanicalGate = true, failedTrack = failed)
+            } else advancePlayback(manual = false, bypassMechanicalGate = true)
         }
     }
     return true
@@ -131,6 +135,10 @@ internal class WidditPlays {
         return true
     }
 }
+
+internal fun DazzitUiState.roomRestart(id: String, position: Long): Boolean =
+    widditPlayback.onlineGuest && activeTrack?.id == id && durationMs > 5_000L &&
+        positionMs >= durationMs - 2_000L && position in 0L..2_000L
 
 internal fun widditPeerSongId(title: String, artist: String, album: String, durationMs: Long): String {
     val tags = listOf(title, artist, album, durationMs.toString()).joinToString("\u0000")
@@ -203,6 +211,9 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
         smartDjVoice.stopSpeaking()
         localEngine.setDuckGain(1.0f)
     }
+    if (!policy.joined && before.widditPlayback.onlineGuest && pendingDeckLoad?.roomSync == true) {
+        stopAndReset()
+    }
     val revoked = before.widditPlayback == WidditPlayback.GUEST_CONTROL && policy == WidditPlayback.GUEST
     if (revoked && guestSelection != null && (pendingDeckLoad != null || guestStartPending || streamJob?.isActive == true)) {
         stopAndReset()
@@ -214,7 +225,7 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
     if (revoked && room != null) applyWidditRoomSync(room)
     if (!policy.onlineHost) {
         sharedSelection = null
-        sharedStartPending = false
+        hostStartPending = false
     }
     if (!takingWidditRequest && policy.onlineHost && before.widditNext != next && !before.automixStatus.inMix) {
         scheduleAutomixBpmAnalysis(before.activeTrack)
