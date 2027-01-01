@@ -7,6 +7,7 @@
 - Fixed in code, device check pending: after a cold start Home (and Settings) stopped updating, so the mini player kept the old song and search stayed under the keyboard. Seen every time on the Y700 and A04 with nightly.8; opening Library and going back cleared it. Assumed cause: the first page's measuring container. It is replaced.
 - The player's minimize button sits on the same line as the other bottom buttons.
 - Big Words lyrics: the dark tone reaches every edge in the full lyrics window and is gone beside the player, the bottom no longer fades, and the second line sits higher.
+- Stopping auto-scroll and starting it again now scrolls the original lyrics line by line, without guessed word times and without the chosen style (Spotlight and the others). It lasts for that song. Lyrics tools has "Back to my lyric style".
 - After a refused YouTube link the next try uses a new guest ID, two tries at most (owner approved). Still to prove: a song playing past two minutes on a refused ID.
 - From the function audit, merged and not device tested: tag, lyric, playlist and speed dial data loss (D1-D7); refused links renewed by identity, complete downloads only, network quality limits, Repeat All order, DJ refills, Radio races, Mixed Queue rules, and USB reopening for wider audio (Y1-Y5, P1-P3, U1). Not done: U2.
 - Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.

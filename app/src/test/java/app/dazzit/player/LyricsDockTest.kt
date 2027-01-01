@@ -1,5 +1,11 @@
 package app.dazzit.player
 
+import app.dazzit.player.data.LyricsWindowStyle
+import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.hardware.LyricWord
+import app.dazzit.player.hardware.TrackLyrics
+import app.dazzit.player.ui.components.forLineByLine
+import app.dazzit.player.ui.components.lineTimed
 import app.dazzit.player.ui.components.lyricsFollowLabel
 import app.dazzit.player.ui.components.transportLimitDp
 import app.dazzit.player.ui.components.showLyricsReturn
@@ -48,6 +54,19 @@ class LyricsDockTest {
         check(showLyricsReturn(dummy.isNotEmpty(), false, false))
         check(showLyricsReturn(dummy.isNotEmpty(), false, true))
         check(showLyricsReturn(dummy.isNotEmpty(), true, true))
+    }
+
+    @Test fun lineByLineUsesTheSuppliedTimesWithoutGuessedWords() {
+        fun line(at: Long, words: Boolean) = LyricLine(at, "a b",
+            words = if (words) listOf(LyricWord(at, null, "a"), LyricWord(at + 9, null, "b")) else emptyList(), wordsEstimated = words)
+        val supplied = TrackLyrics(listOf(line(1_000, false)), true, "LRC")
+        val shown = supplied.copy(lines = listOf(line(1_200, true)), originalTiming = supplied).lineTimed()
+        check(shown.lines.single().timeMs == 1_000L && shown.lines.single().words.isEmpty())
+        // Lyrics that came without times keep the estimated ones, or nothing could scroll.
+        val plain = supplied.copy(isSynced = false, lines = listOf(LyricLine(null, "a b")))
+        val estimated = supplied.copy(lines = listOf(line(2_000, true)), originalTiming = plain).lineTimed()
+        check(estimated.isSynced && estimated.lines.single().timeMs == 2_000L && estimated.lines.single().words.isEmpty())
+        check(LyricsWindowStyle.entries.map { it.forLineByLine() }.none { it == LyricsWindowStyle.CINEMA })
     }
 
     @Test fun menuNamesTheActualFollowingModeAndAction() {

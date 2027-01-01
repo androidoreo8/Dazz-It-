@@ -451,6 +451,12 @@ fun CanvasLyricsStage(
         }
         return
     }
+    val lineByLine = track != null && LineByLineLyrics.trackId == track.id
+    val lyrics = remember(lyrics, lineByLine) { if (lineByLine) lyrics?.lineTimed() else lyrics }
+    val animationStyle = if (lineByLine) LyricsAnimationStyle.VINYL_SCROLL else animationStyle
+    val lyricsWindowStyle = if (lineByLine) lyricsWindowStyle.forLineByLine() else lyricsWindowStyle
+    val lyricsBehavior = if (lineByLine) lyricsBehavior.withMode(app.dazzit.player.data.LyricsBehaviorMode.LINE_SCROLL)
+        else lyricsBehavior
     val motion = LocalDazzitMotion.current
     var showMetadataRetryDialog by remember { mutableStateOf(false) }
     var lastHandledFailureToken by remember { mutableIntStateOf(lyricsLookupFailedToken) }
@@ -1042,6 +1048,7 @@ fun CanvasLyricsStage(
                     onPanel = { lyricsPanel = it },
                     showReturn = showLyricsReturn(hasLines, autoScrollFollowing, autoScrollLockedOff),
                     onReturn = {
+                        if (autoScrollLockedOff) LineByLineLyrics.trackId = track?.id
                         autoScrollLockedOff = false
                         autoScrollFollowing = true
                     },
@@ -1055,9 +1062,17 @@ fun CanvasLyricsStage(
                     unsyncedHoldingIntro = unsyncedHoldingIntro,
                     onToggleAutoScrollLock = {
                         val nextLocked = !autoScrollLockedOff
+                        if (!nextLocked) LineByLineLyrics.trackId = track?.id
                         autoScrollLockedOff = nextLocked
                         autoScrollFollowing = !nextLocked
                     },
+                    onChosenStyle = if (lineByLine) {
+                        {
+                            LineByLineLyrics.trackId = null
+                            autoScrollLockedOff = false
+                            autoScrollFollowing = true
+                        }
+                    } else null,
                     onCloseLyrics = onCloseLyrics,
                     onToggleAutoRomanize = onToggleAutoRomanize,
                     onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,

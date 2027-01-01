@@ -42,6 +42,7 @@ internal fun LyricsBottomActionBar(
     autoScrollLockedOff: Boolean,
     unsyncedHoldingIntro: Boolean,
     onToggleAutoScrollLock: () -> Unit,
+    onChosenStyle: (() -> Unit)?,
     onCloseLyrics: (() -> Unit)?,
     onToggleAutoRomanize: (() -> Unit)?,
     onAdjustLyricsOffsetMs: ((Int) -> Unit)?,
@@ -153,6 +154,9 @@ internal fun LyricsBottomActionBar(
                             LyricsTool(lyricsFollowLabel(isSmartSynced, autoScrollLockedOff),
                                 if (autoScrollLockedOff) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
                                 "lyrics_stop_auto_scroll_button", dismiss, onToggleAutoScrollLock)
+                            if (onChosenStyle != null) {
+                                LyricsTool("Back to my lyric style", Icons.Outlined.Refresh, "lyrics_chosen_style_button", dismiss, onChosenStyle)
+                            }
                             if (onSharePoster != null) {
                                 LyricsTool("Share lyrics", Icons.Outlined.Share, "lyrics_share_poster_button", dismiss, onSharePoster)
                             }

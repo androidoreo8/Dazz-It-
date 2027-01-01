@@ -149,6 +149,13 @@ class BackupRoundTripTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BackupRepositoryRoundTripTest {
+    // Pins are shared by the whole process and restoring adds to them, so each test starts without any.
+    @org.junit.Before fun clearSpeedDial() {
+        val app = RuntimeEnvironment.getApplication()
+        SpeedDial.load(app).pins.forEach { SpeedDial.unpin(app, it.kind, it.id) }
+        SpeedDial.clearQuickAdd(app)
+    }
+
     @Test fun appDataOnlyKeepsQuickAddUntilPlaylistExists() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val settings = SettingsRepository(app)
