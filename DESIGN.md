@@ -76,6 +76,7 @@ All styles use `InterFontFamily` with size-specific tracking and line height:
 
 ### Surfaces, Colors & Motion
 - **Colors:** `rememberHigColors()` (`groupedBackground`, `secondaryGroupedBackground`, `tertiaryGroupedBackground`, `label`, `secondaryLabel`, `tertiaryLabel`, `separator`, `accent = MaterialTheme.colorScheme.primary`, `systemGreen`, `systemRed`).
+- **Surface levels:** Page, grouped card, sheet, menu and tray each sit one small tonal step apart, so the top layer is clear without a border or heavy shadow. New dark surfaces start from obsidian, not flat black, and light ones from warm moonstone, not plain white. A palette the listener or owner chose, including pure black, always wins. Status colors keep their meaning on every level.
 - **Hairlines:** Always `higHairline()` (1 physical pixel) — never harsh `2.dp` dividers.
 - **Materials:** `Modifier.higMaterial(HigMaterial.*)` (`UltraThin` / `Thin` / `Regular` / `Thick`) — automatically drops Gaussian blur when `LocalDeepPerformanceMode` or `LowEndChipsetProfile.isWeakChipset` is active.
 - **Motion:** Springs via `higSnappySpring`, `higSmoothSpring`, `higToggleSpring` (`HigMotion.kt`) and `LocalDazzitMotion` (`!motion.enabled` → `snap()` / short fade).
@@ -99,6 +100,8 @@ After modifying any UI screen or shared component:
    - **Whitespace & clipping:** Headers, subtitles, bottom rows, and A–Z rails never clip behind docks or screen edges.
    - **Visual hierarchy:** Primary action, active tab indicator, and typography contrast read clearly on dark OLED surfaces.
    - **Mobile & DAP adaptation:** Narrow `480×640` layout degrades gracefully without hiding titles or squeezing pills off-screen.
+   - **Layers & shapes:** Page, card, sheet and menu are told apart in dark and light. Nested corners follow section 11. An off switch is visible but never looks on.
+   - **Moving parts:** Capture the wheel, slider, tabs, menu or turning cover mid-move and at rest, with motion on and off. Open menus near each screen edge and above the keyboard.
 4. Fix any defect found **before** marking the UI task done.
 
 ---
@@ -172,18 +175,21 @@ After modifying any UI screen or shared component:
   - *Status in button:* Show `Saving…` / `Saved` inline inside the button instead of spawning extra popups.
   - *Optimistic toggle:* Flip likes/hearts immediately; roll back only if the action fails. Limits are in section 15.
   - *Undo over confirms:* Skip "Are you sure?" dialogs on reversible actions — remove cleanly and offer an **Undo** pill/toast. Only where section 14 allows Undo.
-  - *Hold-to-delete (destructive actions):* Fill progress over ~2 s, draining quickly if released early.
+  - *Hold to reset or delete:* Fill slowly over ~2 s. Letting go early cancels and drains quickly. Keys, wheel and TalkBack get a button with a confirmation instead. Existing two-tap and dialog confirmations stay.
   - *Error shake & patient validation:* Validate form inputs on blur/submit rather than mid-keystroke; accept flexible spacing/dashes and normalize automatically. Give a brief horizontal shake on invalid PIN/code entry.
 - **Spatial & motion polish:**
   - *Directionality:* Forward navigation slides left; back navigation slides right.
-  - *Origin-aware menus & expanding elements:* Anchor popovers to their trigger; expand tapped cards into their destination.
+  - *Origin-aware menus & expanding elements:* Anchor popovers to their trigger; expand tapped cards into their destination. Measure against the bars, keyboard and screen edges, then flip or scroll so nothing is cut off. Draw one light tonal shadow, never stacked live blurs.
   - *Drag lift & magnetic snap:* Slightly scale up and elevate dragged queue/list rows, snapping smoothly when near a slot.
   - *Delete collapse:* Fade out removed rows, then smoothly close the gap.
-  - *Sliding tab highlight & carousel depth:* Glide active tab pills smoothly; emphasize the center item in Flow/carousel views.
+  - *Sliding tab highlight & carousel depth:* One selection plate glides between tabs and turns toward a new tap from wherever it is. Emphasize the center item in Flow/carousel views. Dock emphasis never moves a neighbor's touch target, and nothing depends on hover.
+  - *Slider fill:* Fill and thumb are drawn from the same value and end at the same point, with no trailing animation. If the audio engine has not confirmed a value yet, say it is pending.
+  - *Wheel rows:* The center row and its plate stay flat. Rows above and below tilt on their own and fade evenly with distance (0°, 22°, 37°). With motion off the rows are flat and still work by touch, wheel and keys.
+  - *Two-sided cards and decks:* Show only the side facing the listener and keep the real turn. The hidden side takes no taps, focus or TalkBack. With motion off, swap sides with a short fade.
   - *Rolling numbers & checkmark draw:* Roll digits directionally on counters/timers; morph small spinners into checkmarks on completion.
   - *Swipe actions & stacked toasts:* Hide secondary row actions (remove/queue) behind swipe; stack transient notifications cleanly.
 - **Visual & typographic polish:**
-  - *Concentric corners:* `outerRadius = innerRadius + padding`.
+  - *Concentric corners:* `outerRadius = innerRadius + padding` wherever one rounded shape sits inside another. Use `ContinuousRoundedShape`; animate scale or clip rather than size, so the curve is not rebuilt every frame.
   - *Optical alignment:* Shift play triangles and asymmetric icons slightly by eye until visually centered.
   - *Balanced headlines:* Avoid orphaned single words on the last line of titles/empty states.
   - *Fade at scroll edge:* Apply a soft edge mask to scrollable rows/lists to signal overflow.
@@ -285,18 +291,50 @@ Graphics, video and music generators stay out of the app. Mapperatorinator for `
 
 ### Native interaction references
 
-Use the owner's wheel clip for motion. The center plate stays still. Each row tilts independently through 0°, 22° and 37° with distance. Allow a flat reduced-motion view. Keep the default Library and the dock position intact.
+The owner's wheel clip, 14 UI craft references and 20 product-psychology slides were reviewed as ideas only. The craft rules now live where they apply: surface levels in section 2, visual checks in section 4, and controls, menus, wheel, tabs and cards in section 11. Keep the default Library, dock position, existing palettes and protected decks.
 
-Use the supplied UI studies as references. Preserve the existing palette and typography. Separate dark and light surfaces with small tonal steps, concentric corners (outer radius minus inset), continuous curves and soft elevation. A small glyph still needs a 48 dp target. Keep off switches legible, track slider fill to the thumb, move one selection plate, and open menus toward available space. Dock emphasis leaves neighboring targets clear. Hold feedback recedes on cancellation. For two-sided cards show only the facing side.
+**Product principles**
+- *Fewer choices first:* Show the common action, in everyday words, with a few good options. Expert DSP, output and tag controls sit one clear step away and stay in Settings search. Custom layouts, wheel and TalkBack access are never removed to look simpler.
+- *Honest defaults:* Output starts safe, with no jump in loudness. Sharing and permissions start off and are asked for one at a time, when needed. An update never overwrites a choice already made.
+- *Helpful starting points:* Player Studio, EasyEQ, widgets and listening recaps may offer a few templates based on what is on the device. Show a preview, say why it was suggested, and let it be undone, closed or ignored. Dazz Draw and a future Mixtape offer a short pick while the full library stays one tap away.
+- *Setup is optional:* Local music plays without an account, a sign-up or a finished setup.
+- *Earned milestones:* Dazzer points and milestones count real listening, explain how they are earned, and can be hidden. Losing a day costs nothing. No penalties, countdowns, invented popularity or "don't lose it" messages.
+- *Polish the moments that matter:* The first song that plays, moving a deck by hand, and the end of an import or export. Each one ends with a plain result, and an error keeps the earlier data and offers the next step.
+- *One focal point:* One element leads each screen, usually the artwork or the deck. Status, output and error colors stay readable beside it.
+- *Real work only:* No staged delay, made-up percentage or "optimizing" message.
 
-The product psychology examples inform plain labels, one clear next action, accessible secondary controls and reversible local defaults. Show real counts, exact consequences and a clear finish. Let people preview first and choose whether to share, save or apply. Keep consent separate at each step. Avoid invented popularity, urgency, progress, delays, preselected sharing, signup prompts and pricing tricks.
+**Where the app stands (read from code, not yet checked on a screen unless marked)**
+
+| Area | Already there | Gap to confirm |
+| :--- | :--- | :--- |
+| Surface levels | Daxx has five warm light and five blue-gray dark steps in `Theme.kt` | Obby pages use pure black, and its light page and third level are the same gray. Sheets, dialogs and menus share one tone (`PopupGlass`) |
+| Off switch | `HigSwitch` shows off by position as well as color | The off track is faint: 1.5:1 against a dark card and 1.2:1 against a white one (calculated). A thin rim would fix it |
+| Slider, tabs, wheel | `HigSlider` draws fill and thumb from one value; `HigSegmentedControl` moves one plate that can be caught; `LibraryWheel` follows the rule above, including motion off | None found in the code |
+| Menus | `HigPopoverMenu` flips, stays on screen and scrolls; its glass is one still picture, not live blur | Opening above the keyboard. Rows are at least 44 dp; 48 dp is preferred |
+| Turning covers | Arc fades covers out before they turn edge-on | Door Flip swings past 90°, so a mirrored cover may show, and take a tap, until it fades |
+| Hold to reset | `HigArmAndConfirmButton` uses two taps and works with keys | No hold version exists, and none is needed unless a screen asks for it |
+| Points and streaks | Dazzer points start hidden; streaks are shown as plain counts | Blind-test XP has a streak multiplier that one wrong answer resets |
+| Glass and Performance Mode | Blur falls back by itself on weak players | The finish picker does not say why glass looks plain when Performance Mode is on |
+
+**Seen in other players (owner's screenshots of Mornye 5.6.7 and ReChord; their claims are untested)**
+
+| They show | Dazz It! today | Real gap |
+| :--- | :--- | :--- |
+| Mixing separate vocal and music parts | MixxIt! can lower vocals in the last 12 seconds of a song, with an optional downloaded model, on stronger devices only | Live levels for separate parts through a whole song. Future idea only |
+| Custom player and lock screen | Player Studio, and the chosen player over the lock screen | None; one player for both was the owner's choice |
+| Offline word timing | `SongLyricTiming` times lines and words on the device and labels them as estimated | None in features. Accuracy against real songs is unmeasured |
+| Faster start, steadier USB | Covered by section 15 and the stability work | Needs measurements, not a new feature |
+| Theme, accent and backdrop on one simple page, with a reason when something is disabled | All three exist across Settings and Player Studio | The reason text, as in the table above |
+| Keep-awake choices | Three choices, off by default and searchable | None |
+
+These are notes, not approved work. Stability comes first.
 
 Additional references only — [parallax](https://github.com/google-gemini/demolab/tree/main/skills/nano-banana-parallax), [DevTools](https://github.com/ChromeDevTools/chrome-devtools-mcp), [prompt guide](https://cloud.google.com/blog/products/ai-machine-learning/ultimate-prompting-guide-for-nano-banana), [Gemini CLI](https://github.com/google-gemini/gemini-api-cli), [Remotion](https://remotion.dev/docs/ai/skills) and [future beatmap research](https://github.com/OliBomby/Mapperatorinator). No new runtime integrations.
 
 ---
 
 ## 15. Responsiveness: First Screen, Saved State, Progress & Lists
-> Reviewed 1 Jan 2027 against published 202, nightly.5 and the unreleased decks and popup candidate (`d04a8f11`). Extends section 14. Nothing below is approved for building: each gap needs the owner's word, one at a time, measured before and after.
+> Reviewed 1 Jan 2027 against published 202, nightly.5 and the unreleased decks and popup candidate (`d04a8f11`). Extends section 14. Only the first usable screen is approved for building (1 Jan 2027), measured before and after. Every other gap still needs the owner's word, one at a time.
 
 **First usable screen**
 - The first screen is usable when saved Library or Home content is drawn and a tap works. Only saved settings, the saved library and the saved song may hold it back.
