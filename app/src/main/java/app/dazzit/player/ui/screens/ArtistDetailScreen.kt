@@ -98,7 +98,7 @@ fun ArtistDetailScreen(
     var sortOption by rememberSaveable { mutableStateOf(uiState.settings.detailSortOption) }
     var sortAscending by rememberSaveable { mutableStateOf(true) }
     val allArtistTracks = remember(cloudTracks, remoteTracks, sortOption, sortAscending, uiState.playCountsById) {
-        val merged = (cloudTracks + remoteTracks).distinctBy { it.videoId ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
+        val merged = (cloudTracks + artistPageTracks(remoteTracks, artistName)).distinctBy { it.videoId ?: "${it.title.lowercase()}|${it.artist.lowercase()}" }
         app.dazzit.player.ui.components.sortLibraryTracks(
             tracks = merged,
             option = sortOption,

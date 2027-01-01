@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.dazzit.player.core.ArtistSplitter
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -112,6 +113,14 @@ internal fun albumPageTracks(
     val album = (local + matching).distinctBy { it.videoId ?: it.id }
     return if (album.isNotEmpty()) AlbumPageTracks(album, true)
     else AlbumPageTracks(remote.distinctBy { it.videoId ?: it.id }, false)
+}
+
+/** A search also returns other people's songs. Keep the artist's own unless none carry the name. */
+internal fun artistPageTracks(remote: List<LibraryTrack>, artistName: String): List<LibraryTrack> {
+    val names = ArtistSplitter.split(artistName).map { it.lowercase() }
+    return remote.filter { track -> ArtistSplitter.split(track.artist).any { it.lowercase() in names } }
+        .ifEmpty { remote.filter { it.artist.contains(artistName.trim(), ignoreCase = true) } }
+        .ifEmpty { remote }
 }
 
 /** Releases named by the songs themselves. A song with no album name is not turned into one. */

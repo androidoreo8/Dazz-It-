@@ -126,7 +126,7 @@ object YoutubeMusicPlaylistSync {
                 session = session,
                 open = open,
             )
-            val tracks = parseTrackNodes(checkNotNull(YoutubeMusicLinkPlaylist.shelf(detail)) {
+            val tracks = parseTrackNodes(episodes = true, data = checkNotNull(YoutubeMusicLinkPlaylist.shelf(detail)) {
                 "Couldn’t read a YouTube Music playlist."
             })
             out += header.copy(
@@ -212,7 +212,7 @@ object YoutubeMusicPlaylistSync {
         val existingIds = remoteByName.mapValues { (_, header) ->
             val ids = mutableSetOf<String>()
             readPlaylistRows(header.browseId, call) { row ->
-                ids += checkNotNull(parseTrackNodes(row).singleOrNull()?.videoId) {
+                ids += checkNotNull(parseTrackNodes(row, episodes = true).singleOrNull()?.videoId) {
                     "Couldn’t verify all YouTube Music tracks. Nothing exported."
                 }
             }

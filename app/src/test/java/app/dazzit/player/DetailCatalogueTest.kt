@@ -76,6 +76,35 @@ class DetailCatalogueTest {
         assertEquals(2, state.detailLibraryTracks().size)
     }
 
+    @Test fun searchRowsNameTheArtistAndLeaveEpisodesOut() {
+        fun run(text: String, browse: String = "") = if (browse.isEmpty()) "{\"text\":\"$text\"}" else
+            "{\"text\":\"$text\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"$browse\"}}}"
+        fun column(vararg runs: String) =
+            "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[${runs.joinToString(",")}]}}}"
+        fun row(id: String, vararg runs: String) = "{\"musicResponsiveListItemRenderer\":{\"playlistItemData\":" +
+            "{\"videoId\":\"$id\"},\"flexColumns\":[${column(run("Title"))},${column(*runs)}]}}"
+        val dot = run(" • ")
+        val data = org.json.JSONObject("{\"contents\":[" + listOf(
+            row("aaaaaaaaaaa", run("Song"), dot, run("Alice", "UC1"), dot, run("3:21")),
+            row("bbbbbbbbbbb", run("Canción"), dot, run("Bob", "UC2"), dot, run("2:10")),
+            row("ccccccccccc", run("Song"), dot, run("3:21")),
+            row("ddddddddddd", run("Episode"), dot, run("A Show", "MPSP1")),
+            row("eeeeeeeeeee", run("Carol"), dot, run("12M views"), dot, run("3:00")),
+        ).joinToString(",") + "]}")
+        val songs = app.dazzit.player.stream.parseTrackNodes(data)
+        assertEquals(listOf("Alice", "Bob", "", "Carol"), songs.map { it.artist })
+        assertEquals(201_000L, songs.first().durationMs)
+        assertEquals(5, app.dazzit.player.stream.parseTrackNodes(data, episodes = true).size)
+    }
+
+    @Test fun anArtistPageKeepsOnlyThatArtistsSongs() {
+        val found = listOf(track("1", "Alice", "A"), track("2", "Alice Archive", "B"), track("3", "Bob & alice", "C"))
+        fun ids(name: String) = app.dazzit.player.ui.screens.artistPageTracks(found, name).map { it.id }
+        assertEquals(listOf("1", "3"), ids("Alice"))
+        assertEquals(listOf("2"), ids("Archive"))
+        assertEquals(3, ids("Nobody").size)
+    }
+
     @Test fun aStationKeepsTheWholeArtistLineAndOnlyRealAlbums() {
         fun run(text: String, album: Boolean = false) = if (!album) """{"text":"$text"}""" else
             """{"text":"$text","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_1"}}}"""

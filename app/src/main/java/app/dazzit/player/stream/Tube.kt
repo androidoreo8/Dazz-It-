@@ -194,6 +194,8 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
 
 private val playCount = Regex("""[\d.,]+\s?[KMB]? (?:plays|views)""")
 
+private val ROW_KINDS = setOf("Song", "Video", "Episode")
+
 /** The album's own link text. Menu rows link to the album too, but hold their text in an object. */
 private fun JSONObject.albumName(): String? = objects(this).firstOrNull {
     it.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
@@ -228,7 +230,8 @@ internal fun parseStation(data: JSONObject): List<LibraryTrack> = objects(data).
     )
 }.distinctBy { it.id }.toList()
 
-internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTrack> {
+/** [episodes] keeps podcast rows, which only a playlist's own contents should show. */
+internal fun parseTrackNodes(data: JSONObject, limit: Int = 50, episodes: Boolean = false): List<LibraryTrack> {
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
@@ -237,12 +240,22 @@ internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTra
         val id = row.optJSONObject("playlistItemData")?.optString("videoId").orEmpty().ifBlank {
             objects(row).mapNotNull { it.optJSONObject("watchEndpoint")?.optString("videoId") }.firstOrNull().orEmpty()
         }
-        // Mixed results lead with the kind of row: "Song • Artist • Album".
+        // Mixed results lead with the kind of row: "Song • Artist • Album • 3:21". The linked name is
+        // the artist in any language. An upload without a link falls back to its plain text.
         fun JSONObject.maker(): String {
             val runs = optJSONArray("runs")
-            fun run(i: Int) = runs?.optJSONObject(i)?.optString("text").orEmpty()
-            return if (run(0) in listOf("Song", "Video") && run(2).isNotBlank()) run(2) else run(0)
+            val parts = (0 until (runs?.length() ?: 0)).mapNotNull { runs?.optJSONObject(it) }
+            parts.firstOrNull {
+                it.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+                    ?.optString("browseId")?.startsWith("UC") == true
+            }?.let { return it.optString("text") }
+            val words = parts.map { it.optString("text").trim() }.filter { it.isNotEmpty() && it != "•" && it != "·" }
+            return words.dropWhile { it in ROW_KINDS }
+                .firstOrNull { duration(it) == 0L && !it.matches(playCount) }.orEmpty()
         }
+        if (!episodes && (objects(row).any { it.optString("musicVideoType").endsWith("PODCAST_EPISODE") } ||
+                (column(1) ?: row.optJSONObject("subtitle"))?.runs()?.trim() == "Episode")
+        ) return@mapNotNull null
         val artist = column(1)?.maker().orEmpty().ifBlank { row.optJSONObject("subtitle")?.maker().orEmpty() }
         val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
         song(

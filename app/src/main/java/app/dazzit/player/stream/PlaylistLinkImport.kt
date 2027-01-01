@@ -305,7 +305,7 @@ internal object YoutubeMusicLinkPlaylist {
         while (rows != null && pages < MAX_PAGES && tracks.size <= maxTracks) {
             ensureActive()
             val before = tracks.size
-            parseTrackNodes(rows, limit = maxTracks + 1).forEach { tracks.putIfAbsent(it.id, it) }
+            parseTrackNodes(rows, limit = maxTracks + 1, episodes = true).forEach { tracks.putIfAbsent(it.id, it) }
             token = continuationToken(rows)
             if (token == null || tracks.size == before) break
             pages++
