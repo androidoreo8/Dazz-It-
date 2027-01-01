@@ -47,6 +47,14 @@ class LyricIntroLineTest {
     }
 
     @Test
+    fun everyViewOfASongSharesOnePrompt() {
+        val first = introQuip("Song", "Artist")
+        introQuip("Next", "Artist")
+        assertEquals(first, introQuip("Song", "Artist"))
+        assertTrue(first in LyricsIntroQuips.allQuips)
+    }
+
+    @Test
     fun handsOverToTheFirstLine() {
         val staged = stageLyrics(song, "Wait for it")
         // A blank timing marker during the intro must not move past the prompt.

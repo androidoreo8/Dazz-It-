@@ -7,6 +7,7 @@ import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsIntroQuips
 import app.dazzit.player.hardware.PreIntroQuip
 import app.dazzit.player.hardware.TrackLyrics
+import kotlin.random.Random
 
 /**
  * Lyrics as a style draws them: the intro prompt is an ordinary first line, for the screen only.
@@ -41,12 +42,14 @@ internal fun stageLyrics(lyrics: TrackLyrics, prompt: String?): StagedLyrics {
     return StagedLyrics(lyrics.copy(lines = listOf(intro) + lyrics.lines.drop(firstSung)), firstSung)
 }
 
-/** The mini lyrics windows share one pick per song. */
-internal fun miniIntroQuip(title: String, artist: String, lineCount: Int?): PreIntroQuip {
-    val seed = (title.hashCode().toLong() shl 32) xor
-        (artist.hashCode().toLong() * 31L) xor
-        (lineCount?.toLong() ?: 0L)
-    return LyricsIntroQuips.pickPreIntroQuip(seed)
+/** The last few songs' prompts, so every lyrics view of a song shows the same one. */
+private val introPicks = object : LinkedHashMap<String, PreIntroQuip>() {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreIntroQuip>) = size > 6
+}
+
+/** Each listen rolls the rarity odds afresh. A song keeps its prompt until a few others have played. */
+internal fun introQuip(title: String, artist: String): PreIntroQuip = synchronized(introPicks) {
+    introPicks.getOrPut("$title\n$artist") { LyricsIntroQuips.pickPreIntroQuip(Random.nextLong()) }
 }
 
 /** TalkBack reads a new prompt once, after whatever it is already saying. */

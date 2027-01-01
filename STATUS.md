@@ -3,6 +3,8 @@
 ## Intro prompt as a lyric line (`feature/lyric-intro-line`, on `candidate/nightly-8`, not built)
 
 - The prompt before the first line is no longer a pill. Each lyric style and mini layout draws it as its own current line and hands over with its own line change. It cannot be tapped or shared.
+- All 87 existing lines and their odds are kept: 62% common (36 lines), 24% uncommon (24), 10% rare (16), 3.5% epic (10), 0.5% "Dazz It!".
+- A song used to show the same line forever, and the mini and main lyrics could differ. Now each listen rolls afresh and both show the same line.
 - New: intros shorter than 2 s show no prompt (there was no minimum before).
 - The Dazzle mini lyrics now show the prompt too; before, that spot was empty.
 - Open: CI build and tests, and a look on a device. Nothing was compiled.

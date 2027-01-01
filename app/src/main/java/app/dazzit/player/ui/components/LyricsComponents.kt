@@ -185,8 +185,8 @@ fun BottomLyricsCaptionStrip(
         )
     }
     val showPreIntro = !isLoading && LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
-    val preIntroQuip = remember(trackTitle, trackArtist, lyrics?.lines?.size) {
-        miniIntroQuip(trackTitle, trackArtist, lyrics?.lines?.size)
+    val preIntroQuip = remember(trackTitle, trackArtist) {
+        introQuip(trackTitle, trackArtist)
     }
     AnnounceLyricIntro(preIntroQuip.text.takeIf { showPreIntro })
     val cueIndex = remember(lyrics, activeIdx) { miniCueIndex(lyrics?.lines.orEmpty(), activeIdx) }
@@ -553,11 +553,8 @@ fun CanvasLyricsStage(
     val displayActiveLineIdx = if (autoScrollLockedOff && isSmartSynced) -1 else activeLineIdx
 
     // The intro prompt is drawn by the chosen style as its first line. Reading with the follow locked leaves it out.
-    val preIntroQuip = remember(track?.id, track?.title, lyrics?.lines?.size) {
-        val seed = ((track?.id ?: track?.title).orEmpty().hashCode().toLong() shl 32) xor
-            (track?.artist.orEmpty().hashCode().toLong() * 31L) xor
-            (lyrics?.lines?.size?.toLong() ?: 0L)
-        LyricsIntroQuips.pickPreIntroQuip(seed)
+    val preIntroQuip = remember(track?.title, track?.artist) {
+        introQuip(track?.title.orEmpty(), track?.artist.orEmpty())
     }
     val stage = remember(lyrics, preIntroQuip, autoScrollLockedOff) {
         lyrics?.let { stageLyrics(it, preIntroQuip.text.takeUnless { autoScrollLockedOff }) }

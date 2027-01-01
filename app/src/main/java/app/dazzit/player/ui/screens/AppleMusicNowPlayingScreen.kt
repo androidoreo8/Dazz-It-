@@ -267,8 +267,8 @@ fun AppleMusicNowPlayingScreen(
     // Before the first line the intro prompt takes the mini line's place, in the same look.
     val waitingForLyrics = !uiState.isLoadingLyrics &&
         app.dazzit.player.hardware.LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectiveLyricsPosMs)
-    val introPrompt = if (!waitingForLyrics) null else remember(track?.title, track?.artist, lyrics?.lines?.size) {
-        app.dazzit.player.ui.components.miniIntroQuip(track?.title.orEmpty(), track?.artist.orEmpty(), lyrics?.lines?.size).text
+    val introPrompt = if (!waitingForLyrics) null else remember(track?.title, track?.artist) {
+        app.dazzit.player.ui.components.introQuip(track?.title.orEmpty(), track?.artist.orEmpty()).text
     }
     app.dazzit.player.ui.components.AnnounceLyricIntro(
         introPrompt.takeIf { uiState.settings.showBottomLyricsCaption && !uiState.showLyrics },
