@@ -12,6 +12,15 @@ class ListeningPressingTest {
     private val stats = DazzWazzItSummary(totalPlays = 2, totalListeningMs = 120000,
         topTracks = listOf(song), topArtists = listOf(ArtistStatSummary("Test Trio", 2, 120000)), topCodec = "FLAC")
 
+    @Test fun sleeveCountersUseTotalsInsteadOfTheShortRankings() {
+        val sleeve = listeningPressing(stats.copy(totalPlays = 90, uniqueTracksCount = 45,
+            uniqueArtistsCount = 14), "Year", date, false)
+        assertEquals(90, sleeve.plays)
+        assertEquals(45, sleeve.trackCount)
+        assertEquals(14, sleeve.artistCount)
+        assertFalse(sleeve.toString().contains("Orbit"))
+    }
+
     @Test fun hiddenNamesNeverReachTheRenderer() {
         val sleeve = listeningPressing(stats, "All-Time", date, false)
         assertEquals("2m", sleeve.duration)

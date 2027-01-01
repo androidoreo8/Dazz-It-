@@ -301,10 +301,9 @@ fun DazzWazzItScreen(
     }
 
     val (cardFace, setCardFace) = remember(activeTab) { mutableStateOf(CardFace.CARD) }
-    var showNames by remember(activeTab, selectedRange, cardFace) { mutableStateOf(false) }
     val pressing = if (activeTab == JournalTab.CARD && cardFace != CardFace.CARD) {
-        remember(summary, periodLabel, showNames) {
-            listeningPressing(summary, periodLabel, LocalDate.now(), showNames)
+        remember(summary, periodLabel) {
+            listeningPressing(summary, periodLabel, LocalDate.now(), showNames = false)
         }
     } else null
     val posterAccent = MaterialTheme.colorScheme.primary.toArgb()
@@ -630,8 +629,6 @@ fun DazzWazzItScreen(
                             face = cardFace,
                             onFace = setCardFace,
                             pressing = pressing,
-                            showNames = showNames,
-                            onNames = { showNames = it },
                             onShareSide = shareCurrentRecapImage,
                         )
                         JournalTab.LEADERBOARD -> {

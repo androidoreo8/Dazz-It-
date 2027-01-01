@@ -653,8 +653,6 @@ internal fun JournalStatCardView(
     face: CardFace,
     onFace: (CardFace) -> Unit,
     pressing: ListeningPressing?,
-    showNames: Boolean,
-    onNames: (Boolean) -> Unit,
     onShareSide: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -682,21 +680,15 @@ internal fun JournalStatCardView(
         )
         if (pressing != null) {
             if (pressing.empty) Text("No listening history for this period.")
-            if (face == CardFace.BACK && !pressing.empty) {
-                app.dazzit.player.ui.hig.HigToggleRow(
-                    title = "Include names",
-                    subtitle = "Show track and artist names on the shared back cover.",
-                    checked = showNames,
-                    onCheckedChange = onNames,
-                )
-            }
+            else Text(if (face == CardFace.FRONT) "Side A · Listening time and edition date"
+                else "Side B · Totals and top format. Track and artist names stay private.")
         }
         Image(
             bitmap = previewBitmap.asImageBitmap(),
             contentDescription = when {
                 pressing == null -> "Listening card for ${range.label}"
                 face == CardFace.FRONT -> "Side A, ${pressing.edition}, ${pressing.duration}"
-                else -> "Side B, tracks ${pressing.tracks.joinToString()}, artists ${pressing.artists.joinToString()}, top format ${pressing.format}"
+                else -> "Side B, ${pressing.plays} plays, ${pressing.trackCount} tracks, ${pressing.artistCount} artists, top format ${pressing.format}"
             },
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -710,6 +702,7 @@ internal fun JournalStatCardView(
             app.dazzit.player.ui.hig.HigButton(
                 text = if (face == CardFace.FRONT) "Share front" else "Share back",
                 onClick = onShareSide,
+                enabled = !pressing.empty,
                 modifier = Modifier.fillMaxWidth().testTag("pressing_share"),
             )
             if (totals != null) {

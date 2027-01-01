@@ -21,6 +21,9 @@ internal data class ListeningPressing(
     val tracks: List<String>,
     val artists: List<String>,
     val empty: Boolean,
+    val plays: Int,
+    val trackCount: Int,
+    val artistCount: Int,
 )
 
 internal fun listeningPressing(
@@ -53,6 +56,9 @@ internal fun listeningPressing(
         ranking(summary.topTracks.map { it.title }),
         ranking(summary.topArtists.map { it.artist }),
         empty,
+        summary.totalPlays.coerceAtLeast(0),
+        summary.uniqueTracksCount.coerceAtLeast(0),
+        summary.uniqueArtistsCount.coerceAtLeast(0),
     )
 }
 
@@ -106,15 +112,17 @@ internal fun ListeningPressing.render(face: CardFace): Bitmap {
         line("SIDE B", 63f, 264f, 140f, ink)
         disc(937f, 215f, 72f, vermilion)
         disc(937f, 215f, 14f, ink)
-        fun section(title: String, names: List<String>, y: Float) {
-            line(title, 70f, y, 31f, ink)
-            names.forEachIndexed { index, name ->
-                line("0${index + 1}", 70f, y + 66f + 65f * index, 30f, ink)
-                line(name, 145f, y + 66f + 65f * index, 54f, ink)
+        // Only aggregate counts go on the shareable sleeve, even for a named local model.
+        listOf("PLAYS" to plays, "TRACKS" to trackCount, "ARTISTS" to artistCount)
+            .forEachIndexed { index, (label, value) ->
+                val y = 330f + index * 178f
+                rule(y, ink)
+                line("0${index + 1}   /   $label", 70f, y + 50f, 31f, ink)
+                line(value.toString(), 66f, y + 149f, 98f, ink)
+                disc(936f, y + 95f, 55f, ink)
+                disc(936f, y + 95f, 20f, if (index == 1) mint else vermilion)
+                disc(936f, y + 95f, 5f, paper)
             }
-        }
-        section("TOP TRACKS", tracks, 342f)
-        section("TOP ARTISTS", artists, 623f)
         rule(880f, ink)
         line("TOP FORMAT   /   $format", 70f, 946f, 32f, ink)
         line(edition, 70f, 1020f, 30f, ink)
