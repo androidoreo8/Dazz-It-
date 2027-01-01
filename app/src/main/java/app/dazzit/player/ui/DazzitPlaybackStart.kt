@@ -66,6 +66,7 @@ internal fun DazzitViewModel.startPreparedTrack(
     val currentSettings = _uiState.value.settings
     // A paused skip must load silently even if preparation outlives the deck or the screen.
     val keepPaused = deckLoad?.resume == false
+    deckLoad?.startPositionMs?.let { resumeSource = if (it > 0L) track.id to it else null }
     deckLoad = null
     val requestPlay = !keepPaused && deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
     val shouldGatePlayback = keepPaused || requestPlay

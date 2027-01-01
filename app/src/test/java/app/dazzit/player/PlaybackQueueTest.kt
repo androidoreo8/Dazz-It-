@@ -44,6 +44,14 @@ class PlaybackQueueTest {
         assertSame(skipped, skipped.applyHarmonyOrder(before, listOf(c, b)))
     }
 
+    @Test fun widditPrefersTheExactSongAndNeverControlsAnUnrelatedTrack() {
+        val room = app.dazzit.player.integrations.widdit.WidditRoom(trackId = b.id, trackTitle = a.title)
+        assertEquals(b, initial.widditTrack(room))
+        assertEquals(a, initial.widditTrack(room.copy(trackId = "other-device")))
+        assertNull(initial.widditTrack(room.copy(trackId = "missing", trackTitle = "Unknown")))
+        assertNull(initial.widditTrack(room.copy(trackId = "")))
+    }
+
     @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
         val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
         val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))

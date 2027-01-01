@@ -21,7 +21,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Carries a deck's play/pause choice across asynchronous preparation. */
-internal class DeckLoad(val track: LibraryTrack, resume: Boolean, val forward: Boolean = true) {
+internal class DeckLoad(
+    val track: LibraryTrack,
+    resume: Boolean,
+    val forward: Boolean = true,
+    var startPositionMs: Long? = null,
+) {
     private val requested = androidx.compose.runtime.mutableStateOf(resume)
     var resume: Boolean
         get() = requested.value
