@@ -358,7 +358,7 @@ fun CassetteNowPlayingScreen(
             rewindJob = coroutineContext[Job]
             isSimulationRewinding = true
             try {
-                if (!motion.enabled) {
+                if (!animateMotion) {
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_SEEK_CHATTER)
                     onSeekTo(0L)
                 } else {
@@ -909,7 +909,8 @@ fun CassetteNowPlayingScreen(
                     rTilt.join()
                     rScale.join()
                     if (!swapCoord.isCurrent(start.generation)) return@launch
-                    if (swapCoord.resumeAfterSwap) {
+                    // Close up after next then previous even when paused. Only a swipe leaves it open.
+                    if (!fromSwipe || swapCoord.resumeAfterSwap) {
                         if (isDoorOpen) latchSwapDoor()
                         while (latestIsSimRewinding) delay(40L)
                         if (swapCoord.isCurrent(start.generation) && !isDoorOpen) {

@@ -610,7 +610,8 @@ fun CdTrayNowPlayingScreen(
                     rTilt.join()
                     rScale.join()
                     if (!swapCoord.isCurrent(start.generation)) return@launch
-                    if (swapCoord.resumeAfterSwap) {
+                    // Close up after next then previous even when paused. Only a swipe leaves it open.
+                    if (!fromSwipe || swapCoord.resumeAfterSwap) {
                         if (isTrayOpen) {
                             delay(motion.duration(100).toLong())
                             isTrayMoving = true

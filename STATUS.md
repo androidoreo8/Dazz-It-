@@ -27,11 +27,12 @@ Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing p
 - A burst of skips now selects one destination before loading. Added coordinator and queue tests for these cases, including delayed online loads.
 - Second follow-up on `fix/deck-intent-2` after an independent review. A choice made elsewhere during a swap (Stop, Pause, the queue, the lock screen, a USB prompt) now wins over the moving deck. Play while an online song loads no longer goes back to the old song. Open Reel with lyrics open no longer waits for ever at the next song. Previous during an unfinished Next returns to the song you hear. Shuffle bursts skip songs already passed. Ejecting while a swap closes the cassette door turns it around.
 - CI 53109196095 compiled the follow-ups and caught one fault in 1,257 tests: cancelling Play by tapping the vinyl arm could start it again. Every deck now answers a waiting Play only once. Added a coordinator test.
+- Review by DeepSeek V4.1 Flash Free found the same fault plus two small ones, now fixed: next then previous while paused could leave the door, lid or tray open, and Deep Performance Mode still ran the slow cassette rewind. It found no fault in rapid skips, bare-reel swipes, automatic changes or popup glass.
 - Known and kept: Next from the notification or headset starts the next song even when paused. Open Reel loads every press at once. CD and CD Tray skip keys are off while open.
 - Verified by reading only in this follow-up. Traced the shared controls in Daxx and Obby, the live playback request, queue selection and screen disposal. Build and test execution are pending.
 - Check on a device with local and online tracks, normal and reduced motion and Deep Performance Mode. Try rapid Next/Previous, rotation or minimizing during a swap, auto-advance, late Play/Pause and Stop, bare-reel swipes and reversing Eject before the latch moves.
 
-Built by: Gemini Helium (animation pass), GPT-6.3 Astra (playback intent, both follow-ups), Claude Opus 5.6 (review, fixes, move to the current build).
+Built by: Gemini Helium (animation pass), GPT-6.3 Astra (playback intent, both follow-ups), Claude Opus 5.6 (review, fixes, move to the current build), DeepSeek V4.1 Flash Free (review).
 
 ## candidate — clearer popup glass (`feature/popup-glass`, review only)
 

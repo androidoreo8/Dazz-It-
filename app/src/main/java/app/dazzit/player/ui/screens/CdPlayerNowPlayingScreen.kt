@@ -632,7 +632,8 @@ fun CdPlayerNowPlayingScreen(
                     rTilt.join()
                     rScale.join()
                     if (!swapCoord.isCurrent(start.generation)) return@launch
-                    if (swapCoord.resumeAfterSwap) {
+                    // Close up after next then previous even when paused. Only a swipe leaves it open.
+                    if (!fromSwipe || swapCoord.resumeAfterSwap) {
                         if (isLidOpen) {
                             delay(motion.duration(90).toLong())
                             lidDetentAngleDeg = -7f
