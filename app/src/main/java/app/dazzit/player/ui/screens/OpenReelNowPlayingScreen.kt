@@ -387,6 +387,18 @@ internal fun OpenReelDeckStage(
         }
     }
 
+    // Play pressed on a headset or the lock screen starts the song without asking the deck, so the reels follow.
+    LaunchedEffect(uiState.isPlaying, readyToPlay, swapCoord.isSwapping, isPreparingPlay) {
+        if (!uiState.isPlaying || readyToPlay || swapCoord.isSwapping || isPreparingPlay) return@LaunchedEffect
+        delay(600L)
+        leftReelMounted = true
+        rightReelMounted = true
+        playSfx(PlayerUiSfx.REEL_MOUNT)
+        if (animateMotion) delay(380L)
+        tapeThreaded = true
+        playSfx(PlayerUiSfx.REEL_THREAD)
+    }
+
     val leftLift = animateFloatAsState(
         targetValue = if (leftReelMounted) 0f else 1f,
         animationSpec = if (animateMotion) spring(dampingRatio = 0.74f, stiffness = 260f) else androidx.compose.animation.core.snap(),
