@@ -1384,6 +1384,18 @@ class ExperienceOverhaulTests {
         }
     }
 
+    /** Brings a list item below the fold into the composition. */
+    private fun scrollListsTo(composeView: ComposeView, tag: String) {
+        for (index in 0..8) {
+            if (findByTag(composeView, tag) != null) return
+            allSemanticsNodes(composeView).forEach { node ->
+                val rows = node.config.getOrNull(SemanticsProperties.CollectionInfo)?.rowCount ?: return@forEach
+                if (rows != 1) runCatching { node.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) }
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(64L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+    }
+
     private fun clickByTag(composeView: ComposeView, tag: String, afterAdvanceMs: Long = 32L): Boolean {
         val node = findByTag(composeView, tag) ?: return false
         val action = node.config.getOrNull(SemanticsActions.OnClick)?.action ?: return false
@@ -2040,6 +2052,7 @@ class ExperienceOverhaulTests {
         assertNull(findByTag(playerStudioView, "player_studio_style_cd_tray"))
         assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
         assertEquals(PlayerUiStyle.CD_PLAYER, studioSettings.playerUiStyle)
+        scrollListsTo(playerStudioView, "cd_deck_variation_tray")
         assertTrue(clickByTag(playerStudioView, "cd_deck_variation_tray"))
         assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
         assertTrue(clickByTag(playerStudioView, "player_studio_style_vinyl"))

@@ -97,7 +97,7 @@ import kotlin.math.sin
 
 /**
  * Dedicated Library UI Studio page accessible from Settings -> Library Interface.
- * Hosts live interactive previews for all 7 Library UIs, their full per-theme customization panels,
+ * Hosts live interactive previews for every Library UI, their full per-theme customization panels,
  * and Library UI sound controls.
  */
 @Composable

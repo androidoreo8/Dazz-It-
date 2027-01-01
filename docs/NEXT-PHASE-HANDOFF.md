@@ -6,7 +6,7 @@ Nothing here blocks P2, P2.5 or the beta, and none of it starts without the owne
 
 | Idea | In the app today | Still parked |
 |---|---|---|
-| Dazz Draw / mixtape | Local Draw with saved and liked filters (P2.5 device check open) | Online, mixed and peer pulls; the discovery library view; 10-song mixtape with artwork, title and tracklist; keep or reroll single songs; saved tapes; optional cassette vending reveal of our own design. Never paid pulls or fake scarcity |
+| Dazz Draw / mixtape | Local Draw with saved and liked filters (P2.5 device check open) | Mixtape library view is written (ten songs, moods, keep, swap, save, cassette reveal); device check open. Still to do: online, mixed and peer pulls. Never paid pulls or fake scarcity |
 | Dazz Me | Release QR, playlist references, appearance, EQ and DACIt codes, local quiz codes, stats totals (P2.5 device check open) | Song, album and playlist files; Listening Pressing and rare Draw cards; opt-in peer pulls; Dazz Off lobby; layout and settings presets; verified APK; Widdit joining with host approval; challenges; Lyric Posters; selective backup |
 | Dazz Off online | Offline rules and scoring tests | Servers, matchmaking and verified scoring |
 | Mixxit+ (Stem Mixer) | Plan only, after P2.5 and the beta | On-device vocals, drums, bass and other; licensed model of comparable quality; cache, solo, mute, A/B, levels per song; slow-device safeguards; no competitor code |

@@ -20,6 +20,14 @@ Entry takes 1440. A spindle opens from the held control, grooves expand across t
 | Tier chime and final colour | 1360 | 1640 | 2120 | 2780 |
 | Sleeve silhouette | 1980 | 2380 | 3080 | 4080 |
 | Cover hit | 2340 | 2740 | 3440 | 4440 |
-| Result | 2940 | 3440 | 4240 | 5440 |
+| Result | 3040 | 3540 | 4440 | 5840 |
 
 Occasionally the first light starts one step lower. The chosen song and its play group never change. Freeze for 80 at impact, then let the rings decay. Ten shares one opening for the best tier. Tap through individual sleeves, then inspect the grid. Individual flips take 180 to 375. Skip gives an unseen best cover a 120 lead-in and 480 on screen before the grid. Reduced motion goes straight to the result.
+
+Revised 2027-01-02. Every tier has its own riser and impact sound. Light leaks from the sleeve until the silhouette, the card lands with a short push of the view, and the burst, rings and sparks fade to nothing instead of stopping. Cards after the first use a shorter lead-in of 180 plus 65 per tier, and stay lively for 1700 after the hit.
+
+Draw sounds have their own switch on the Draw screen. They mix over the music: no audio focus is requested, and playback never pauses or ducks. Deep Performance drops the aura and burst.
+
+## Mixtape library view
+
+`Mixtape.kt` picks ten different songs from the local catalog through the same native draw. Moods: Mix, Favourites, Deep cuts, Unplayed, Just added. At most two songs per artist while the mood allows it. Pin songs to keep them, swap one or all the rest, then play or save the tape as a playlist. No cost, no limits and no countdowns. Online and peer pulls are not included.

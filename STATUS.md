@@ -1,5 +1,12 @@
 # Status
 
+## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
+
+- Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
+- Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.
+- New library views: Mixtape and Book. Card Deck rebuilt (pull left for the next song, right to take the last one back). Door Flip gains shade, light and handles. Wheel is now a style inside Default, and CD Tray a variation inside CD Player; old choices move over. Device checks pending.
+- Work by Claude Opus 5.6, with the original Draw effects by GPT-6.3 Astra.
+
 ## `v2.5.0-beta.1` (build 208, replaces the unpublished nightly.9)
 
 - Published 2027-01-02 (local time) as a pre-release after run 53182722066 passed every gate; both APKs and the YouTube add-on are attached. Notes cover everything since v2.0.0-beta.3 with credits per model. Not checked: Draw sounds by ear, rarest pulls, landscape, a real wheel player, a real USB DAC. Next: remove slash and dot dividers across the app.
