@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -1322,11 +1324,11 @@ fun FileInfoSheet(
                 ) {
                     Column {
                         Text("This Track", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("$trackPlays plays", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(playCountLabel(trackPlays), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("Library Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("$totalLibraryPlays plays", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(playCountLabel(totalLibraryPlays), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -1684,10 +1686,13 @@ private fun ExpandableAnalysisSectionCard(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Box(
                     modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(start = 8.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(accent.copy(alpha = 0.14f))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1980,6 +1985,7 @@ fun SmartDjSheet(
 val LocalToggleStopAfterTrack = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
 val LocalSortQueueByHarmony = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QueueSheet(
     uiState: DazzitUiState,
@@ -2479,17 +2485,15 @@ fun QueueSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
+                            // The tag drops to its own line when it would crowd out the artist.
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = track.artist,
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                    modifier = Modifier.align(Alignment.CenterVertically),
                                 )
                                 QueueSourceBadge(isStream = track.videoId != null)
                             }
@@ -2539,6 +2543,8 @@ private fun QueueSourceBadge(isStream: Boolean) {
         text = label,
         style = MonoSmStyle,
         color = fg,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
