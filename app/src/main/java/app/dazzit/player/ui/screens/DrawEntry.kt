@@ -50,6 +50,7 @@ internal fun DrawEntry(draw: DazzDraw, animate: Boolean, content: @Composable ()
         val closing = draw.closing
         LaunchedEffect(closing, skip, spin) {
             val end = if (closing) 0f else 1f
+            if (closing && spin) sound(InterfaceSound.LEAVE)
             if (!closing && !skip && spin && progress.value == 0f) launch {
                 delay(165)
                 sound(InterfaceSound.ENTRY)

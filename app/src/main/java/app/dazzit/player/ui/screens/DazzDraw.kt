@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -8,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Tune
@@ -63,12 +66,17 @@ internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<Lib
     val backdrop = remember(colors.accent, colors.groupedBackground) {
         Brush.radialGradient(listOf(colors.accent.copy(alpha = .14f), Color.Transparent))
     }
-    DrawSounds(vm, draw.closing) {
+    val prefs = remember { context.applicationContext.getSharedPreferences("dazz_draw", Context.MODE_PRIVATE) }
+    var sounds by remember { mutableStateOf(prefs.getBoolean("sounds", true)) }
+    DrawSounds(vm, sounds, draw.page == DrawPage.Opening && !draw.closing, { draw.index }) {
         DrawEntry(draw, animate) {
             Column(Modifier.fillMaxSize().background(colors.groupedBackground).background(backdrop)
                 .safeDrawingPadding().padding(horizontal = HigSpacing.x1),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                DrawHeader(draw)
+                DrawHeader(draw, sounds) {
+                    sounds = it
+                    prefs.edit().putBoolean("sounds", it).apply()
+                }
                 when (draw.page) {
                     DrawPage.Banner, DrawPage.Ready, DrawPage.Loading -> {
                         val covers by produceState(emptyList<LibraryTrack>(), library, unavailable) {
@@ -85,7 +93,7 @@ internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<Lib
                         LaunchedEffect(fade) { fade.animateTo(1f, tween(110)) }
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }) {
                             if (draw.page == DrawPage.Detail) DrawDetails(draw, vm, bookmarks, saved)
-                            else DrawSummary(draw, vm)
+                            else DrawSummary(draw, vm, animate)
                         }
                     }
                     DrawPage.Error -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -111,7 +119,7 @@ internal fun DrawIcon(
 }
 
 @Composable
-private fun DrawHeader(draw: DazzDraw) {
+private fun DrawHeader(draw: DazzDraw, sounds: Boolean, setSounds: (Boolean) -> Unit) {
     val page = draw.page
     val colors = rememberHigColors()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -123,6 +131,10 @@ private fun DrawHeader(draw: DazzDraw) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.label)
         when (page) {
             DrawPage.Banner -> {
+                DrawIcon(if (sounds) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
+                    "Sounds", { setSounds(!sounds) },
+                    Modifier.semantics { stateDescription = if (sounds) "On" else "Off" },
+                    tint = if (sounds) colors.label else colors.secondaryLabel)
                 val active = draw.savedOnly || draw.likedOnly
                 DrawIcon(Icons.Outlined.Tune, "Filters", { draw.filters = !draw.filters },
                     Modifier.semantics { stateDescription = if (active) "Filtered" else "All songs" },

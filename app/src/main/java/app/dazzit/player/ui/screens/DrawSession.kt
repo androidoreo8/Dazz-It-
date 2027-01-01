@@ -54,6 +54,8 @@ internal class DazzDraw : ViewModel() {
     var bestSeen = false
     var upgrade = false
         private set
+    /** The grid is dealt out once per pull, not every time a cover is closed. */
+    var dealt = false
     private var skipped = false
     private var seen = emptySet<String>()
     private var job: Job? = null
@@ -145,6 +147,7 @@ internal class DazzDraw : ViewModel() {
                 seen = previous + picks.map { it.track.id }
                 best = picks.indices.minBy { picks[it].tier.tint.ordinal }
                 upgrade = Random.nextInt(4) == 0
+                dealt = false
                 scene(DrawPage.Opening, 0)
                 if (skipped) skip()
             } catch (_: LinkageError) {

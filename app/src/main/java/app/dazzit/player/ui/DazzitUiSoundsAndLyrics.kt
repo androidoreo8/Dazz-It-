@@ -56,6 +56,14 @@ internal fun DazzitViewModel.interfaceSoundSettings(): app.dazzit.player.data.Us
     return state.settings
 }
 
+/** Dazz Draw has its own switch, like the music game. It still stays silent on an exact or exclusive output. */
+internal fun DazzitViewModel.drawSoundVolume(): Float? {
+    val state = _uiState.value
+    if (uiSoundsBlocked(state)) return null
+    val volume = state.settings.uiSoundVolume.coerceIn(0f, 1f)
+    return if (state.isPlaying) volume * .7f else volume
+}
+
 internal fun DazzitViewModel.playInterfaceSoundImpl(sound: InterfaceSound) {
     val settings = interfaceSoundSettings() ?: return
     UiSoundEngine.playPlayerSfx(

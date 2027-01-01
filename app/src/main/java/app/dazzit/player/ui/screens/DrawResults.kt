@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
@@ -21,8 +25,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.systemMotionOff
 import app.dazzit.player.ui.hig.*
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import java.io.IOException
 import kotlinx.coroutines.launch
 
@@ -48,6 +57,7 @@ internal fun DrawDetails(draw: DazzDraw, vm: DazzitViewModel, bookmarks: Library
         draw.accept(vm, selection, action)
     }
     val tint = drawColor(pick.tier.tint)
+    val rareTint = pick.tier.tint.ordinal <= DrawTint.Violet.ordinal
     val bookmark = remember(track) { track.drawKey() }
     val stored = bookmark in saved.orEmpty()
     var saving by remember { mutableStateOf(false) }
@@ -59,6 +69,9 @@ internal fun DrawDetails(draw: DazzDraw, vm: DazzitViewModel, bookmarks: Library
         val wide = landing.wide
         val coverHeight = landing.coverHeight
         val side = landing.side
+        if (rareTint && LocalDazzitMotion.current.enabled && !systemMotionOff() && !LocalDeepPerformanceMode.current) {
+            DrawEmbers(tint, 3 - pick.tier.tint.ordinal, Modifier.matchParentSize())
+        }
         Box(Modifier.height(coverHeight).fillMaxWidth(if (wide) .44f else 1f), contentAlignment = Alignment.Center) {
             DrawCover(track, Modifier.size(side).border(2.dp, tint, ContinuousRoundedShape(HigRadius.control)))
         }
@@ -112,12 +125,30 @@ private fun Again(draw: DazzDraw) {
         style = HigButtonStyle.Plain)
 }
 
+private const val DEAL_STEP = 55f
+
 @Composable
-internal fun DrawSummary(draw: DazzDraw, vm: DazzitViewModel) {
+internal fun DrawSummary(draw: DazzDraw, vm: DazzitViewModel, animate: Boolean) {
     val picks = draw.picks
     val colors = rememberHigColors()
     val scroll = rememberScrollState()
+    val deep = LocalDeepPerformanceMode.current
+    val sound by rememberUpdatedState(LocalInterfaceSound.current)
+    val length = 360f + DEAL_STEP * picks.lastIndex + 700f
+    val deal = remember(picks) { Animatable(if (animate && !deep && !draw.dealt) 0f else length) }
+    LaunchedEffect(deal) {
+        if (draw.dealt) return@LaunchedEffect
+        draw.dealt = true
+        if (deal.value < length) {
+            sound(InterfaceSound.DEAL)
+            deal.animateTo(length, tween(length.toInt(), easing = LinearEasing))
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val top = picks[draw.best].tier.tint
+        if (animate && !deep && top.ordinal <= DrawTint.Violet.ordinal) {
+            DrawEmbers(drawColor(top), 3 - top.ordinal, Modifier.matchParentSize())
+        }
         val columns = if (maxWidth < 360.dp && maxHeight > 540.dp) 3 else 5
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
             .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,11 +168,24 @@ internal fun DrawSummary(draw: DazzDraw, vm: DazzitViewModel) {
                             val label = listOf(pick.track.title, pick.track.artist, pick.tier.line)
                                 .filter(String::isNotBlank).joinToString(", ")
                             DrawCover(pick.track, Modifier.weight(1f).aspectRatio(1f)
+                                .graphicsLayer {
+                                    val p = deal.value.range(DEAL_STEP * at, DEAL_STEP * at + 360f)
+                                    if (p < 1f) {
+                                        val left = (1f - p) * (1f - p) * (1f - p)
+                                        alpha = (p * 3f).coerceAtMost(1f)
+                                        cameraDistance = 14f * density
+                                        rotationY = -95f * left
+                                        translationY = 30.dp.toPx() * left
+                                        scaleX = 1f + .22f * left
+                                        scaleY = scaleX
+                                    }
+                                }
                                 .semantics { contentDescription = label }
                                 .higPressable({ draw.details(at) }, role = Role.Button)
                                 .border(if (rare) 3.dp else 1.dp, if (rare) tint else tint.copy(alpha = .55f),
                                     ContinuousRoundedShape(HigRadius.control))
-                                .padding(if (rare) 4.dp else 1.dp), 192)
+                                .padding(if (rare) 4.dp else 1.dp)
+                                .foil(if (rare) .5f else 0f) { deal.value.range(length - 700f, length) }, 192)
                         }
                     }
                 }

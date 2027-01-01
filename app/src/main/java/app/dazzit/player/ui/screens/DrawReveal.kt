@@ -12,11 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -36,11 +35,11 @@ import app.dazzit.player.ui.hig.rememberHigColors
 import kotlin.math.cos
 import kotlin.math.sin
 
-private enum class Beats(val chime: Int, val hit: Int, val end: Int, val sound: InterfaceSound) {
-    Ink(1360, 2340, 2940, InterfaceSound.INK),
-    Blue(1640, 2740, 3440, InterfaceSound.BLUE),
-    Violet(2120, 3440, 4240, InterfaceSound.VIOLET),
-    Gold(2780, 4440, 5440, InterfaceSound.GOLD),
+private enum class Beats(val chime: Int, val hit: Int, val end: Int, val sound: InterfaceSound, val rise: InterfaceSound) {
+    Ink(1360, 2340, 3040, InterfaceSound.INK, InterfaceSound.RISE_INK),
+    Blue(1640, 2740, 3540, InterfaceSound.BLUE, InterfaceSound.RISE_BLUE),
+    Violet(2120, 3440, 4440, InterfaceSound.VIOLET, InterfaceSound.RISE_VIOLET),
+    Gold(2780, 4440, 5840, InterfaceSound.GOLD, InterfaceSound.RISE_GOLD),
 }
 
 @Composable
@@ -95,7 +94,7 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
         }
         if (clock.value == 0f) {
             if (full) to(105) // Leave room for the last detent in the shared interface sound limiter.
-            sound(if (full) InterfaceSound.RISE else InterfaceSound.FLIP)
+            sound(if (full) beats.rise else InterfaceSound.CARD)
         }
         if (full) {
             if (clock.value < 840f) {
@@ -106,6 +105,7 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
             if (clock.value < beats.chime) {
                 to(beats.chime)
                 sound(beats.sound)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
             if (clock.value < hit - 360) {
                 to(hit - 360)
@@ -114,11 +114,18 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
         }
         if (clock.value < hit) {
             to(hit)
-            sound(if (full) InterfaceSound.HIT else beats.sound)
+            when {
+                opening -> sound(if (beats.ordinal > 1) InterfaceSound.SLAM else InterfaceSound.HIT)
+                tier != DrawTint.Accent -> sound(beats.sound)
+            }
             haptic.performHapticFeedback(if (cards && tier == DrawTint.Accent) HapticFeedbackType.TextHandleMove
                 else HapticFeedbackType.LongPress)
         }
         if (!shared && card == draw.best) draw.bestSeen = true
+        if (full && !shared && clock.value < hit + 150) {
+            to(hit + 150)
+            sound(beats.sound)
+        }
         to(end)
         if (!cards && page == draw.page && card == draw.index) draw.advance()
     }
@@ -129,14 +136,20 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
         remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClickLabel = next,
     ) { if (draw.page == page && draw.index == card && exposed) draw.advance() }
     Column(Modifier.fillMaxSize().then(tap), horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds().graphicsLayer {
+            if (!deep) {
+                val push = (if (full) 4f + 3f * beats.ordinal else 1.5f * beats.ordinal).dp.toPx()
+                translationX = kick(draw.elapsed - hit, push)
+                translationY = kick(draw.elapsed - hit - 12f, push * .7f)
+            }
+        }, contentAlignment = Alignment.Center) {
             val side = minOf(maxWidth, maxHeight, 480.dp) * .73f
             val landing = if (!deep && draw.picks.size == 1) DrawLanding(maxWidth, maxHeight) else null
             val chime = beats.chime.toFloat()
             val finalLight by remember(page, card, full) { derivedStateOf { !full || draw.elapsed >= chime } }
             val color = if (finalLight) tint else light
             val silhouette = if (full) hit - 360f else 0f
-            if (!deep) DrawRings(color, beats.ordinal, hit.toFloat(), full) { draw.elapsed }
+            if (!deep) DrawAura(color, beats.ordinal, hit.toFloat(), chime, full) { draw.elapsed }
             // Resolve just one upcoming cover while the current scene is visible.
             val upcoming = when {
                 shared -> 0
@@ -153,6 +166,8 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
                     val exit = ms.range(silhouette, hit.toFloat())
                     rotationZ = if (deep) 0f else (720f + 240f * beats.ordinal) * wind * wind
                     scaleX = if (deep) 1f else .78f + .22f * wind - .16f * exit
+                    // The record starts to strain against the spindle before a rare cover.
+                    if (full) translationX = sin(ms * .09f) * beats.ordinal * 1.3.dp.toPx() * wind * wind * (1f - exit)
                     scaleY = scaleX
                     alpha = if (shared) 1f else 1f - exit
                 }, if (finalLight) tint else Color(0xFF71717B))
@@ -192,10 +207,10 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
             }
             if (!shared) DrawCover(pick.track, sleeve.graphicsLayer {
                 val ms = draw.elapsed
-                val settle = ms.range(hit + 80f, end.toFloat()).ease()
+                val settle = ms.range(hit + 40f, hit + 420f).ease()
                 alpha = if (ms >= hit) 1f else 0f
                 if (!deep) {
-                    scaleX = 1.1f - .1f * settle
+                    scaleX = slamScale(ms - hit, if (full) .34f else .12f)
                     if (landing != null) {
                         val land = ms.range(end - 300f, end.toFloat()).ease()
                         translationX = landing.offsetX.toPx() * land
@@ -205,11 +220,10 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
                     scaleY = scaleX
                     rotationZ = -2.5f * (1f - settle)
                 }
+            }.clip(sleeveShape).foil(if (deep) 0f else .22f + .16f * beats.ordinal) {
+                draw.elapsed.range(hit + 160f, hit + 760f)
             })
-            Canvas(Modifier.fillMaxSize()) {
-                val ms = draw.elapsed
-                if (!deep && ms >= hit) drawRect(tint, alpha = .29f * (1f - ms.range(hit.toFloat(), hit + 115f)))
-            }
+            if (!deep) DrawBurst(tint, beats.ordinal, hit.toFloat(), full) { draw.elapsed }
         }
         if (cards) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -220,35 +234,6 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
                 Text(if (exposed) pick.tier.line else "", color = tint, style = HigType.footnote, maxLines = 1)
                 Text(next, style = HigType.headline, modifier = Modifier.padding(vertical = 12.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun DrawRings(color: Color, level: Int, hit: Float, full: Boolean, time: () -> Float) {
-    val halo = remember(color) { Brush.radialGradient(listOf(color, color.copy(alpha = 0f))) }
-    val ring = remember { Stroke(3f) }
-    val dx = remember { FloatArray(32) { cos(it * 2.4f) } }
-    val dy = remember { FloatArray(32) { sin(it * 2.4f) } }
-    Canvas(Modifier.fillMaxSize()) {
-        val ms = time()
-        val light = if (full) ms.range(840f, 1180f) else ms.range(0f, hit)
-        if (light == 0f) return@Canvas
-        val burst = ms.range(hit + 80f, hit + 580f + level * 130f)
-        val radius = size.minDimension * .38f
-        drawRect(halo, alpha = light * (.72f - .48f * burst))
-        repeat(level + 1) { i ->
-            val phase = if (ms < hit) (ms / 960f + i * .23f) % 1f else burst
-            drawCircle(color, radius * (.94f + phase * .55f + i * .09f), style = ring,
-                alpha = (1f - phase) * light * .75f)
-        }
-        repeat(8 + 8 * level) { i ->
-            val phase = if (ms < hit) (ms / 880f + i * .61f) % 1f else burst
-            val distance = if (ms < hit) 1.8f - phase else 1f + phase * (1f + i % 5 * .2f)
-            val offset = Offset(dx[i], dy[i]) * radius
-            val start = center + offset * distance
-            drawLine(color, start, start + offset * (.04f + .05f * (i % 3)),
-                2.dp.toPx(), alpha = light * (1f - phase))
         }
     }
 }

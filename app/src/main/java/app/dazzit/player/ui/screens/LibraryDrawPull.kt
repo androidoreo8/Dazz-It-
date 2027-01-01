@@ -56,6 +56,7 @@ internal fun LibraryDrawPull(
 ) {
     val deep = LocalDeepPerformanceMode.current
     val visible = visualizerVisible()
+    val accent = MaterialTheme.colorScheme.primary
     val spring = higSmoothSpring<Float>()
     val armed by animateFloatAsState(if (ready || busy) 1f else 0f, spring, label = "Sleeve")
     var drift by remember { mutableFloatStateOf(0f) }
@@ -150,6 +151,9 @@ internal fun LibraryDrawPull(
                     scaleY = .9f
                 }, 224)
             }
+            if (!deep) DrawCharge(accent, artwork) {
+                ((if (finger.isNaN()) y.value else finger) / travel).coerceIn(0f, 1.2f)
+            }
             DrawVinyl(artwork.graphicsLayer {
                 val pull = if (finger.isNaN()) y.value else finger
                 translationY = size.height * (.17f - .08f * armed + .02f * drift) + pull
@@ -168,7 +172,7 @@ internal fun LibraryDrawPull(
     }
 }
 
-private val sleeveShape = ContinuousRoundedShape(HigRadius.control)
+internal val sleeveShape = ContinuousRoundedShape(HigRadius.control)
 
 @Composable
 internal fun DrawCover(track: LibraryTrack, modifier: Modifier, pixels: Int = 512) {
