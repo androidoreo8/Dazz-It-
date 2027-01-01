@@ -5,6 +5,9 @@
 - Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
 - Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.
 - New library views: Mixtape and Book. Card Deck rebuilt (pull left for the next song, right to take the last one back). Door Flip gains shade, light and handles. Wheel is now a style inside Default, and CD Tray a variation inside CD Player; old choices move over. Verified on the A04 in portrait: all six open and follow the finger, Mixtape keeps, swaps and saves, Lid and Tray switch. Fixed from that check, awaiting a build: Door Flip opening too fast and sitting under the letter strip, faint seams on a bending Book page, the tape title over bright covers. Not checked: landscape, tablet, wheel, reduced motion, other shells.
+- The launch intro is gone (owner request, fastest startup). The app stays on its wallpaper only until saved settings and library are read, then shows at once.
+- Holding a playlist, album or artist no longer offers "Remove", which took its first song out of the library. Playlists offer "Delete playlist" instead.
+- Card Deck draws fewer covers and shadows after measuring 150 ms per frame on the A04. Remeasure pending.
 - Work by Claude Opus 5.6, with the original Draw effects by GPT-6.3 Astra.
 
 ## `v2.5.0-beta.1` (build 208, replaces the unpublished nightly.9)

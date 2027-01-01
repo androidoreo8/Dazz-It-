@@ -152,35 +152,23 @@ fun RenegotiationStatusPill(
 }
 
 /**
- * Shared wave clock state synchronizing startup wave splash and directional background ribbons.
+ * Shared wave clock state for the directional background ribbons.
  */
 @androidx.compose.runtime.Stable
 class XmbWaveState {
     var travelPhase by androidx.compose.runtime.mutableFloatStateOf(0f)
     var directionalVelocity by androidx.compose.runtime.mutableFloatStateOf(0f)
-    var splashBoostActive by androidx.compose.runtime.mutableStateOf(true)
-    var splashSpeedFactor by androidx.compose.runtime.mutableFloatStateOf(0.75f)
-    var splashPulse by androidx.compose.runtime.mutableFloatStateOf(0.15f)
 }
 
 @Composable
 fun rememberXmbWaveState(): XmbWaveState =
     androidx.compose.runtime.remember { XmbWaveState() }
 
-internal fun computeTargetSplashWaveFactor(
-    splashBoostActive: Boolean,
-    splashPulse: Float,
-): Float = if (splashBoostActive) {
-    (0.72f + 0.53f * splashPulse.coerceIn(0f, 1f)).coerceIn(0.65f, 1.25f)
-} else {
-    0.0f
-}
-
 /**
  * Sony PS3 / PSP Go XrossMediaBar flowing silk-ribbon wallpaper.
  * Renders canonical Sony gradient backdrops (14 XMB color swatches × 5 canonical gradient styles),
  * wide 3D translucent silk-ribbon folds with luminous white crests, and drifting PS3 3.00+ bokeh
- * sparkle particles. Shifts phase directionally when swiping between pages and surges on launch.
+ * sparkle particles. Shifts phase directionally when swiping between pages.
  */
 @Composable
 fun XmbPspGoWallpaper(
@@ -231,16 +219,11 @@ fun XmbPspGoWallpaper(
     )
 
     androidx.compose.runtime.LaunchedEffect(animateWaves, weakChip) {
-        if (!animateWaves) {
-            waveState.splashSpeedFactor = 0f
-            waveState.splashPulse = 0f
-            return@LaunchedEffect
-        }
+        if (!animateWaves) return@LaunchedEffect
         // Cap steady ambient drift at ~30 fps so the root wallpaper does not burn 60/120 Hz GPU cycles
-        // behind scrolling lists; allow ~60 fps bursts during launch splash or tab-swipe impulses.
+        // behind scrolling lists; allow ~60 fps bursts during tab-swipe impulses.
         val isBurst = {
-            waveState.splashBoostActive || waveState.splashSpeedFactor > 0f ||
-                kotlin.math.abs(waveState.directionalVelocity) >= 0.1f
+            kotlin.math.abs(waveState.directionalVelocity) >= 0.1f
         }
         val relaxed = { weakChip || !isBurst() }
         var waited = 0f
@@ -250,20 +233,10 @@ fun XmbPspGoWallpaper(
             if (waited < minStep) return@runAmbientFrames
             val dt = waited.coerceAtMost(0.05f)
             waited = 0f
-            val targetSplash = computeTargetSplashWaveFactor(
-                splashBoostActive = waveState.splashBoostActive,
-                splashPulse = waveState.splashPulse,
-            )
-            val splashRate = if (waveState.splashBoostActive) 7.5f else 1.85f
-            val nextSplashFactor = waveState.splashSpeedFactor +
-                (targetSplash - waveState.splashSpeedFactor) * (1f - kotlin.math.exp(-splashRate * dt))
-            waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
-
             beat.step(dt, following)
             val baseSpeed = beat.pace(dt, latestPlaying, 0.42f, 0.90f)
-            val splashBoostVelocity = 4.25f * waveState.splashSpeedFactor
             val impulse = waveState.directionalVelocity
-            waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
+            waveState.travelPhase = (waveState.travelPhase + (baseSpeed + impulse) * dt * motion.clampedSpeed)
             waveState.directionalVelocity = impulse * kotlin.math.exp(-3.1f * dt * motion.clampedSpeed)
         }
     }

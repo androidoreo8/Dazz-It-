@@ -82,7 +82,6 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.AppUiShellHost
 import app.dazzit.player.ui.components.CustomVolumeHudBus
 import app.dazzit.player.ui.components.EmbeddedArtCache
-import app.dazzit.player.ui.components.LaunchWave
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PaintDropletTransitionState
@@ -514,17 +513,6 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalSharedTransitionApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (Build.VERSION.SDK_INT >= 31) {
-            runCatching {
-                splashScreen.setOnExitAnimationListener { splashScreenView ->
-                    splashScreenView.animate()
-                        .alpha(0f)
-                        .setDuration(220L)
-                        .withEndAction { runCatching { splashScreenView.remove() } }
-                        .start()
-                }
-            }
-        }
         app.dazzit.player.hardware.PlaybackDiagnosticsLog.init(this)
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         if (previousHandler?.javaClass?.name?.startsWith("app.dazzit.player") != true) {
@@ -595,8 +583,12 @@ class MainActivity : ComponentActivity() {
     }
             var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
             var pendingLibraryJump by remember { mutableStateOf<Pair<LibraryCategory, String>?>(null) }
-            var splashContentRevealed by rememberSaveable { mutableStateOf(savedInstanceState != null) }
-            var splashOverlayActive by rememberSaveable { mutableStateOf(savedInstanceState == null) }
+            // Nothing is shown before the saved settings and library arrive, so the wrong theme never flashes.
+            var contentShown by rememberSaveable { mutableStateOf(savedInstanceState != null) }
+            LaunchedEffect(uiState.isStartupReady) {
+                if (!uiState.isStartupReady) kotlinx.coroutines.delay(4_500)
+                contentShown = true
+            }
             val motion = remember(
                 uiState.settings.animationsEnabled,
                 uiState.settings.animationSpeed,
@@ -936,7 +928,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(!app.dazzit.player.ui.components.GesturesTutorialPrefs.hasShown(shellContext))
                 }
                 app.dazzit.player.ui.components.TagEditorHost(vm.tagEditor, online = !uiState.localOnly)
-                if (showFirstLaunchShellPicker && !splashOverlayActive) {
+                if (showFirstLaunchShellPicker && contentShown) {
                     app.dazzit.player.ui.components.FirstLaunchShellPickerDialog(
                         currentShell = uiState.settings.appUiShell,
                         onConfirm = { picked ->
@@ -950,7 +942,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                if (!showFirstLaunchShellPicker && showFirstLaunchTutorial && !splashOverlayActive) {
+                if (!showFirstLaunchShellPicker && showFirstLaunchTutorial && contentShown) {
                     app.dazzit.player.ui.components.FirstLaunchGesturesTutorialDialog(
                         onDismiss = {
                             app.dazzit.player.ui.components.GesturesTutorialPrefs.markShown(shellContext)
@@ -1090,13 +1082,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val waveState = rememberXmbWaveState()
-                LaunchedEffect(splashOverlayActive) {
-                    if (!splashOverlayActive) {
-                        waveState.splashBoostActive = false
-                        waveState.splashSpeedFactor = 0f
-                        waveState.splashPulse = 0f
-                    }
-                }
                 LaunchedEffect(uiState.settings.displayRefreshRateTarget) {
                     refreshPreference = uiState.settings.displayRefreshRateTarget
                     refreshWindowMode()
@@ -1116,12 +1101,6 @@ class MainActivity : ComponentActivity() {
                 }.focusGroup() else Modifier
                 BoxWithConstraints(modifier = Modifier.fillMaxSize().then(wheelEdge)) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
-                    val splashContentAlpha by animateFloatAsState(
-                        targetValue = if (splashContentRevealed) 1f else 0f,
-                        animationSpec = motion.tweenSpec(360),
-                        label = "splashRevealAlpha",
-                    )
-
                     val playerSettled = remember { mutableStateOf(false) }
                     val power = AppPowerPolicy.state.collectAsState()
                     val playerCovers = remember {
@@ -1139,7 +1118,7 @@ class MainActivity : ComponentActivity() {
                         navigate = { navController.navigate(it) },
                         openOutput = { showOutputHubSheet = true },
                     )
-                    val wallpaperObscured = !splashOverlayActive && (
+                    val wallpaperObscured = contentShown && (
                         // The wheel list holds the wallpaper still. Sheets and dialogs are see-through, so it runs behind them.
                         (wheelHost != null && onWheelList) || isNowPlayingRoute
                         )
@@ -1339,7 +1318,7 @@ class MainActivity : ComponentActivity() {
                             }.focusGroup() else Modifier)
                             // Only the foreground player moves. Never scale the destination.
                             // A fully open player hides everything here, so the screen behind it costs nothing.
-                            .graphicsLayer { alpha = if (playerCovers()) 0f else splashContentAlpha },
+                            .graphicsLayer { alpha = if (playerCovers() || !contentShown) 0f else 1f },
                     ) {
                     app.dazzit.player.ui.components.PixelWorkspace(xmbPageIndex) {
                     NavHost(
@@ -1382,7 +1361,7 @@ class MainActivity : ComponentActivity() {
                     val showFloatingEarmaginationPill = uiState.earmagination.enabled &&
                         !isPlayerExpanded &&
                         !isNowPlayingRoute &&
-                        !splashOverlayActive &&
+                        contentShown &&
                         dest?.hasRoute<EarmaginationRoute>() != true &&
                         dest?.hasRoute<EqRoute>() != true
                     if (showFloatingEarmaginationPill) {
@@ -1566,7 +1545,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Covers run under the status bar on Home and in the player.
-                    if (!splashOverlayActive &&
+                    if (contentShown &&
                         (isPlayerExpanded || isNowPlayingRoute || activeTopTab == PrimaryNavTab.HOME)
                     ) {
                         app.dazzit.player.ui.components.StatusBarScrim(uiState.settings.darkTheme)
@@ -1594,18 +1573,10 @@ class MainActivity : ComponentActivity() {
                         openSettingsPage = ::openSettingsPage,
                     )
                     } // Shared overlay depth includes Output and global dialogs.
-                    if (splashOverlayActive) {
-                        LaunchWave(
-                            enabled = uiState.settings.animationsEnabled,
-                            waveState = waveState,
-                            isAppReady = uiState.isStartupReady,
-                            onRevealContent = { splashContentRevealed = true },
-                            onFinished = {
-                                splashContentRevealed = true
-                                splashOverlayActive = false
-                            },
-                        )
-                    }
+                    // Nothing can be pressed before it can be seen.
+                    if (!contentShown) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                    })
                 }
                 }
                 }

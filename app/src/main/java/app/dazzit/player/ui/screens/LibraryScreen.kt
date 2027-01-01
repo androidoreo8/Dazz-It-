@@ -605,7 +605,13 @@ fun LibraryScreen(
             val pinActions = speedDialActions(
                 context, SpeedDialPin(kind, item.id, item.title, item.subtitle), item.customPlaylistId,
             )
-            menu.copy(actions = pinActions + menu.actions)
+            // The song actions here act on the first song, so "Remove" would take that song out of the library.
+            val delete = item.customPlaylistId?.takeIf { kind == PinKind.PLAYLIST }?.let { id ->
+                app.dazzit.player.ui.components.SpotlightMenuAction(
+                    "delete_playlist", "Delete playlist", Icons.Outlined.DeleteOutline, true,
+                ) { deletingPlaylistId = id }
+            }
+            menu.copy(actions = pinActions + menu.actions.filterNot { it.id == "remove" } + listOfNotNull(delete))
         }
     }
 
@@ -1981,12 +1987,6 @@ fun LibraryScreen(
     val deleteId = deletingPlaylistId
     if (deleteId != null) {
         LibraryDeletePlaylistSheet(
-            isFilterActive = isFilterActive,
-            filteredCount = filteredQueue.size,
-            onOpenFilters = {
-                showSortOptionsDialog = false
-                showFilterSheet = true
-            },
             onConfirmDelete = {
                 deletingPlaylistId = null
                 activeDrillDownId = null

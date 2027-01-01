@@ -56,15 +56,11 @@ import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.ScrollChromeCollapseState
 import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
-import app.dazzit.player.ui.components.XmbWaveState
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.computeScrubTargetIndex
-import app.dazzit.player.ui.components.computeTargetSplashWaveFactor
 import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
 import app.dazzit.player.ui.components.evaluateQuestLogoLoopMotion
-import app.dazzit.player.ui.components.evaluateQuestLogoMotion
-import app.dazzit.player.ui.components.evaluateSplashWavePulse
 import app.dazzit.player.ui.components.resolveActiveScrollbarLetter
 import app.dazzit.player.ui.components.resolveBatteryTierColor
 import app.dazzit.player.ui.components.resolveCollapsedLeftNavTab
@@ -771,41 +767,6 @@ class ExperienceOverhaulTests {
     }
 
     @Test
-    fun splashQuestLogoKeyframesMatchHtmlAnimation() {
-        val start = evaluateQuestLogoMotion(0f)
-        assertEquals(180f, start.dRotationDeg, 0.01f)
-        assertEquals(0f, start.dTranslateY, 0.01f)
-        assertEquals(0f, start.dotAlpha, 0.01f)
-        assertEquals(0f, start.ringAlpha, 0.01f)
-
-        val preDot = evaluateQuestLogoMotion(0.42f)
-        assertEquals(140f, preDot.dotTranslateY, 0.01f)
-        assertEquals(0f, preDot.dotAlpha, 0.01f)
-
-        val dSettledSpin = evaluateQuestLogoMotion(0.45f)
-        assertEquals(360f, dSettledSpin.dRotationDeg, 0.01f)
-        assertEquals(0f, dSettledSpin.dTranslateY, 0.01f)
-
-        val dRecoil = evaluateQuestLogoMotion(0.76f)
-        assertEquals(-5f, dRecoil.dTranslateY, 0.01f)
-
-        val peakRing = evaluateQuestLogoMotion(0.74f)
-        assertEquals(1.0f, peakRing.ringScale, 0.01f)
-        assertEquals(0.7f, peakRing.ringAlpha, 0.01f)
-        assertEquals(-10f, peakRing.dotTranslateY, 0.01f)
-        assertEquals(1.16f, peakRing.dotScale, 0.01f)
-
-        val end = evaluateQuestLogoMotion(1f)
-        assertEquals(360f, end.dRotationDeg, 0.01f)
-        assertEquals(0f, end.dTranslateY, 0.01f)
-        assertEquals(0f, end.dotTranslateY, 0.01f)
-        assertEquals(1f, end.dotScale, 0.01f)
-        assertEquals(1f, end.dotAlpha, 0.01f)
-        assertEquals(2.2f, end.ringScale, 0.01f)
-        assertEquals(0f, end.ringAlpha, 0.01f)
-    }
-
-    @Test
     fun loadingQuestLogoLoopKeyframesAndHomeModeSwitchStateBehaveCorrectly() {
         val start = evaluateQuestLogoLoopMotion(0f)
         assertEquals(180f, start.dRotationDeg, 0.01f)
@@ -876,31 +837,6 @@ class ExperienceOverhaulTests {
         vm.recordActiveNavTab(PrimaryNavTab.LIBRARY)
         assertEquals(PrimaryNavTab.SETTINGS, vm.uiState.value.previousNavTab)
         assertEquals(PrimaryNavTab.SETTINGS, resolveCollapsedLeftNavTab(PrimaryNavTab.LIBRARY, vm.uiState.value.previousNavTab))
-
-        val waveState = XmbWaveState()
-        assertTrue(waveState.splashBoostActive)
-        waveState.splashBoostActive = false
-        assertFalse(waveState.splashBoostActive)
-    }
-
-    @Test
-    fun splashWaveSyncAcceleratesWithPulseAndDeceleratesAfterSplash() {
-        val earlyPulse = evaluateSplashWavePulse(0.10f)
-        val midPulse = evaluateSplashWavePulse(0.50f)
-        val launchPeak = evaluateSplashWavePulse(0.74f)
-        val settledPulse = evaluateSplashWavePulse(1.0f)
-
-        assertTrue("Splash wave pulse should surge toward dot launch", launchPeak > midPulse)
-        assertTrue("Launch burst should exceed idle start", launchPeak > earlyPulse)
-        assertTrue("End of splash sequence stays smoothly damped >= 0", settledPulse >= 0f)
-
-        val idleFactor = computeTargetSplashWaveFactor(splashBoostActive = false, splashPulse = 1.0f)
-        assertEquals(0f, idleFactor, 0.0001f)
-
-        val holdFactorLow = computeTargetSplashWaveFactor(splashBoostActive = true, splashPulse = 0.25f)
-        val holdFactorPeak = computeTargetSplashWaveFactor(splashBoostActive = true, splashPulse = 1.0f)
-        assertTrue("Splash boost must accelerate background waves", holdFactorLow > 0.7f)
-        assertTrue("Higher splash pulse must increase wave velocity", holdFactorPeak > holdFactorLow)
     }
 
     @Test
