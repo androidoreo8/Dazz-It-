@@ -1,5 +1,12 @@
 # Status
 
+## Intro prompt as a lyric line (`feature/lyric-intro-line`, on `candidate/nightly-8`, not built)
+
+- The prompt before the first line is no longer a pill. Each lyric style and mini layout draws it as its own current line and hands over with its own line change. It cannot be tapped or shared.
+- New: intros shorter than 2 s show no prompt (there was no minimum before).
+- The Dazzle mini lyrics now show the prompt too; before, that spot was empty.
+- Open: CI build and tests, and a look on a device. Nothing was compiled.
+
 ## Next nightly candidate — streaming repair joined with the decks (`candidate/nightly-7`, no version yet)
 
 - `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.
