@@ -50,11 +50,6 @@ data class ActiveDownloadItem(
 object DownloadingQueueBus {
     val items = mutableStateListOf<ActiveDownloadItem>()
 
-    fun upsert(item: ActiveDownloadItem) {
-        val idx = items.indexOfFirst { it.id == item.id }
-        if (idx >= 0) items[idx] = item else items.add(item)
-    }
-
     fun remove(id: String) {
         items.removeAll { it.id == id }
     }
