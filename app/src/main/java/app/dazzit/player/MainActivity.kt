@@ -259,6 +259,7 @@ class MainActivity : ComponentActivity() {
     /** The wheel layout for this frame, or null when the ordinary screens are in charge. */
     @androidx.compose.runtime.Composable
     private fun bindWheel(
+        place: Any?,
         playerOpen: Boolean,
         onList: Boolean,
         openPlayer: () -> Unit,
@@ -273,6 +274,13 @@ class MainActivity : ComponentActivity() {
             wheelOnList = on && onList && !playerOpen
         }
         LaunchedEffect(playerOpen) { wheelMoved = false }
+        // A screen opened from the list shows its highlight straight away.
+        LaunchedEffect(place) {
+            if (on && !onList && !playerOpen && dapKeys.value) {
+                kotlinx.coroutines.delay(300)
+                mainDapWindow?.takeIf { it.view.hasWindowFocus() }?.enter()
+            }
+        }
         wheelText.value?.let { field ->
             WheelTextDialog(field, bind = { wheelModal = it }, close = { wheelText.value = null })
         }
@@ -1157,6 +1165,7 @@ class MainActivity : ComponentActivity() {
                     // while keeping `playerCovers` scoped strictly to the foreground player & app visibility.
                     val onWheelList = dest?.hasRoute<HomeRoute>() == true || dest?.hasRoute<LibraryRoute>() == true
                     val wheelHost = bindWheel(
+                        place = backStackEntry?.id,
                         playerOpen = isPlayerExpanded || isNowPlayingRoute,
                         onList = onWheelList,
                         openPlayer = { isPlayerExpanded = true },
