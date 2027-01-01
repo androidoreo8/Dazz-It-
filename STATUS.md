@@ -1,8 +1,8 @@
 # Status
 
-## candidate — missing-cover shimmer crash (`candidate/shimmer-crash`, review only)
+## 2.0.5-nightly.5 · build 203 — missing-cover shimmer crash (`candidate/shimmer-crash`)
 
-Based on `b3e9868e` (v2.0.5-nightly.4, 202). No version number assigned and nothing published.
+Based on `b3e9868e` (v2.0.5-nightly.4, 202) with only this fix. The owner approved publishing it on 2027-01-01. Not merged to main.
 
 - Cause: on a 60 Hz screen the 900 ms shimmer lands 36 ns before its end, and Compose cannot solve `CubicBezierEasing(0.35, 0, 0.65, 1)` there, so the app closed. The missing-cover sweep new in 202 can land there. The older 1300 ms loading shimmer used the same curve.
 - Fix: both sweeps use a plain ease in and out that looks the same and cannot fail. Loading, missing and ready artwork, reduced motion, Deep Performance Mode and weak players behave as before.
