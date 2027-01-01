@@ -20,10 +20,18 @@ internal object EqShare {
         FilterKind.HIGH_PASS, FilterKind.NOTCH, FilterKind.BAND_PASS,
     )
 
-    fun encode(preset: PeqPreset): String? = runCatching {
+    fun encode(preset: PeqPreset): String? =
+        encodeFilters(preset, 1..MAX_FILTERS)?.let { PREFIX + it }
+
+    // Preset files can carry two complete channels. Standalone QR limits stay unchanged.
+    private val fileRange = 0..(2 * PeqEngine.MAX_BANDS)
+    fun fileFilters(preset: PeqPreset) = encodeFilters(preset, fileRange)
+
+    private fun encodeFilters(preset: PeqPreset, allowed: IntRange): String? = runCatching {
         val right = if (preset.dualChannel) preset.rightBands else emptyList()
         val count = preset.bands.size + right.size
-        require(count in 1..MAX_FILTERS && preset.easyEqTail == 0)
+        require(count in allowed && preset.easyEqTail == 0)
+        require(preset.bands.size <= PeqEngine.MAX_BANDS && right.size <= PeqEngine.MAX_BANDS)
         val buffer = ByteBuffer.allocate(HEADER + count * BAND)
         buffer.put(if (preset.dualChannel) 1.toByte() else 0.toByte())
         buffer.put(preset.bands.size.toByte()).put(right.size.toByte())
@@ -39,17 +47,24 @@ internal object EqShare {
             buffer.put((type + if (band.enabled) 128 else 0).toByte())
             buffer.putFloat(band.freqHz).putFloat(band.gainDb).putFloat(band.q)
         }
-        PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array())
+        Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array())
     }.getOrNull()
 
     fun parse(raw: String): PeqPreset? {
         if (raw.length > 1024 || !raw.startsWith(PREFIX)) return null
+        return parseFilters(raw.removePrefix(PREFIX), 1..MAX_FILTERS)
+    }
+
+    fun parseFileFilters(raw: String) = parseFilters(raw, fileRange)
+
+    private fun parseFilters(raw: String, allowed: IntRange): PeqPreset? {
+        if (raw.length > 2300) return null
         return runCatching {
-            val buffer = ByteBuffer.wrap(Base64.getUrlDecoder().decode(raw.removePrefix(PREFIX)))
+            val buffer = ByteBuffer.wrap(Base64.getUrlDecoder().decode(raw))
             val dual = buffer.get().toInt() == 1
             val leftCount = buffer.get().toInt()
             val rightCount = buffer.get().toInt()
-            require(leftCount >= 0 && rightCount >= 0 && leftCount + rightCount in 1..MAX_FILTERS)
+            require(leftCount >= 0 && rightCount >= 0 && leftCount + rightCount in allowed)
             require(buffer.capacity() == HEADER + (leftCount + rightCount) * BAND)
             val preamp = buffer.float
             val left = buffer.float
@@ -60,7 +75,7 @@ internal object EqShare {
             }
             val preset = PeqPreset("Shared EQ", preamp, bands(leftCount), dual, bands(rightCount), left, right)
             // Require the exact canonical encoding, including channel flags, ranges and no padding.
-            preset.takeIf { encode(it) == raw }
+            preset.takeIf { encodeFilters(it, allowed) == raw }
         }.getOrNull()
     }
 }

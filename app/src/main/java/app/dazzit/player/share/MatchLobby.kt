@@ -67,15 +67,3 @@ internal fun MatchStart(onStart: (Boolean) -> Unit) {
     })
     HigButton("Remove challenge", { matchInbox.take(preset) }, style = HigButtonStyle.Tinted)
 }
-
-@Composable
-internal fun MatchRematch(hook: Boolean) {
-    var visible by remember(hook) { mutableStateOf(false) }
-    val preset = if (hook) MatchChallenge.HOOK else MatchChallenge.INTRO
-    HigButton(if (visible) "Hide challenge code" else "Share challenge settings",
-        { visible = !visible }, style = HigButtonStyle.Tinted)
-    if (visible) {
-        Text("${preset.label} settings for songs on this device")
-        OfferQr(preset.link)
-    }
-}
