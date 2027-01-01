@@ -16,6 +16,7 @@
 
 ### Owner requests, 2027-01-02
 
+- Library Folders is one flat list again: every folder that holds songs is an equal entry, however deep it sits, with its own songs only and its location underneath. Going back returns to the same row. Tests added; device check pending.
 - Needle down means the record can't be turned. It gives a little under the finger and springs back while the spin and the song carry on. Verified on the Y700 by measuring frames: Edge Deck and Full Platter keep the same speed through a drag. On the Edge Deck a record swipe no longer changes the song while playing, same as Full Platter.
 - Reading lyrics in the immersive view: scrolling stays there, Back brings the controls back. Verified on the A04 (line by line) and the Y700.
 - Lyrics order: word timing, then line timing, then plain text, whether from the song or online. A better online version takes the place of the song's own lyrics on screen only. "Better lyrics found" offers Replace or Keep mine; files change only after Replace. Timed lyrics are replaced only when the lines match.
