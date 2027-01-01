@@ -10,6 +10,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** One account (including guest) for the whole job, across searches, retries and writes. */
+internal class StreamAttempt(
+    val session: InnerTubeSession?,
+    private val songs: SongCache,
+    private val login: MusicLogin? = null,
+) : StreamConnection {
+    private val generation = login?.playbackGeneration
+    val cacheGeneration = songs.epoch
+    val current get() = generation === login?.playbackGeneration
+
+    fun checkCurrent() {
+        if (!current) throw kotlinx.coroutines.CancellationException("YouTube account changed")
+    }
+
+    fun checkCache() {
+        checkCurrent()
+        if (cacheGeneration != songs.epoch) throw kotlinx.coroutines.CancellationException("Cache cleared")
+    }
+
+    override fun invoke(url: String): java.net.HttpURLConnection {
+        checkCurrent()
+        return songs.openConnection(url)
+    }
+}
+
 /**
  * Manages Metrolist/InnerTune-style cookie authentication for YouTube Music InnerTube.
  * Stores verified cookies and Brand Account metadata inside [EncryptedInnerTubeSessionStore].
@@ -28,6 +53,21 @@ internal class MusicLogin(
 
     var session by mutableStateOf<InnerTubeSession?>(store.loadSession())
         private set
+
+    @Volatile internal var playbackGeneration = Any()
+        private set
+    internal var onPlaybackSessionChanged: () -> Unit = {}
+
+    @Synchronized fun capture(songs: SongCache) = StreamAttempt(session, songs, this)
+
+    @Synchronized private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
+        val changed = newLogin || playbackSessionStale(session, next)
+        session = next
+        if (changed) {
+            playbackGeneration = Any()
+            onPlaybackSessionChanged()
+        }
+    }
 
     var error by mutableStateOf<String?>(null)
         private set
@@ -90,7 +130,7 @@ internal class MusicLogin(
                     authUser = 0,
                 )
                 generation++
-                session = baseSession
+                replaceSession(baseSession, newLogin = true)
                 val persisted = store.saveSession(baseSession)
                 error = if (!persisted && !store.isSecureStorageAvailable) {
                     "Signed in for this session only (secure credential storage unavailable)."
@@ -109,11 +149,15 @@ internal class MusicLogin(
         val attempt = generation
         isFetchingProfile = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { fetchProfile(current) }
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    runCatching { fetchProfile(current) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                }
+            } finally {
+                if (generation == attempt) isFetchingProfile = false
             }
             if (generation != attempt) return@launch
-            isFetchingProfile = false
             result.onSuccess { profile ->
                 val updated = current.copy(
                     accountName = profile.accountName ?: current.accountName,
@@ -123,7 +167,7 @@ internal class MusicLogin(
                     pageId = profile.pageId ?: current.pageId,
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
-                session = updated
+                replaceSession(updated)
                 store.saveSession(updated)
             }.onFailure { err ->
                 if (err is InnerTubeSessionExpiredException) {
@@ -140,7 +184,7 @@ internal class MusicLogin(
     fun handleSessionExpired() {
         generation++
         isFetchingProfile = false
-        session = null
+        replaceSession(null)
         store.clearSession()
         error = "Session expired. Please sign in again."
     }
@@ -152,7 +196,7 @@ internal class MusicLogin(
     fun signOut(clearWebViewCookies: Boolean = true) {
         generation++
         isFetchingProfile = false
-        session = null
+        replaceSession(null)
         error = null
         store.clearSession()
         if (clearWebViewCookies) {

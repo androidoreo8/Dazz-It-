@@ -26,6 +26,8 @@ internal data class InnerTubeSession(
     // Identity only: never retain credentials in the playback cache.
     internal val playbackScope = Any()
 
+    override fun toString() = "InnerTubeSession([redacted])"
+
     val hasValidAuth: Boolean
         get() = cookieHeader.isNotBlank() && sapisid.isNotBlank()
 }
@@ -39,7 +41,9 @@ internal data class InnerTubeAccountProfile(
 )
 
 internal sealed interface CookieValidationResult {
-    data class Valid(val cookieHeader: String, val sapisid: String) : CookieValidationResult
+    data class Valid(val cookieHeader: String, val sapisid: String) : CookieValidationResult {
+        override fun toString() = "Valid([redacted])"
+    }
     data object MissingCookies : CookieValidationResult
     data object MissingSapisid : CookieValidationResult
 }

@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
+    waitingAdvance?.cancel()
     if (dacItRx.get() != null) {
         val rx = dacItRx.get() ?: return
         if (rx.enhanced) {

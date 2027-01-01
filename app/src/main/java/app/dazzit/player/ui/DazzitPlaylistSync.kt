@@ -18,7 +18,8 @@ internal fun DazzitViewModel.setYoutubeMusicAutoSyncPlaylistsImpl(enabled: Boole
 
 internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
     if (_uiState.value.localOnly) return
-    val session = musicLogin.session
+    val attempt = musicLogin.capture(songs)
+    val session = attempt.session
     if (session == null || !session.hasValidAuth) {
         if (!silent) setTransientStatus("Sign into YouTube Music first")
         return
@@ -27,13 +28,13 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
     _uiState.update { it.copy(isSyncingYoutubePlaylists = true) }
     onlineScope.launch(Dispatchers.IO) {
         val result = runCatching {
-            val imported = app.dazzit.player.stream.YoutubeMusicPlaylistSync.importPlaylists(session)
+            val imported = YoutubeMusicPlaylistSync.importPlaylists(session, open = attempt)
+            val local = imported.map { pl -> Triple("ytm_${pl.id}", pl.name, pl.tracks) }
             withContext(Dispatchers.Main) {
+                attempt.checkCurrent()
                 _uiState.update { it.copy(youtubeMusicPlaylists = imported) }
+                mergeImportedPlaylistsIntoLocal(local)
             }
-            mergeImportedPlaylistsIntoLocal(
-                imported = imported.map { pl -> Triple("ytm_${pl.id}", pl.name, pl.tracks) },
-            )
             val importedTracks = imported.sumOf { it.tracks.size }
             ensureActive()
             val exportReport = if (_uiState.value.settings.youtubeMusicAutoSyncPlaylists) {
@@ -41,6 +42,7 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
                 val lookup = buildAllTracksLookup(stateSnap)
                 app.dazzit.player.stream.YoutubeMusicPlaylistSync.exportPlaylists(
                     session = session,
+                    open = attempt,
                     playlists = stateSnap.customPlaylists,
                     trackLookup = lookup,
                 )
@@ -55,6 +57,7 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
             }
         }
         withContext(Dispatchers.Main) {
+            if (!attempt.current) return@withContext
             result.onSuccess { summary ->
                 _uiState.update {
                     it.copy(
@@ -64,12 +67,17 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
                     )
                 }
             }.onFailure { err ->
-                val msg = "YouTube Music sync failed: ${err.message?.take(80) ?: "error"}"
+                if (err is kotlinx.coroutines.CancellationException) {
+                    _uiState.update { it.copy(isSyncingYoutubePlaylists = false) }
+                    throw err
+                }
+                val msg = if (err.isTerminalProviderRefusal()) playbackRefusalMessage(err, session, musicLogin.session)
+                    else "YouTube Music sync failed. Check your playlists."
                 _uiState.update {
                     it.copy(
                         isSyncingYoutubePlaylists = false,
                         lastYoutubeSyncSummary = msg,
-                        statusEvent = if (!silent) StatusEvent(msg) else it.statusEvent,
+                        statusEvent = if (!silent || err.isTerminalProviderRefusal()) StatusEvent(msg) else it.statusEvent,
                     )
                 }
             }
@@ -79,7 +87,8 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
 
 internal fun DazzitViewModel.exportPlaylistsToYoutubeMusicImpl(silent: Boolean) {
     if (_uiState.value.localOnly) return
-    val session = musicLogin.session
+    val attempt = musicLogin.capture(songs)
+    val session = attempt.session
     if (session == null || !session.hasValidAuth) {
         if (!silent) setTransientStatus("Sign into YouTube Music first")
         return
@@ -92,11 +101,13 @@ internal fun DazzitViewModel.exportPlaylistsToYoutubeMusicImpl(silent: Boolean) 
         val result = runCatching {
             app.dazzit.player.stream.YoutubeMusicPlaylistSync.exportPlaylists(
                 session = session,
+                open = attempt,
                 playlists = stateSnap.customPlaylists,
                 trackLookup = lookup,
             )
         }
         withContext(Dispatchers.Main) {
+            if (!attempt.current) return@withContext
             result.onSuccess { report ->
                 _uiState.update {
                     it.copy(
@@ -106,12 +117,17 @@ internal fun DazzitViewModel.exportPlaylistsToYoutubeMusicImpl(silent: Boolean) 
                     )
                 }
             }.onFailure { err ->
-                val msg = "YouTube Music export failed: ${err.message?.take(80) ?: "error"}"
+                if (err is kotlinx.coroutines.CancellationException) {
+                    _uiState.update { it.copy(isSyncingYoutubePlaylists = false) }
+                    throw err
+                }
+                val msg = if (err.isTerminalProviderRefusal()) playbackRefusalMessage(err, session, musicLogin.session)
+                    else "YouTube Music export failed. Check your playlists."
                 _uiState.update {
                     it.copy(
                         isSyncingYoutubePlaylists = false,
                         lastYoutubeSyncSummary = msg,
-                        statusEvent = if (!silent) StatusEvent(msg) else it.statusEvent,
+                        statusEvent = if (!silent || err.isTerminalProviderRefusal()) StatusEvent(msg) else it.statusEvent,
                     )
                 }
             }

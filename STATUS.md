@@ -1,5 +1,10 @@
 # Status
 
+## Next nightly candidate — streaming repair joined with the decks (`candidate/nightly-7`, no version yet)
+
+- `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.
+- Open: CI for the joined code, and a check of the join by another model before any release.
+
 ## 2.0.5-nightly.6 · build 204 — interruptible decks, popup glass, faster opening (`candidate/nightly-6`)
 
 Based on v2.0.5-nightly.5. The owner approved decks and popup glass for this nightly once they pass the same test, and approved faster opening and the build-time changes.
@@ -70,6 +75,39 @@ Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing p
 
 Built by: Claude Opus 5.6.
 
+## Streaming refusals, round 3 on `fix/streaming-round3` (candidate only, no version bump/tag/release)
+
+Built on `25581112`, which passed CI 53106777423 but failed independent review. All eleven review items are addressed:
+
+- One `StreamAttempt` holds the account and cache generation for a whole job, so searches, retries, downloads and writes stop when either changes.
+- HTTP 429 now ends an attempt like 401 and 403, with its own message. Server trouble such as 503 is never treated as a refusal and never marks a song unavailable.
+- Automatic advance waits for the song already loading instead of giving up after 1.5 seconds. Any other action ends the wait and returns the song to the queue.
+- A crossfade only becomes the playing song if the account and selection are still the ones it was prepared for.
+- A download batch stops at the first refusal. Songs with unknown length still match their downloaded copy.
+- The module security log keeps only the site name and clears paths saved by older builds.
+
+Independent review by DeepSeek V4.1 Flash Free found four gaps, now fixed:
+
+- A preload that failed for a passing reason stopped the music at the end of the song. It now gets a normal try.
+- A download module answering 401, 403 or 429 now stops the batch with its own message.
+- Saving a finished song to the cache is now one step with the account check, so an old account's file can't replace a good one.
+- Old module request paths are cleared on disk at once, not at the next change.
+
+Kept on purpose: a crossfade you can already hear finishes, even after a queue edit or account change, and its reader stays open.
+
+Verified: diff and call sites read line by line, whitespace. Assumed until CI: compilation, tests and register counts. Not checked: a signed-in account, real playback and crossfade timing. Contributors: GPT-6.3 Astra (most of the code), Claude Opus 5.6 (log fix, review fixes, tests, review), DeepSeek V4.1 Flash Free (review).
+
+## Streaming-session repair on `cloud/datwo-streaming-session-repair` (candidate only, no version bump/tag/release)
+
+Second review of `f18ac1c7` on `feature/streaming-refusals` confirmed eleven more gaps. Switching accounts now drops pending audio, links and intros while keeping the playing deck and title. Stale preparations close their reader and restore an unchanged queue. Decoder recovery respects refusals. Late range denials invalidate the link and pending deck. Saved replacements use one video ID. Automatic advance checks for an offline copy after refusal and stops cleanly if none exists. Downloads keep one session. Downloads and playlist sync stop at a refusal. Account and download details are redacted, failure messages are fixed, and profile and radio calls propagate cancellation.
+
+Added 13 Robolectric cases (27 total in StreamRefusalPathTest), including in-flight sign-out, claimed readers, late 403, decoder recovery and saved replacements. Reviewed source, call signatures and whitespace only. Automatic advance waits up to 1.5 seconds for an existing preload, then offers a retry without duplicating the request. This timing is an assumption. A retained reader stops before sending an expired link and the next play resolves again. Compilation, tests, register counts, real account switches, local playback and crossfade timing still need CI or device checks.
+
+Follow-up on `feature/streaming-refusals` from `aabe5799`. Source review confirmed all ten gaps. Guest 401s, full-song 401/403s, refused picture requests and matching refusals now stop the attempt. Search, repair and downloads stop trying alternatives. Refused matches keep the original song and restore an unchanged queue. Messages reflect the request that actually ran and avoid blaming a new account. Preloading and automatic advance remember refusals per song until a new session or manual play. Account changes discard prepared crossfades. Stream links expire at the earlier of the provider's numeric `expire` time (assumed Unix seconds) and twelve minutes.
+
+Added 14 Robolectric tests using simulated HTTP responses and the player paths. Checked call sites, response fixtures and whitespace locally. No build, test execution, device or live account checks in this follow-up. Compilation, retry timing, playback, queue restoration and account changes during playback remain unverified until CI and device checks.
+
+Based on exact published 202 (`b3e9868ec2ed2a06a0f6502cc2d249de8b9eb885`). Build 153→154 removed the NewPipe fallback (see candidate 192 note); that removal stands — no GPL integration, licensing change or deciphering/extraction is part of this patch, and native YouTube streaming is **not** claimed restored. Fixes confirmed source defects only: playback failures now distinguish a saved session that was actually used and rejected from guest/unknown/stale sessions (no saved-account blame for anonymous-client, alt-resolver or mid-attempt-changed sessions), the queue is retained on those failures, and typed explicit provider refusals (403/401/playability) are terminal across the primary request loop, the alt resolver clients, player-picture lookup, matching and range/prefetch paths — no retry through another origin, client, resolver or range request. Transient/transport/format failures still fall back as before, and permission-controlled `CatalogAudio` authorized media is unchanged. The user-tapped official-player handoff is unchanged. Synthetic tests added (auth outcomes, stale detection, wrapped/fallback refusals, no range retry); existing synthetic seek/playback coverage (`ReadAheadTest.seekAndComplete`) unchanged. No local Android SDK/cargo on this host, so compile/Kotlin tests rely on exact-branch CI for the committed head — run link reported in the handoff, not hardcoded here. Next legitimate step: physical-device check with the owner's authorized account (valid playback/seek, sign-out/sign-in switch mid-attempt, refused track keeps queue) plus checking whether the provider interface itself refuses our supported clients — a genuine service refusal or missing authorization is not a code defect and must not be worked around. Owner decision noted for later (not this patch): MIT for first-party app code with current integrations retained; an independently licensed provider component only if independence and compatible distribution are proven.
 
 ## 2.0.5-nightly.4 · candidate 202 — P2.5 finish on `cloud/datwo-p25-final` (candidate only, no tag/release)
 

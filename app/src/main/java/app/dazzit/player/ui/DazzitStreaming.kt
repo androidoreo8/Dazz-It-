@@ -214,6 +214,7 @@ internal fun DazzitViewModel.guestMuteImpl(muted: Boolean) {
 private suspend fun DazzitViewModel.openGuestSong(meta: ParsedMetaPayload, video: String, start: Long,
                                   current: () -> Boolean): WidditReplica.Source? {
     if (meta.title.isBlank() || meta.artist.isBlank() || meta.durationMs <= 0) return null
+    val attempt = musicLogin.capture(songs)
     val state = _uiState.value
     val target = Recording(meta.title, meta.artist, meta.album, meta.durationMs)
     val candidates = (state.queue + state.savedTracks + state.youtubeLikedTracks).filter {
@@ -243,7 +244,8 @@ private suspend fun DazzitViewModel.openGuestSong(meta: ParsedMetaPayload, video
                 val track = candidates.firstOrNull { it.videoId == video } ?:
                     LibraryTrack("yt:$video", meta.title, meta.artist, meta.album, LocalCodec.MP3,
                         app.dazzit.player.core.AudioFormat(0, 0, 0), meta.durationMs, 0, videoId = video)
-                songs.prepare(track, state.streaming, kotlin.coroutines.coroutineContext, musicLogin.session) { reader = it }
+                songs.prepare(track, state.streaming, kotlin.coroutines.coroutineContext, attempt) { reader = it }
+                    .also { attempt.checkCache() }
             }
         }
         if (!current() || !_uiState.value.allowsPlayback(chosen) || chosen.uri == null || (chosen.durationMs > 0 && kotlin.math.abs(chosen.durationMs - meta.durationMs) > 1500)) return null

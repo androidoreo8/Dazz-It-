@@ -498,7 +498,7 @@ fun ModuleDetailsScreen(
                                 )
                             }
                             Text(
-                                text = "${entryLog.hostname}${entryLog.path}",
+                                text = entryLog.hostname,
                                 style = MonoSmStyle,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,

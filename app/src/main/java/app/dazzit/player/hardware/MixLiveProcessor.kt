@@ -97,7 +97,7 @@ internal fun managedBufferBytes(rate: Int, channels: Int, width: Int, minimum: I
 }
 
 /** One instance per prepared transition. Deck B isn't consumed during A's lead-out. */
-internal class MixLiveProcessor(val plan: MixPlan) {
+internal class MixLiveProcessor(val plan: MixPlan, private val commitIncoming: () -> Boolean = { true }) {
     private val a = AutomixDeckFilter()
     private val b = AutomixDeckFilter()
     private val vocal = AutomixVocalDucker()
@@ -150,6 +150,8 @@ internal class MixLiveProcessor(val plan: MixPlan) {
             }
             return consumed && now >= config.mixEndMs
         }
+        // Commit before changing either deck's samples, only once B has actual input.
+        if (incoming != null && !consumed && !commitIncoming()) return false
         starved = false
         val p = config.progressAt(end)
         outgoing(samples, config, channels, rate, now, p)

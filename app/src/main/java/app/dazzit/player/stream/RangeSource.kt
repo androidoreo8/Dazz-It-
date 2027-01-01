@@ -18,12 +18,21 @@ internal class RangeSource(
     }
 }
 
-private fun range(url: String, start: Long, count: Int): Pair<Long, ByteArray>? {
-    val c = connect(url)
+internal class ExpiredStreamLink : IOException("Stream link expired")
+
+private fun range(stream: Stream, start: Long, count: Int, open: StreamConnection, nowMs: Long): Pair<Long, ByteArray>? {
+    if (stream.expired(nowMs)) throw ExpiredStreamLink()
+    val c = open(stream.url)
     try {
         c.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
         c.setRequestProperty("Accept-Encoding", "identity")
-        if (c.responseCode != 206) return null
+        val code = c.responseCode
+        // Explicit media refusals stay typed and terminal instead of collapsing
+        // to null (which callers treated as "try a full download/another path").
+        // Direct stream URLs carry no saved session, so these are guest refusals.
+        if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
+        if (code == 408 || code in 500..599) throw IOException("Range HTTP $code")
+        if (code != 206) return null
         val header = c.getHeaderField("Content-Range") ?: return null
         val total = header.substringAfterLast('/').toLongOrNull() ?: return null
         if (total !in 1L..256_000_000L || start >= total) throw IOException("Invalid stream length")
@@ -41,9 +50,10 @@ internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =
 
 internal class StreamIntro(val url: String, val length: Long, val bytes: ByteArray, val cueMs: Long)
 
-internal fun warmIntro(stream: Stream): StreamIntro? =
-    range(stream.url, 0, 8 * BLOCK)?.let { (length, bytes) ->
-        val cue = runCatching { uniffi.dazzit_core.analyzeStreamIntro(bytes)?.toLong() }.getOrNull()
+internal fun warmIntro(stream: Stream, open: StreamConnection = ::connect): StreamIntro? =
+    range(stream, 0, 8 * BLOCK, open, System.currentTimeMillis())?.let { (length, bytes) ->
+        val cue = runCatching { uniffi.dazzit_core.analyzeStreamIntro(bytes)?.toLong() }
+            .onFailure { it.throwIfCancelledOrRefused() }.getOrNull()
         StreamIntro(stream.url, length, bytes, cue ?: 0L)
     }
 
@@ -53,15 +63,17 @@ internal fun openRanges(
     temp: File,
     targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
     intro: StreamIntro? = null,
+    open: StreamConnection = ::connect,
+    nowMs: () -> Long = System::currentTimeMillis,
 ): ReadAhead? {
     if (mode == CacheMode.FULL) return null
     val before = System.nanoTime()
     val warm = intro?.takeIf { it.url == stream.url }
-    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream.url, 0, BLOCK) ?: return null
+    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream, 0, BLOCK, open, nowMs()) ?: return null
     val window = BufferWindow(mode, stream.kbps, targetBufferSeconds)
     if (warm == null) window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
-        val response = range(stream.url, start, count)
+        val response = range(stream, start, count, open, nowMs())
         if (response == null || response.first != length) throw IOException("Range unavailable")
         response.second
     }, { temp.deleteRecursively() }).also { it.introCueMs = warm?.cueMs ?: 0L }

@@ -441,7 +441,11 @@ internal fun DazzitViewModel.postPlaybackCompletion() {
     mainHandler.post {
         if (generation !== localEngine.playbackThread || outgoing.get() != null || castActive || !_uiState.value.isPlaying) return@post
         unreadable.reset()
-        if (streamJob?.isActive == true) markQueueStopped() else onTrackFinished()
+        val refusal = songReader?.refusal()
+        if (refusal != null) {
+            markQueueStopped()
+            setTransientStatus(playbackFailureMessage(refusal, PlaybackAuthOutcome.GUEST))
+        } else if (streamJob?.isActive == true) markQueueStopped() else onTrackFinished()
     }
 }
 
@@ -458,7 +462,9 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
         listening.flush()
         persistPlaybackCheckpoint(force = true)
         clearDirectFacts()
-        appendProbeLog("Playback error: ${failure.message}")
+        val message = songReader?.refusal()?.let { playbackFailureMessage(it, PlaybackAuthOutcome.GUEST) }
+            ?: if (track.videoId != null) "Stream stopped. Try again." else failure.message
+        appendProbeLog("Playback error: $message")
         corePlayer.updatePlaybackState(PlaybackState.Stopped)
         _uiState.update {
             it.copy(
@@ -466,7 +472,7 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
                 playbackState = PlaybackState.Stopped,
                 directDsdPath = if (track.codec.isDsd()) "Stopped" else null,
                 usbLockedRateHz = null,
-                statusEvent = statusMessage(failure.message),
+                statusEvent = statusMessage(message),
             )
         }
         syncMediaSession(force = true)
@@ -474,7 +480,7 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
     }
 }
 
-private fun DazzitViewModel.skipUnreadable(track: LibraryTrack) {
+internal fun DazzitViewModel.skipUnreadable(track: LibraryTrack) {
     val settings = _uiState.value.settings
     if (track.videoId != null || ServerLinks.isServerTrack(track.id) || castActive || outgoing.get() != null ||
         settings.tierBUsbExclusiveEnabled || _uiState.value.stopAfterTrackId == track.id) return

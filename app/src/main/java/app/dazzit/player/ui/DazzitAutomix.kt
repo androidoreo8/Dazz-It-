@@ -189,27 +189,40 @@ internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.A
     }
 }
 
+private fun DazzitViewModel.currentStreamDeck(): StreamDeck? =
+    streamDeck.get()?.takeIf { it.scope === streamPreloads.scope }
+
 internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object : GaplessQueueBridge {
     override fun claimStream(candidate: GaplessTrackCandidate): android.media.MediaDataSource? {
-        val deck = streamDeck.get() ?: return null
+        val deck = currentStreamDeck() ?: return null
         if (deck.track.id != candidate.trackId || deck.track.uri != candidate.uri) return null
         if (candidate.streamToken != deck.token) return null
-        return mixClaims.claim(deck) { !_uiState.value.localOnly && streamDeck.get() === deck }?.let {
+        return mixClaims.claim(deck) { !_uiState.value.localOnly && currentStreamDeck() === deck }?.let {
             RangeSource(it, false) { mixClaims.release(deck.token) }
         }
     }
 
-    override fun streamAllowed(token: Long) = !_uiState.value.localOnly && mixClaims.reader(token) != null
+    override fun streamAllowed(token: Long) = !_uiState.value.localOnly &&
+        (mixClaims.reader(token) != null || mixClaims.committedTrack(token) != null ||
+            currentStreamDeck()?.let { it.token == token && !it.progressive } == true)
+
+    override fun commitStream(candidate: GaplessTrackCandidate): Boolean = synchronized(this@createGaplessBridge) {
+        val deck = currentStreamDeck() ?: return@synchronized false
+        if (deck.token != candidate.streamToken || peekNextCandidate(deck.from) != candidate) return@synchronized false
+        mixClaims.commit(deck)
+    }
 
     override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
         val st = _uiState.value
         if (st.stopAfterTrackId != null && st.stopAfterTrackId == currentTrackId) return null
         val next = transitionPreview.peek(st, currentTrackId, smartMemory) ?: return null
         if (!st.allowsPlayback(next) || next.isReferenceTone || next.id.startsWith("byos:")) return null
-        val deck = if (next.videoId != null && !next.canPlayOffline()) {
+        val replacement = savedMatchId(next)
+        val videoId = if (replacement == null && next.canPlayOffline()) null else effectiveVideoId(next, replacement)
+        val deck = if (videoId != null) {
             if (!st.automixStatus.enabled) return null
-            streamDeck.get()?.takeIf { it.from == currentTrackId && it.track.id == next.id &&
-                it.track.videoId == next.videoId } ?: return null
+            currentStreamDeck()?.takeIf { it.from == currentTrackId && it.track.id == next.id &&
+                it.track.videoId == videoId } ?: return null
         } else null
         val source = deck?.track ?: next
         val uri = source.uri ?: return null
@@ -231,7 +244,8 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
     override fun onGaplessTransitioned(candidate: GaplessTrackCandidate, durationMs: Long, positionMs: Long) {
         val generation = Thread.currentThread()
         val previous = _uiState.value.activeTrack?.id
-        val prepared = streamDeck.get()?.takeIf { it.token == candidate.streamToken }?.track
+        val prepared = mixClaims.committedTrack(candidate.streamToken)
+        if (candidate.streamed && prepared == null) return
         mainHandler.post {
             if (generation === localEngine.playbackThread && _uiState.value.activeTrack?.id == previous) {
                 handleGaplessTrackStarted(candidate, prepared, durationMs, positionMs)

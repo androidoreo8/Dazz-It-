@@ -39,7 +39,10 @@ data class StreamSettings(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!fallback || e is InnerTubeSessionExpiredException || e is YouTubeAccessDenied || e is PlayerRefusal) throw e
+            // Typed explicit refusals (direct or wrapped) are terminal on every
+            // path: never retry through the other resolver. Transient and
+            // format failures may still fall back.
+            if (!fallback || e.isTerminalProviderRefusal()) throw e
             try {
                 return attempt(Resolver.entries.first { it != preferred })
             } catch (fallbackError: Exception) {
@@ -47,6 +50,7 @@ data class StreamSettings(
                 // A sign-in refusal from the authorized primary path is the
                 // actionable cause; don't mask it with a generic fallback error.
                 if (streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED) throw e
+                if (fallbackError.isTerminalProviderRefusal()) throw fallbackError
                 if (!isConnectionTrouble(e)) throw fallbackError
                 throw e
             }

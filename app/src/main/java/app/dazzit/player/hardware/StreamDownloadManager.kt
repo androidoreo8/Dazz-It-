@@ -17,15 +17,17 @@ import app.dazzit.player.data.StorageVisibilityMode
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.net.useCancellableResponse
 import app.dazzit.player.sandbox.ModuleNetworkInterceptor
-import app.dazzit.player.stream.InnerTubeSession
+import app.dazzit.player.stream.StreamAttempt
+import app.dazzit.player.stream.isYouTubeDenial
 import app.dazzit.player.stream.SongCache
 import app.dazzit.player.stream.StreamSettings
-import app.dazzit.player.stream.catalogue
+import app.dazzit.player.stream.YouTubeAccessDenied
+import app.dazzit.player.stream.throwIfCancelledOrRefused
+import app.dazzit.player.stream.searchCatalogueRanked
 import app.dazzit.player.stream.connect
 import app.dazzit.player.stream.resolveStream
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.LibraryTrack
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -51,7 +53,11 @@ data class StreamDownloadCandidate(
     val fileExtension: String,
     val moduleId: String? = null,
     val headers: Map<String, String> = emptyMap(),
-)
+) {
+    override fun toString() = "StreamDownloadCandidate(codec=$codec, bitrateKbps=$bitrateKbps)"
+}
+
+internal class DownloadDenied : IOException("A download module declined the request. Try again later.")
 
 data class StorageLocationsSummary(
     val visibilityMode: StorageVisibilityMode,
@@ -245,7 +251,10 @@ object StreamDownloadManager {
         ensureActive()
         val result = runCatching(block)
         ensureActive()
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        result.exceptionOrNull()?.let {
+            if (it is DownloadDenied) throw it
+            it.throwIfCancelledOrRefused()
+        }
         return result
     }
 
@@ -258,16 +267,17 @@ object StreamDownloadManager {
         track: LibraryTrack,
         settings: UserSettings,
         streamSettings: StreamSettings,
-        innerTubeSession: InnerTubeSession?,
+        attempt: StreamAttempt,
         securityRepository: ModuleSecurityRepository,
         folder: DownloadFolder? = null,
     ): DownloadTrackResult = withContext(Dispatchers.IO) {
         downloadAttempt {
+            attempt.checkCurrent()
             val candidates = collectDownloadCandidates(
                 track = track,
                 settings = settings,
                 streamSettings = streamSettings,
-                innerTubeSession = innerTubeSession,
+                attempt = attempt,
                 securityRepository = securityRepository,
             )
             val best = selectBestDownloadCandidate(candidates, settings.preferCdQuality)
@@ -280,11 +290,13 @@ object StreamDownloadManager {
                 downloadBytesToFile(
                     candidate = best,
                     destFile = tempAudio,
+                    attempt = attempt,
                     securityRepository = securityRepository,
                     allowLocalHttp = settings.allowLocalHttpForModules,
                 )
 
                 ensureActive()
+                attempt.checkCurrent()
                 val probed = probeAudioFile(tempAudio, best)
                 val highResArtUrl = upgradeYouTubeArtworkUrl(track.coverUrl)
                 val coverBytes = if (settings.downloadIncludeArt && highResArtUrl.isNotBlank()) {
@@ -337,8 +349,10 @@ object StreamDownloadManager {
                     lyricsRaw = lyricsRaw,
                     settings = settings,
                     folder = folder,
+                    attempt = attempt,
                 )
 
+                attempt.checkCurrent()
                 // Always save sidecar .lrc when lyrics bundling is enabled
                 if (settings.downloadIncludeLyrics && !lyricsRaw.isNullOrBlank()) {
                     downloadAttempt {
@@ -376,11 +390,8 @@ object StreamDownloadManager {
                     message = "Downloaded ${track.title} ($qualityBadge) -> $destinationDisplay",
                 )
             }
-        }.getOrElse { err ->
-            DownloadTrackResult(
-                succeeded = false,
-                message = "Download failed: ${err.message?.take(90) ?: "unknown error"}",
-            )
+        }.getOrElse {
+            DownloadTrackResult(succeeded = false, message = "Download failed. Try again.")
         }
     }
 
@@ -398,7 +409,7 @@ object StreamDownloadManager {
         track: LibraryTrack,
         settings: UserSettings,
         streamSettings: StreamSettings,
-        innerTubeSession: InnerTubeSession?,
+        attempt: StreamAttempt,
         securityRepository: ModuleSecurityRepository,
     ): List<StreamDownloadCandidate> {
         val out = mutableListOf<StreamDownloadCandidate>()
@@ -407,6 +418,7 @@ object StreamDownloadManager {
         if (settings.webModulesEnabled) {
             val enabledModules = settings.addonSources.sources.filter { it.enabled }
             for (entry in enabledModules) {
+                attempt.checkCurrent()
                 if (entry.kind == AddonSourceKind.MUZO_DATA) continue
                 val moduleCandidates = downloadAttempt {
                     queryWebModuleDownloadCandidates(
@@ -425,14 +437,14 @@ object StreamDownloadManager {
             ?: downloadAttempt {
                 val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
                 if (query.isBlank()) null
-                else catalogue(query, innerTubeSession).firstOrNull()?.videoId
+                else searchCatalogueRanked(query, attempt.session, open = attempt).tracks.firstOrNull()?.videoId
             }.getOrNull()
 
         if (!resolvedVideoId.isNullOrBlank()) {
             downloadAttempt {
                 val stream = streamSettings.resolve { resolver ->
                     ensureActive()
-                    resolveStream(resolvedVideoId, resolver, innerTubeSession)
+                    resolveStream(resolvedVideoId, resolver, attempt.session, attempt)
                 }
                 val isOpus = stream.codec == LocalCodec.OPUS
                 out += StreamDownloadCandidate(
@@ -496,6 +508,7 @@ object StreamDownloadManager {
             .header("User-Agent", "DazzIt/1.0")
             .build()
         val bodyText = client.newCall(req).useCancellableResponse { resp ->
+            if (resp.code == 401 || resp.code == 403 || resp.code == 429) throw DownloadDenied()
             if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
         }
         if (bodyText.isBlank()) return emptyList()
@@ -566,10 +579,12 @@ object StreamDownloadManager {
     private fun CoroutineScope.downloadBytesToFile(
         candidate: StreamDownloadCandidate,
         destFile: File,
+        attempt: StreamAttempt,
         securityRepository: ModuleSecurityRepository,
         allowLocalHttp: Boolean,
     ) {
         ensureActive()
+        attempt.checkCurrent()
         if (candidate.moduleId != null) {
             val client = ModuleNetworkInterceptor.buildSandboxedClient(
                 policyProvider = {
@@ -585,6 +600,7 @@ object StreamDownloadManager {
                 .header("User-Agent", "DazzIt/1.0")
             candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
             client.newCall(reqBuilder.build()).useCancellableResponse { resp ->
+                if (resp.code == 401 || resp.code == 403 || resp.code == 429) throw DownloadDenied()
                 if (!resp.isSuccessful) throw IOException("Module download HTTP ${resp.code}")
                 val body = resp.body ?: throw IOException("Empty download body")
                 body.byteStream().use { src ->
@@ -593,6 +609,7 @@ object StreamDownloadManager {
                         var total = 0L
                         while (true) {
                             ensureActive()
+                            attempt.checkCurrent()
                             val n = src.read(buf)
                             if (n == -1) break
                             total += n
@@ -604,15 +621,18 @@ object StreamDownloadManager {
                 }
             }
         } else {
-            val conn = connect(candidate.url)
+            val conn = attempt(candidate.url)
             try {
-                if (conn.responseCode !in 200..299) throw IOException("Stream HTTP ${conn.responseCode}")
+                val code = conn.responseCode
+                if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, false)
+                if (code !in 200..299) throw IOException("Stream HTTP $code")
                 conn.inputStream.use { src ->
                     destFile.outputStream().use { dst ->
                         val buf = ByteArray(65536)
                         var total = 0L
                         while (true) {
                             ensureActive()
+                            attempt.checkCurrent()
                             val n = src.read(buf)
                             if (n == -1) break
                             total += n
@@ -704,8 +724,10 @@ object StreamDownloadManager {
         lyricsRaw: String?,
         settings: UserSettings,
         folder: DownloadFolder?,
+        attempt: StreamAttempt,
     ): Pair<Uri, String> {
         ensureActive()
+        attempt.checkCurrent()
         if (settings.storageVisibilityMode == StorageVisibilityMode.PUBLIC_STORAGE) {
             // 1. User-picked SAF folder (if configured)
             val safTreeStr = settings.customDownloadFolderUri?.takeIf { it.isNotBlank() }
@@ -716,6 +738,7 @@ object StreamDownloadManager {
                         treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri),
                     )
+                    attempt.checkCurrent()
                     val created = DocumentsContract.createDocument(
                         context.contentResolver,
                         parentDocUri,
@@ -726,6 +749,7 @@ object StreamDownloadManager {
                         context.contentResolver.openOutputStream(created, "wt")?.use { out ->
                             copyDownload(tempAudio, out)
                         } ?: throw IOException("Cannot open SAF output stream")
+                        attempt.checkCurrent()
                     } catch (failure: Exception) {
                         runCatching { DocumentsContract.deleteDocument(context.contentResolver, created) }
                         throw failure
@@ -751,6 +775,7 @@ object StreamDownloadManager {
                         put(MediaStore.Audio.Media.IS_PENDING, 1)
                     }
                     val resolver = context.contentResolver
+                    attempt.checkCurrent()
                     val inserted = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                         ?: throw IOException("MediaStore insert returned null")
                     try {
@@ -761,7 +786,9 @@ object StreamDownloadManager {
                         val doneValues = ContentValues().apply {
                             put(MediaStore.Audio.Media.IS_PENDING, 0)
                         }
+                        attempt.checkCurrent()
                         check(resolver.update(inserted, doneValues, null, null) > 0)
+                        attempt.checkCurrent()
                     } catch (failure: Exception) {
                         runCatching { resolver.delete(inserted, null, null) }
                         throw failure
@@ -780,6 +807,7 @@ object StreamDownloadManager {
         withDownloadFile(dir, "part") { pending ->
             pending.outputStream().use { dst -> copyDownload(tempAudio, dst) }
             ensureActive()
+            attempt.checkCurrent()
             if (!pending.renameTo(outFile)) throw IOException("Cannot publish download")
         }
         if (settings.downloadIncludeArt && coverBytes != null) {
