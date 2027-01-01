@@ -21,7 +21,7 @@ import app.dazzit.player.ui.hig.HigSheet
 
 internal object DazzMeHub {
     // A known published release, independent of the local development build.
-    private const val PUBLIC_VERSION = "2.5.0-beta.1"
+    private const val PUBLIC_VERSION = "2.5.0-beta.2"
     private sealed interface Page {
         data object Menu : Page
         data object ShareRelease : Page
