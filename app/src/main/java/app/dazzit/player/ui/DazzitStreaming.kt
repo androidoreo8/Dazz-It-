@@ -26,7 +26,10 @@ internal fun DazzitViewModel.stopStreamSender(lost: Boolean) {
     streamJob?.cancel()
     dacItTx = null
     session.close()
-    persistPlaybackCheckpoint(force = true)
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_HOST) {
+        listening.flush()
+        setWidditPlayback(WidditPlayback.SOLO)
+    } else persistPlaybackCheckpoint(force = true)
     _uiState.update { it.copy(sendingTrack = null, offlineRoom = null, guestControl = false, muteHost = false, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
         senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
     PlaybackSessionBridge.stopService(getApplication())
@@ -39,6 +42,10 @@ internal fun DazzitViewModel.routeToDac(track: LibraryTrack, position: Long = 0L
         setTransientStatus(if (session.closed) "Disconnect the offline DAC first"
             else "Disconnect to play this source locally")
         return true
+    }
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_HOST) {
+        widditPlays.prepare(track.id, continuation = !session.idle || session.selection == null)
+        listening.begin(track, position)
     }
     session.select(track, position, reader)
     recordPlayHistoryTrack(track)
@@ -154,7 +161,9 @@ internal fun DazzitViewModel.sendDacItImpl(track: LibraryTrack?, options: DacItO
     }
 
 internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
+    if (_uiState.value.widditPlayback.joined || castActive) return false
     if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return false
+    if (options.room != null) setWidditPlayback(WidditPlayback.OFFLINE_GUEST)
     stopAndReset()
     lateinit var rx: DacItReceiver
     rx = DacItReceiver(receiverListener, { label ->
@@ -174,9 +183,12 @@ internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
     rx.context = getApplication<Application>()
     rx.options = options
     if (options.room != null) {
-        rx.roomState = { mute, allow -> _uiState.update {
-            if (dacItRx.get() === rx) it.copy(offlineRoom = options.room, muteHost = mute, guestControl = allow) else it
-        } }
+        rx.roomState = { mute, allow ->
+            _uiState.update {
+                if (dacItRx.get() === rx) it.copy(offlineRoom = options.room, muteHost = mute, guestControl = allow) else it
+            }
+            mainHandler.post { if (dacItRx.get() === rx) syncMediaSession(force = true) }
+        }
         rx.replica = { epoch, meta, video ->
             WidditReplica(epoch, meta.positionMs) { at, current -> openGuestSong(meta, video, at, current) }
         }
@@ -268,6 +280,7 @@ internal fun DazzitViewModel.stopDacIt(lost: Boolean = false) {
     rx.close()
     pcmReceiverOutput.resetVolume()
     if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) setWidditPlayback(WidditPlayback.SOLO)
     _uiState.update { it.copy(offlineRoom = null, dacItStatus = null, muteHost = false, guestControl = false) }
     syncMediaSession(force = true)
 }
@@ -308,6 +321,7 @@ internal fun DazzitViewModel.controlDacItImpl(code: Int) {
     }
     val rx = dacItRx.get() ?: return
     if (code == 0) return stopDacIt()
+    if (_uiState.value.transportLocked) return
     transmit(rx, byteArrayOf(code.toByte()))
 }
 
@@ -334,10 +348,12 @@ private fun DazzitViewModel.sendFiles(
     transfer: (Bpa1Sender, Bpa1Sender.Item?) -> Long,
 ): Boolean {
     val state = _uiState.value
+    if (state.widditPlayback.joined || castActive) return false
     if (dacItRx.get() != null || state.receiverSnapshot.listening || outgoing.get() != null) return false
     if (!playerRoute && (track == null || !DacSession.supports(track))) return false
     val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
         state.positionMs.coerceAtLeast(0L) else 0L
+    if (route?.options?.room != null) setWidditPlayback(WidditPlayback.OFFLINE_HOST)
     stopAndReset()
     val session = DacSession(persistent, includeQueue, playerRoute)
     outgoing.set(session)
@@ -361,6 +377,11 @@ private fun DazzitViewModel.sendFiles(
                 engine = { LocalAudioEngine(getApplication<Application>(), audioManager) },
                 onProgress = progress@{ request, ms ->
                     val current = _uiState.value
+                    if (outgoing.get() !== session || session.selection !== request) return@progress
+                    if (current.widditPlayback == WidditPlayback.OFFLINE_HOST && ms > request.position) {
+                        if (widditPlays.heard(request.track.id)) countPlay(request.track)
+                        listening.advance(request.track.id, ms)
+                    }
                     if (skipHiddenPosition(current, ms, current.durationMs)) return@progress
                     _uiState.update { cur ->
                         if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
@@ -401,7 +422,7 @@ private fun DazzitViewModel.sendFiles(
 }
 
 internal fun DazzitViewModel.startStreamReceiverImpl(controlPort: Int, audioPort: Int): Boolean {
-    if (dacItRx.get() != null || outgoing.get() != null || castActive) return false
+    if (_uiState.value.widditPlayback.joined || dacItRx.get() != null || outgoing.get() != null || castActive) return false
     val ok = receiverServer.start(controlPort, audioPort)
     if (ok) {
         abandonRecapPreview()

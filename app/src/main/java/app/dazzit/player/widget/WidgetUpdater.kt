@@ -167,7 +167,7 @@ internal object WidgetUpdater {
         val onlyTime = last != null && last.copy(positionMs = 0L) == state.copy(positionMs = 0L)
         pushed = state
         pushedAtMs = now
-        if (state.hasTrack) pendingSong = state
+        if (state.hasTrack && !snapshot.inRoom) pendingSong = state
         includeStats = includeStats || !onlyTime
         if (playerQueued) return
         playerQueued = true
@@ -366,6 +366,7 @@ internal object WidgetUpdater {
             isPlaying = isPlaying,
             liked = liked,
             mode = playbackMode,
+            transportLocked = transportLocked,
             before = when {
                 last == null || track == null -> WidgetNeighbour()
                 sameSong -> last.before

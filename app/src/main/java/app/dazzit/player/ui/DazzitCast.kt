@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.update
 internal fun DazzitUiState.widditTrack(room: WidditRoom): LibraryTrack? {
     if (room.trackId.isBlank()) return null
     val candidates = (sequenceOf(activeTrack).filterNotNull() + queue.asSequence() +
-        upNextQueue.asSequence() + savedTracks.asSequence()).filter { allowsPlayback(it) }
+        upNextQueue.asSequence() + linkedTracks.asSequence() + savedTracks.asSequence() + youtubeLikedTracks.asSequence())
+        .filter { allowsPlayback(it) && !it.id.startsWith("peer:") && !it.isReferenceTone }
     fun matchesTags(track: LibraryTrack) = room.trackTitle.isNotBlank() &&
         track.title.equals(room.trackTitle, ignoreCase = true) && track.artist.equals(room.trackArtist, ignoreCase = true)
     return candidates.firstOrNull { it.id == room.trackId && (!it.id.isDeviceUri() || matchesTags(it)) }
@@ -26,26 +27,51 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         playing = room.playing,
         durationMs = room.trackDurationMs,
     )
+    guestSelection = null
+    guestRequest = null
+    guestStartPending = false
     val cur = _uiState.value
-    val match = cur.widditTrack(room) ?: return
+    val match = cur.widditTrack(room)
+    if (cur.widditPlayback.onlineGuest && cur.stopAfterTrackId != null &&
+        cur.stopAfterTrackId == cur.activeTrack?.id && match?.id != cur.activeTrack?.id) {
+        pauseForSleepTimer()
+        return
+    }
+    if (match == null) {
+        if (cur.widditPlayback.onlineGuest) {
+            stopAndReset()
+            setTransientStatus(if (room.trackId.isBlank()) null else "This song is unavailable here.")
+        }
+        return
+    }
     pendingDeckLoad?.takeIf { it.track.id == match.id && it.startPositionMs != null }?.let {
         it.resume = room.playing
         it.startPositionMs = targetPos
         return
     }
-    if (match.id != cur.activeTrack?.id) {
+    // A repeat can have exactly the same tags and ID. A normal drift correction
+    // or a receiver recovering halfway through the song must not count again.
+    if (room.playing && cur.roomRestart(match.id, targetPos)) {
+        widditPlays.reset()
+        widditPlays.prepare(match.id, continuation = false)
+    }
+    if (match.id != cur.activeTrack?.id || cur.playbackState == PlaybackState.Stopped && room.playing ||
+        pendingDeckLoad != null || streamJob?.isActive == true) {
+        // A failed remote stream must never leave the previous song audible.
+        if (cur.widditPlayback.onlineGuest && cur.isPlaying && match.id != cur.activeTrack?.id) {
+            cur.activeTrack?.let { pauseMain(it, cur) }
+        }
         // A selection may load asynchronously. Seeking or toggling here could affect the previous song.
         unreadable.reset()
-        _uiState.update { if (it.playOrder.isEmpty() && !it.libraryRun) it else it.copy(playOrder = emptyList(), libraryRun = false) }
         choose(match, history = true, switching = false, bypassMechanicalGate = true,
-            deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos))
+            deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos, roomSync = true))
         return
     }
     if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos)) {
-        seekTo(targetPos)
+        seekToImpl(targetPos, fromRoom = true)
     }
     if (room.playing != cur.isPlaying) {
-        togglePlayPause(bypassMechanicalGate = true)
+        togglePlayPauseImpl(bypassMechanicalGate = true, fromRoom = true)
     }
 }
 
@@ -84,6 +110,10 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
 
     override fun castBegin(): app.dazzit.player.stream.cast.CastController.Start? {
         val before = _uiState.value
+        if (before.widditPlayback.joined) {
+            setTransientStatus("Leave Widdit before casting")
+            return null
+        }
         if (dacItRx.get() != null || outgoing.get() != null || before.receiverSnapshot.listening) {
             setTransientStatus("Disconnect DAC It! first")
             return null

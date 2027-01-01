@@ -49,14 +49,17 @@ internal fun DazzitViewModel.hardwareTargetFormatFor(track: LibraryTrack, settin
     }
 }
 
+internal fun DazzitViewModel.countPlay(track: LibraryTrack) {
+    if (track.videoId != null && !_uiState.value.settings.mergeListeningStats) return
+    val hour = LocalTime.now().hour
+    val date = LocalDate.now().toString()
+    statsPersistScope.launch { statsRepo.recordPlayStart(track, hour, date) }
+}
+
 internal fun DazzitViewModel.recordPlaybackStart(track: LibraryTrack, positionMs: Long) {
     smartMemory = smartMemory.recordPlay(track)
     listening.begin(track, positionMs)
-    val playHour = LocalTime.now().hour
-    val playDate = LocalDate.now().toString()
-    if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
-        statsRepo.recordPlayStart(track, playHour, playDate)
-    }
+    countPlay(track)
 }
 
 internal fun DazzitViewModel.startPreparedTrack(
@@ -66,21 +69,39 @@ internal fun DazzitViewModel.startPreparedTrack(
     bypassMechanicalGate: Boolean = false,
 ) {
     if (outgoing.get() != null) return
+    fun unavailable(message: String) {
+        if (!recoverSharedTrack(selectionId)) setTransientStatus(message)
+    }
     val serverSource = ServerLinks.parse(track.id)?.let { ref ->
         val server = _uiState.value.settings.resolveServer(ref)
-            ?: return setTransientStatus("Reconnect your music server in Settings")
+            ?: return unavailable("Reconnect your music server in Settings")
         val request = runCatching { server.streamRequest(ref.songId) }.getOrNull()
-            ?: return setTransientStatus("Check your music server settings")
+            ?: return unavailable("Check your music server settings")
         val session = onlineScope.coroutineContext[Job]
         ServerBytes(request) { session?.isActive == true && !_uiState.value.localOnly }
             .also { serverBytes = it }
     }
-    recordPlaybackStart(track, 0L)
+    smartMemory = smartMemory.recordPlay(track)
+    listening.begin(track)
+    if (_uiState.value.widditPlayback.joined) {
+        widditPlays.prepare(track.id, continuation = deckLoad?.startPositionMs != null || resumeSource != null)
+    } else countPlay(track)
 
+    guestStartPending = guestSelection == selectionId
+    hostStartPending = _uiState.value.widditPlayback.onlineHost && deckLoad?.startPositionMs == null &&
+        deckLoad?.resume != false && resumeSource == null
     val currentSettings = _uiState.value.settings
     // A paused skip must load silently even if preparation outlives the deck or the screen.
     val keepPaused = deckLoad?.resume == false
-    deckLoad?.startPositionMs?.let { resumeSource = if (it > 0L) track.id to it else null }
+    val room = if (deckLoad?.roomSync == true && _uiState.value.widditPlayback.joined)
+        widditController.state.value.room else null
+    // Stream resolution and output negotiation can take several seconds.
+    val start = room?.let {
+        app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
+            it.positionMs, it.playbackEpochMs, it.playing, it.trackDurationMs,
+        )
+    } ?: deckLoad?.startPositionMs
+    start?.let { resumeSource = if (it > 0L) track.id to it else null }
     deckLoad = null
     val requestPlay = !keepPaused && deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
     val shouldGatePlayback = keepPaused || requestPlay
@@ -380,7 +401,7 @@ internal fun DazzitViewModel.startPreparedTrack(
             onCompleted = ::postPlaybackCompletion,
             onError = ::postPlaybackFailure,
         )
-        resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
+        resumeSource?.takeIf { it.first == track.id }?.let { seekToImpl(it.second, fromRoom = true) }
         resumeSource = null
         persistPlaybackCheckpoint(force = true)
         scheduleAutomixBpmAnalysis(track)
@@ -441,8 +462,9 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     }
     // Account for every delta, even between background position updates.
     scrobbleManager.onPositionProgress(track, position, duration)
-    if (skipHiddenPosition(st, position, duration)) return
+    if (!hostStartPending && !guestStartPending && skipHiddenPosition(st, position, duration)) return
     if (position > 0) {
+        if (st.widditPlayback.joined && widditPlays.heard(track.id)) countPlay(track)
         continueWithStation()
         prefetchUpcomingStreamTrack(position, duration)
     }
@@ -451,6 +473,25 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     _uiState.update {
         if (it.activeTrack?.id != track.id || !it.isPlaying || it.isMechanicalGatePending) it
         else it.copy(positionMs = position, durationMs = duration, playbackState = playback)
+    }
+    if ((guestStartPending || hostStartPending) && position > 0L) {
+        val generation = Thread.currentThread()
+        mainHandler.post {
+            val live = _uiState.value
+            if (generation !== localEngine.playbackThread || !live.isPlaying || live.activeTrack?.id != track.id) return@post
+            if (hostStartPending && live.widditPlayback.onlineHost) {
+                hostStartPending = false
+                widditController.publishCommand()
+            } else if (guestStartPending && guestSelection == selectionId && live.widditPlayback == WidditPlayback.GUEST_CONTROL) {
+                guestStartPending = false
+                guestRequest?.let { item ->
+                    val index = widditController.state.value.room?.typedSharedQueue()?.indexOf(item) ?: -1
+                    if (index >= 0) widditController.removeFromSharedQueue(index)
+                }
+                guestRequest = null
+                publishGuestCommand()
+            }
+        }
     }
     syncMediaSession(force = false)
     persistPlaybackCheckpoint(force = false)
@@ -463,6 +504,7 @@ internal fun DazzitViewModel.postPlaybackCompletion() {
         unreadable.reset()
         val refusal = songReader?.refusal()
         if (refusal != null) {
+            if (recoverSharedTrack(selectionId)) return@post
             markQueueStopped()
             setTransientStatus(playbackFailureMessage(refusal, PlaybackAuthOutcome.GUEST))
         } else if (streamJob?.isActive == true) markQueueStopped() else onTrackFinished()
@@ -496,7 +538,7 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
             )
         }
         syncMediaSession(force = true)
-        if (failure.decoder && streamJob?.isActive != true) skipUnreadable(track)
+        if (streamJob?.isActive != true && !recoverSharedTrack(selectionId) && failure.decoder) skipUnreadable(track)
     }
 }
 

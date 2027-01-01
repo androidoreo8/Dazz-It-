@@ -119,39 +119,45 @@ internal class PlaybackNotificationFactory(private val context: Context) {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(snapshot.needsForeground)
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous,
-                    "Previous",
-                    prevPending,
-                ).build(),
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    if (snapshot.isPlaying) {
-                        android.R.drawable.ic_media_pause
-                    } else {
-                        android.R.drawable.ic_media_play
-                    },
-                    if (snapshot.isPlaying) "Pause" else "Play",
-                    playPausePending,
-                ).build(),
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_next,
-                    "Next",
-                    nextPending,
-                ).build(),
-            )
-            .setStyle(
-                Notification.MediaStyle()
-                    .setMediaSession(sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2),
-            )
+
+        if (snapshot.transportLocked) {
+            builder.setStyle(Notification.MediaStyle().setMediaSession(sessionToken))
+        } else {
+            builder
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_previous,
+                        "Previous",
+                        prevPending,
+                    ).build(),
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        if (snapshot.isPlaying) {
+                            android.R.drawable.ic_media_pause
+                        } else {
+                            android.R.drawable.ic_media_play
+                        },
+                        if (snapshot.isPlaying) "Pause" else "Play",
+                        playPausePending,
+                    ).build(),
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_next,
+                        "Next",
+                        nextPending,
+                    ).build(),
+                )
+                .setStyle(
+                    Notification.MediaStyle()
+                        .setMediaSession(sessionToken)
+                        .setShowActionsInCompactView(0, 1, 2),
+                )
+        }
 
         val hasQuickAdd = SpeedDial.load(context).quickAddId != null
-        PlayerControls.actions(context).forEachIndexed { i, item ->
+        PlayerControls.actions(context).filterNot { snapshot.transportLocked && it.id == "playback_mode" }.forEachIndexed { i, item ->
             builder.addAction(
                 Notification.Action.Builder(
                     shortcutIcon(item.id),

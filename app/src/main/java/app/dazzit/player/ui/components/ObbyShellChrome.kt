@@ -668,8 +668,10 @@ fun ObbyFloatingMiniplayer(
                         .clip(CircleShape)
                         .background(playCircleBg)
                         .border(1.dp, GlassRim, CircleShape)
+                        .roomTransport()
                         .rateSongOnHold()
                         .higPressable(
+                            enabled = !LocalTransportLocked.current,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 latestToggle()
