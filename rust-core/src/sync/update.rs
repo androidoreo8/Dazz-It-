@@ -159,6 +159,14 @@ impl<'a> Editor<'a> {
         Some(id)
     }
 
+    fn list(&mut self, list: &List, tags: &[Song]) -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        for i in &list.songs {
+            out.extend(self.song(tags.get(*i)?));
+        }
+        Some(out)
+    }
+
     fn remove(&mut self, seen: &Value) {
         for id in seen.as_array().into_iter().flatten() {
             if let Some(id) = id.as_str() {
@@ -272,13 +280,15 @@ pub(crate) fn update(
     let old: BTreeMap<_, _> = base.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
     let present: BTreeSet<_> = now.tracks.iter().map(|t| t.id.as_str()).collect();
 
-    for row in &now.tracks {
+    // An unmounted card hides a file's tags. Only real edits make a new recording.
+    let known = |row: &Track| match old.get(row.id.as_str()) {
+        Some(t) if row.tags.duration_ms == 0 => t.tags.clone(),
+        _ => row.tags.clone(),
+    };
+    let tags: Vec<Song> = now.tracks.iter().map(known).collect();
+
+    for (row, tags) in now.tracks.iter().zip(&tags) {
         let mut was = old.get(row.id.as_str()).copied();
-        // An unmounted card hides the file's tags. Only real edits make a new recording.
-        let tags = match was {
-            Some(t) if row.tags.duration_ms == 0 => &t.tags,
-            _ => &row.tags,
-        };
         if was.is_some_and(|t| t.tags != *tags) {
             was = None;
         }
@@ -343,12 +353,6 @@ pub(crate) fn update(
 
     let lists: BTreeMap<_, _> = base.playlists.iter().map(|l| (l.id.as_str(), l)).collect();
     for list in &now.playlists {
-        let mut songs = Vec::new();
-        for i in &list.songs {
-            if let Some(song) = ed.song(&now.tracks.get(*i)?.tags) {
-                songs.push(song);
-            }
-        }
         let linked = links.get(&list.id).cloned();
         let linked = linked.filter(|id| !seen["playlists"][id].is_null());
         let name = Some(list.name.trim()).filter(|n| !n.is_empty());
@@ -365,6 +369,7 @@ pub(crate) fn update(
                 for i in &was.songs {
                     before.extend(ed.song(&base.tracks.get(*i)?.tags));
                 }
+                let songs = ed.list(list, &tags)?;
                 ed.arrange(id, &seen["playlists"][id]["items"], &before, songs);
             }
             if was.pinned != list.pinned {
@@ -372,6 +377,7 @@ pub(crate) fn update(
             }
             continue;
         }
+        let songs = ed.list(list, &tags)?;
         let id = ed.emit(&Change::Playlist { name });
         ed.arrange(&id, &Value::Null, &BTreeSet::new(), songs);
         if list.pinned {

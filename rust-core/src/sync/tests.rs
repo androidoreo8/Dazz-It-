@@ -311,7 +311,7 @@ fn odd_titles_never_stop_a_sync() {
     odd["tracks"][0]["tags"]["title"] = json!("Live Session: Path to You");
     odd["tracks"][1]["tags"]["title"] = json!("https://example.test/a");
     odd["tracks"][1]["liked"] = json!(true);
-    odd["tracks"][2]["tags"]["artist"] = json!("Sea\u0000\n");
+    odd["tracks"][2]["tags"]["artist"] = json!("Sea\u{0}\n");
     let (p, links) = capture(EMPTY, A, None, &odd, &Links::new());
     assert_eq!(merge(EMPTY, &p).unwrap(), p);
     let library = json!([odd["tracks"][1]["tags"], odd["tracks"][0]["tags"]]);
