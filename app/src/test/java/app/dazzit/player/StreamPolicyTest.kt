@@ -16,7 +16,7 @@ class StreamPolicyTest {
     }
 
     @Test fun fallbackWorksBothWays() {
-        for (first in Resolver.entries) {
+        for (first in Resolver.CHOICES) {
             val tried = mutableListOf<Resolver>()
             val result = StreamSettings(preferred = first).resolve {
                 tried.add(it)
@@ -26,6 +26,33 @@ class StreamPolicyTest {
             assertNotEquals(first, result)
             assertEquals(listOf(first, result), tried)
         }
+    }
+
+    @Test fun directGoesFirstThenTheAddOnAndYouTubesAnswerIsFinal() {
+        val first = listOf(Resolver.Direct, Resolver.AddOn)
+        fun run(reply: (Resolver) -> Exception?): Pair<List<Resolver>, Result<Resolver>> {
+            val tried = mutableListOf<Resolver>()
+            return tried to runCatching {
+                StreamSettings().resolve(first) { tried += it; reply(it)?.let { e -> throw e }; it }
+            }
+        }
+        assertEquals(listOf(Resolver.Direct), run { null }.first)
+        val refusal = PlayerRefusal("YouTube player: ERROR")
+        val saved = run { if (it == Resolver.Direct) refusal else null }
+        assertEquals(Resolver.AddOn, saved.second.getOrNull())
+        val refused = run { if (it == Resolver.Direct) refusal else AddOnFailure("none") }
+        assertEquals(first, refused.first)
+        assertSame(refusal, refused.second.exceptionOrNull())
+        for (stop in listOf(java.net.SocketException(), YouTubeAccessDenied(429, false)))
+            assertEquals(listOf(Resolver.Direct), run { stop }.first)
+        assertEquals(first + Resolver.InnerTube, run { if (it in first) IOException("format") else null }.first)
+    }
+
+    @Test fun onlyTheAddOnsOwnAddressMayBePlain() {
+        val id = "aqz-KE-bpKQ"
+        assertTrue(YoutubeAddOn.owns("http://127.0.0.1:4000/123e4567-e89b-12d3-a456-426614174000/$id"))
+        assertFalse(YoutubeAddOn.owns("http://127.0.0.1.evil.com:4000/123e4567-e89b-12d3-a456-426614174000/$id"))
+        assertFalse(YoutubeAddOn.owns("http://192.168.1.2:4000/123e4567-e89b-12d3-a456-426614174000/$id"))
     }
 
     @Test fun disabledOrCancelledStopsAfterOneAttempt() {

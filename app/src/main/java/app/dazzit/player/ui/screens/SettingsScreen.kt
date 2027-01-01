@@ -560,7 +560,7 @@ fun SettingsScreen(
                 if (normalizedQuery.isNotBlank()) {
                     val rankedResults = remember(normalizedQuery, uiState.localOnly) {
                         SettingsSearchEngine.search(normalizedQuery).filterNot {
-                            uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "repair_tracks")
+                            uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "youtube_addon", "repair_tracks")
                         }
                     }
                     val searchList = rememberLazyListState()

@@ -100,6 +100,8 @@ Opus 1.6.1 (bundled C library built by audiopus_sys) - BSD 3-Clause License; als
 
 rustfft 6.4.1 - MIT OR Apache License 2.0 - Copyright (c) 2015 The RustFFT Developers - https://github.com/ejmahler/RustFFT
 
+YouTube.js (client values only) - MIT License - Copyright (c) 2021 LuanRT - https://github.com/LuanRT/YouTube.js
+
 realfft 3.5.1 - MIT License - Copyright (c) 2020 Henrik Enquist - https://github.com/HEnquist/realfft
 
 rand_chacha 0.3.1 - MIT OR Apache License 2.0 - Copyright 2018 Developers of the Rand project, Copyright (c) 2014 The Rust Project Developers - https://github.com/rust-random/rand

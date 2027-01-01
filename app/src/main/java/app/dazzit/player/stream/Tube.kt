@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal typealias StreamConnection = (String) -> HttpURLConnection
 
 internal fun connect(url: String): HttpURLConnection {
-    require(URL(url).protocol == "https")
+    require(URL(url).protocol == "https" || YoutubeAddOn.owns(url))
     return app.dazzit.player.net.openHttp(URL(url)).apply {
         connectTimeout = 4500
         readTimeout = 10000
@@ -197,21 +197,23 @@ internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTra
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
         fun column(i: Int) = row.optJSONArray("flexColumns")?.optJSONObject(i)
-            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")?.runs().orEmpty()
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")
         val id = row.optJSONObject("playlistItemData")?.optString("videoId").orEmpty().ifBlank {
             objects(row).mapNotNull { it.optJSONObject("watchEndpoint")?.optString("videoId") }.firstOrNull().orEmpty()
         }
-        val subtitle = row.optJSONObject("subtitle")?.optJSONArray("runs")
-        val artist = column(1).ifBlank {
-            val first = subtitle?.optJSONObject(0)?.optString("text").orEmpty()
-            if (first in listOf("Song", "Video")) subtitle?.optJSONObject(2)?.optString("text").orEmpty() else first
+        // Mixed results lead with the kind of row: "Song • Artist • Album".
+        fun JSONObject.maker(): String {
+            val runs = optJSONArray("runs")
+            fun run(i: Int) = runs?.optJSONObject(i)?.optString("text").orEmpty()
+            return if (run(0) in listOf("Song", "Video") && run(2).isNotBlank()) run(2) else run(0)
         }
+        val artist = column(1)?.maker().orEmpty().ifBlank { row.optJSONObject("subtitle")?.maker().orEmpty() }
         val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
         song(
             id = id,
-            title = column(0).ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
+            title = column(0)?.runs().orEmpty().ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
             artist = artist,
-            album = column(2),
+            album = column(2)?.runs().orEmpty(),
             ms = objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0,
             art = art,
         )
@@ -456,9 +458,35 @@ data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rat
 
 internal object InnerTubeMedia {
     private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
+    private const val GUEST_MS = 6 * 60 * 60 * 1000L
 
-    private fun postRustSpec(id: String, client: String, open: StreamConnection): String {
-        val spec = JSONObject(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client))
+    /** YouTube's ID for an anonymous visitor. Kept in memory only and never tied to an account. */
+    private class Guest(val id: String, val at: Long)
+    @Volatile private var guest: Guest? = null
+
+    private fun guestId(open: StreamConnection): String {
+        val now = System.currentTimeMillis()
+        guest?.takeIf { now - it.at in 0 until GUEST_MS }?.let { return it.id }
+        val id = uniffi.dazzit_core.rustYtParseVisitor(post(uniffi.dazzit_core.rustYtBuildVisitorRequest(), open))
+            ?: throw IOException("YouTube gave no guest ID")
+        guest = Guest(id, now)
+        return id
+    }
+
+    /** The player answer for a guest. One refused as a robot is asked again with a new guest ID. */
+    fun guestAnswer(id: String, open: StreamConnection): String {
+        val spec = { uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", guestId(open)) }
+        val raw = post(spec(), open)
+        if (playerPlayabilityError(providerResponse(raw), false)?.message?.endsWith("Not a bot") != true) return raw
+        guest = null
+        return post(spec(), open)
+    }
+
+    private fun postRustSpec(id: String, client: String, open: StreamConnection): String =
+        post(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client, null), open)
+
+    private fun post(request: String, open: StreamConnection): String {
+        val spec = JSONObject(request)
         val url = spec.getString("url")
         val body = spec.getString("body_json")
         val c = open(url)
@@ -490,9 +518,9 @@ internal object InnerTubeMedia {
     suspend fun pictureUrl(
         id: String,
         awaitProbe: suspend () -> Boolean,
-        post: (String, String) -> String = { video, client -> postRustSpec(video, client, ::connect) },
+        post: (String, String) -> String = { video, _ -> guestAnswer(video, ::connect) },
     ): String? {
-        for (client in CLIENTS) {
+        for (client in listOf("VISIONOS")) {
             if (!awaitProbe()) return null
             val raw = try {
                 post(id, client)
@@ -519,11 +547,11 @@ internal object InnerTubeMedia {
         return null
     }
 
-    fun formats(id: String, preferOpus: Boolean, open: StreamConnection = ::connect): List<Stream> {
+    fun formats(id: String, preferOpus: Boolean, open: StreamConnection = ::connect, direct: Boolean = false): List<Stream> {
         var lastErr: Exception? = null
-        for (client in CLIENTS) {
+        for (client in if (direct) listOf("VISIONOS") else CLIENTS) {
             try {
-                val raw = postRustSpec(id, client, open)
+                val raw = if (direct) guestAnswer(id, open) else postRustSpec(id, client, open)
                 // A playability refusal is terminal across clients; this
                 // resolver sends no saved session, so it is a guest refusal.
                 playerPlayabilityError(providerResponse(raw), false)?.let { throw it }
@@ -669,6 +697,8 @@ internal fun resolveStream(
     nowMs: () -> Long = System::currentTimeMillis,
 ): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    // The add-on keeps its own songs, and its addresses end with its process. Nothing to cache here.
+    if (resolver == Resolver.AddOn) return YoutubeAddOn.open(id)
     val cache = resolvedStreamCache
     (open as? StreamAttempt)?.checkCache()
     val cacheKey = "$id:${resolver.name}"
@@ -679,8 +709,8 @@ internal fun resolveStream(
         cache.remove(cacheKey, cached)
     }
     var sawCipherOnly = false
-    val formats = if (resolver == Resolver.InnerTubeAlt) {
-        InnerTubeMedia.formats(id, deviceSupportsOpus, open)
+    val formats = if (resolver == Resolver.InnerTubeAlt || resolver == Resolver.Direct) {
+        InnerTubeMedia.formats(id, deviceSupportsOpus, open, direct = resolver == Resolver.Direct)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session, open)
         val streamingData = response.optJSONObject("streamingData")

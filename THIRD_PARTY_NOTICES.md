@@ -52,6 +52,7 @@ Proprietary components are governed by the linked terms and are not open source.
 - audiopus_sys 0.2.2 - ISC License - Copyright (c) 2019 Lakelezz - https://github.com/lakelezz/audiopus_sys
 - Opus 1.6.1 (bundled C library built by audiopus_sys) - BSD 3-Clause License; also subject to the royalty-free patent licenses at https://datatracker.ietf.org/ipr/1524/, https://datatracker.ietf.org/ipr/1914/ and https://datatracker.ietf.org/ipr/1526/ - Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon - https://opus-codec.org/ (full notice also in assets/licenses/opus.txt)
 - rustfft 6.4.1 - MIT OR Apache License 2.0 - Copyright (c) 2015 The RustFFT Developers - https://github.com/ejmahler/RustFFT
+- YouTube.js (client values only) - MIT License - Copyright (c) 2021 LuanRT - https://github.com/LuanRT/YouTube.js
 - realfft 3.5.1 - MIT License - Copyright (c) 2020 Henrik Enquist - https://github.com/HEnquist/realfft
 - rand_chacha 0.3.1 - MIT OR Apache License 2.0 - Copyright 2018 Developers of the Rand project, Copyright (c) 2014 The Rust Project Developers - https://github.com/rust-random/rand
 - whisper-rs 0.16.0 and whisper-rs-sys 0.15.0 (optional ai-whisper feature) - Unlicense - Copyright tazz4843 and whisper-rs contributors - https://codeberg.org/tazz4843/whisper-rs

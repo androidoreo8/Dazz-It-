@@ -4,6 +4,9 @@
 //! Pure `std` + `serde` + `serde_json` only (zero network I/O, zero external crates).
 //! Designed behind the pluggable [`StreamResolver`] trait so callers supply their own
 //! HTTP transport or substitute an alternative backend.
+//!
+//! The `VISIONOS` and `WEB` client values come from YouTube.js, MIT License,
+//! Copyright (c) 2021 LuanRT, <https://github.com/LuanRT/YouTube.js>.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,6 +16,8 @@ use std::fmt;
 /// Default InnerTube player endpoint URL for YouTube Music.
 pub const DEFAULT_PLAYER_ENDPOINT_URL: &str =
     "https://music.youtube.com/youtubei/v1/player?prettyPrint=false";
+
+const YOUTUBE_ORIGIN: &str = "https://www.youtube.com";
 
 /// Default YouTube Music origin header value.
 const DEFAULT_YTM_ORIGIN: &str = "https://music.youtube.com";
@@ -27,6 +32,8 @@ pub enum InnerTubeClient {
     AndroidMusic,
     IosMusic,
     WebRemix,
+    /// Answers guests with direct links, but only alongside a guest ID (`visitor_data`).
+    VisionOs,
 }
 
 impl InnerTubeClient {
@@ -35,6 +42,7 @@ impl InnerTubeClient {
         match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
             "ios_music" | "iosmusic" | "ios" => Self::IosMusic,
             "web_remix" | "webremix" | "web" => Self::WebRemix,
+            "visionos" => Self::VisionOs,
             "android_music" | "androidmusic" | "android" => Self::AndroidMusic,
             _ => Self::AndroidMusic,
         }
@@ -46,6 +54,7 @@ impl InnerTubeClient {
             Self::AndroidMusic => "ANDROID_MUSIC",
             Self::IosMusic => "IOS_MUSIC",
             Self::WebRemix => "WEB_REMIX",
+            Self::VisionOs => "VISIONOS",
         }
     }
 
@@ -55,6 +64,7 @@ impl InnerTubeClient {
             Self::AndroidMusic => "7.21.50",
             Self::IosMusic => "7.21.1",
             Self::WebRemix => "1.20250101.01.00",
+            Self::VisionOs => "1.02",
         }
     }
 
@@ -64,6 +74,7 @@ impl InnerTubeClient {
             Self::AndroidMusic => "21",
             Self::IosMusic => "26",
             Self::WebRemix => "67",
+            Self::VisionOs => "101",
         }
     }
 
@@ -79,12 +90,18 @@ impl InnerTubeClient {
             Self::WebRemix => {
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             }
+            Self::VisionOs => {
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+            }
         }
     }
 
     /// Default `/youtubei/v1/player` endpoint URL.
     pub fn endpoint_url(self) -> &'static str {
-        DEFAULT_PLAYER_ENDPOINT_URL
+        match self {
+            Self::VisionOs => "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+            _ => DEFAULT_PLAYER_ENDPOINT_URL,
+        }
     }
 }
 
@@ -290,6 +307,13 @@ pub fn build_player_request(
             InnerTubeClient::WebRemix => {
                 map.insert("platform".to_string(), json!("MOBILE"));
             }
+            InnerTubeClient::VisionOs => {
+                map.insert("deviceMake".to_string(), json!("Apple"));
+                map.insert("deviceModel".to_string(), json!("RealityDevice17,1"));
+                map.insert("osName".to_string(), json!("visionOS"));
+                map.insert("osVersion".to_string(), json!("26.5.23O471"));
+                map.insert("platform".to_string(), json!("MOBILE"));
+            }
         }
         if let Some(vd) = visitor_data {
             map.insert("visitorData".to_string(), json!(vd));
@@ -310,6 +334,10 @@ pub fn build_player_request(
         "racyCheckOk": true,
     });
 
+    let (origin, referer) = match client {
+        InnerTubeClient::VisionOs => (YOUTUBE_ORIGIN, "https://www.youtube.com/"),
+        _ => (DEFAULT_YTM_ORIGIN, DEFAULT_YTM_REFERER),
+    };
     let mut headers = vec![
         ("Content-Type".to_string(), "application/json".to_string()),
         ("User-Agent".to_string(), client.user_agent().to_string()),
@@ -321,8 +349,8 @@ pub fn build_player_request(
             "X-YouTube-Client-Version".to_string(),
             client.client_version().to_string(),
         ),
-        ("Origin".to_string(), DEFAULT_YTM_ORIGIN.to_string()),
-        ("Referer".to_string(), DEFAULT_YTM_REFERER.to_string()),
+        ("Origin".to_string(), origin.to_string()),
+        ("Referer".to_string(), referer.to_string()),
     ];
 
     if let Some(vd) = visitor_data {
@@ -340,6 +368,40 @@ pub fn build_player_request(
         body_json: body.to_string(),
         headers,
     })
+}
+
+/// Asks YouTube for a fresh guest ID. It carries no account and no device details.
+pub fn build_visitor_request() -> PlayerRequestSpec {
+    PlayerRequestSpec {
+        url: "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false".to_string(),
+        body_json: json!({
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": "2.20260623.01.00",
+                    "hl": "en",
+                    "gl": "US",
+                }
+            }
+        })
+        .to_string(),
+        headers: vec![
+            ("Content-Type".to_string(), "application/json".to_string()),
+            ("Origin".to_string(), YOUTUBE_ORIGIN.to_string()),
+        ],
+    }
+}
+
+/// The guest ID in a [`build_visitor_request`] answer.
+pub fn parse_visitor(response_json: &str) -> Option<String> {
+    let root: Value = serde_json::from_str(response_json).ok()?;
+    let id = root
+        .pointer("/responseContext/visitorData")?
+        .as_str()?
+        .trim();
+    // It goes into a header, so only plain characters may pass.
+    (!id.is_empty() && id.len() <= 1024 && id.bytes().all(|b| b.is_ascii_graphic()))
+        .then(|| id.to_string())
 }
 
 /// Parses an InnerTube `/youtubei/v1/player` JSON response into metadata and streams.
@@ -408,6 +470,8 @@ pub fn parse_player_response(response_json: &str) -> Result<ResolvedPlayerRespon
         .map(|s| s.saturating_mul(1000));
 
     let mut streams = Vec::new();
+    // Evened-out loudness ("DRC") and dubbed copies. Used only when nothing else exists.
+    let mut altered = Vec::new();
     let mut saw_cipher_audio = false;
     let mut direct_audio_count = 0usize;
 
@@ -476,7 +540,17 @@ pub fn parse_player_response(response_json: &str) -> Result<ResolvedPlayerRespon
                     let loudness_db = entry.get("loudnessDb").and_then(parse_f32_flexible);
                     let expires_epoch_s = parse_expire_param(url);
 
-                    streams.push(ResolvedAudioStream {
+                    let drc = entry.get("isDrc").and_then(Value::as_bool);
+                    let main_track = entry
+                        .pointer("/audioTrack/audioIsDefault")
+                        .and_then(Value::as_bool);
+                    let is_altered = drc == Some(true) || main_track == Some(false);
+                    let list = if is_audio_only && is_altered {
+                        &mut altered
+                    } else {
+                        &mut streams
+                    };
+                    list.push(ResolvedAudioStream {
                         itag,
                         mime_type,
                         codec,
@@ -502,6 +576,9 @@ pub fn parse_player_response(response_json: &str) -> Result<ResolvedPlayerRespon
             return Err(ResolverError::CipherRequired);
         }
         return Err(ResolverError::NoAudioStreams);
+    }
+    if !streams.iter().any(|s| s.is_audio_only) {
+        streams.append(&mut altered);
     }
 
     Ok(ResolvedPlayerResponse {
@@ -812,6 +889,75 @@ mod tests {
                 Err(ResolverError::InvalidVideoId)
             );
         }
+    }
+
+    #[test]
+    fn vision_os_request_carries_the_guest_id_and_youtube_origin() {
+        let client = InnerTubeClient::from_str_lossy("VISIONOS");
+        let guest = Some("guest%3D%3D");
+        let req = build_player_request("aqz-KE-bpKQ", client, guest, None, None).unwrap();
+        assert!(req.url.starts_with("https://www.youtube.com/"));
+        let body: Value = serde_json::from_str(&req.body_json).unwrap();
+        assert_eq!(body["context"]["client"]["clientName"], "VISIONOS");
+        assert_eq!(body["context"]["client"]["visitorData"], "guest%3D%3D");
+        let header = |name: &str| {
+            req.headers
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(header("X-Goog-Visitor-Id"), guest);
+        assert_eq!(header("Origin"), Some("https://www.youtube.com"));
+        assert_eq!(header("Authorization"), None);
+    }
+
+    #[test]
+    fn guest_id_is_read_and_checked() {
+        let answer = |id: &str| json!({ "responseContext": { "visitorData": id } }).to_string();
+        assert_eq!(
+            parse_visitor(&answer("Cgt4%3D%3D")).as_deref(),
+            Some("Cgt4%3D%3D")
+        );
+        assert_eq!(parse_visitor(&answer("a\r\nCookie: x")), None);
+        assert_eq!(parse_visitor(&answer("")), None);
+        assert_eq!(parse_visitor("{}"), None);
+        assert_eq!(parse_visitor("not json"), None);
+    }
+
+    #[test]
+    fn original_mix_wins_over_louder_ranked_copies() {
+        let entry = |itag: u32, rate: u32, extra: Value| {
+            let mut entry = json!({
+                "itag": itag,
+                "mimeType": "audio/webm; codecs=\"opus\"",
+                "bitrate": rate,
+                "url": "https://example.invalid/x?expire=2000000000",
+            });
+            let extra = extra.as_object().unwrap().clone();
+            entry.as_object_mut().unwrap().extend(extra);
+            entry
+        };
+        let parse = |entries: Vec<Value>| {
+            let root = json!({
+                "playabilityStatus": { "status": "OK" },
+                "streamingData": { "adaptiveFormats": entries },
+            });
+            parse_player_response(&root.to_string()).unwrap().streams
+        };
+        let drc = entry(1, 144_327, json!({ "isDrc": true }));
+        let dub = entry(
+            2,
+            150_000,
+            json!({ "audioTrack": { "audioIsDefault": false } }),
+        );
+        let original = entry(
+            3,
+            144_306,
+            json!({ "audioTrack": { "audioIsDefault": true } }),
+        );
+        let found = parse(vec![drc.clone(), dub, original]);
+        assert_eq!(found.iter().map(|s| s.itag).collect::<Vec<_>>(), [3]);
+        assert_eq!(parse(vec![drc]).len(), 1);
     }
 
     #[test]

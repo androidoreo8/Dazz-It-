@@ -157,6 +157,52 @@ object GitHubReleaseUpdater {
         return null
     }
 
+    class AddOnDownload(val version: String, val url: String, val sha256: String)
+
+    private val addOnFile = Regex("DazzIt\\.-YouTube-AddOn-v(\\d+\\.\\d+\\.\\d+)\\.apk")
+
+    /** The newest YouTube add-on in this channel's releases. Not every release carries one. */
+    internal fun newestAddOn(releases: List<GitHubReleasePayload>, channel: UpdateChannel): AddOnDownload? =
+        releases.filter { newest(listOf(it), channel) != null }.flatMap { it.assets }.mapNotNull { asset ->
+            val version = addOnFile.matchEntire(asset.name)?.groupValues?.get(1) ?: return@mapNotNull null
+            AddOnDownload(version, asset.browser_download_url, sha256(asset))
+        }.maxWithOrNull(compareBy<AddOnDownload, String>(::compareSemver) { it.version })
+
+    suspend fun newestAddOn(repoSlug: String, channel: UpdateChannel): Result<AddOnDownload?> =
+        withContext(Dispatchers.IO) { runCatching { newestAddOn(releases(normalizeSlug(repoSlug).ifEmpty { DEFAULT_REPO_SLUG }), channel) } }
+
+    private fun sha256(asset: GitHubReleaseAsset?) =
+        asset?.digest.orEmpty().takeIf { it.startsWith("sha256:", true) }?.substringAfter(':').orEmpty()
+
+    private class Listing(val slug: String, val at: Long, val releases: List<GitHubReleasePayload>)
+    @Volatile private var listing: Listing? = null
+
+    /** The app and its add-on ask together at startup, so an answer serves both for a minute. */
+    @Synchronized private fun releases(slug: String): List<GitHubReleasePayload> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        listing?.takeIf { it.slug == slug && now - it.at < 60_000 }?.let { return it.releases }
+        return fetchReleases(slug).also { listing = Listing(slug, now, it) }
+    }
+
+    private fun fetchReleases(slug: String): List<GitHubReleasePayload> {
+        val url = "https://api.github.com/repos/$slug/releases?per_page=100"
+        val conn = app.dazzit.player.net.openHttp(URL(url)).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "Dazzit-Android-Updater")
+        }
+        val body = try {
+            val code = conn.responseCode
+            if (code !in 200..299) error("GitHub Releases returned HTTP $code for $slug")
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+        return json.decodeFromString(body)
+    }
+
     suspend fun checkLatestRelease(
         repoSlug: String,
         currentVersion: String,
@@ -166,23 +212,7 @@ object GitHubReleaseUpdater {
     ): Result<CheckedUpdateResult> = withContext(Dispatchers.IO) {
         val slug = normalizeSlug(repoSlug).ifEmpty { DEFAULT_REPO_SLUG }
         runCatching {
-            val url = "https://api.github.com/repos/$slug/releases?per_page=100"
-            val conn = app.dazzit.player.net.openHttp(URL(url)).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 12_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "Dazzit-Android-Updater")
-            }
-            val body = try {
-                val code = conn.responseCode
-                if (code !in 200..299) error("GitHub Releases returned HTTP $code for $slug")
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } finally {
-                conn.disconnect()
-            }
-            val releases = json.decodeFromString<List<GitHubReleasePayload>>(body)
-            val payload = newest(releases, channel) ?: return@runCatching CheckedUpdateResult(
+            val payload = newest(releases(slug), channel) ?: return@runCatching CheckedUpdateResult(
                 updateAvailable = false,
                 latestVersion = currentVersion,
                 releaseTitle = "No ${channel.label} release yet",
@@ -205,7 +235,7 @@ object GitHubReleaseUpdater {
                 manualDownloadUrl = "https://github.com/$slug/releases/tag/$version",
                 publishedAt = payload.published_at.take(10),
                 suppressedByPreference = suppressed,
-                apkSha256 = apk?.digest.orEmpty().takeIf { it.startsWith("sha256:", true) }?.substringAfter(':').orEmpty(),
+                apkSha256 = sha256(apk),
             )
         }
     }

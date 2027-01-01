@@ -1,5 +1,20 @@
 # Status
 
+## YouTube plays from the app itself, plus an optional add-on (`feature/youtube-addon`, on `candidate/nightly-8`)
+
+- The Rust core now asks YouTube as a guest Vision Pro with a guest ID and gets direct links. The client values come from YouTube.js (MIT). No JavaScript, no account and no extra download. Tried first for playing, caching, moving artwork and downloads.
+- A robot check gets one more try with a new guest ID. YouTube's other refusals are final, unless the add-on can play the song.
+- Copies with evened-out loudness ("DRC") or another language are skipped. They can have a slightly higher bitrate than the original.
+- Whole-file downloads ask for a range. Without one YouTube sends the file at about playing speed.
+- The Stream Resolver and Auto Fallback settings are gone: the order is now automatic.
+- New separate app in `youtube-addon/` (GPL-3.0, own licence, no shared code) built on InnerTubeX: an optional backup with install, update and test rows in Streaming settings. It never gets the account.
+- Search results show the artist again instead of "Song" or "Video".
+- Verified from a PC, signed out: a Creative Commons film and six Kevin MacLeod tracks (CC BY) answered in under 0.2 seconds and arrived whole, Opus at 144 to 206 kbps. Without the guest ID the same request is refused.
+- Verified on the Galaxy S24, signed out, in the add-on's own test page (0.1.0): the film started after about 2 seconds, arrived whole, and kept playing after a jump.
+- Not checked: playing inside Dazz It!, signed-in use, age-restricted songs (expected to fail), long sessions, the swap to the add-on. YouTube can change this at any time.
+
+Built by: Claude Opus 5.6.
+
 ## Wheel layout for the Surfans F20 Pro+ (`feature/wheel-shell`, on `candidate/nightly-8`, not built)
 
 - New list layout in the chosen shell look and theme: Auto (DAP keys on, small portrait screen), On or Off in DAP controls. The player itself is unchanged.
