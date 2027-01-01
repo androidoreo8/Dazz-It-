@@ -26,6 +26,7 @@ internal object DazzMeHub {
         data object Menu : Page
         data class Stats(val totals: PressingStats, val sending: Boolean) : Page
         data class Release(val version: String) : Page
+        data class Playlist(val offer: PlaylistOffer?) : Page
         data class Layout(val value: LayoutOffer?) : Page
         data class Eq(val code: String?) : Page
         data class Fingerprint(val pin: String) : Page
@@ -56,6 +57,7 @@ internal object DazzMeHub {
         if (raw.length <= 1024) {
             PressingStats.parse(raw)?.let { page = Page.Stats(it, sending = false); return }
             ReleaseLink.parse(raw)?.let { page = Page.Release(it); return }
+            PlaylistOffer.parse(raw)?.let { page = Page.Playlist(it); return }
             LayoutOffer.parse(raw)?.let { page = Page.Layout(it); return }
             MatchChallenge.parse(raw)?.let { page = Page.Match(it); return }
             if (raw.startsWith(EqShare.PREFIX)) {
@@ -124,6 +126,7 @@ internal object DazzMeHub {
                                 launch(Intent(Intent.ACTION_VIEW, Uri.parse(ReleaseLink.publicUrl(current.version))))
                             })
                         }
+                        is Page.Playlist -> PlaylistSharePanel(vm, current.offer, ::dismiss)
                         is Page.Layout -> LayoutSharePanel(vm, current.value, ::dismiss)
                         is Page.Eq -> EqShareSection(vm, current.code, ::dismiss)
                         is Page.Match -> MatchLobby(current.challenge, ::dismiss)
@@ -135,6 +138,7 @@ internal object DazzMeHub {
                             ScanOffer(::receive)
                             HorizontalDivider()
                             HigButton("Share appearance", { page = Page.Layout(null) })
+                            HigButton("Share playlist", { page = Page.Playlist(null) })
                             HigButton("Share EQ", { page = Page.Eq(null) })
                             HigButton("Dazz Off!", { page = Page.Match(null) })
                             if (Build.VERSION.SDK_INT >= 33) {

@@ -21,17 +21,42 @@ internal fun localDrawCatalog(
     library: List<LibraryTrack>,
     visible: Sequence<LibraryTrack>,
     unavailable: Set<String>,
+    activeId: String? = null,
+    queued: List<LibraryTrack> = emptyList(),
+    filtered: List<LibraryTrack> = library,
+    seen: Set<String> = emptySet(),
 ): List<LibraryTrack> {
     val unique = HashMap<String, LibraryTrack?>()
     for (track in library) {
         // Conflicting IDs must not silently substitute one file for another.
         unique[track.id] = if (track.id in unique && unique[track.id] != track) null else track
     }
+    val inQueue = queued.mapTo(HashSet()) { it.id }
+    val allowed = if (filtered === library) null else filtered.mapTo(HashSet()) { it.id }
     return visible.mapNotNull { row ->
         unique[row.id]?.takeIf { it.uri == row.uri && row.videoId == null }
     }.filter { track ->
-        track.id.isNotBlank() && track.id !in unavailable &&
+        track.id.isNotBlank() && track.id !in unavailable && track.id !in seen &&
+            track.id != activeId && track.id !in inQueue && (allowed == null || track.id in allowed) &&
             track.videoId == null && !track.id.startsWith("sp_") && !isCatalogOnlyTrackId(track.id) &&
             !track.isReferenceTone && !track.streamUnavailable && track.canPlayOffline()
     }.distinctBy { it.id }.toList()
+}
+
+/** A fresh index or queue can arrive between preview and the next Compose frame. */
+internal fun canAcceptDraw(
+    pick: LibraryTrack,
+    library: List<LibraryTrack>,
+    activeId: String?,
+    queued: List<LibraryTrack>,
+    unavailable: Set<String>,
+): Boolean {
+    if (pick.id == activeId || pick.id in unavailable || queued.any { it.id == pick.id }) return false
+    var found = false
+    for (entry in library) {
+        if (entry.id != pick.id) continue
+        if (entry != pick) return false
+        found = true
+    }
+    return found
 }

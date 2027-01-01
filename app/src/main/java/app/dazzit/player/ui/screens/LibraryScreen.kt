@@ -764,6 +764,10 @@ fun LibraryScreen(
                         if (selectedCategory != LibraryCategory.FOLDERS && activeDrillDownItem == null) LibraryDrawButton(
                             items = items,
                             filteredQueue = filteredQueue,
+                            library = uiState.queue,
+                            activeId = uiState.activeTrack?.id,
+                            queued = uiState.upNextQueue,
+                            currentState = { vm.uiState.value },
                             mode = uiState.settings.homeFeedMode,
                             source = visibleSource,
                             onEnqueue = onEnqueueTrack,
