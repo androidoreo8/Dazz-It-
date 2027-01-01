@@ -4,10 +4,13 @@
 
 Based on `b3e9868e` (v2.0.5-nightly.4, 202). No version number assigned and nothing published.
 
-- Cause: on a 60 Hz screen the 900 ms shimmer lands 36 ns before its end, and Compose cannot solve `CubicBezierEasing(0.35, 0, 0.65, 1)` there, so the app closed. The missing-cover sweep new in 202 hits it every time. The older 1300 ms loading shimmer used the same curve.
+- Cause: on a 60 Hz screen the 900 ms shimmer lands 36 ns before its end, and Compose cannot solve `CubicBezierEasing(0.35, 0, 0.65, 1)` there, so the app closed. The missing-cover sweep new in 202 can land there. The older 1300 ms loading shimmer used the same curve.
 - Fix: both sweeps use a plain ease in and out that looks the same and cannot fail. Loading, missing and ready artwork, reduced motion, Deep Performance Mode and weak players behave as before.
 - The other easing curves the app uses were checked with the same arithmetic and have no such gap.
-- A new test runs both sweeps at 60, 90 and 120 Hz, including every nanosecond at the end.
+- A new test runs both sweeps at 60, 90 and 120 Hz, including the last 200 nanoseconds.
+- Verified: [CI 53097981838](https://github.com/androidoreo8/Dazz-It-/actions/runs/53097981838) passed for `f30eb988` (Rust, both APKs, app tests). The same emulator tour with coverless songs crashed 202 37 times at 480x640 and 5 times at 720x1600 ([53099705685](https://github.com/androidoreo8/Dazz-It-/actions/runs/53099705685)). The fix had none on either ([53099683204](https://github.com/androidoreo8/Dazz-It-/actions/runs/53099683204)).
+- Not verified: real hardware, and the player screens, which the tour did not reach.
+- Seen in the tour, not investigated: 12 seconds after a forced stop the song was not back yet, so Play did nothing. It was back by the next Library check.
 
 Built by: Claude Opus 5.6.
 
