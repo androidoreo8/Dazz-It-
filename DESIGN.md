@@ -170,8 +170,8 @@ After modifying any UI screen or shared component:
 
 - **Feedback & state:**
   - *Status in button:* Show `Saving…` / `Saved` inline inside the button instead of spawning extra popups.
-  - *Optimistic toggle:* Flip likes/hearts immediately; roll back only if the action fails.
-  - *Undo over confirms:* Skip "Are you sure?" dialogs on reversible actions — remove cleanly and offer an **Undo** pill/toast.
+  - *Optimistic toggle:* Flip likes/hearts immediately; roll back only if the action fails. Limits are in section 15.
+  - *Undo over confirms:* Skip "Are you sure?" dialogs on reversible actions — remove cleanly and offer an **Undo** pill/toast. Only where section 14 allows Undo.
   - *Hold-to-delete (destructive actions):* Fill progress over ~2 s, draining quickly if released early.
   - *Error shake & patient validation:* Validate form inputs on blur/submit rather than mid-keystroke; accept flexible spacing/dashes and normalize automatically. Give a brief horizontal shake on invalid PIN/code entry.
 - **Spatial & motion polish:**
@@ -292,3 +292,69 @@ Use the supplied UI studies as references. Preserve the existing palette and typ
 The product psychology examples inform plain labels, one clear next action, accessible secondary controls and reversible local defaults. Show real counts, exact consequences and a clear finish. Let people preview first and choose whether to share, save or apply. Keep consent separate at each step. Avoid invented popularity, urgency, progress, delays, preselected sharing, signup prompts and pricing tricks.
 
 Additional references only — [parallax](https://github.com/google-gemini/demolab/tree/main/skills/nano-banana-parallax), [DevTools](https://github.com/ChromeDevTools/chrome-devtools-mcp), [prompt guide](https://cloud.google.com/blog/products/ai-machine-learning/ultimate-prompting-guide-for-nano-banana), [Gemini CLI](https://github.com/google-gemini/gemini-api-cli), [Remotion](https://remotion.dev/docs/ai/skills) and [future beatmap research](https://github.com/OliBomby/Mapperatorinator). No new runtime integrations.
+
+---
+
+## 15. Responsiveness: First Screen, Saved State, Progress & Lists
+> Reviewed 1 Jan 2027 against published 202, nightly.5 and the unreleased decks and popup candidate (`d04a8f11`). Extends section 14. Nothing below is approved for building: each gap needs the owner's word, one at a time, measured before and after.
+
+**First usable screen**
+- The first screen is usable when saved Library or Home content is drawn and a tap works. Only saved settings, the saved library and the saved song may hold it back.
+- Restoring the song and every USB step keep their current order and checks. Never move them later to gain time.
+- Everything else waits until after the first usable screen: account sync, scrobbling, Discord, listening summaries, dictionaries, recommendations and background scans.
+- No fixed wait. A launch animation may cover real loading, but it ends or can be passed as soon as the app is ready.
+
+**Saved content first, refresh behind it**
+- Reopen with the last real content and scroll position. Refresh behind it, then change only what differs. Never blank, flash or jump back to the top.
+- Use a still placeholder in the final layout only when nothing is saved. Say "Offline" or "Couldn't refresh" beside saved content instead of replacing it.
+- Keep online content separate for each account. Delete it on sign-out and account change, in memory and on disk. Never show it in Local mode.
+
+**Progress**
+- Long jobs (scan, tags, downloads, playlist import, export, backup) say the step and "N of M" when the total is real. Section 14 decides when a bar or an estimate is honest.
+- Offer Stop where stopping leaves the earlier data whole, and Retry for only the items that failed. Extend the existing jobs; do not add a second job system.
+
+**Presses and repeated taps**
+- Show the press on finger-down or key-down, before any work starts. The wheel, hardware keys and TalkBack get the same response as touch.
+- While a save, import or transfer is running, a second tap does not start another. The control shows that it is busy.
+- Update first and save after only for local edits that can be put back exactly, such as a like or a list order. Never for playback state, output status, USB, account changes or deletion.
+
+**Lists and redraws**
+- Stable keys come from the item, not its position. Read fast values, such as song position, only where they are drawn, so Home, Settings and the Library do not redraw with the clock.
+- On small or weak players, avoid overlapping see-through layers, and animate nothing in a list while it scrolls. A still screen draws no frames unless something visible is moving.
+
+**Where the app stands (read from code unless marked measured)**
+
+| Area | Already there | Gap to confirm |
+| :--- | :--- | :--- |
+| First screen | Encrypted stores open off the main thread; account sync waits for startup | `LaunchWave` plays about 1.2 s with motion on, even when the app is ready, then holds up to 4.5 s for settings, library and playlists. Home playlists are generated before the library shows. Other startup jobs begin at the same time in `DazzitStartupInit` |
+| Home | `HomeReturn` keeps the feed and position for one source and session while the app runs | The feed is not saved across restarts. A library change or finished scan creates an empty feed and loses the position |
+| Explore search | 24 recent queries kept while the app runs | Saved by query, not account; `clearSearch` leaves them in place, including after sign-out |
+| Library | Saved library loads first; typing waits 150 ms; older results are dropped; lazy lists | Speed on large libraries is unmeasured |
+| Scan | Counts are collected and the job can be cancelled | `DazzitLibraryScan` passes on the label only: no bar or Stop |
+| Tags and downloads | Counts or percent, with cancel | Retry for failed items only |
+| Import and backup | One run at a time; an import can be cancelled | No count or step during an import; backup shows a label only |
+| Presses | `higPressable` reacts on finger-down, even in scrolling lists | Controls that do not use it |
+| Lists | 56 of 71 lazy item blocks name a key; song position is kept out of the main screen state | Music server, recovery and import lists have no keys |
+| Artwork | Limited memory cache, disk thumbnails, 2–4 background decoders | Memory growth on a 1600×2560 screen |
+| Measuring | `PerformanceTelemetry` records frames, dropped frames, screen rate and memory | It reports averages and the worst frame, not p50/p95/p99 |
+
+**Checks before and after each change**
+
+Use the release build, the same songs, screen rate and charge state, and three runs. Report each device separately: Surfans F20 Pro+ (480×640, weak chip), Samsung A04 (phone) and Legion Y700 (high refresh rate, large screen).
+
+| Check | How | Accept when |
+| :--- | :--- | :--- |
+| First usable screen, cold and warm | Launch to the first tap that works; note the first drawn frame too | Faster, with the same song restored and USB behavior unchanged |
+| Press response | Touch or key to the first changed frame | Within 100 ms while the app is also scanning |
+| Scrolling Home, Settings and Library | p50, p95 and p99 frame time, missed frames and actual screen rate | No worse anywhere; goal is p95 within one refresh |
+| Still screen | Frames drawn in five seconds | None, unless something visible is moving |
+| Memory | After opening, after ten page rounds, after returning Home | Levels off |
+| Audio | Underruns during scrolling, scanning and loading artwork | None added |
+| Conditions | 0, 1, 5,000 and 20,000 songs; offline; signed out; motion off; blur off; Deep Performance Mode | Same content, actions and labels in every case |
+
+First readings, for reference only. Surfans on 2.0.4-nightly.9: about 34 frames a second while scrolling Settings on a 60 Hz screen, and no frames drawn while Home and Library were still. A04 on nightly.5: 3.2 s from a first cold launch to the first drawn frame, one run.
+
+**Reference notes**
+- Google's web performance guidance and DevTools apply only to real web pages. Layout-shift scores, hover states and command palettes stay out of the app.
+- The DESIGN.md format, prompt and extraction guides support one habit here: name the token, every state, the limit and the evidence. Atmospheric Glass stays a picture reference; it adds no live blur or effect.
+- All three shells (Daxx, Obby and Pixel) get the same behavior. Custom decks, their mechanics and Library layouts do not change.
