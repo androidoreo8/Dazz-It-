@@ -488,7 +488,10 @@ internal fun fetchAccountProfile(session: InnerTubeSession): InnerTubeAccountPro
     return InnerTubeCookieParser.extractAccountProfile(menuJson)
 }
 
-data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rate: Int) {
+data class Stream(
+    val url: String, val codec: LocalCodec, val kbps: Int, val rate: Int,
+    val itag: Int = 0, val length: Long = 0,
+) {
     override fun toString() = "Stream(codec=$codec, kbps=$kbps, rate=$rate)"
 }
 
@@ -610,6 +613,8 @@ internal object InnerTubeMedia {
                     val rate = s.optInt("sample_rate_hz", if (codec == LocalCodec.OPUS) 48000 else 44100)
                     out += Stream(
                         url = u,
+                        itag = s.optInt("itag"),
+                        length = s.optLong("content_length"),
                         codec = codec,
                         kbps = s.optInt("bitrate_bps") / 1000,
                         rate = rate.takeIf { it > 0 } ?: if (codec == LocalCodec.OPUS) 48000 else 44100,
@@ -671,7 +676,7 @@ internal class PlayerRefusal(
     val usedSavedSession: Boolean? = null,
 ) : IOException(message)
 
-private data class CachedResolvedStream(
+private class CachedResolvedStream(
     val scope: Any?,
     val stream: Stream,
     val expiresAtMs: Long,
@@ -772,6 +777,8 @@ internal fun resolveStream(
             }
             Stream(
                 url = f.optString("url"),
+                itag = f.optInt("itag"),
+                length = f.optLong("contentLength"),
                 codec = codec,
                 kbps = f.optInt("bitrate") / 1000,
                 rate = f.optInt("audioSampleRate", if (codec == LocalCodec.OPUS) 48000 else 44100),

@@ -96,7 +96,7 @@ class StreamRefusalPathTest {
 
     @Test fun fullDownloadDenialStaysTypedAndGuestEvenAfterSignedInResolution() {
         for (code in listOf(401, 403, 429)) {
-            val http = Replies { if (it == 1) 200 to playable() else code to "" }
+            val http = Replies { if (it % 2 == 1) 200 to playable() else code to "" }
             val songs = SongCache(app, http) {}
             val failure = assertThrows(YouTubeAccessDenied::class.java) {
                 songs.prepare(track, StreamSettings(mode = CacheMode.FULL), EmptyCoroutineContext,
@@ -104,7 +104,7 @@ class StreamRefusalPathTest {
             }
             assertEquals(code, failure.statusCode)
             assertEquals(false, failure.usedSavedSession)
-            assertEquals(listOf(true, false), http.authorized)
+            assertEquals(List(if (code == 403) 6 else 2) { it % 2 == 0 }, http.authorized)
         }
     }
 
@@ -581,6 +581,24 @@ class StreamRefusalPathTest {
         vm.musicLogin.signOut(clearWebViewCookies = false)
         assertTrue(first !== resolveStream(id, Resolver.InnerTube, open = http))
         assertEquals(listOf(false, false), http.authorized)
+    }
+
+    @Test fun terminalRefusalEvictsOnlyTheLastFailedResolution() {
+        val http = Replies { 200 to playable() }
+        fun resolve() = resolveStream(id, Resolver.InnerTube, open = http)
+        val first = resolve()
+        var last = first
+        val renewing = RenewingLink(first) { resolve().also { last = it } }
+        assertThrows(YouTubeAccessDenied::class.java) {
+            renewing.use(id) { throw YouTubeAccessDenied(403, false) }
+        }
+        assertEquals(3, http.authorized.size)
+        val newer = resolve()
+        assertNotSame(last, newer)
+        assertThrows(YouTubeAccessDenied::class.java) {
+            RenewingLink(last, null).use(id) { throw YouTubeAccessDenied(403, false) }
+        }
+        assertSame(newer, resolve())
     }
 
     @Test fun aLinkThatDiesMidSongIsRenewedTwiceAtMost() {
