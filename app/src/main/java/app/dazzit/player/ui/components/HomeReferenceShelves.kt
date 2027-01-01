@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,7 +67,7 @@ fun HomeCompactFourRowShelf(
     subtitle: String? = null,
 ) {
     if (tracks.isEmpty()) return
-    val columns = tracks.chunked(4)
+    val rowsPerColumn = 4
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -91,16 +90,18 @@ fun HomeCompactFourRowShelf(
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            itemsIndexed(
-                items = columns,
-                key = { colIdx, colTracks -> "home_col_${colIdx}_${colTracks.firstOrNull()?.id ?: ""}" },
-                contentType = { _, _ -> "home_compact_column" },
-            ) { _, colTracks ->
+            items(
+                count = tracks.lastIndex / rowsPerColumn + 1,
+                key = { colIdx -> "home_col_${colIdx}_${tracks[colIdx * rowsPerColumn].id}" },
+                contentType = { "home_compact_column" },
+            ) { colIdx ->
+                val start = colIdx * rowsPerColumn
                 Column(
                     modifier = Modifier.width(276.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    colTracks.forEach { track ->
+                    for (index in start until minOf(start + rowsPerColumn, tracks.size)) {
+                        val track = tracks[index]
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -239,6 +240,7 @@ fun HomeFindYourMoodShelf(
                 .padding(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val st = remember { Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
             HomeMoodCard.entries.forEach { mood ->
                 Column(
                     modifier = Modifier
@@ -255,7 +257,6 @@ fun HomeFindYourMoodShelf(
                     ) {
                         val moodPath = remember { Path() }
                         Canvas(modifier = Modifier.size(72.dp)) {
-                            val st = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                             val w = size.width
                             val h = size.height
                             when (mood) {
