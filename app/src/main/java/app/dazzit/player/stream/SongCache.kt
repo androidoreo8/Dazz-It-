@@ -30,7 +30,7 @@ class SongCache internal constructor(
         private set
     @Volatile var settings = StreamSettings(
         // Retired resolvers use the session-capable default. Keep explicit current choices.
-        preferred = Resolver.entries.firstOrNull { it.name == prefs.getString("resolver", null) }
+        preferred = Resolver.CHOICES.firstOrNull { it.name == prefs.getString("resolver", null) }
             ?: Resolver.InnerTube,
         fallback = prefs.getBoolean("fallback", true),
         preferLocal = prefs.getBoolean("local", true),
@@ -96,7 +96,7 @@ class SongCache internal constructor(
         attempt.checkCache()
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         if (runCatching { read(File(root, videoId)) }.isSuccess) return
-        options.resolve { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
+        options.resolve(YoutubeAddOn.installed) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
     }
 
     internal fun verifiedMatch(
@@ -135,7 +135,7 @@ class SongCache internal constructor(
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
         val generation = attempt.cacheGeneration
         try {
-            val stream = options.resolve { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
+            val stream = options.resolve(YoutubeAddOn.installed) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
             if (bufferIntro && options.mode != CacheMode.FULL) {
                 val bytes = warmIntro(stream, attempt)
                 synchronized(sessionLock) {
@@ -206,7 +206,7 @@ class SongCache internal constructor(
         if (preCue && options.mode == CacheMode.FULL) throw IOException("No cached audio")
         root.mkdirs()
         try {
-            return options.resolve { resolver ->
+            return options.resolve(YoutubeAddOn.installed) { resolver ->
             job.ensureActive()
             val stream = resolveStream(id, resolver, session, attempt)
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()

@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal typealias StreamConnection = (String) -> HttpURLConnection
 
 internal fun connect(url: String): HttpURLConnection {
-    require(URL(url).protocol == "https")
+    require(URL(url).protocol == "https" || YoutubeAddOn.owns(url))
     return app.dazzit.player.net.openHttp(URL(url)).apply {
         connectTimeout = 4500
         readTimeout = 10000
@@ -197,21 +197,23 @@ internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTra
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
         fun column(i: Int) = row.optJSONArray("flexColumns")?.optJSONObject(i)
-            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")?.runs().orEmpty()
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")
         val id = row.optJSONObject("playlistItemData")?.optString("videoId").orEmpty().ifBlank {
             objects(row).mapNotNull { it.optJSONObject("watchEndpoint")?.optString("videoId") }.firstOrNull().orEmpty()
         }
-        val subtitle = row.optJSONObject("subtitle")?.optJSONArray("runs")
-        val artist = column(1).ifBlank {
-            val first = subtitle?.optJSONObject(0)?.optString("text").orEmpty()
-            if (first in listOf("Song", "Video")) subtitle?.optJSONObject(2)?.optString("text").orEmpty() else first
+        // Mixed results lead with the kind of row: "Song • Artist • Album".
+        fun JSONObject.maker(): String {
+            val runs = optJSONArray("runs")
+            fun run(i: Int) = runs?.optJSONObject(i)?.optString("text").orEmpty()
+            return if (run(0) in listOf("Song", "Video") && run(2).isNotBlank()) run(2) else run(0)
         }
+        val artist = column(1)?.maker().orEmpty().ifBlank { row.optJSONObject("subtitle")?.maker().orEmpty() }
         val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
         song(
             id = id,
-            title = column(0).ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
+            title = column(0)?.runs().orEmpty().ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
             artist = artist,
-            album = column(2),
+            album = column(2)?.runs().orEmpty(),
             ms = objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0,
             art = art,
         )
@@ -669,6 +671,8 @@ internal fun resolveStream(
     nowMs: () -> Long = System::currentTimeMillis,
 ): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    // The add-on keeps its own songs, and its addresses end with its process. Nothing to cache here.
+    if (resolver == Resolver.AddOn) return YoutubeAddOn.open(id)
     val cache = resolvedStreamCache
     (open as? StreamAttempt)?.checkCache()
     val cacheKey = "$id:${resolver.name}"

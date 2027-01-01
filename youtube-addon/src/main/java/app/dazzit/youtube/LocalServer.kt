@@ -42,7 +42,7 @@ internal class LocalServer(private val songs: Songs) {
                 .toByteArray(Charsets.ISO_8859_1),
         )
         val id = path.removePrefix("/$secret/")
-        val song = if (id == path || !ID.matches(id) || method !in setOf("GET", "HEAD")) null else songs.existing(id)
+        var song = if (id == path || !ID.matches(id) || method !in setOf("GET", "HEAD")) null else songs.existing(id)
         if (song == null) {
             head("404 Not Found", "Content-Length: 0")
             out.flush()
@@ -60,10 +60,16 @@ internal class LocalServer(private val songs: Songs) {
         val first = try {
             if (method == "HEAD") ByteArray(0) else song.read(start, minOf(PIECE.toLong(), end - start + 1).toInt())
         } catch (e: IOException) {
-            songs.drop(id)
-            head("503 Service Unavailable", "Content-Length: 0")
-            out.flush()
-            return
+            val next = songs.replace(id, song)
+            val again = next?.let { runCatching { it.read(start, minOf(PIECE.toLong(), end - start + 1).toInt()) }.getOrNull() }
+            if (next == null || again == null) {
+                songs.drop(id)
+                head("503 Service Unavailable", "Content-Length: 0")
+                out.flush()
+                return
+            }
+            song = next
+            again
         }
         val common = arrayOf("Content-Type: ${song.mime}", "Accept-Ranges: bytes", "Content-Length: ${end - start + 1}")
         if (asked == null) head("200 OK", *common)

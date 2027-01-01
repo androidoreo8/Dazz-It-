@@ -81,6 +81,7 @@ object InAppApkInstaller {
         apkUrl: String,
         versionTag: String,
         sha256: String = "",
+        expectedPackage: String = context.packageName,
         onProgress: (percent: Int) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
         downloads.withLock {
@@ -90,7 +91,7 @@ object InAppApkInstaller {
                 val dest = File(dir, "dazzit-$safeName.apk")
 
                 // A retry after leaving the system installer must still pass every APK check.
-                if (reusableApk(dest, sha256) { checkApk(context, it) }) return@runCatching dest
+                if (reusableApk(dest, sha256) { checkApk(context, it, expectedPackage) }) return@runCatching dest
                 dir.listFiles().orEmpty().forEach { old -> runCatching { old.delete() } }
 
                 // Probe once to resolve CDN redirect and check Accept-Ranges support.
@@ -123,7 +124,7 @@ object InAppApkInstaller {
                     require(sha256.isBlank() || fileSha256(dest).equals(sha256, ignoreCase = true)) {
                         "The download is damaged. Try again."
                     }
-                    checkApk(context, dest)
+                    checkApk(context, dest, expectedPackage)
                 } catch (e: Exception) {
                     dest.delete()
                     throw e
@@ -146,16 +147,16 @@ object InAppApkInstaller {
         return hash.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** Only a newer Dazz It! signed with the same key may reach Android's installer. */
+    /** Only a newer Dazz It!, or its add-on, signed with this app's key may reach Android's installer. */
     @Suppress("DEPRECATION")
-    private fun checkApk(context: Context, apk: File) {
+    private fun checkApk(context: Context, apk: File, expectedPackage: String) {
         val pm = context.packageManager
         val flags = signingFlags(Build.VERSION.SDK_INT)
         val offered = pm.getPackageArchiveInfo(apk.path, flags)
             ?: error("The download is not a usable app. Try again.")
-        val installed = pm.getPackageInfo(context.packageName, flags)
-        require(offered.packageName == installed.packageName) { "This update belongs to a different app." }
-        requireValidUpdate(version(offered), version(installed), signers(offered), signers(installed))
+        require(offered.packageName == expectedPackage) { "This update belongs to a different app." }
+        val installed = runCatching { version(pm.getPackageInfo(expectedPackage, 0)) }.getOrDefault(-1L)
+        requireValidUpdate(version(offered), installed, signers(offered), signers(pm.getPackageInfo(context.packageName, flags)))
     }
 
     // Older archive parsers collect certificates only when GET_SIGNATURES is also set.
@@ -282,7 +283,7 @@ object InAppApkInstaller {
         }
     }
 
-    fun launchInstaller(context: Context, apkFile: File): Boolean {
+    fun launchInstaller(context: Context, apkFile: File, isUpdate: Boolean = true): Boolean {
         if (!canInstallPackages(context)) {
             openInstallPermissionSettings(context)
             return false
@@ -299,6 +300,7 @@ object InAppApkInstaller {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            if (!isUpdate) return@runCatching true
             // Mark that this update was initiated in-app so PackageReplacedReceiver re-opens the app.
             context.getSharedPreferences(PackageReplacedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()

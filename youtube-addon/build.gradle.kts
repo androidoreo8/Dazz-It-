@@ -9,8 +9,8 @@ android {
         applicationId = "app.dazzit.youtube"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     // The add-on and the player must carry the same signature: only the player may call the add-on.
     val key = rootProject.file("../debug.keystore")

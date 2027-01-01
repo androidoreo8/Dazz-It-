@@ -15,13 +15,13 @@ import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,6 +34,8 @@ internal interface Song {
     val sampleRate: Int
     val length: Long
     val transport: String
+    /** Which YouTube client supplied it. */
+    val profile: String
 
     /** Blocks until the bytes are there. */
     fun read(start: Long, count: Int): ByteArray
@@ -45,12 +47,40 @@ internal class Songs(context: Context) {
     private val web = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
     private val streams = YouTubeStreams(InnerTube(HttpClient(OkHttp)), WebViewTokenProvider(context))
     private val open = LinkedHashMap<String, Song>(8, 1f, true)
-    private val resolving = Mutex()
+    private val pending = HashMap<String, Deferred<Song>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun existing(id: String): Song? = synchronized(open) { open[id] }
 
-    fun get(id: String): Song = runBlocking(Dispatchers.IO) {
-        existing(id) ?: resolving.withLock { existing(id) ?: withTimeout(40_000) { find(id) }.also { keep(id, it) } }
+    /** Two calls for the same song share one search; different songs do not wait for each other. */
+    fun get(id: String): Song {
+        val search = synchronized(open) {
+            open[id]?.let { return it }
+            pending.getOrPut(id) {
+                scope.async {
+                    try {
+                        withTimeout(40_000) { find(id) }.also { keep(id, it) }
+                    } finally {
+                        synchronized(open) { pending.remove(id) }
+                    }
+                }
+            }
+        }
+        return runBlocking { search.await() }
+    }
+
+    /** The same song from another client after [broken] stopped, if it is the very same file. */
+    fun replace(id: String, broken: Song): Song? {
+        existing(id)?.let { if (it !== broken) return it }
+        val next = runCatching { runBlocking { withTimeout(25_000) { find(id, setOf(broken.profile)) } } }.getOrNull()
+        if (next != null && next.length == broken.length && next.mime == broken.mime && next.codecs == broken.codecs) {
+            keep(id, next)
+            broken.close()
+            return next
+        }
+        next?.close()
+        drop(id)
+        return null
     }
 
     fun drop(id: String) {
@@ -66,8 +96,8 @@ internal class Songs(context: Context) {
     }
 
     /** A stream counts only once its first bytes arrive; otherwise the next client gets its turn. */
-    private suspend fun find(id: String): Song {
-        val failed = mutableSetOf<String>()
+    private suspend fun find(id: String, avoid: Set<String> = emptySet()): Song {
+        val failed = avoid.toMutableSet()
         var last: Exception? = null
         repeat(MAX_TRIES) {
             val playable = try {
@@ -99,7 +129,7 @@ internal class Songs(context: Context) {
     }
 
     private companion object {
-        const val MAX_OPEN = 4
+        const val MAX_OPEN = 6
         const val MAX_TRIES = 4
         val HINTS = ContentHints().withStreamCapabilities(allowHls = false)
     }
@@ -113,6 +143,7 @@ private class DirectSong(playable: PlayableStream.Direct, private val web: OkHtt
     override val bitrate = stream.bitrate ?: 0
     override val sampleRate = stream.sampleRate ?: 0
     override val transport get() = "direct ${stream.clientName}"
+    override val profile get() = stream.profileId
     override val length = stream.contentLengthBytes?.takeIf { it > 0 } ?: fetch(0, 1).second
 
     override fun read(start: Long, count: Int): ByteArray {
@@ -151,6 +182,7 @@ private class SabrSong(playable: PlayableStream.Sabr, private val file: File) : 
     override val bitrate = stream.bitrate ?: 0
     override val sampleRate = stream.sampleRate ?: 0
     override val transport get() = "segmented ${stream.clientName}"
+    override val profile get() = stream.profileId
     override val length = stream.contentLengthBytes ?: playable.bootstrap.contentLengthBytes
         ?: throw IOException("No length")
     private val lock = Object()

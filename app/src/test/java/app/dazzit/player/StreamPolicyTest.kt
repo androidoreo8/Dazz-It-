@@ -16,7 +16,7 @@ class StreamPolicyTest {
     }
 
     @Test fun fallbackWorksBothWays() {
-        for (first in Resolver.entries) {
+        for (first in Resolver.CHOICES) {
             val tried = mutableListOf<Resolver>()
             val result = StreamSettings(preferred = first).resolve {
                 tried.add(it)
@@ -26,6 +26,24 @@ class StreamPolicyTest {
             assertNotEquals(first, result)
             assertEquals(listOf(first, result), tried)
         }
+    }
+
+    @Test fun addOnGoesFirstAndItsAnswerWins() {
+        val tried = mutableListOf<Resolver>()
+        assertEquals(Resolver.AddOn, StreamSettings().resolve(addOn = true) { it.also(tried::add) })
+        assertEquals(listOf(Resolver.AddOn), tried)
+        val addOn = AddOnFailure("none")
+        val failure = runCatching {
+            StreamSettings().resolve<String>(addOn = true) { throw if (it == Resolver.AddOn) addOn else IOException("own") }
+        }.exceptionOrNull()
+        assertSame(addOn, failure)
+    }
+
+    @Test fun onlyTheAddOnsOwnAddressMayBePlain() {
+        val id = "aqz-KE-bpKQ"
+        assertTrue(YoutubeAddOn.owns("http://127.0.0.1:4000/123e4567-e89b-12d3-a456-426614174000/$id"))
+        assertFalse(YoutubeAddOn.owns("http://127.0.0.1.evil.com:4000/123e4567-e89b-12d3-a456-426614174000/$id"))
+        assertFalse(YoutubeAddOn.owns("http://192.168.1.2:4000/123e4567-e89b-12d3-a456-426614174000/$id"))
     }
 
     @Test fun disabledOrCancelledStopsAfterOneAttempt() {

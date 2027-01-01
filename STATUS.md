@@ -1,5 +1,16 @@
 # Status
 
+## YouTube add-on (`feature/youtube-addon`, on `candidate/nightly-8`)
+
+- New separate app in `youtube-addon/` (GPL-3.0, own licence, no shared code) built on InnerTubeX. The player asks it for a video ID and reads the sound from an address on the same phone. It never gets the account.
+- The player uses it first whenever it is installed. It downloads at the first start and asks once to install; Android shows its own question. A YouTube song that fails without it asks again. Streaming settings has install, update and test rows.
+- If a stream breaks partway, the add-on looks for the same file from another YouTube client.
+- Search results show the artist again instead of "Song" or "Video".
+- Verified on the Galaxy S24, signed out, in the add-on's own test page (version 0.1.0): a Creative Commons film started after about 2 seconds, arrived whole, and kept playing after a jump to the middle.
+- Not checked: playing through Dazz It! itself, the setup question, updates, and the swap to another client. Downloads still use the old way and are expected to fail for YouTube.
+
+Built by: Claude Opus 5.6.
+
 ## Gold intro line, custom accent, Open Reel preview (`feature/accent-preview-gold`, on `candidate/nightly-8`, not built)
 
 - The Mythic "Dazz It!" intro line is gold again in the lyric styles and mini lyrics; darker gold on paper and light surfaces. The unused views in `ui/components/lyrics/` were left alone.

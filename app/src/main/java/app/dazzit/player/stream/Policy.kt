@@ -4,7 +4,13 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Resolver { InnerTube, InnerTubeAlt }
+enum class Resolver {
+    InnerTube, InnerTubeAlt,
+    /** The separate YouTube add-on app. It goes first whenever it is installed, so it is never a [CHOICES] entry. */
+    AddOn;
+
+    companion object { val CHOICES = listOf(InnerTube, InnerTubeAlt) }
+}
 
 const val DEFAULT_STREAM_BUFFER_SECONDS = 15
 const val MIN_STREAM_BUFFER_SECONDS = 5
@@ -33,7 +39,26 @@ data class StreamSettings(
         else -> "$limitMb MB"
     }
 
-    fun <T : Any> resolve(attempt: (Resolver) -> T): T {
+    fun <T : Any> resolve(addOn: Boolean = false, attempt: (Resolver) -> T): T {
+        if (!addOn) return resolveOwn(attempt)
+        try {
+            return attempt(Resolver.AddOn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!fallback || isConnectionTrouble(e)) throw e
+            try {
+                return resolveOwn(attempt)
+            } catch (own: CancellationException) {
+                throw own
+            } catch (_: Exception) {
+                // The add-on's answer says more about the song than our own refused request.
+                throw e
+            }
+        }
+    }
+
+    private fun <T : Any> resolveOwn(attempt: (Resolver) -> T): T {
         try {
             return attempt(preferred)
         } catch (e: CancellationException) {
@@ -44,7 +69,7 @@ data class StreamSettings(
             // format failures may still fall back.
             if (!fallback || e.isTerminalProviderRefusal()) throw e
             try {
-                return attempt(Resolver.entries.first { it != preferred })
+                return attempt(Resolver.CHOICES.first { it != preferred })
             } catch (fallbackError: Exception) {
                 if (fallbackError is CancellationException) throw fallbackError
                 // A sign-in refusal from the authorized primary path is the

@@ -91,6 +91,7 @@ internal fun StreamingSettings(
         ScrobblingCard(vm = vm)
         DiscordRichPresenceCard(vm = vm)
         AudiophileNetworkServersCard(vm = vm)
+        YoutubeAddOnRow(uiState.settings.githubUpdaterRepoSlug)
         SourceStatusRow(vm)
         AddonSourcesCard(
             vm = vm,
@@ -144,7 +145,7 @@ internal fun StreamingSettings(
             }
         }
         Text("Stream Resolver", style = MaterialTheme.typography.titleMedium)
-        Resolver.entries.forEach { resolver ->
+        Resolver.CHOICES.forEach { resolver ->
             Row(
                 Modifier
                     .fillMaxWidth()

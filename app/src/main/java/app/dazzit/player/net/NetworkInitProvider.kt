@@ -21,6 +21,7 @@ class NetworkInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val app = context?.applicationContext ?: return true
         runCatching { SecureDns.load(app) }
+        app.dazzit.player.stream.YoutubeAddOn.attach(app)
         runCatching { MemoryTrim.install(app) }
         runCatching { StorageCleanup.schedule(app) }
         runCatching {
