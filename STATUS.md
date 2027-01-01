@@ -5,9 +5,18 @@
 - `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.
 - Open: CI for the joined code, and a check of the join by another model before any release.
 
+## Next: 2.0.5-nightly.8 (owner requests, 2027-01-01, not started)
+
+Resume here.
+
+1. Immersive view for the players that copy a real machine (Edge Deck, Full Platter, Cassette decks, CD Player, CD Tray). When the lower controls fade, the machine moves down and grows, placed by the golden ratio. Edge keeps its record cut off by the screen edge; the others stay centred and whole. The main lyrics style moves to the space left. All gestures stay and follow the moved parts. On vinyl, pressing the tonearm brings the controls back, hinted by a glow on the arm with no text or icons. The other machines need an equal part to press.
+2. Mini player and navigation bar take the album cover's colour and blend from song to song. Own design, not a copy.
+3. Any accent colour.
+4. Player UI Studio preview for Open Reel still shows a cassette.
+
 ## 2.0.5-nightly.7 · build 205 — player touches, Open Reel redraw, streaming repair join (`candidate/nightly-7`, `feature/player-touches`)
 
-Resume here. Not released. Based on nightly.6, and joins the streaming repair (`fix/streaming-round3`).
+Release tag `v2.0.5-nightly.7`. Based on nightly.6, and joins the streaming repair (`fix/streaming-round3`).
 
 - Full screen button moved to the lower controls of every player. Seek bars glide between position reports. In portrait the main lyrics style takes the controls' place once they have all faded.
 - Open Reel: new machined reels with light that stays still, head and rollers never covered, no metal sheet or screws (owner's choice). Lifted reels are held apart, drift slightly and never overlap. The second reel follows the first by a beat when mounting and changing songs. The bare-reel swipe still keeps playback paused. If a song plays with the reels off for 1.5 s, the deck mounts them.
@@ -20,7 +29,9 @@ Resume here. Not released. Based on nightly.6, and joins the streaming repair (`
 - Background wave redrawn on the owner's request: three narrow, folding silk sheets with a bright crest instead of four tall outlined arcs, and it visibly moves. One shaded mesh per layer on Android 10 and up, flat layers below. Not seen on a device yet.
 - Edge Deck: a long title no longer runs over the arm's base. It scrolls past a few times instead (cut short with reduced motion).
 - Seen on the Galaxy S24 with `95c4b7a5` (CI 53121071390, all jobs passed): Home banner fills its frame, search results start at the top, Back returns to Home, Library cards fit, Playback Notes off by default, Edge framing and parked arm, gold and straight tonearm on the deck and in the studio preview.
-- Before release: CI for the newest commit, then on a phone: every player's full screen button, each seek bar style, lower lyrics, held and moving reels, Edge framing, tonearm options, Playback Notes, 480x640 fit, streaming skips.
+- Seen on the Galaxy S24 with `8f0458e6` (CI 53122822929, all jobs passed): the new wave on Home, Settings and the Default player, long Edge titles, the full screen button in the lower half of Default, Dazzle, Flow, Cassette (Open Reel), Vinyl (Edge), CD Player, CD Tray and Spectrum, and lower lyrics on the CD Player. No crashes.
+- Known gap: Edge Deck keeps the one-line lyric when its controls fade. Its own immersive view is planned next.
+- Not checked: a signed-in YouTube account and real streaming, each seek bar style in motion, sideways Walkman, Queue drag, 480x640 for the new Edge framing, the F20 and Y700.
 - YouTube sign-in: a personal account's own ID was read as a Brand Account page ID and sent with every signed-in request. It is now left out, and a wrong one saved by an older build is dropped. Needs a check with a signed-in account; no claim yet that songs play.
 - YouTube, Galaxy S24, signed out (earlier build of this branch): search works, but a song from YouTube's own Audio Library was refused with "YouTube didn't return a playable stream". Native playback signed out is still broken.
 - Home: the banner picture fills its frame even with "Fit artwork" on, so there is no hard edge near the top. Search results start at the top of the screen instead of under the banner; Back returns to the old spot.
