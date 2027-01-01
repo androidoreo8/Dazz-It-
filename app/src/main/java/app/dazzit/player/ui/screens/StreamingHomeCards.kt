@@ -364,6 +364,8 @@ internal fun HomeRecommendationCardPage(
                         text = "${pageIndex + 1} / $pageCount",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
