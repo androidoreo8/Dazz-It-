@@ -46,9 +46,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapButton
@@ -64,8 +66,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -231,6 +235,9 @@ fun StitchMiniplayerCard(
     val playIconTint = remember(primaryColor, playCircleBg, surfaceColor) {
         resolveTransportPlayTint(primaryColor, playCircleBg.compositeOver(surfaceColor))
     }
+    // Beside Library's tools a phone leaves little width. The cover and title matter more than Shuffle there.
+    var cardWidth by remember { mutableIntStateOf(0) }
+    val narrow = cardWidth > 0 && cardWidth < with(LocalDensity.current) { 220.dp.roundToPx() }
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
@@ -284,6 +291,7 @@ fun StitchMiniplayerCard(
             modifier = modifier.miniplayerFrame(adaptive.isLandscape)
                 .then(containerSharedMod)
                 .fillMaxWidth()
+                .onSizeChanged { cardWidth = it.width }
                 .testTag("miniplayer_card"),
             shape = cardShape,
             style = LiquidGlassStyle.MiniPlayer,
@@ -383,7 +391,7 @@ fun StitchMiniplayerCard(
                         Row(
                             modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isMini || narrow) 8.dp else 12.dp),
                         ) {
                             StitchTrackArtwork(
                                 uri = currentTrack?.uri,
@@ -428,7 +436,7 @@ fun StitchMiniplayerCard(
                 }
 
                 // Shuffle button (tap = shuffle, swipe left = prev, swipe right = next)
-                if (!adaptive.isLandscape) Box(
+                if (!adaptive.isLandscape && !narrow) Box(
                     modifier = Modifier
                         .width(actionWidth)
                         .fillMaxHeight()
