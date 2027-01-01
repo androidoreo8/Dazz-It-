@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.CardGradientStyle
 import kotlin.math.abs
 
+internal fun libraryCardArtPx(style: CardGradientStyle, resolutionPx: Int): Int =
+    if (style == CardGradientStyle.PIXELATED) 28 else resolutionPx
+
 /**
  * Shared artwork + customizable gradient overlay backdrop for Library cards.
  * Supports Default, Blur, Black, White, Pixelated, Frosted Glass, Liquid Glass, and Album Color.
@@ -41,18 +44,13 @@ fun LibraryCardArtworkLayer(
     coverUrl: String = "",
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    val primary = MaterialTheme.colorScheme.primary
-    val fallbackAccent = remember(trackKey, primary) {
-        val h = abs(trackKey.hashCode())
-        val hue = (h % 360).toFloat()
-        Color.hsl(hue = hue, saturation = 0.62f, lightness = 0.42f)
-    }
-    val albumAccent = uri?.let { EmbeddedArtCache.getAccentColor(it) } ?: fallbackAccent
-
-    val effectiveArtRes = when (gradientStyle) {
-        CardGradientStyle.PIXELATED -> 28 // Quantized pixelated base layer
-        else -> resolutionPx
-    }
+    val albumAccent = if (gradientStyle == CardGradientStyle.ALBUM_COLOR || gradientStyle == CardGradientStyle.PIXELATED) {
+        uri?.let { EmbeddedArtCache.getAccentColor(it) } ?: remember(trackKey) {
+            val h = abs(trackKey.hashCode())
+            val hue = (h % 360).toFloat()
+            Color.hsl(hue = hue, saturation = 0.62f, lightness = 0.42f)
+        }
+    } else Color.Unspecified
 
     val deepPerf = LocalDeepPerformanceMode.current
     Box(modifier = modifier) {
@@ -73,7 +71,7 @@ fun LibraryCardArtworkLayer(
         StitchTrackArtwork(
             uri = uri,
             contentDescription = contentDescription,
-            maxDimPx = effectiveArtRes,
+            maxDimPx = libraryCardArtPx(gradientStyle, resolutionPx),
             coverUrl = coverUrl,
             modifier = artMod,
         )

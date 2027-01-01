@@ -133,6 +133,8 @@ import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
+import app.dazzit.player.ui.components.libraryCardArtPx
+import app.dazzit.player.ui.components.stitchArtworkMaxPx
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.dapCollection
@@ -1149,7 +1151,10 @@ fun LibraryScreen(
                                         val prewarmDim = when (currentTheme) {
                                             LibraryTheme.BOOK -> 720
                                             LibraryTheme.MIXTAPE -> null
-                                            LibraryTheme.DEFAULT -> if (wheelStyle) null else uiState.settings.arcConfig.artResolution.maxDimPx
+                                            LibraryTheme.DEFAULT -> if (wheelStyle) null else {
+                                                val arc = uiState.settings.arcConfig
+                                                stitchArtworkMaxPx(libraryCardArtPx(arc.gradientStyle, arc.artResolution.maxDimPx))
+                                            }
                                             LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.cardPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
                                             LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.cardPx
