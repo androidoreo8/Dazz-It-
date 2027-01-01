@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -282,35 +280,4 @@ fun LibraryWrapScrollbar(
             )
         }
     }
-}
-
-/**
- * Scrollbar bridge for standard [LazyListState] drill-down lists so every Library view keeps
- * a continuous positional indicator.
- */
-@Composable
-fun LazyListWrapScrollbar(
-    listState: LazyListState,
-    itemCount: Int,
-    onJumpToIndex: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (itemCount <= 1) return
-    val scrollPos by remember(listState, itemCount) {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val firstIdx = listState.firstVisibleItemIndex.toFloat()
-            val firstItemSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
-            val itemFraction = (listState.firstVisibleItemScrollOffset.toFloat() / firstItemSize).coerceIn(0f, 1f)
-            val visibleCount = info.visibleItemsInfo.size.coerceAtLeast(1)
-            val scrollableSpan = (itemCount - visibleCount).coerceAtLeast(1)
-            ((firstIdx + itemFraction) / scrollableSpan.toFloat()).coerceIn(0f, 1f) * (itemCount - 1)
-        }
-    }
-    LibraryWrapScrollbar(
-        scrollPos = scrollPos,
-        itemCount = itemCount,
-        onJumpToIndex = onJumpToIndex,
-        modifier = modifier,
-    )
 }
