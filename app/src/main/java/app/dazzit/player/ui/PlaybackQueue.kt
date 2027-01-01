@@ -27,10 +27,16 @@ internal fun DazzitUiState.restoreUpNext(saved: List<LibraryTrack>, edited: Bool
     else copy(upNextQueue = saved.filter { allowsPlayback(it) })
 
 /** The visible queue and the order consumed by Smart DJ must change together. */
-internal fun DazzitUiState.applyHarmonyOrder(before: DazzitUiState, ordered: List<LibraryTrack>): DazzitUiState {
+internal fun DazzitUiState.applyHarmonyOrder(
+    before: DazzitUiState,
+    ordered: List<LibraryTrack>,
+    automatic: Boolean = false,
+): DazzitUiState {
     if (upNextQueue !== before.upNextQueue || activeTrack?.id != before.activeTrack?.id) return this
+    if (automatic && (automixStatus.inMix || upNextQueue == ordered)) return this
+    if (ordered === before.upNextQueue) return copy(statusEvent = statusMessage("No analyzed songs in the queue yet"))
     return copy(upNextQueue = ordered, smartDjUpcoming = ordered,
-        statusEvent = statusMessage("Queue ordered by BPM & Camelot key"))
+        statusEvent = if (automatic) statusEvent else statusMessage("Queue ordered by BPM & Camelot key"))
 }
 
 internal fun DazzitUiState.canStartNextDjSet(manual: Boolean) =

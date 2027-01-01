@@ -14,6 +14,7 @@ import app.dazzit.player.hardware.UiSoundEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -39,6 +40,17 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             runCatching { app.dazzit.player.core.EasyEqPrefs.ensureLoaded(application) }
         }
         app.dazzit.player.core.EasyEqPrefs.state.collect { syncDspChain() }
+    }
+    // Match once on enable and on song changes. A manual queue edit must not trigger another sort.
+    viewModelScope.launch {
+        combine(
+            app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
+            app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow,
+            _uiState.map { it.activeTrack?.id }.distinctUntilChanged(),
+        ) { live, smart, id -> id.takeIf { live && smart } }
+            .distinctUntilChanged().collectLatest { id ->
+                if (id != null && _uiState.value.activeTrack?.id == id) matchUpcomingTracks(automatic = true)
+            }
     }
     // Keep uiState.automixStatus synced live the instant the user flips Live Mixxit! ON/OFF
     viewModelScope.launch {

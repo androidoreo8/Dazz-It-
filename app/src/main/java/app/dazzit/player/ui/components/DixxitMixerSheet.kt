@@ -357,7 +357,7 @@ fun DixxitMixerSheet(
                 }
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Smart queue order",
-                    subtitle = "Order upcoming tracks by BPM proximity and harmonic key match.",
+                    subtitle = "Match analyzed songs by tempo and key when enabled and at each song change.",
                     checked = autoSmartQueue,
                     onCheckedChange = { enabled ->
                         autoSmartQueue = enabled

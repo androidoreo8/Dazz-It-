@@ -1713,20 +1713,29 @@ class DazzitViewModel internal constructor(
     }
 
     fun sortUpNextByAutomixHarmony() {
+        viewModelScope.launch { matchUpcomingTracks(automatic = false) }
+    }
+
+    internal suspend fun matchUpcomingTracks(automatic: Boolean) {
         val before = _uiState.value
-        if (before.upNextQueue.size <= 1) return
-        viewModelScope.launch {
-            val ordered = withContext(Dispatchers.Default) { harmonyOrder(before.upNextQueue, before.activeTrack) }
-            _uiState.update { it.applyHarmonyOrder(before, ordered) }
+        if (before.upNextQueue.size <= 1 || automatic && before.automixStatus.inMix) return
+        val ordered = withContext(Dispatchers.Default) { harmonyOrder(before.upNextQueue, before.activeTrack) }
+        if (automatic && (!app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.value ||
+                !app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow.value)) return
+        _uiState.update { it.applyHarmonyOrder(before, ordered, automatic) }
+        if (_uiState.value.upNextQueue === ordered && ordered.first().id != before.upNextQueue.first().id) {
+            scheduleAutomixBpmAnalysis(before.activeTrack)
         }
     }
 
-    private fun harmonyOrder(queue: List<LibraryTrack>, active: LibraryTrack?): List<LibraryTrack> {
+    private suspend fun harmonyOrder(queue: List<LibraryTrack>, active: LibraryTrack?): List<LibraryTrack> {
         val profiles = queue.associate { it.uri to app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(it.uri) }
+        if (profiles.values.none { it != null }) return queue
         val remaining = queue.toMutableList()
         val ordered = mutableListOf<LibraryTrack>()
         var current = active ?: remaining.removeAt(0).also { ordered.add(it) }
         while (remaining.isNotEmpty()) {
+            kotlin.coroutines.coroutineContext.ensureActive()
             val curProf = profiles[current.uri] ?: app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(current.uri)
             // Nearest songs first keeps a huge queue quick to sort.
             val bestIdx = (0 until minOf(remaining.size, 400)).maxByOrNull { idx ->

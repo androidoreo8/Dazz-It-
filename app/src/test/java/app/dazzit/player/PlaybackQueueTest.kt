@@ -42,6 +42,12 @@ class PlaybackQueueTest {
         assertSame(edited, edited.applyHarmonyOrder(before, listOf(c, b)))
         val skipped = before.copy(activeTrack = c)
         assertSame(skipped, skipped.applyHarmonyOrder(before, listOf(c, b)))
+        val mixing = before.copy(automixStatus = before.automixStatus.copy(inMix = true))
+        assertSame(mixing, mixing.applyHarmonyOrder(before, listOf(c, b), automatic = true))
+        assertSame(before, before.applyHarmonyOrder(before, original, automatic = true))
+        val automatic = before.applyHarmonyOrder(before, listOf(c, b), automatic = true)
+        assertEquals(c, nextTrack(automatic)?.track)
+        assertSame(before.statusEvent, automatic.statusEvent)
     }
 
     @Test fun widditPrefersTheExactSongAndNeverControlsAnUnrelatedTrack() {
