@@ -947,7 +947,7 @@ internal fun MusicHomeFeedList(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = if (feedState.query.isNotBlank()) "SEARCH RESULTS" else "HI-FI CRATE PICKS",
                             style = MonoSmStyle,
@@ -975,6 +975,9 @@ internal fun MusicHomeFeedList(
                         Text(
                             text = "Hold & slide",
                             style = MonoSmStyle,
+                            modifier = Modifier.padding(start = 12.dp),
+                            maxLines = 1,
+                            softWrap = false,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
