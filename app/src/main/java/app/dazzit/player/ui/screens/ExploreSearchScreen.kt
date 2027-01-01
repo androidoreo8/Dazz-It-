@@ -792,7 +792,7 @@ fun ExploreSearchScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = "Hold & slide to batch select",
+                                        text = "hold & slide to batch select",
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                     )

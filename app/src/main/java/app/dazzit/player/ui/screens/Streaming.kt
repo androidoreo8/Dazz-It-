@@ -973,7 +973,7 @@ internal fun MusicHomeFeedList(
                         }
                     } else if (vibeFilteredSongs.isNotEmpty()) {
                         Text(
-                            text = "Hold & slide",
+                            text = "hold & slide",
                             style = MonoSmStyle,
                             modifier = Modifier.padding(start = 12.dp),
                             maxLines = 1,
