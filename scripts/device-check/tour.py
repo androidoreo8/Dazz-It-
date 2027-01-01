@@ -92,9 +92,36 @@ def tap(label, wait=4.0, need=True):
     return False
 
 
+def in_app():
+    return d.app_current().get("package") == APP
+
+
 def start():
     shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")
-    time.sleep(12)
+    end = time.time() + 20
+    while time.time() < end and not (find("Library") or find("Continue with")):
+        time.sleep(0.5)
+    time.sleep(1)
+
+
+def to_dock():
+    """Close whatever covers the tab bar without leaving the app."""
+    for _ in range(5):
+        if not in_app():
+            start()
+        if find("Settings") and find("Library"):
+            return True
+        d.press("back")
+        time.sleep(1)
+    problem("no tab bar")
+    return False
+
+
+def open_player():
+    if not to_dock() or not tap("Open Player"):
+        return False
+    time.sleep(2)
+    return True
 
 
 def media(what):
@@ -111,19 +138,86 @@ def state():
 
 
 def clock():
-    return re.findall(r'text="-?(\d+:\d\d)"', d.dump_hierarchy())
+    """Times shown by the app itself, not the status bar."""
+    nodes = re.findall(r"<node [^>]*>", d.dump_hierarchy())
+    return [m.group(1) for n in nodes if f'package="{APP}"' in n for m in [re.search(r'text="-?(\d+:\d\d)"', n)] if m]
+
+
+def wake():
+    """The player hides its text and buttons after a while. A tap may open Stream Info instead."""
+    if clock():
+        return
+    w, h = d.window_size()
+    d.click(w // 2, int(h * 0.3))
+    time.sleep(1.5)
+    if find("Stream Info"):
+        d.press("back")
+        time.sleep(1)
+
+
+SETTINGS_TABS = ["Player UI", "Library Interface", "Widgets UI", "Audio", "DSP", "Streaming", "Advanced"]
+
+
+def tab_node(label):
+    """A name in the strip along the top, not the same words further down the page."""
+    limit = d.window_size()[1] * 0.45
+    for node in d(text=label):
+        if node.info["bounds"]["bottom"] < limit:
+            return node
+    return None
+
+
+def settings_tab(label):
+    """Settings reopens on the tab used last, so the strip may need scrolling either way."""
+    for _ in range(8):
+        node = tab_node(label)
+        if node:
+            node.click()
+            time.sleep(1.2)
+            return True
+        seen = [(SETTINGS_TABS.index(t), n) for t in SETTINGS_TABS for n in [tab_node(t)] if n]
+        if not seen:
+            return False
+        box, w = seen[0][1].info["bounds"], d.window_size()[0]
+        y = (box["top"] + box["bottom"]) // 2
+        ends = (0.25, 0.8) if seen[0][0] > SETTINGS_TABS.index(label) else (0.8, 0.25)
+        d.swipe(int(w * ends[0]), y, int(w * ends[1]), y, 0.2)
+        time.sleep(0.8)
+    return False
 
 
 def settings_home():
-    for _ in range(4):
-        if find("Player UI Studio"):
-            return
+    for _ in range(3):
+        if find("Player UI Studio") and not find("Edit Layout"):
+            return True
+        if to_dock() and tap("Settings", wait=2, need=False) and settings_tab("Player UI") and scroll_to("Player UI Studio", 4):
+            return True
         d.press("back")
         time.sleep(1)
-        if d.app_current().get("package") != APP:
-            start()
-    tap("Settings", need=False)
-    tap("Player UI", need=False)  # Settings reopens on the tab used last.
+    problem("could not reach Player UI settings")
+    shot("no settings")
+    return False
+
+
+def pick_player(name):
+    """The row of player names under the Studio title. Its heading repeats the current name."""
+    for _ in range(8):
+        for chip in d(text=name):
+            box = chip.info["bounds"]
+            if box["top"] > 100 and box["right"] <= d.window_size()[0]:
+                chip.click()
+                time.sleep(1.2)
+                return True
+        seen = [n for p in PLAYERS if p != "Default" for n in [find(p)] if n]
+        if not seen:
+            break
+        box, w = seen[0].info["bounds"], d.window_size()[0]
+        y = (box["top"] + box["bottom"]) // 2
+        d.swipe(int(w * 0.8), y, int(w * 0.35), y, 0.3)
+        time.sleep(0.7)
+    problem(f"could not pick {name}")
+    shot(f"missing {name}")
+    return False
 
 
 def first_run():
@@ -162,8 +256,8 @@ def play_something():
         tap("Resume playback")
     time.sleep(5)
     # The session only reports a position that drifts, so read the clock on the player itself.
-    tap("Open Player", need=False)
-    time.sleep(3)
+    open_player()
+    wake()
     first = clock()
     time.sleep(5)
     second = clock()
@@ -178,22 +272,9 @@ def play_something():
 
 def players():
     for name in PLAYERS:
-        settings_home()
-        if not tap("Player UI Studio"):
+        if not open_deck(name):
             continue
-        for _ in range(7):
-            if find(name):
-                break
-            w, h = d.window_size()
-            chips = d(text="Default") if d(text="Default").exists else None
-            y = chips.info["bounds"]["top"] + 20 if chips else int(h * 0.22)
-            d.swipe(int(w * 0.8), y, int(w * 0.25), y, 0.2)
-            time.sleep(0.7)
-        if not tap(name):
-            continue
-        tap("Back to Settings", need=False)
-        tap("Open Player")
-        time.sleep(3)
+        wake()
         shot(f"player {name}")
         w, h = args.size.split("x")
         shell(f"wm size {h}x{w}")
@@ -201,8 +282,6 @@ def players():
         shot(f"player {name} wide", tree=False)
         shell(f"wm size {args.size}")
         time.sleep(6)
-        d.press("back")
-        time.sleep(1)
 
 
 def lyrics():
@@ -216,8 +295,8 @@ def lyrics():
 
 def settings():
     settings_home()
-    for tab in ("Player UI", "Library Interface", "Widgets UI", "Audio", "DSP", "Appearance", "Storage", "About"):
-        if tap(tab, wait=3, need=False):
+    for tab in SETTINGS_TABS:
+        if settings_tab(tab):
             shot(f"settings {tab}")
 
 
@@ -243,10 +322,170 @@ def tabs():
     time.sleep(6)
 
 
+def scroll_to(label, tries=10):
+    w, h = d.window_size()
+    for _ in range(tries):
+        node = find(label)
+        if node and node.info["bounds"]["bottom"] < h * 0.85:
+            return node
+        d.swipe(w // 2, int(h * 0.7), w // 2, int(h * 0.35), 0.3)
+        time.sleep(1)
+    return None
+
+
+def look(finish, transparency=None):
+    """Settings > Advanced, where the finish and Card transparency live."""
+    if not settings_home() or not settings_tab("Advanced"):
+        problem("no Advanced tab")
+        return
+    if not scroll_to("Finish"):
+        problem("no Finish setting")
+        return
+    if not find(finish):
+        tap("Finish")
+    scroll_to(finish)
+    tap(finish)
+    if transparency is not None and scroll_to("Card transparency"):
+        row = find("Card transparency").info["bounds"]
+        slider = [n for n in d(className="android.widget.SeekBar") if n.info["bounds"]["top"] >= row["top"]]
+        if slider:
+            b = slider[0].info["bounds"]
+            d.click(int(b["left"] + (b["right"] - b["left"]) * (0.05 + 0.9 * transparency / 0.8)), (b["top"] + b["bottom"]) // 2)
+            time.sleep(1)
+    shot(f"look {finish} {transparency}")
+
+
+def popups(only=None):
+    for finish, transparency in (("Liquid Glass", None), ("Acrylic", None), ("Frosted", None), ("Prism", None), ("Liquid Glass", 0.8)):
+        if only and finish != only:
+            continue
+        look(finish, transparency)
+        if not open_player():
+            continue
+        wake()
+        name = f"{finish} {transparency or 'default'}"
+        shot(f"player {name}")
+        for sheet in ("Pipeline", "Queue"):
+            if not tap(sheet, need=False):
+                tap("More actions", need=False)
+                if not tap(sheet, need=False):
+                    w, h = d.window_size()
+                    d.swipe(int(w * 0.85), int(h * 0.93), int(w * 0.2), int(h * 0.93), 0.2)
+                    time.sleep(1)
+                    if not tap(sheet):
+                        continue
+            time.sleep(2)
+            shot(f"{sheet} {name}")
+            if sheet == "Pipeline":
+                w, h = d.window_size()
+                for _ in range(4):
+                    d.swipe(w // 2, int(h * 0.8), w // 2, int(h * 0.3), 0.2)
+                    time.sleep(0.5)
+                time.sleep(1)
+                shot(f"{sheet} end {name}")
+            d.press("back")
+            time.sleep(1.5)
+            if find("Open Player"):
+                tap("Open Player", need=False)
+
+
+def open_deck(name):
+    if not settings_home() or not tap("Player UI Studio") or not pick_player(name):
+        return False
+    tap("Back to Settings", need=False)
+    return open_player()
+
+
+def moving(what):
+    """Playback has to run once the deck settles."""
+    time.sleep(7)
+    wake()
+    first = clock()
+    time.sleep(4)
+    second = clock()
+    print(what, state(), first, second, flush=True)
+    shot(what)
+    if first == second:
+        problem(f"{what}: playback stopped, {first} {state()}")
+        media("play")
+        time.sleep(5)
+
+
+def quick(*keys, gap=0.35):
+    shell("; ".join(f"cmd media_session dispatch {k}; sleep {gap}" for k in keys))
+
+
+def mash(only=None):
+    """Presses that land while a deck is still moving."""
+    for name, opener in (("Vinyl Turntable", None), ("CD Player", "CD lid"), ("CD Tray", "CD tray"), ("Cassette Tape", "cassette door")):
+        if only and name != only or not open_deck(name):
+            continue
+        media("play")
+        moving(f"{name} start")
+        film = "/sdcard/mash.mp4"
+        camera = threading.Thread(target=lambda: shell(f"screenrecord --time-limit 14 {film}"))
+        camera.start()
+        time.sleep(1)
+        quick("next", "next", "next")
+        time.sleep(4)
+        quick("next", "previous")
+        camera.join()
+        adb("pull", film, str(out / f"mash-{name.lower().replace(' ', '-')}.mp4"))
+        moving(f"{name} after quick skips")
+        if not opener:
+            continue
+        media("pause")
+        time.sleep(3)
+        node = find(f"Open {opener}") or find("Eject cassette door")
+        if not node:
+            problem(f"{name}: nothing to open")
+            continue
+        node.click()
+        time.sleep(0.4)
+        quick("play")
+        moving(f"{name} play while opening")
+        media("pause")
+        time.sleep(3)
+        node = find(f"Open {opener}") or find("Eject cassette door")
+        if node:
+            node.click()
+            time.sleep(3)
+            shot(f"{name} open")
+            quick("next")
+            time.sleep(1)
+            node = find(f"Close {opener}") or find("Eject cassette door")
+            if node:
+                node.click()
+                time.sleep(0.3)
+            quick("play")
+            moving(f"{name} new song while open")
+
+
+def covers():
+    """Every Library page and Home, with songs that have no cover, for a few sweeps each."""
+    for round_ in range(3):
+        for page in ("Home", "Library"):
+            tap(page, need=False)
+            time.sleep(2.5)
+            for tab in ("Albums", "Artists", "Music") if page == "Library" else ():
+                tap(tab, need=False)
+                time.sleep(1.5)
+                if not round_:
+                    shot(f"covers {page} {tab}")
+        if d.app_current().get("package") != APP:
+            problem("the app closed")
+            start()
+    shot("covers end")
+
+
 def restart():
     before = state()
     shell(f"am force-stop {APP}")
+    began = time.time()
     start()
+    while time.time() - began < 45 and find("No Track"):
+        time.sleep(1)
+    print(f"song back after about {time.time() - began:.0f} s", flush=True)
     shot("after restart")
     media("play")
     time.sleep(4)
@@ -271,7 +510,8 @@ play_something()
 for step in filter(None, args.steps.split(",")):
     print("==", step, flush=True)
     try:
-        globals()[step.strip()]()
+        name, _, only = step.strip().partition(":")
+        globals()[name](*[only] if only else [])
     except Exception as e:
         problem(f"{step}: {type(e).__name__}: {e}")
         try:

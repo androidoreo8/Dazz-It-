@@ -10,7 +10,7 @@ on:
         description: CI run to take the APK from
         required: true
       steps:
-        description: Parts to run, separated by commas
+        description: Parts to run, separated by commas. A semicolon starts another device.
         default: players,lyrics,settings,restart,keys
 
 permissions:
@@ -18,24 +18,40 @@ permissions:
   actions: read
 
 jobs:
-  look:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    outputs:
+      run: ${{ steps.read.outputs.run }}
+      groups: ${{ steps.read.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        env:
+          RUN: ${{ inputs.run }}
+          STEPS: ${{ inputs.steps }}
+        run: |
+          [ -n "$RUN" ] || RUN=$(sed -n 1p scripts/device-check/request.txt)
+          [ -n "$STEPS" ] || STEPS=$(sed -n 2p scripts/device-check/request.txt)
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          jq -cn --arg s "$STEPS" '$s | split(";") | to_entries | map({id: (.key + 1), steps: .value})' | sed 's/^/groups=/' >> "$GITHUB_OUTPUT"
+
+  look:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+        device:
           - { name: small-player, api: 31, size: 480x640, density: 240 }
           - { name: phone, api: 34, size: 720x1600, density: 280 }
-    name: ${{ matrix.name }}
+    name: ${{ matrix.device.name }} ${{ matrix.group.steps }}
+    env:
+      RUN: ${{ needs.plan.outputs.run }}
+      STEPS: ${{ matrix.group.steps }}
     steps:
       - uses: actions/checkout@v4
-      - name: Read the request
-        run: |
-          RUN="${{ inputs.run }}"; STEPS="${{ inputs.steps }}"
-          [ -n "$RUN" ] || RUN=$(sed -n 1p scripts/device-check/request.txt)
-          [ -n "$STEPS" ] || STEPS=$(sed -n 2p scripts/device-check/request.txt)
-          echo "RUN=$RUN" >> "$GITHUB_ENV"; echo "STEPS=$STEPS" >> "$GITHUB_ENV"
       - name: Get the APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,7 +67,7 @@ jobs:
           bash scripts/device-check/songs.sh songs
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: ${{ matrix.device.api }}
           target: google_apis
           arch: x86_64
           cores: 4
@@ -59,9 +75,9 @@ jobs:
           disk-size: 6G
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: python scripts/device-check/tour.py --apk apk --songs songs --size ${{ matrix.size }} --density ${{ matrix.density }} --steps "$STEPS" --out shots
+          script: python scripts/device-check/tour.py --apk apk --songs songs --size ${{ matrix.device.size }} --density ${{ matrix.device.density }} --steps "$STEPS" --out shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.name }}
+          name: shots-${{ matrix.device.name }}-${{ matrix.group.id }}
           path: shots
