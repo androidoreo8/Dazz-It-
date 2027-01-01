@@ -292,8 +292,8 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         popExitTransition = { motion.sheetDownExit() },
     ) {
         InnerTubeLoginScreen(
-            onCompleteSignIn = { cookies, datasync, pageId ->
-                val ok = vm.musicLogin.completeCookieSignIn(cookies, datasync, pageId)
+            onCompleteSignIn = { cookies, datasync, pageId, authUser ->
+                val ok = vm.musicLogin.completeCookieSignIn(cookies, datasync, pageId, authUser)
                 if (ok) {
                     vm.refreshYoutubeLikedTracks()
                     vm.setTransientStatus("Signed in with YouTube session")
