@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +55,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -417,8 +422,7 @@ internal fun HomeAccountAndUpdateControl(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.padding(
-                    horizontal = if (appUpdate.updateAvailable || !isSignedIn) 8.dp else 4.dp,
-                    vertical = 4.dp,
+                    horizontal = if (appUpdate.updateAvailable || !isSignedIn) 4.dp else 0.dp,
                 ),
             ) {
                 if (appUpdate.updateAvailable) {
@@ -426,8 +430,11 @@ internal fun HomeAccountAndUpdateControl(
                         modifier = Modifier
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button, onClick = onUpdateClick)
+                            .heightIn(min = HigSpacing.minTouch)
+                            .padding(vertical = 4.dp)
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable(onClick = onUpdateClick)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("home_app_update_download_btn"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -435,7 +442,7 @@ internal fun HomeAccountAndUpdateControl(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Download,
-                            contentDescription = "Download app update",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -451,18 +458,23 @@ internal fun HomeAccountAndUpdateControl(
                 if (isSignedIn) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(HigSpacing.minTouch)
                             .applePressScale(0.92f)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
                             .combinedClickable(
-                                role = androidx.compose.ui.semantics.Role.Button,
+                                role = Role.Button,
                                 onClickLabel = "Account menu",
                                 onClick = { showAccountMenu = true },
                                 onLongClickLabel = "Open Dazz Me!",
                                 onLongClick = { DazzMeHub.open() },
                             )
-                            .testTag("home_account_avatar_btn"),
+                            .testTag("home_account_avatar_btn")
+                            .clearAndSetSemantics {
+                                contentDescription = accountName?.takeIf { it.isNotBlank() } ?: "Signed-in account"
+                            }
+                            .padding(5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         val initial = accountName?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
@@ -485,7 +497,8 @@ internal fun HomeAccountAndUpdateControl(
                         modifier = Modifier
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onSignInClick)
+                            .clickable(role = Role.Button, onClick = onSignInClick)
+                            .heightIn(min = HigSpacing.minTouch)
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                             .testTag("home_signin_btn"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +506,7 @@ internal fun HomeAccountAndUpdateControl(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AccountCircle,
-                            contentDescription = "Sign in",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                         )
