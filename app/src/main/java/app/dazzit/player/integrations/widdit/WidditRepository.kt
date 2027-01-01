@@ -1,6 +1,8 @@
 package app.dazzit.player.integrations.widdit
 
 import android.content.Context
+import kotlinx.coroutines.flow.filter
+import com.google.firebase.firestore.MetadataChanges
 import app.dazzit.player.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -465,7 +467,9 @@ class WidditFirestoreRepository(
                 .document(roomCode)
                 .collection("join_requests")
                 .document(uid)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
+                // The phone may still remember the previous request being deleted. Only the server can say it is gone.
+                .filter { it.exists() || !it.metadata.isFromCache }
                 .map { snap ->
                     if (!snap.exists()) null
                     else snap.toObject(WidditJoinRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
