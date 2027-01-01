@@ -2,6 +2,7 @@ package app.dazzit.player.stream.dacit.pair
 
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
@@ -17,7 +18,13 @@ internal fun qrPixels(pin: String): IntArray {
 
 internal fun decodePin(w: Int, h: Int, pixels: IntArray): String {
     require(w in 1..1024 && h in 1..1024 && pixels.size == w * h)
-    val code = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, pixels)))).text
+    val image = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, pixels)))
+    // Some codes hold a pattern that looks like a corner mark, so one plain pass cannot read them.
+    val passes = listOf(null, DecodeHintType.TRY_HARDER, DecodeHintType.PURE_BARCODE)
+    val code = passes.firstNotNullOfOrNull { hint ->
+        runCatching { QRCodeReader().decode(image, hint?.let { mapOf(it to true) }).text }.getOrNull()
+    }
+    requireNotNull(code)
     require(code.startsWith("DZI1:"))
     return code.drop(5).also { require(validPin(it)) }
 }

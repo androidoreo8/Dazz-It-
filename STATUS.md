@@ -8,6 +8,7 @@ Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing p
 - Play pressed while a door closes is kept, also when a skip cuts the closing short. Touching a tape in flight does nothing; its keys still work.
 - Fixed while reviewing: music left paused on Edge Vinyl after next then previous, Open Reel turning around on its own track change, a skip right after a record landed, and resist shakes that had become slow.
 - Plain fades in Dazz Wazz It, the visualizers and the wave background now use springs. Lyric word timing, Cinema lyrics and Iz Dazz It! keep their newer versions.
+- Found by CI, older than this work: an occasional DACIt pairing code could not be read back from a picture. The reader now tries two more ways before giving up.
 - Checked by reading only. CI and a look on a device are still needed.
 
 Built by: Gemini Helium (animation pass), Claude Opus 5.6 (review, fixes, move to the current build).
