@@ -56,6 +56,9 @@ internal fun StartupUpdateCheck(
                     snoozedUntilMs = latest.updaterSnoozedUntilMs,
                     channel = channel,
                 )
+                if (channel != GitHubReleaseUpdater.loadChannel(context) ||
+                    slug != latest.githubUpdaterRepoSlug.ifBlank { GitHubReleaseUpdater.DEFAULT_REPO_SLUG }
+                ) continue
                 val checked = result.getOrNull()
                 if (checked != null) {
                     last[0] = key to SystemClock.elapsedRealtime()

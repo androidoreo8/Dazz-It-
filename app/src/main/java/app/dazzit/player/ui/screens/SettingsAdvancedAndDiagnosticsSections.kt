@@ -369,17 +369,19 @@ internal fun LazyListScope.settingsAdvancedSection(
                     onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
                     onCheckNow = {
                         val slug = settings.githubUpdaterRepoSlug
+                        val requestedChannel = updateChannel
                         checkingUpdate = true
-                        updateMsg = "Checking ${updateChannel.label} releases…"
+                        updateMsg = "Checking ${requestedChannel.label} releases…"
                         updaterScope.launch {
                             val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
                                 repoSlug = slug,
                                 currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
                                 neverRemindVersion = settings.updaterNeverRemindVersion,
                                 snoozedUntilMs = settings.updaterSnoozedUntilMs,
-                                channel = updateChannel,
+                                channel = requestedChannel,
                             )
                             checkingUpdate = false
+                            if (requestedChannel != updateChannel) return@launch
                             res.onSuccess { checked ->
                                 if (checked.updateAvailable) {
                                     updateMsg = "Update ${checked.latestVersion} available"
