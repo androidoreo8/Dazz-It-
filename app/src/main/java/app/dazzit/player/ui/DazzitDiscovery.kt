@@ -49,6 +49,33 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
     }
 }
 
+internal fun DazzitUiState.wantsStation() = !localOnly && isPlaying && activeTrack?.videoId != null &&
+    upNextQueue.isEmpty() && !streaming.mixed && settings.queueAutoContinueEnabled &&
+    stopAfterTrackId != activeTrack.id &&
+    playbackMode in setOf(PlaybackMode.SEQUENTIAL, PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)
+
+/** Keeps a YouTube song going with YouTube's own station, once nothing else is waiting. */
+internal fun DazzitViewModel.continueWithStation() {
+    val seed = _uiState.value.takeIf { it.wantsStation() }?.activeTrack ?: return
+    val id = seed.videoId ?: return
+    if (stationSeed == seed.id) return
+    stationSeed = seed.id
+    val attempt = musicLogin.capture(songs)
+    onlineScope.launch {
+        val found = withContext(Dispatchers.IO) { runCatching { stationTracks(id, attempt.session, attempt) } }
+        found.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            delay(15_000L)
+            if (stationSeed == seed.id) stationSeed = null
+        }
+        val heard = playHistory.mapTo(mutableSetOf()) { it.id }
+        val next = onePerRecording(listOf(seed) + found.getOrDefault(emptyList()))
+            .filter { it.id != seed.id && it.id !in heard }.take(25)
+        if (next.isEmpty() || !attempt.current) return@launch
+        _uiState.update { if (it.activeTrack?.id == seed.id && it.wantsStation()) it.copy(upNextQueue = next) else it }
+    }
+}
+
 internal fun DazzitViewModel.startArtistRadioImpl(artistName: String, adventurousness: Float) {
     val clean = artistName.trim()
     if (clean.isBlank()) return

@@ -2227,7 +2227,7 @@ fun QueueSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = if (autoContinueEnabled) "Blends cloud & discovery tracks" else "Stops when queue ends",
+                        text = if (autoContinueEnabled) "Keeps playing similar songs" else "Stops when queue ends",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

@@ -110,7 +110,7 @@ internal fun request(
 ): JSONObject {
     val (hl, gl) = InnerTubeLocaleContext.resolve()
     val url = "https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
-    val isReadOnly = endpoint == "search" || endpoint == "browse" || endpoint == "player"
+    val isReadOnly = endpoint in setOf("search", "browse", "player", "next")
     val attempts = mutableListOf<Triple<InnerTubeSession?, String, String>>()
     if (session != null && session.hasValidAuth) {
         attempts += Triple(session, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[0])
@@ -192,6 +192,41 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
     )
 }
 
+private val playCount = Regex("""[\d.,]+\s?[KMB]? (?:plays|views)""")
+
+private fun JSONObject.albumName(): String? = objects(this).firstOrNull {
+    it.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
+        ?.startsWith("MPRE") == true && it.optString("text").isNotBlank()
+}?.optString("text")
+
+/** YouTube's own station for a song, without the song itself. */
+internal fun stationTracks(
+    videoId: String, session: InnerTubeSession? = null, open: StreamConnection = ::connect,
+): List<LibraryTrack> = parseStation(
+    request(
+        "next",
+        JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true),
+        session, open,
+    ),
+).filter { it.videoId != videoId && DiscoveryFilter.visible(it) }
+
+internal fun parseStation(data: JSONObject): List<LibraryTrack> = objects(data).mapNotNull { node ->
+    val row = node.optJSONObject("playlistPanelVideoRenderer") ?: return@mapNotNull null
+    val byline = row.optJSONObject("longBylineText")?.optJSONArray("runs")
+    // "Artist & Artist • Album • Year"
+    val artist = (0 until (byline?.length() ?: 0)).map { byline?.optJSONObject(it)?.optString("text").orEmpty() }
+        .takeWhile { it.trim() != "•" }.joinToString("")
+    val art = row.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+    song(
+        id = row.optString("videoId"),
+        title = row.optJSONObject("title")?.runs().orEmpty(),
+        artist = artist,
+        album = row.albumName().orEmpty(),
+        ms = duration(row.optJSONObject("lengthText")?.runs().orEmpty()),
+        art = art?.optJSONObject(art.length() - 1)?.optString("url").orEmpty(),
+    )
+}.distinctBy { it.id }.toList()
+
 internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTrack> {
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
@@ -213,7 +248,7 @@ internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTra
             id = id,
             title = column(0)?.runs().orEmpty().ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
             artist = artist,
-            album = column(2)?.runs().orEmpty(),
+            album = row.albumName() ?: column(2)?.runs().orEmpty().takeUnless { it.matches(playCount) }.orEmpty(),
             ms = objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0,
             art = art,
         )

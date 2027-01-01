@@ -425,7 +425,10 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     // Account for every delta, even between background position updates.
     scrobbleManager.onPositionProgress(track, position, duration)
     if (skipHiddenPosition(st, position, duration)) return
-    if (position > 0) prefetchUpcomingStreamTrack(position, duration)
+    if (position > 0) {
+        continueWithStation()
+        prefetchUpcomingStreamTrack(position, duration)
+    }
     val playback = PlaybackState.Playing(position, duration)
     corePlayer.updatePlaybackState(playback)
     _uiState.update {

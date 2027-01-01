@@ -75,4 +75,17 @@ class DetailCatalogueTest {
         assertEquals(listOf("1" to ""), local.detailLibraryTracks().map { it.id to it.coverUrl })
         assertEquals(2, state.detailLibraryTracks().size)
     }
+
+    @Test fun aStationKeepsTheWholeArtistLineAndOnlyRealAlbums() {
+        fun run(text: String, album: Boolean = false) = if (!album) """{"text":"$text"}""" else
+            """{"text":"$text","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_1"}}}"""
+        fun row(id: String, last: String) = """{"playlistPanelVideoRenderer":{"videoId":"$id","title":{"runs":[${run("Title")}]},
+            "longBylineText":{"runs":[${run("One")},${run(" & ")},${run("Two")},${run(" • ")},$last]},
+            "lengthText":{"runs":[${run("2:11")}]}}}"""
+        val data = org.json.JSONObject("""{"contents":[${row("LrM_Y39Gmhk", run("1.3M views"))},${row("RhRNWAbeBpE", run("Record", true))}]}""")
+        val songs = app.dazzit.player.stream.parseStation(data)
+        assertEquals(listOf("One & Two", "One & Two"), songs.map { it.artist })
+        assertEquals(listOf("", "Record"), songs.map { it.album })
+        assertEquals(131_000L, songs.first().durationMs)
+    }
 }

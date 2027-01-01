@@ -957,6 +957,7 @@ class DazzitViewModel internal constructor(
     internal val mixClaims = app.dazzit.player.stream.MixStreamClaims()
     internal var introRequest: Pair<String, String>? = null
     internal var lastIntroAttempt = 0L
+    @Volatile internal var stationSeed: String? = null
     internal var introJob: Job? = null
 
     internal var systemVolumeReceiverRegistered = false
