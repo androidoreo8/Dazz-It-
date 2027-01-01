@@ -367,6 +367,7 @@ fun CdPlayerNowPlayingScreen(
     }
 
     fun commitCdPlay(gateToken: Long? = null) {
+        if (!swapCoord.ownsPlayback()) return
         signalPlaybackStart()
         val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
         if (resolvedToken != null) {
@@ -388,9 +389,10 @@ fun CdPlayerNowPlayingScreen(
     fun startClosedSpinUpLeadIn(gateToken: Long? = null) {
         if (isLidOpen || isClosingLid || isEngagingPlay || latestIsPlaying) return
         if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(true)
+            swapCoord.requestResume(true)
             return
         }
+        swapCoord.claimPlayback()
         if (!animateMotion) {
             commitCdPlay(gateToken)
             return
@@ -458,6 +460,7 @@ fun CdPlayerNowPlayingScreen(
         if (!resumeAfter && latestIsGatePending) {
             latestOnCancelMechanical()
         }
+        if (resumeAfter) swapCoord.claimPlayback()
         val myGen = lidCoord.requestClose(resumeAfter) ?: return
         lidJob?.cancel()
         if (!animateMotion) {
@@ -516,10 +519,7 @@ fun CdPlayerNowPlayingScreen(
     }
 
     fun togglePlaybackWithDiscman() {
-        if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
-            return
-        }
+        if (swapCoord.handlePlayPress()) return
         if (lidCoord.resumeOnClose) {
             lidCoord.cancelPlay()
             latestOnCancelMechanical()
@@ -546,7 +546,8 @@ fun CdPlayerNowPlayingScreen(
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) via lid latch + spin-up
     var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
-    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending, lastObservedTransitionId,
+        swapCoord.isSwapping, isEngagingPlay, isClosingLid, isLidDragging) {
         // The automatic swap owns this gate, including when motion finishes synchronously.
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
@@ -587,7 +588,7 @@ fun CdPlayerNowPlayingScreen(
         isDiscDragging = false
         discTargetTxPx = 0f
         if (start.shouldPauseAudioNow) {
-            latestOnTogglePlayPause()
+            swapCoord.pauseForSwap(latestOnTogglePlayPause)
         }
 
         if (!animateMotion) {
@@ -1477,7 +1478,7 @@ fun CdPlayerNowPlayingScreen(
                                     tag = "cd_key_play",
                                     onClick = {
                                         if (swapCoord.isSwapping) {
-                                            swapCoord.setResumeAfterSwap(true)
+                                            swapCoord.handlePlayPress(playOnly = true)
                                         } else if (!lidCoord.resumeOnClose && ((!uiState.isPlaying && !isEngagingPlay) || isLidOpen)) {
                                             togglePlaybackWithDiscman()
                                         }

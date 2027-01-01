@@ -72,6 +72,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
 }
 
 internal fun DazzitViewModel.stopAndResetImpl() {
+    transportRevision++
     deckLoad = null
     serverBytes?.close()
     serverBytes = null

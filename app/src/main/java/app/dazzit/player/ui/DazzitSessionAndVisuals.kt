@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState) {
+    transportRevision++
     val positionMs = state.positionMs
     cancelMechanicalGate()
     if (track.id.startsWith("peer:")) {
@@ -62,6 +63,8 @@ internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState
 }
 
 internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) {
+    transportRevision++
+    pendingDeckLoad?.let { it.resume = !it.resume; return }
     if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
     if (outgoing.get() != null) return toggleSenderPause()
     if (castActive && _uiState.value.activeTrack != null) return cast.togglePlayPause()
@@ -146,8 +149,9 @@ internal fun DazzitViewModel.skipNextImpl(
     steps: Int = 1,
     deckResume: Boolean? = null,
 ) {
+    transportRevision++
     unreadable.reset()
-    if (dacItRx.get() != null) return controlDacIt(CMD_NEXT)
+    if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_NEXT) }
     val state = _uiState.value
     // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
     val active = state.activeTrack
@@ -170,17 +174,27 @@ internal fun DazzitViewModel.skipPreviousImpl(
     steps: Int = 1,
     deckResume: Boolean? = null,
 ) {
-    if (dacItRx.get() != null) return controlDacIt(CMD_PREV)
+    transportRevision++
+    if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_PREV) }
     val state = _uiState.value
-    val loading = if (deckResume != null) pendingDeckLoad?.track else null
+    val loading = pendingDeckLoad
+    val undoNext = loading?.forward == true && streamJob?.isActive == true && state.activeTrack != null
     val restart = loading == null && state.positionMs > 3000L
     val remaining = if (restart) steps - 1 else steps
-    val target = previousDestination(state, loading ?: state.activeTrack, remaining, playHistory, smartMemory)
+    val target = previousDestination(state, loading?.track ?: state.activeTrack, remaining, playHistory, smartMemory,
+        undoNext = undoNext)
+    if (undoNext && remaining == 1) {
+        streamJob?.cancel()
+        deckLoad = null
+        setTransientStatus(null)
+        if (deckResume == null && !state.isPlaying) togglePlayPause(bypassMechanicalGate)
+        return
+    }
     if (target != null) {
         emitTrackTransition(direction = -1, reason = TrackTransitionReason.MANUAL_SKIP)
         unreadable.reset()
         choose(target, history = false, switching = false, bypassMechanicalGate = bypassMechanicalGate,
-            deckLoad = deckResume?.let { DeckLoad(target, it) })
+            deckLoad = deckResume?.let { DeckLoad(target, it, forward = false) })
     } else if (restart || state.localOnly || state.activeTrack?.videoId == null || state.streaming.mixed) {
         seekTo(0L)
     }

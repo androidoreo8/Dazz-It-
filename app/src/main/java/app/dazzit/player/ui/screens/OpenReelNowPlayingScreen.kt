@@ -253,6 +253,7 @@ internal fun OpenReelDeckStage(
     fun launchChronologicalPrepareAndPlay() {
         if (swapCoord.isSwapping) return
         cancelPreparePlay()
+        swapCoord.claimPlayback()
         val myGen = prepareGen.value
         val deckGen = swapCoord.generation
         isPreparingPlay = true
@@ -279,7 +280,7 @@ internal fun OpenReelDeckStage(
                 if (prepareGen.value == myGen && shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)) {
                     playSfx(PlayerUiSfx.REEL_ENGAGE)
                     if (animateMotion) delay(160L)
-                    if (prepareGen.value != myGen || !swapCoord.isCurrent(deckGen)) return@launch
+                    if (prepareGen.value != myGen || !swapCoord.isCurrent(deckGen) || !swapCoord.ownsPlayback()) return@launch
                     playSfx(PlayerUiSfx.REEL_SPINUP)
                     transportPhase = OpenReelTransportPhase.READY
                     latestOnPlaybackReady?.invoke()
@@ -378,7 +379,8 @@ internal fun OpenReelDeckStage(
     var lastTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     var lastSwap by remember { mutableStateOf(0L) }
     val request = swapCoord.reelSwap
-    LaunchedEffect(request, uiState.trackTransitionEvent.eventId, uiState.isMechanicalGatePending, uiState.mechanicalGateToken) {
+    LaunchedEffect(request, swapCoord.isSwapping, uiState.trackTransitionEvent.eventId,
+        uiState.isMechanicalGatePending, uiState.mechanicalGateToken) {
         val ev = uiState.trackTransitionEvent
         val changed = ev.eventId != lastTransitionId
         lastTransitionId = ev.eventId
@@ -902,7 +904,7 @@ fun OpenReelNowPlayingScreen(
                             .background(elementColors.buttonBrush)
                             .clickable {
                                 if (swapCoord.isSwapping) {
-                                    swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
+                                    swapCoord.handlePlayPress()
                                 } else if (!uiState.isPlaying && !openReelReady) {
                                     playRequestToken += 1L
                                 } else {

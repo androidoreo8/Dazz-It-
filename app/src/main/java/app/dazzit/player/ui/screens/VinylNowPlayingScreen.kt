@@ -458,6 +458,7 @@ fun VinylNowPlayingScreen(
     }
 
     fun commitPlayAfterTonearmDrop(gateToken: Long? = null) {
+        if (!swapCoord.ownsPlayback()) return
         signalPlaybackStart()
         val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
         if (resolvedToken != null) {
@@ -482,9 +483,10 @@ fun VinylNowPlayingScreen(
     fun startPlayWithTonearmDrop(gateToken: Long? = null) {
         if (isDraggingArm || isEngagingPlay || latestIsPlaying) return
         if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(true)
+            swapCoord.requestResume(true)
             return
         }
+        swapCoord.claimPlayback()
         if (!animateMotion) {
             isTonearmLifted = false
             armClipResistOverrideDeg = null
@@ -553,10 +555,7 @@ fun VinylNowPlayingScreen(
 
     fun togglePlaybackWithTonearm() {
         if (isDraggingArm) return
-        if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
-            return
-        }
+        if (swapCoord.handlePlayPress()) return
         if (isEngagingPlay) {
             cancelEngagingPlay()
             return
@@ -570,7 +569,8 @@ fun VinylNowPlayingScreen(
 
     // Complete externally staged mechanical gate (from Home/Library/Miniplayer/Queue) via tonearm drop choreography
     var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
-    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending, lastObservedTransitionId,
+        swapCoord.isSwapping, isEngagingPlay, isDraggingArm) {
         // The automatic swap owns this gate, including when motion finishes synchronously.
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
@@ -613,7 +613,7 @@ fun VinylNowPlayingScreen(
 
         if (start.shouldPauseAudioNow) {
             suppressNextCueSfx = true
-            latestOnTogglePlayPause()
+            swapCoord.pauseForSwap(latestOnTogglePlayPause)
         }
 
         if (!animateMotion) {
@@ -1401,6 +1401,7 @@ fun VinylNowPlayingScreen(
                                                 } else {
                                                     val needsAudioStart = !latestIsPlaying || latestIsGatePending
                                                     if (needsAudioStart) {
+                                                        swapCoord.claimPlayback()
                                                         isArmSettling = true
                                                         isEngagingSwingingOverGroove = true
                                                         cueJob?.cancel()

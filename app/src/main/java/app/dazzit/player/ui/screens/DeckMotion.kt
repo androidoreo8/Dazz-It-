@@ -16,6 +16,7 @@ internal data class DeckPlaybackState(
     val playing: Boolean,
     val gate: Long? = null,
     val loadingResume: Boolean? = null,
+    val revision: Long = 0L,
 )
 
 internal class DeckPlayback(
@@ -51,7 +52,7 @@ internal fun rememberDeckSwapCoordinator(
             read = {
                 val live = vm?.uiState?.value ?: latest
                 DeckPlaybackState(live.isPlaying, live.mechanicalGateToken.takeIf { live.isMechanicalGatePending },
-                    vm?.pendingDeckLoad?.resume)
+                    vm?.pendingDeckLoad?.resume, vm?.transportRevision ?: 0L)
             },
             skip = { delta, resume ->
                 if (vm != null) vm.skipFromDeck(delta, resume)
@@ -87,13 +88,56 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
     var fromSwipe: Boolean = false
         private set
 
-    var cancelReelMotion: (() -> Unit)? = null
+    var cancelReelMotion by mutableStateOf<(() -> Unit)?>(null)
     var reelSwap by mutableStateOf<StartResult?>(null)
         private set
     private var gate: Long? = null
     private var waitingForLoad = false
 
-    fun intendedPlaying(actual: Boolean): Boolean = if (isSwapping) resumeAfterSwap else actual
+    private var revision = playback?.read?.invoke()?.revision
+
+    // A visual generation can still be settling after another controller took over audio.
+    fun claimPlayback() {
+        revision = playback?.read?.invoke()?.revision
+    }
+
+    fun ownsPlayback(): Boolean = revision == playback?.read?.invoke()?.revision
+
+    fun pauseForSwap(pause: () -> Unit) {
+        pause()
+        claimPlayback()
+    }
+
+    fun intendedPlaying(actual: Boolean): Boolean {
+        val live = playback?.read?.invoke()
+        return when {
+            isSwapping && revision == live?.revision -> resumeAfterSwap
+            live?.loadingResume != null -> live.loadingResume
+            isSwapping && live != null -> live.playing || live.gate != null
+            else -> actual
+        }
+    }
+
+    /** Handle a press immediately, before a delayed cue can toggle a newly prepared song. */
+    fun handlePlayPress(playOnly: Boolean = false): Boolean {
+        val live = playback?.read?.invoke()
+        if (isSwapping && revision == live?.revision) {
+            requestResume(playOnly || !resumeAfterSwap)
+        } else if (playback != null && live != null && (isSwapping || live.loadingResume != null)) {
+            when {
+                live.gate != null -> if (!playOnly) playback.cancelGate()
+                !playOnly || !(live.loadingResume ?: live.playing) -> playback.play(null)
+            }
+        } else return false
+        return true
+    }
+
+    /** The reel stage is removed by lyrics. Its parent still receives gates and skip keys. */
+    fun settleHiddenReel() {
+        if (cancelReelMotion != null || playback == null) return
+        if (reelSwap != null) detach()
+        if (!isSwapping) playback.read().gate?.let { playback.play(it) }
+    }
 
     data class StartResult(
         val generation: Long,
@@ -113,7 +157,10 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
         unmountedSwipe: Boolean = false,
     ): StartResult {
         val normalizedDir = if (dir < 0) -1 else 1
-        val already = isSwapping
+        val current = ownsPlayback()
+        val already = isSwapping && current
+        if (!current) pendingSkips = 0
+        claimPlayback()
         generation += 1L
         isSwapping = true
         activeDir = normalizedDir
@@ -122,14 +169,15 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
         val resume = when {
             unmountedSwipe -> false
             already -> resumeAfterSwap
-            else -> playRequested || live.playing || live.gate != null || live.loadingResume == true
+            live.loadingResume != null -> live.loadingResume
+            else -> (playRequested && current) || live.playing || live.gate != null
         }
         resumeAfterSwap = resume
         gate = live.gate
         // An automatic transition can be delivered before preparation, or just after Stop.
         // Only its own playback request may start it.
         waitingForLoad = live.loadingResume != null || (!callSkipCallback && live.gate == null && !live.playing)
-        if (unmountedSwipe) setResumeAfterSwap(false)
+        if (unmountedSwipe) requestResume(false)
         if (callSkipCallback) {
             pendingSkips += normalizedDir
         }
@@ -148,7 +196,7 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
     fun skipReel(dir: Int, unmountedSwipe: Boolean, pause: () -> Unit) {
         val start = requestSwap(dir, currentlyPlaying = false, callSkipCallback = true,
             fromSwipe = unmountedSwipe, unmountedSwipe = unmountedSwipe)
-        if (start.shouldPauseAudioNow) pause()
+        if (start.shouldPauseAudioNow) pauseForSwap(pause)
         applyPendingSkips(start.generation)
         reelSwap = start
     }
@@ -162,8 +210,8 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
     }
 
     /** Overrides whether playback should resume when the active swap finishes. */
-    fun setResumeAfterSwap(resume: Boolean) {
-        if (!isSwapping) return
+    fun requestResume(resume: Boolean) {
+        if (!isSwapping || !ownsPlayback()) return
         resumeAfterSwap = resume
         val transport = playback ?: return
         transport.setLoadingResume(resume)
@@ -173,23 +221,25 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
             if (live.gate != null) transport.cancelGate()
             gate = null
         }
+        claimPlayback()
     }
 
     fun applyPendingSkips(gen: Long) {
         val delta = consumePendingSkips(gen) ?: return
-        if (delta == 0 || playback == null) return
+        if (delta == 0 || playback == null || !ownsPlayback()) return
         playback.skip(delta, resumeAfterSwap)
         val live = playback.read()
+        revision = live.revision
         gate = live.gate
         waitingForLoad = live.loadingResume != null
-        if (!resumeAfterSwap) setResumeAfterSwap(false)
+        if (!resumeAfterSwap) requestResume(false)
     }
 
     /** Read again after the last mechanical delay. Never toggle the old song during a load. */
     fun commit(gen: Long, onStart: () -> Unit = {}) {
         if (!isSwapping || !isCurrent(gen) || !resumeAfterSwap || playback == null) return
         val live = playback.read()
-        if (live.playing || live.loadingResume != null) return
+        if (revision != live.revision || live.playing || live.loadingResume != null) return
         if (gate != null && gate != live.gate) return
         if (waitingForLoad && live.gate == null) return
         onStart()
@@ -199,7 +249,7 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
     /** Disposal can precede the exit animation's skip point, or follow it. Consume exactly once. */
     fun detach(playOnClose: Boolean = false) {
         if (!isSwapping) {
-            if (playOnClose && playback != null) {
+            if (playOnClose && playback != null && ownsPlayback()) {
                 val live = playback.read()
                 if (!live.playing && live.loadingResume == null) playback.play(live.gate)
             }
@@ -214,7 +264,7 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
     /** Cancels any active swap immediately. Returns `true` if a swap was in progress. */
     fun cancel(): Boolean {
         val was = isSwapping
-        if (was) setResumeAfterSwap(false)
+        if (was) requestResume(false)
         cancelReelMotion?.invoke()
         generation += 1L
         isSwapping = false

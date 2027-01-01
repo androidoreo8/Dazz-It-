@@ -123,6 +123,7 @@ internal fun PortableWalkmanCassetteDeck(
     onMinimize: () -> Unit,
     modifier: Modifier = Modifier,
     playRequested: Boolean = uiState.isPlaying,
+    swapping: Boolean = false,
 ) {
     val emitSfx = LocalPlayerUiSfx.current
     val colorScheme = MaterialTheme.colorScheme
@@ -943,7 +944,7 @@ internal fun PortableWalkmanCassetteDeck(
                             // Signature Glowing Translucent Amber-Orange Play Key
                             WalkmanTactileButton(
                                 icon = Icons.Filled.PlayArrow,
-                                contentDescription = if (playRequested) "Pause" else "Play",
+                                contentDescription = if (playRequested && !swapping) "Pause" else "Play",
                                 testTag = "walkman_btn_play",
                                 isAmberPlayKey = true,
                                 amberGlowAlpha = playGlowAlpha,

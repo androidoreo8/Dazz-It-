@@ -332,6 +332,7 @@ fun CdTrayNowPlayingScreen(
     }
 
     fun commitTrayPlay(gateToken: Long? = null) {
+        if (!swapCoord.ownsPlayback()) return
         signalPlaybackStart()
         val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
         if (resolvedToken != null) {
@@ -353,9 +354,10 @@ fun CdTrayNowPlayingScreen(
     fun startClosedSpinUpLeadIn(gateToken: Long? = null) {
         if (isTrayOpen || isTrayMoving || isEngagingPlay || latestIsPlaying) return
         if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(true)
+            swapCoord.requestResume(true)
             return
         }
+        swapCoord.claimPlayback()
         if (!animateMotion) {
             commitTrayPlay(gateToken)
             return
@@ -428,6 +430,7 @@ fun CdTrayNowPlayingScreen(
         if (!resumeAfter && latestIsGatePending) {
             latestOnCancelMechanical()
         }
+        if (resumeAfter) swapCoord.claimPlayback()
         val myGen = trayCoord.requestClose(resumeAfter) ?: return
         trayJob?.cancel()
         isTrayOpen = false
@@ -496,10 +499,7 @@ fun CdTrayNowPlayingScreen(
     }
 
     fun togglePlaybackWithTrayDeck() {
-        if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
-            return
-        }
+        if (swapCoord.handlePlayPress()) return
         if (trayCoord.resumeOnClose) {
             trayCoord.cancelPlay()
             latestOnCancelMechanical()
@@ -526,7 +526,8 @@ fun CdTrayNowPlayingScreen(
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) after tray retracts & laser locks
     var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
-    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending, lastObservedTransitionId,
+        swapCoord.isSwapping, isEngagingPlay, isTrayMoving) {
         // The automatic swap owns this gate, including when motion finishes synchronously.
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
@@ -566,7 +567,7 @@ fun CdTrayNowPlayingScreen(
         isDiscDragging = false
         discTargetTxPx = 0f
         if (start.shouldPauseAudioNow) {
-            latestOnTogglePlayPause()
+            swapCoord.pauseForSwap(latestOnTogglePlayPause)
         }
 
         if (!animateMotion) {
@@ -1501,7 +1502,7 @@ fun CdTrayNowPlayingScreen(
                                 tag = "cd_tray_key_play",
                                 onClick = {
                                     if (swapCoord.isSwapping) {
-                                        swapCoord.setResumeAfterSwap(true)
+                                        swapCoord.handlePlayPress(playOnly = true)
                                     } else if (!trayCoord.resumeOnClose && ((!uiState.isPlaying && !isEngagingPlay) || isTrayOpen)) {
                                         togglePlaybackWithTrayDeck()
                                     }

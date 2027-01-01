@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import androidx.test.core.app.ApplicationProvider
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.PeqEngine
@@ -14,6 +15,7 @@ import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.core.dsp.ReplayGainSettings
 import app.dazzit.player.core.smart.SmartSessionMemory
 import app.dazzit.player.ui.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
@@ -32,11 +34,74 @@ class PlaybackQueueTest {
     @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
         val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
         val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))
-        val destination = queueDestination(state, manual = true, steps = 2) { _, _ -> error("Sequential") }
+        val destination = queueDestination(state, manual = true, steps = 2) { _, _, _ -> error("Sequential") }
         assertEquals(tracks.last(), destination?.next?.track)
         assertEquals(tracks.first(), state.activeTrack)
         val queue = PlaybackQueue(MutableStateFlow(state))
         assertEquals(tracks.last(), queue.advance(true, SmartSessionMemory(), from = tracks[1])?.track)
+    }
+
+    @Test fun playAndPauseAfterTheAnimationOnlyChangeTheLoadingSong() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial
+        val loading = Job()
+        vm.streamJob = loading
+        val load = DeckLoad(b.copy(videoId = "online"), false)
+        vm.deckLoad = load
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        assertTrue(load.resume)
+        vm.togglePlayPause()
+        assertFalse(load.resume)
+        assertTrue(loading.isActive)
+        assertEquals(a, vm.uiState.value.activeTrack)
+        assertFalse(vm.uiState.value.isPlaying)
+        loading.cancel()
+    }
+
+    @Test fun exclusiveUsbConfirmationKeepsTheLivePausedIntentUntilApprovedOrRefused() {
+        val load = DeckLoad(b, false)
+        val request = NativeRequest(b, 7, load)
+        assertSame(load, request.approvedLoad(true))
+        assertEquals(false, request.approvedLoad(true)?.resume)
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm.pendingNative = request
+        vm.togglePlayPause()
+        assertEquals(true, request.approvedLoad(true)?.resume)
+        vm.confirmNative(false)
+        assertNull(vm.pendingDeckLoad)
+        assertNull(vm.deckLoad)
+        assertNull(request.approvedLoad(false))
+    }
+
+    @Test fun previousCancelsUnfinishedNextWithoutPoppingHistoryOrReloadingTheActiveSong() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(positionMs = 4200L)
+        val loading = Job()
+        vm.streamJob = loading
+        vm.deckLoad = DeckLoad(b.copy(videoId = "online"), true)
+        vm.playHistory.add(c)
+        vm.skipFromDeck(-1, resume = true)
+        assertTrue(loading.isCancelled)
+        assertNull(vm.deckLoad)
+        assertEquals(a, vm.uiState.value.activeTrack)
+        assertEquals(4200L, vm.uiState.value.positionMs)
+        assertEquals(listOf(c), vm.playHistory)
+        assertEquals(c, previousDestination(initial, b, 2, vm.playHistory, SmartSessionMemory(), undoNext = true))
+    }
+
+    @Test fun shuffleBurstAvoidsPassedSongsWithoutRecordingThem() {
+        for (mode in listOf(PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)) {
+            val memory = SmartSessionMemory()
+            val state = initial.copy(playbackMode = mode, upNextQueue = listOf(b))
+            val queue = PlaybackQueue(MutableStateFlow(state))
+            assertEquals(c, queue.advance(true, memory, steps = 2)?.track)
+            val picked = mutableListOf<LibraryTrack>()
+            queueDestination(state.copy(upNextQueue = emptyList()), true, 2) { cursor, temp, passed ->
+                LibraryShuffle.pick(cursor, memory, temp, passed = passed)?.also { picked.add(it) }
+            }
+            assertEquals(setOf(b, c), picked.toSet())
+            assertEquals(SmartSessionMemory(), memory)
+        }
     }
 
     @Test fun burstConsumesOneQueuePrefixAndStopsAtTheLastAvailableTrack() {

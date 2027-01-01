@@ -401,9 +401,10 @@ fun VinylEdgeNowPlayingScreen(
     fun startPlayWithCue(gateToken: Long? = null) {
         if (isEngagingPlay || latestIsPlaying) return
         if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(true)
+            swapCoord.requestResume(true)
             return
         }
+        swapCoord.claimPlayback()
         if (!animateMotion) {
             emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
             val resolved = gateToken ?: if (latestIsGatePending) latestGateToken else null
@@ -415,6 +416,7 @@ fun VinylEdgeNowPlayingScreen(
         engageJob = scope.launch {
             try {
                 dropCue()
+                if (!swapCoord.ownsPlayback()) return@launch
                 val resolved = gateToken ?: if (latestIsGatePending) latestGateToken else null
                 if (resolved != null) latestOnCommitMechanical(resolved) else latestOnTogglePlayPause()
             } finally {
@@ -425,7 +427,8 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
-    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending, lastObservedTransitionId,
+        swapCoord.isSwapping, isEngagingPlay) {
         // The automatic swap owns this gate, including when motion finishes synchronously.
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
@@ -451,10 +454,7 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     fun togglePlaybackWithCue() {
-        if (swapCoord.isSwapping) {
-            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
-            return
-        }
+        if (swapCoord.handlePlayPress()) return
         if (isEngagingPlay) {
             engageJob?.cancel()
             isEngagingPlay = false
@@ -499,7 +499,7 @@ fun VinylEdgeNowPlayingScreen(
         swapJob?.cancel()
         isSwapping = true
         if (start.shouldPauseAudioNow) {
-            latestOnTogglePlayPause()
+            swapCoord.pauseForSwap(latestOnTogglePlayPause)
         }
         if (!animateMotion) {
             try {
