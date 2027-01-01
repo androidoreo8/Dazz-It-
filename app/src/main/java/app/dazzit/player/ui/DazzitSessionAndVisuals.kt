@@ -75,6 +75,14 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
     if (outgoing.get() != null) return toggleSenderPause()
     if (castActive && _uiState.value.activeTrack != null) return cast.togglePlayPause()
     if (!_uiState.value.isPlaying && restoreFromRecapForExplicitPlay()) return
+    // Playing needs the settings (output, accounts). Keep the press until they are read.
+    if (!settingsReady && !_uiState.value.isPlaying &&
+        (restoredCheckpointPendingStartMs != null ||
+            _uiState.value.activeTrack == null && settingsStore.readPlaybackCheckpointSync() != null)
+    ) {
+        startupPlayWish.keep(transportRevision, bypassMechanicalGate)
+        return
+    }
     streamJob?.cancel()
     val state = _uiState.value
     val track = state.activeTrack
@@ -544,11 +552,13 @@ internal fun DazzitViewModel.persistPlaybackCheckpointImpl(force: Boolean) {
     checkpoints.persist(_uiState.value, force, android.os.SystemClock.elapsedRealtime())
 }
 
-internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded() {
+internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded(offlineOnly: Boolean = false) {
     if (_uiState.value.activeTrack != null) return
     val saved = settingsStore.readPlaybackCheckpointSync() ?: return
     val (restoredTrack, restoredPos) = checkpoints.restore(saved) ?: return
     if (!_uiState.value.allowsPlayback(restoredTrack)) return
+    // Before the settings are read, Local mode is unknown, so nothing that needs the network is shown.
+    if (offlineOnly && !restoredTrack.canPlayOffline()) return
     restoredCheckpointPendingStartMs = restoredPos
     listening.begin(restoredTrack, restoredPos)
     val pausedState = PlaybackState.Paused(restoredPos)

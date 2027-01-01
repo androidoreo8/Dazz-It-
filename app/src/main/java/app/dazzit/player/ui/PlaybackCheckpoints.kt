@@ -11,6 +11,19 @@ import app.dazzit.player.stream.server.ServerLinks
 internal fun boundedPosition(position: Long, duration: Long): Long =
     if (duration > 0) position.coerceIn(0L, duration) else position.coerceAtLeast(0L)
 
+/** A Play press that arrived before the settings. It is used once, and dropped if anything else was done since. */
+internal class StartupPlayWish {
+    private var wish: Pair<Long, Boolean>? = null
+
+    fun keep(transportRevision: Long, bypassMechanicalGate: Boolean) {
+        wish = transportRevision to bypassMechanicalGate
+    }
+
+    /** The kept gate choice, or null when there is nothing left to honour. */
+    fun take(transportRevision: Long): Boolean? =
+        wish?.takeIf { it.first == transportRevision }?.second.also { wish = null }
+}
+
 internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoint) -> Unit) {
     private var lastWrite: Long? = null
     private var lastId: String? = null
