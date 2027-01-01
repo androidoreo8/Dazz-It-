@@ -340,6 +340,7 @@ fun SettingsScreen(
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetGlassTransparency: (Float) -> Unit = {},
     onSetWaveStrength: (Float) -> Unit = {},
+    onSetPlayerWaves: (Boolean) -> Unit = {},
     onSetCardTransparency: (Float) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
     onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
@@ -805,6 +806,13 @@ fun SettingsScreen(
                                                 )
                                                 if (settings.showArtworkWaveOverlay) {
                                                     app.dazzit.player.ui.components.WaveStrengthRow(settings.waveStrength, onSetWaveStrength)
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Waves,
+                                                        title = "Waves in Player",
+                                                        checked = settings.defaultPlayerConfig.showArtworkWaveOverlay,
+                                                        tag = "settings_player_waves_toggle",
+                                                        onToggle = onSetPlayerWaves,
+                                                    )
                                                 }
                                                 SettingsSwitchRow(
                                                     icon = Icons.Outlined.Verified,

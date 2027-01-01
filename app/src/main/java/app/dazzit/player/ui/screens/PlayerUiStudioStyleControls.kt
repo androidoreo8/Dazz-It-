@@ -68,7 +68,7 @@ internal fun PlayerUiStudioStyleControls(
                 val cfg = settings.defaultPlayerConfig
                 SettingsSwitchRow(
                     icon = Icons.Outlined.AutoAwesome,
-                    title = "Silk Wave Overlay",
+                    title = "Waves in Player",
                     checked = cfg.showArtworkWaveOverlay,
                     tag = "default_player_wave_toggle",
                     onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showArtworkWaveOverlay = it)) },

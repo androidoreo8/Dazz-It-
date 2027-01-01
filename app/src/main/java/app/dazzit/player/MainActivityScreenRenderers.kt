@@ -357,6 +357,9 @@ internal fun renderSettingsScreen(
         onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
         onSetGlassTransparency = vm::setGlassTransparency,
         onSetWaveStrength = vm::setWaveStrength,
+        onSetPlayerWaves = { on ->
+            vm.setDefaultPlayerConfig(vm.uiState.value.settings.defaultPlayerConfig.copy(showArtworkWaveOverlay = on))
+        },
         onSetCardTransparency = vm::setCardTransparency,
         onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
         onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
