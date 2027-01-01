@@ -280,7 +280,7 @@ private suspend fun capture(
     return PopupBackdrop(bitmap.asImageBitmap(), at[0], at[1], size)
 }
 
-private fun View.hostWindow(): Window? {
+internal fun View.hostWindow(): Window? {
     (parent as? DialogWindowProvider)?.let { return it.window }
     var context = context
     while (context is ContextWrapper) {

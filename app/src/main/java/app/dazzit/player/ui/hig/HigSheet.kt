@@ -29,6 +29,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 import app.dazzit.player.dap.dapControlsEnabled
 import app.dazzit.player.dap.dapFocusBoundary
 import app.dazzit.player.dap.usingDapKeys
@@ -89,6 +91,7 @@ fun HigSheet(
         // The glass runs down behind the navigation bar. Its content is padded instead.
         contentWindowInsets = { if (customSurface) WindowInsets(0) else BottomSheetDefaults.windowInsets },
         content = {
+            SheetSystemBars(colors.isDark)
             app.dazzit.player.dap.BindDapWindow(onDismissRequest)
             // Material's Back only half-closes a tall sheet, which the wheel would open again.
             // Back handlers inside [content] still come first.
@@ -135,6 +138,22 @@ fun HigSheet(
             }
         },
     )
+}
+
+/**
+ * Material colors a sheet's system bars from the phone's own light or dark setting. They have to
+ * follow the app's theme, or a light phone puts a white navigation bar over a dark sheet.
+ */
+@Composable
+private fun SheetSystemBars(dark: Boolean) {
+    val view = LocalView.current
+    SideEffect {
+        val window = view.hostWindow() ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
 }
 
 @Composable
