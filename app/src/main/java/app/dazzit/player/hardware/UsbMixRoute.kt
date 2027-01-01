@@ -111,6 +111,19 @@ internal class UsbMixRoute(
         return true
     }
 
+    /** Drain the overlap before changing USB slots. Never feed wider solo PCM into the old packer. */
+    fun ensureDepth(source: AudioFormat, rate: Int, channels: Int) {
+        val usb = sink ?: return
+        if ((usb.activeAltSetting?.bitResolution ?: 0) >= source.bitDepth) return
+        finish()
+        close()
+        start(AudioFormat(rate, source.bitDepth, channels))
+        check(active && supports(rate, channels) &&
+            (sink?.activeAltSetting?.bitResolution ?: 0) >= source.bitDepth) {
+            "Direct USB could not open the next song's format. Check output and press Play."
+        }
+    }
+
     /** False when a held clock had to be released and the DAC didn't reopen. */
     fun seek(format: AudioFormat): Boolean {
         resetConverter()

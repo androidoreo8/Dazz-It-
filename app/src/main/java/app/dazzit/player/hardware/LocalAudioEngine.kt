@@ -1405,6 +1405,7 @@ class LocalAudioEngine(
                         activeUri = ready.candidate.uri
                         setReplayGain(ready.candidate.replayGainDb != null, ready.candidate.replayGainDb ?: 0f, glide = wasMixing)
                         activeSourceFormat = ready.candidate.format
+                        usbRoute.ensureDepth(activeSourceFormat, ready.sampleRate, ready.channels)
                         activeCueStart = newCueStart
                         decoderTiming.reset()
                         activeCueEnd = if (ready.candidate.cueEndMs > activeCueStart) ready.candidate.cueEndMs else 0L
