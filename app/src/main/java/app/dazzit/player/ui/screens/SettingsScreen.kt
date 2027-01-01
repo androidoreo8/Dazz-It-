@@ -767,68 +767,74 @@ fun SettingsScreen(
                                                 tag = "settings_group_player_display",
                                                 onClick = { handleSubmenuTap("player_display") },
                                             ) {
-                                                PlayerBadgeSettings()
-                                                ArtworkVideoSettings(settings, onSetTrackArtworkVideoEnabled, onSetArtworkVideoNetworks)
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Fullscreen,
-                                                    title = "Hide Status Bar",
-                                                    checked = settings.hideStatusBar,
-                                                    tag = "settings_hide_status_bar_toggle",
-                                                    onToggle = onSetHideStatusBar,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.BatteryStd,
-                                                    title = "Battery Indicator",
-                                                    checked = settings.batteryBarIndicatorEnabled,
-                                                    tag = "settings_battery_bar_toggle",
-                                                    onToggle = onSetBatteryBarIndicatorEnabled,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Schedule,
-                                                    title = "Remaining Time",
-                                                    checked = settings.showRemainingTime,
-                                                    tag = "settings_remaining_time_toggle",
-                                                    onToggle = onSetShowRemainingTime,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Info,
-                                                    title = "Playback Notes",
-                                                    checked = settings.showPlaybackNotes,
-                                                    tag = "settings_playback_notes_toggle",
-                                                    onToggle = onSetShowPlaybackNotes,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Waves,
-                                                    title = "Background Waves",
-                                                    checked = settings.showArtworkWaveOverlay,
-                                                    tag = "settings_wave_overlay_toggle",
-                                                    onToggle = onSetShowArtworkWaveOverlay,
-                                                )
-                                                if (settings.showArtworkWaveOverlay) {
-                                                    app.dazzit.player.ui.components.WaveStrengthRow(settings.waveStrength, onSetWaveStrength)
+                                                SettingsGroup("Player details") {
+                                                    PlayerBadgeSettings()
                                                     SettingsSwitchRow(
-                                                        icon = Icons.Outlined.Waves,
-                                                        title = "Waves in Player",
-                                                        checked = settings.defaultPlayerConfig.showArtworkWaveOverlay,
-                                                        tag = "settings_player_waves_toggle",
-                                                        onToggle = onSetPlayerWaves,
+                                                        icon = Icons.Outlined.Fullscreen,
+                                                        title = "Hide Status Bar",
+                                                        checked = settings.hideStatusBar,
+                                                        tag = "settings_hide_status_bar_toggle",
+                                                        onToggle = onSetHideStatusBar,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.BatteryStd,
+                                                        title = "Battery Indicator",
+                                                        checked = settings.batteryBarIndicatorEnabled,
+                                                        tag = "settings_battery_bar_toggle",
+                                                        onToggle = onSetBatteryBarIndicatorEnabled,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Schedule,
+                                                        title = "Remaining Time",
+                                                        checked = settings.showRemainingTime,
+                                                        tag = "settings_remaining_time_toggle",
+                                                        onToggle = onSetShowRemainingTime,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Info,
+                                                        title = "Playback Notes",
+                                                        checked = settings.showPlaybackNotes,
+                                                        tag = "settings_playback_notes_toggle",
+                                                        onToggle = onSetShowPlaybackNotes,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Verified,
+                                                        title = "Audio Codec Logo",
+                                                        checked = settings.showAudioCodecBadge,
+                                                        tag = "settings_audio_codec_badge_toggle",
+                                                        onToggle = onSetShowAudioCodecBadge,
+                                                    )
+                                                    PlayerNavTargetRow(
+                                                        selected = settings.playerNavButtonTarget,
+                                                        onSelect = onSetPlayerNavButtonTarget,
                                                     )
                                                 }
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Verified,
-                                                    title = "Audio Codec Logo",
-                                                    checked = settings.showAudioCodecBadge,
-                                                    tag = "settings_audio_codec_badge_toggle",
-                                                    onToggle = onSetShowAudioCodecBadge,
-                                                )
-                                                app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard()
+                                                app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard {
+                                                    ArtworkVideoSettings(settings, onSetTrackArtworkVideoEnabled, onSetArtworkVideoNetworks)
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Waves,
+                                                        title = "Background Waves",
+                                                        checked = settings.showArtworkWaveOverlay,
+                                                        tag = "settings_wave_overlay_toggle",
+                                                        onToggle = onSetShowArtworkWaveOverlay,
+                                                    )
+                                                    if (settings.showArtworkWaveOverlay) {
+                                                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                                            app.dazzit.player.ui.components.WaveStrengthRow(settings.waveStrength, onSetWaveStrength)
+                                                        }
+                                                        SettingsSwitchRow(
+                                                            icon = Icons.Outlined.Waves,
+                                                            title = "Waves in Player",
+                                                            checked = settings.defaultPlayerConfig.showArtworkWaveOverlay,
+                                                            tag = "settings_player_waves_toggle",
+                                                            onToggle = onSetPlayerWaves,
+                                                        )
+                                                    }
+                                                }
                                                 app.dazzit.player.ui.components.CustomPlayerBarsSettingsCard()
-                                                PlayerNavTargetRow(
-                                                    selected = settings.playerNavButtonTarget,
-                                                    onSelect = onSetPlayerNavButtonTarget,
-                                                )
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Miniplayer Open Transition",
                                                 valueBadge = settings.miniplayerTransitionStyle.title,
                                                 icon = Icons.Outlined.AutoAwesome,
@@ -864,6 +870,7 @@ fun SettingsScreen(
                                     item(key = "g_controls") {
                                         SettingsGroup("Controls") {
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Transport Gestures",
                                                 valueBadge = "4 slots",
                                                 icon = Icons.Outlined.Swipe,
@@ -944,6 +951,7 @@ fun SettingsScreen(
                                             }
                                             DapSettingsRow()
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Auto-Fade",
                                                 valueBadge = formatFadeSeconds(settings.controlsFadeSeconds),
                                                 icon = Icons.Outlined.Timer,
@@ -959,7 +967,7 @@ fun SettingsScreen(
                                                     tag = "settings_controls_fade",
                                                 )
                                                 FlowRow(
-                                                    modifier = Modifier.fillMaxWidth(),
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
@@ -1019,6 +1027,7 @@ fun SettingsScreen(
                                                 )
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Player UI Sounds",
                                                 valueBadge = if (settings.playerUiSoundsEnabled) settings.playerUiSoundChannel.badge else "Off",
                                                 icon = Icons.Outlined.VolumeUp,
@@ -1111,6 +1120,7 @@ fun SettingsScreen(
                                     item(key = "g_behavior") {
                                         SettingsGroup("Behavior") {
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Start page",
                                                 valueBadge = settings.startPlace?.title?.takeIf { settings.startupPageMode == StartupPageMode.LIBRARY_PLACE } ?: settings.startupPageMode.title,
                                                 icon = Icons.Outlined.Apps,
@@ -1141,6 +1151,7 @@ fun SettingsScreen(
                                                 PlaybackAutoRulesCard()
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Keep screen on",
                                                 valueBadge = run {
                                                     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1191,6 +1202,7 @@ fun SettingsScreen(
                                                 )
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Motion",
                                                 valueBadge = formatAnimationSpeed(settings.animationsEnabled, settings.animationSpeed),
                                                 icon = Icons.Outlined.SlowMotionVideo,
@@ -1220,51 +1232,54 @@ fun SettingsScreen(
                                                 tag = "settings_group_behavior",
                                                 onClick = { handleSubmenuTap("behavior") },
                                             ) {
-                                                SectionHeader("Scroll Physics")
-                                                LibraryScrollMode.entries.forEach { scrollMode ->
-                                                    val icon = when (scrollMode) {
-                                                        LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
-                                                        LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
-                                                        LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
-                                                        LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                                SettingsGroup("Scroll Physics") {
+                                                    LibraryScrollMode.entries.forEach { scrollMode ->
+                                                        val icon = when (scrollMode) {
+                                                            LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
+                                                            LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
+                                                            LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
+                                                            LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                                        }
+                                                        SelectableOptionCard(
+                                                            icon = icon,
+                                                            title = scrollMode.title,
+                                                            badge = null,
+                                                            selected = settings.libraryScrollMode == scrollMode,
+                                                            tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
+                                                            onClick = { onSetLibraryScrollMode(scrollMode) },
+                                                        )
                                                     }
-                                                    SelectableOptionCard(
-                                                        icon = icon,
-                                                        title = scrollMode.title,
-                                                        badge = null,
-                                                        selected = settings.libraryScrollMode == scrollMode,
-                                                        tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
-                                                        onClick = { onSetLibraryScrollMode(scrollMode) },
+                                                }
+                                                SettingsGroup("Playback") {
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.PlayCircleOutline,
+                                                        title = "Auto-Play Select",
+                                                        checked = settings.autoPlayOnLibrarySelect,
+                                                        tag = "settings_auto_play_library_toggle",
+                                                        onToggle = onSetAutoPlayOnLibrarySelect,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.TouchApp,
+                                                        title = "First-Tap Play",
+                                                        checked = settings.firstTapInstaPlay,
+                                                        tag = "settings_first_tap_insta_play_toggle",
+                                                        onToggle = onSetFirstTapInstaPlay,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.AutoAwesome,
+                                                        title = "Smart Transitions",
+                                                        checked = settings.smartTransitions,
+                                                        tag = "settings_smart_transitions_toggle",
+                                                        onToggle = onSetSmartTransitions,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.RecordVoiceOver,
+                                                        title = "Smart DJ Voice",
+                                                        checked = settings.smartDjVoice,
+                                                        tag = "settings_smart_dj_voice_toggle",
+                                                        onToggle = onSetSmartDjVoice,
                                                     )
                                                 }
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.PlayCircleOutline,
-                                                    title = "Auto-Play Select",
-                                                    checked = settings.autoPlayOnLibrarySelect,
-                                                    tag = "settings_auto_play_library_toggle",
-                                                    onToggle = onSetAutoPlayOnLibrarySelect,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.TouchApp,
-                                                    title = "First-Tap Play",
-                                                    checked = settings.firstTapInstaPlay,
-                                                    tag = "settings_first_tap_insta_play_toggle",
-                                                    onToggle = onSetFirstTapInstaPlay,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.AutoAwesome,
-                                                    title = "Smart Transitions",
-                                                    checked = settings.smartTransitions,
-                                                    tag = "settings_smart_transitions_toggle",
-                                                    onToggle = onSetSmartTransitions,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.RecordVoiceOver,
-                                                    title = "Smart DJ Voice",
-                                                    checked = settings.smartDjVoice,
-                                                    tag = "settings_smart_dj_voice_toggle",
-                                                    onToggle = onSetSmartDjVoice,
-                                                )
                                             }
                                         }
                                     }
@@ -1771,7 +1786,7 @@ fun SettingsScreen(
         LibraryImportSheet(
             folders = uiState.libraryFolders,
             includeAllStorage = uiState.includeAllStorageInIndex,
-            trackCount = uiState.queue.count { !it.isReferenceTone },
+            trackCount = uiState.indexedDeviceTrackCount(),
             lastScanEpochMs = uiState.lastScanEpochMs,
             onAddFiles = onAddFiles,
             onAddFolder = onAddFolder,

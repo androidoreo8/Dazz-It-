@@ -40,6 +40,9 @@ import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigSegmentedControl
 import app.dazzit.player.ui.hig.HigToggleRow
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.screens.SettingsGroup
+import app.dazzit.player.ui.screens.SettingsSwitchRow
 import app.dazzit.player.ui.hig.LocalSurfaceFinish
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -167,134 +170,150 @@ fun AudioPathStatusAndControlsCard(
 }
 
 @Composable
-fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
+fun DisplayArtworkAndVolumeTogglesCard(
+    modifier: Modifier = Modifier,
+    artwork: @Composable () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
     val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        HigToggleRow(
-            title = "Fit Artwork (No Crop)",
-            subtitle = "Shows full track artwork using fit scaling instead of cropping.",
-            checked = prefs.fitArtworkNoCrop,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(fitArtworkNoCrop = on) }
-            },
-            modifier = Modifier.searchTarget("settings_fit_artwork_toggle").testTag("settings_fit_artwork_toggle"),
-        )
-        HigToggleRow(
-            title = "Drag-Only Volume Sliders",
-            subtitle = "Requires horizontal drag to change volume, ignoring stray taps.",
-            checked = prefs.dragOnlyVolumeSliders,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(dragOnlyVolumeSliders = on) }
-            },
-            modifier = Modifier.searchTarget("settings_drag_only_volume_toggle").testTag("settings_drag_only_volume_toggle"),
-        )
-        HigToggleRow(
-            title = "Custom Volume HUD (Replace System Popup)",
-            subtitle = "Intercepts volume buttons inside the app to show Dazz It!'s sleek volume pill.",
-            checked = prefs.customVolumeHudEnabled,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(customVolumeHudEnabled = on) }
-            },
-            modifier = Modifier.searchTarget("settings_custom_volume_hud_toggle").then(if (prefs.customVolumeHudEnabled) Modifier else Modifier.searchTarget("volume_bar_side")).testTag("settings_custom_volume_hud_toggle"),
-        )
-        if (prefs.customVolumeHudEnabled) VolumeHudPositionControls(prefs.volumeHudPlacement)
-        val appFinish = LocalSurfaceFinish.current
-        val activeVolumeFinish = resolveVolumeHudFinish(prefs.volumeHudFinish, appFinish)
-        val isMatchAppOpaqueFallback = prefs.volumeHudFinish == null && appFinish !in GLASS_VOLUME_HUD_FINISHES
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (prefs.customVolumeHudEnabled) 1f else 0.55f)
-                .searchTarget("settings_volume_hud_finish_picker").testTag("settings_volume_hud_finish_picker"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "Volume Bar Surface",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.label,
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroup("Artwork") {
+            artwork()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Album,
+                title = "Fit Artwork (No Crop)",
+                subtitle = "Shows the whole cover.",
+                checked = prefs.fitArtworkNoCrop,
+                onToggle = { on ->
+                    AudioUiEnhancementPrefs.update(ctx) { it.copy(fitArtworkNoCrop = on) }
+                },
+                tag = "settings_fit_artwork_toggle",
             )
-            Text(
-                text = "Glass finishes only; opaque app textures use Translucent.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryLabel,
+        }
+        SettingsGroup("Volume") {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.VolumeUp,
+                title = "Drag-Only Volume Sliders",
+                subtitle = "Requires horizontal drag to change volume, ignoring stray taps.",
+                checked = prefs.dragOnlyVolumeSliders,
+                onToggle = { on ->
+                    AudioUiEnhancementPrefs.update(ctx) { it.copy(dragOnlyVolumeSliders = on) }
+                },
+                tag = "settings_drag_only_volume_toggle",
             )
-            if (isMatchAppOpaqueFallback) {
-                Text(
-                    text = "Active: ${activeVolumeFinish.title}",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            SettingsSwitchRow(
+                icon = Icons.Outlined.VolumeUp,
+                title = "Custom Volume HUD",
+                subtitle = "Use the in-app volume bar in place of the system popup.",
+                checked = prefs.customVolumeHudEnabled,
+                onToggle = { on ->
+                    AudioUiEnhancementPrefs.update(ctx) { it.copy(customVolumeHudEnabled = on) }
+                },
+                tag = "settings_custom_volume_hud_toggle",
+                modifier = if (prefs.customVolumeHudEnabled) Modifier else Modifier.searchTarget("volume_bar_side"),
+            )
+            if (prefs.customVolumeHudEnabled) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    VolumeHudPositionControls(prefs.volumeHudPlacement)
+                }
             }
-            Row(
+            val appFinish = LocalSurfaceFinish.current
+            val activeVolumeFinish = resolveVolumeHudFinish(prefs.volumeHudFinish, appFinish)
+            val isMatchAppOpaqueFallback = prefs.volumeHudFinish == null && appFinish !in GLASS_VOLUME_HUD_FINISHES
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .alpha(if (prefs.customVolumeHudEnabled) 1f else 0.55f)
+                    .searchTarget("settings_volume_hud_finish_picker").testTag("settings_volume_hud_finish_picker"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                HigButton(
-                    text = "Match App",
-                    style = if (prefs.volumeHudFinish == null) HigButtonStyle.Filled else HigButtonStyle.Gray,
-                    size = HigButtonSize.Small,
-                    enabled = prefs.customVolumeHudEnabled,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = null) }
-                    },
-                    modifier = Modifier.testTag("settings_volume_hud_finish_match_app"),
+                Text(
+                    text = "Volume Bar Surface",
+                    style = HigType.body,
+                    color = colors.label,
                 )
-                GLASS_VOLUME_HUD_FINISHES.forEach { finish ->
+                Text(
+                    text = "Glass finishes only; opaque app textures use Translucent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryLabel,
+                )
+                if (isMatchAppOpaqueFallback) {
+                    Text(
+                        text = "Active: ${activeVolumeFinish.title}",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     HigButton(
-                        text = finish.title,
-                        style = if (prefs.volumeHudFinish == finish) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                        text = "Match App",
+                        style = if (prefs.volumeHudFinish == null) HigButtonStyle.Filled else HigButtonStyle.Gray,
                         size = HigButtonSize.Small,
                         enabled = prefs.customVolumeHudEnabled,
                         onClick = {
-                            AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = finish) }
+                            AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = null) }
                         },
-                        modifier = Modifier.testTag("settings_volume_hud_finish_${finish.name.lowercase()}"),
+                        modifier = Modifier.testTag("settings_volume_hud_finish_match_app"),
                     )
+                    GLASS_VOLUME_HUD_FINISHES.forEach { finish ->
+                        HigButton(
+                            text = finish.title,
+                            style = if (prefs.volumeHudFinish == finish) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                            size = HigButtonSize.Small,
+                            enabled = prefs.customVolumeHudEnabled,
+                            onClick = {
+                                AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = finish) }
+                            },
+                            modifier = Modifier.testTag("settings_volume_hud_finish_${finish.name.lowercase()}"),
+                        )
+                    }
                 }
             }
-        }
-        Text(
-            modifier = Modifier.searchTarget("seekbar_volume_dist"),
-            text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
-            style = MonoSmStyle,
-            color = colors.secondaryLabel,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(360f to "Short", 620f to "Normal", 900f to "Long", 1200f to "Very Long").forEach { (px, label) ->
-                HigButton(
-                    text = label,
-                    style = if (kotlin.math.abs(prefs.seekbarVolumeDragDistancePx - px) < 40f) HigButtonStyle.Filled else HigButtonStyle.Gray,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeDragDistancePx = px) }
-                    },
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    modifier = Modifier.searchTarget("seekbar_volume_dist"),
+                    text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
+                    style = HigType.body,
+                    color = colors.label,
                 )
-            }
-        }
-        Text(
-            text = "Seekbar Volume Sensitivity · ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
-            style = MonoSmStyle,
-            color = colors.secondaryLabel,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(0.5f to "0.5×", 1.0f to "1.0×", 1.5f to "1.5×").forEach { (sens, label) ->
-                HigButton(
-                    text = label,
-                    style = if (kotlin.math.abs(prefs.seekbarVolumeSensitivity - sens) < 0.05f) HigButtonStyle.Filled else HigButtonStyle.Gray,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeSensitivity = sens) }
-                    },
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(360f to "Short", 620f to "Normal", 900f to "Long", 1200f to "Very Long").forEach { (px, label) ->
+                        HigButton(
+                            text = label,
+                            style = if (kotlin.math.abs(prefs.seekbarVolumeDragDistancePx - px) < 40f) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                            size = HigButtonSize.Small,
+                            onClick = {
+                                AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeDragDistancePx = px) }
+                            },
+                        )
+                    }
+                }
+                Text(
+                    text = "Seekbar Volume Sensitivity · ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
+                    style = HigType.body,
+                    color = colors.label,
                 )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.5f to "0.5×", 1.0f to "1.0×", 1.5f to "1.5×").forEach { (sens, label) ->
+                        HigButton(
+                            text = label,
+                            style = if (kotlin.math.abs(prefs.seekbarVolumeSensitivity - sens) < 0.05f) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                            size = HigButtonSize.Small,
+                            onClick = {
+                                AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeSensitivity = sens) }
+                            },
+                        )
+                    }
+                }
             }
         }
     }

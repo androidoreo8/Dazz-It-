@@ -28,7 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.BlurOn
+import app.dazzit.player.ui.screens.SettingsGroup
+import app.dazzit.player.ui.screens.SettingsSwitchRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,38 +65,23 @@ fun QualityUpgradeSettingsCard(
     onToggleDirectSource: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Audio Quality",
-                style = HigType.headline,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(8.dp))
-            AppleToggleRow(
-                title = "Pidazz It!",
-                subtitle = "Turning this on checks the current song once and starts a better local copy from the beginning.",
-                checked = seamlessUpgradeEnabled,
-                onCheckedChange = onToggleSeamlessUpgrade,
-                testTag = "seamless_quality_upgrade_toggle",
-            )
-            HorizontalDivider(
-                thickness = app.dazzit.player.ui.hig.higHairline(),
-                modifier = Modifier.padding(vertical = 10.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
-            AppleToggleRow(
-                title = "Direct Source Stream",
-                subtitle = "This preference is saved but has no effect on playback yet.",
-                checked = directSourceEnabled,
-                onCheckedChange = onToggleDirectSource,
-                testTag = "direct_source_stream_toggle",
-            )
-        }
+    SettingsGroup(null, modifier) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.AutoAwesome,
+            title = "Pidazz It!",
+            subtitle = "Turning this on checks the current song once and starts a better local copy from the beginning.",
+            checked = seamlessUpgradeEnabled,
+            onToggle = onToggleSeamlessUpgrade,
+            tag = "seamless_quality_upgrade_toggle",
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.GraphicEq,
+            title = "Direct Source Stream",
+            subtitle = "This preference is saved but has no effect on playback yet.",
+            checked = directSourceEnabled,
+            onToggle = onToggleDirectSource,
+            tag = "direct_source_stream_toggle",
+        )
     }
 }
 
@@ -110,7 +100,7 @@ internal fun TransparencyRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, modifier = Modifier.weight(1f), style = HigType.callout, fontWeight = FontWeight.Medium)
+        Text(title, modifier = Modifier.weight(1f), style = HigType.body)
         Text(
             text = "${(value * 100f).roundToInt()}%",
             style = HigType.footnote,
@@ -148,31 +138,24 @@ fun PerformanceAndFpsSettingsCard(
     onGlassTransparencyChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            AppleToggleRow(
-                title = "Performance Mode",
-                subtitle = "Freeze waves and background motion and pause non-essential polling for smoother playback.",
-                checked = deepPerformanceMode,
-                onCheckedChange = onToggleDeepPerformance,
-                testTag = "deep_performance_mode_toggle",
-            )
-            HorizontalDivider(
-                thickness = app.dazzit.player.ui.hig.higHairline(),
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
-            AppleToggleRow(
-                title = "Surface effects",
-                subtitle = "Turn off for solid controls.",
-                checked = liquidGlassEnabled,
-                onCheckedChange = onToggleLiquidGlass,
-                testTag = "liquid_glass_toggle",
-            )
+    SettingsGroup(null, modifier) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Speed,
+            title = "Performance Mode",
+            subtitle = "Freeze waves and background motion and pause non-essential polling for smoother playback.",
+            checked = deepPerformanceMode,
+            onToggle = onToggleDeepPerformance,
+            tag = "deep_performance_mode_toggle",
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.BlurOn,
+            title = "Surface effects",
+            subtitle = "Turn off for solid controls.",
+            checked = liquidGlassEnabled,
+            onToggle = onToggleLiquidGlass,
+            tag = "liquid_glass_toggle",
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             if (liquidGlassEnabled) {
                 val activeFinish = app.dazzit.player.ui.hig.LocalSurfaceFinish.current
                 FinishPicker(
@@ -198,11 +181,8 @@ fun PerformanceAndFpsSettingsCard(
                 onChange = onCardTransparencyChange,
                 testTag = "card_transparency_slider",
             )
-            HorizontalDivider(
-                thickness = app.dazzit.player.ui.hig.higHairline(),
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(
                 text = "Display Refresh Rate",
                 style = HigType.body,
@@ -499,39 +479,5 @@ fun SelectableBackupSettingsCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AppleToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = title,
-                style = HigType.body,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = HigType.footnote,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        app.dazzit.player.ui.hig.HigSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.searchTarget(testTag).testTag(testTag),
-        )
     }
 }

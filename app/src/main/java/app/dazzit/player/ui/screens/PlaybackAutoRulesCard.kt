@@ -1,10 +1,5 @@
 package app.dazzit.player.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Headphones
@@ -18,13 +13,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.PlaybackAutoRulesPrefs
-import app.dazzit.player.ui.hig.ContinuousRoundedShape
-import app.dazzit.player.ui.hig.HigRadius
-import app.dazzit.player.ui.hig.rememberHigColors
 
 /**
  * Clean grouped Settings card exposing all 10 automatic pause/resume rules
@@ -33,7 +23,6 @@ import app.dazzit.player.ui.hig.rememberHigColors
 @Composable
 internal fun PlaybackAutoRulesCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val colors = rememberHigColors()
     var rules by remember { mutableStateOf(PlaybackAutoRulesPrefs.load(context)) }
 
     fun update(next: app.dazzit.player.core.PlaybackAutoRules) {
@@ -41,14 +30,7 @@ internal fun PlaybackAutoRulesCard(modifier: Modifier = Modifier) {
         PlaybackAutoRulesPrefs.save(context, next)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(ContinuousRoundedShape(HigRadius.group))
-            .background(colors.secondaryGroupedBackground)
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    SettingsGroup(null, modifier) {
         SettingsSwitchRow(Icons.Outlined.VolumeOff, "Pause at 0% Volume", rules.pauseOnVolumeZero, "auto_pause_vol_zero") {
             update(rules.copy(pauseOnVolumeZero = it))
         }

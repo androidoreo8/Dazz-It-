@@ -49,7 +49,9 @@ import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigListRow
-import app.dazzit.player.ui.hig.HigToggleRow
+import androidx.compose.material.icons.outlined.Subtitles
+import app.dazzit.player.ui.screens.SettingsGroup
+import app.dazzit.player.ui.screens.SettingsSwitchRow
 import java.util.Locale
 
 /**
@@ -84,37 +86,32 @@ fun SmartLyricSyncSettingsCard(
         val installedModels = remember(installedStates) {
             installedStates.mapNotNull { catalogById[it.modelId] }
         }
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                HigToggleRow(
-                    title = "Smart Sync",
-                    subtitle = "Estimates line timing for lyrics that have none.",
-                    checked = enabled,
-                    onCheckedChange = onToggleEnabled,
-                    showDivider = installedModels.isNotEmpty(),
-                    modifier = Modifier.testTag("smart_lyric_sync_master_toggle"),
+        SettingsGroup(null, modifier) {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Subtitles,
+                title = "Smart Sync",
+                subtitle = "Estimates line timing for lyrics that have none.",
+                checked = enabled,
+                onToggle = onToggleEnabled,
+                tag = "smart_lyric_sync_master_toggle",
+            )
+            if (installedModels.isNotEmpty()) {
+                HigListRow(
+                    title = "Saved files",
+                    leadingIcon = Icons.Rounded.Download,
+                    subtitle = formatDownloadedSize(installedTotalBytes),
+                    showDivider = false,
+                    trailing = {
+                        HigButton(
+                            text = "Delete",
+                            style = HigButtonStyle.Tinted,
+                            size = HigButtonSize.Small,
+                            destructive = true,
+                            onClick = { installedModels.forEach { onDeleteModel(it) } },
+                            modifier = Modifier.testTag("smart_lyric_delete_saved"),
+                        )
+                    },
                 )
-                if (installedModels.isNotEmpty()) {
-                    HigListRow(
-                        title = "Saved files",
-                        subtitle = formatDownloadedSize(installedTotalBytes),
-                        showDivider = false,
-                        trailing = {
-                            HigButton(
-                                text = "Delete",
-                                style = HigButtonStyle.Tinted,
-                                size = HigButtonSize.Small,
-                                destructive = true,
-                                onClick = { installedModels.forEach { onDeleteModel(it) } },
-                                modifier = Modifier.testTag("smart_lyric_delete_saved"),
-                            )
-                        },
-                    )
-                }
             }
         }
         return
@@ -131,71 +128,47 @@ fun SmartLyricSyncSettingsCard(
             onImportLocalModel(model, uri)
         }
     }
-    val perfMode = LocalDeepPerformanceMode.current
+    val perfMode = LocalDeepPerformanceMode.current || !app.dazzit.player.ui.theme.LocalDazzitMotion.current.enabled
     val requiredCount = remember(selectedModelIds) {
         SmartLyricSyncCatalog.resolveRequiredModelIds(selectedModelIds).size
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Smart Lyric Sync",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Use saved audio to estimate lines and words or check online timing.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    SettingsGroup(null, modifier) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Subtitles,
+            title = "Smart Lyric Sync",
+            subtitle = "Use saved audio to estimate lines and words or check online timing.",
+            checked = enabled,
+            onToggle = onToggleEnabled,
+            tag = "smart_lyric_sync_master_toggle",
+        )
+        val showBody = SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE && (enabled || selectedModelIds.isNotEmpty())
+        AnimatedVisibility(
+            visible = showBody,
+            enter = if (perfMode) fadeIn() else fadeIn() + expandVertically(),
+            exit = if (perfMode) fadeOut() else fadeOut() + shrinkVertically(),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                val autoLyricsCtx = androidx.compose.ui.platform.LocalContext.current
+                val autoLyricsPrefs = remember(autoLyricsCtx) {
+                    autoLyricsCtx.getSharedPreferences("dazzit_smart_lyric_sync", android.content.Context.MODE_PRIVATE)
                 }
-                app.dazzit.player.ui.hig.HigSwitch(
-                    checked = enabled,
-                    onCheckedChange = onToggleEnabled,
-                    modifier = Modifier.testTag("smart_lyric_sync_master_toggle"),
+                var autoLyricsEnabled by remember(autoLyricsPrefs) {
+                    mutableStateOf(autoLyricsPrefs.getBoolean("auto_lyrics_last_fallback", false))
+                }
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.Subtitles,
+                    title = "Auto-Lyrics (Last-Resort Fallback)",
+                    subtitle = "Runs only after local .lrc, embedded tags, and all online lyric sources fail. Uses the downloaded model above (+ vocal stem pack if installed) via the shared ONNX Runtime. Tags output with [by:DazzIt-AutoLyrics-v1].",
+                    checked = autoLyricsEnabled,
+                    onToggle = { on ->
+                        autoLyricsEnabled = on
+                        autoLyricsPrefs.edit().putBoolean("auto_lyrics_last_fallback", on).apply()
+                    },
+                    tag = "smart_lyric_auto_lyrics_toggle",
                 )
-            }
-
-            val showBody = SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE && (enabled || selectedModelIds.isNotEmpty())
-            AnimatedVisibility(
-                visible = showBody,
-                enter = if (perfMode) fadeIn() else fadeIn() + expandVertically(),
-                exit = if (perfMode) fadeOut() else fadeOut() + shrinkVertically(),
-            ) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    Spacer(Modifier.height(8.dp))
-
-                    val autoLyricsCtx = androidx.compose.ui.platform.LocalContext.current
-                    val autoLyricsPrefs = remember(autoLyricsCtx) {
-                        autoLyricsCtx.getSharedPreferences("dazzit_smart_lyric_sync", android.content.Context.MODE_PRIVATE)
-                    }
-                    var autoLyricsEnabled by remember(autoLyricsPrefs) {
-                        mutableStateOf(autoLyricsPrefs.getBoolean("auto_lyrics_last_fallback", false))
-                    }
-                    app.dazzit.player.ui.hig.HigToggleRow(
-                        title = "Auto-Lyrics (Last-Resort Fallback)",
-                        subtitle = "Runs only after local .lrc, embedded tags, and all online lyric sources fail. Uses the downloaded model above (+ vocal stem pack if installed) via the shared ONNX Runtime. Tags output with [by:DazzIt-AutoLyrics-v1].",
-                        checked = autoLyricsEnabled,
-                        onCheckedChange = { on ->
-                            autoLyricsEnabled = on
-                            autoLyricsPrefs.edit().putBoolean("auto_lyrics_last_fallback", on).apply()
-                        },
-                        modifier = Modifier.testTag("smart_lyric_auto_lyrics_toggle"),
-                    )
-                    Spacer(Modifier.height(6.dp))
-
+                Spacer(Modifier.height(6.dp))
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     val grouped = remember { SmartLyricSyncCatalog.entries.groupBy { it.language } }
                     SmartLyricLanguage.entries.forEach { lang ->
                         val isOpen = expanded[lang] == true
