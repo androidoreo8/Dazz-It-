@@ -407,7 +407,7 @@ internal fun DazzitViewModel.startStreamReceiverImpl(controlPort: Int, audioPort
         _uiState.update {
             it.copy(
                 receiverSnapshot = snap,
-                transientStatus = "Receiver listening",
+                statusEvent = statusMessage("Receiver listening"),
             )
         }
     }
@@ -431,7 +431,7 @@ internal fun DazzitViewModel.stopStreamReceiverImpl() {
     _uiState.update {
         it.copy(
             receiverSnapshot = receiverServer.snapshot.value,
-            transientStatus = "Stream receiver stopped",
+            statusEvent = statusMessage("Stream receiver stopped"),
         )
     }
 }
@@ -441,7 +441,7 @@ internal fun DazzitViewModel.rotateStreamPairingTokenImpl() {
     _uiState.update {
         it.copy(
             receiverSnapshot = receiverServer.snapshot.value,
-            transientStatus = "Pairing code changed",
+            statusEvent = statusMessage("Pairing code changed"),
         )
     }
 }
@@ -461,14 +461,14 @@ internal fun DazzitViewModel.attachUsbAccessoryForStreamImpl() {
     if (dacItRx.get() != null || outgoing.get() != null) return
     val accessory = receiverServer.refreshAttachedUsbAccessory()
     if (accessory == null) {
-        _uiState.update { it.copy(transientStatus = "No USB AOA accessory attached") }
+        _uiState.update { it.copy(statusEvent = statusMessage("No USB AOA accessory attached")) }
         return
     }
     abandonRecapPreview()
     val app = getApplication<Application>()
     val manager = app.getSystemService(UsbManager::class.java)
     if (manager == null) {
-        _uiState.update { it.copy(transientStatus = "USB service unavailable") }
+        _uiState.update { it.copy(statusEvent = statusMessage("USB service unavailable")) }
         return
     }
     if (manager.hasPermission(accessory)) {
@@ -476,7 +476,7 @@ internal fun DazzitViewModel.attachUsbAccessoryForStreamImpl() {
         _uiState.update {
             it.copy(
                 receiverSnapshot = receiverServer.snapshot.value,
-                transientStatus = if (ok) "USB AOA receiver attached" else "Could not open USB AOA",
+                statusEvent = statusMessage(if (ok) "USB AOA receiver attached" else "Could not open USB AOA"),
             )
         }
     } else {
@@ -487,6 +487,6 @@ internal fun DazzitViewModel.attachUsbAccessoryForStreamImpl() {
             PendingIntent.FLAG_MUTABLE,
         )
         runCatching { manager.requestPermission(accessory, pi) }
-        _uiState.update { it.copy(transientStatus = "Approve USB Accessory prompt, then tap Attach again") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Approve USB Accessory prompt, then tap Attach again")) }
     }
 }

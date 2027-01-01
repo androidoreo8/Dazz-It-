@@ -60,7 +60,7 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
                     it.copy(
                         isSyncingYoutubePlaylists = false,
                         lastYoutubeSyncSummary = summary,
-                        transientStatus = if (!silent) summary else it.transientStatus,
+                        statusEvent = if (!silent) StatusEvent(summary) else it.statusEvent,
                     )
                 }
             }.onFailure { err ->
@@ -69,7 +69,7 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
                     it.copy(
                         isSyncingYoutubePlaylists = false,
                         lastYoutubeSyncSummary = msg,
-                        transientStatus = if (!silent) msg else it.transientStatus,
+                        statusEvent = if (!silent) StatusEvent(msg) else it.statusEvent,
                     )
                 }
             }
@@ -102,7 +102,7 @@ internal fun DazzitViewModel.exportPlaylistsToYoutubeMusicImpl(silent: Boolean) 
                     it.copy(
                         isSyncingYoutubePlaylists = false,
                         lastYoutubeSyncSummary = report.summary,
-                        transientStatus = if (!silent) report.summary else it.transientStatus,
+                        statusEvent = if (!silent) StatusEvent(report.summary) else it.statusEvent,
                     )
                 }
             }.onFailure { err ->
@@ -111,7 +111,7 @@ internal fun DazzitViewModel.exportPlaylistsToYoutubeMusicImpl(silent: Boolean) 
                     it.copy(
                         isSyncingYoutubePlaylists = false,
                         lastYoutubeSyncSummary = msg,
-                        transientStatus = if (!silent) msg else it.transientStatus,
+                        statusEvent = if (!silent) StatusEvent(msg) else it.statusEvent,
                     )
                 }
             }
@@ -138,7 +138,7 @@ internal fun DazzitViewModel.exportPlaylistsToSpotifyImpl(silent: Boolean) {
         _uiState.update {
             it.copy(
                 lastSpotifySyncSummary = report.summary,
-                transientStatus = if (!silent) report.summary else it.transientStatus,
+                statusEvent = if (!silent) StatusEvent(report.summary) else it.statusEvent,
             )
         }
     }

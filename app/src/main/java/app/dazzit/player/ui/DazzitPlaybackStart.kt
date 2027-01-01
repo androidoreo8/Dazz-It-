@@ -160,7 +160,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                 corePlayer.reportOutputFacts(facts)
                 _uiState.update { it.copy(directDsdPath = "$path · $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
                     usbSelectedAltSummary = path, outputFacts = facts, outputStatus = corePlayer.currentStatus(),
-                    transientStatus = "$path · $rate Hz") }
+                    statusEvent = statusMessage("$path · $rate Hz")) }
             },
             fadeInMs = fadeIn,
             tierABitPerfectEncoding = tierA?.androidEncoding,
@@ -211,7 +211,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                                     appendProbeLog("Tier B PCM fallback · ${opened.reason}")
                                     _uiState.update {
                                         if (it.activeTrack?.format == usbFormat) {
-                                            it.copy(transientStatus = "Direct USB unavailable (${opened.reason}) — Android output")
+                                            it.copy(statusEvent = statusMessage("Direct USB unavailable (${opened.reason}) — Android output"))
                                         } else it
                                     }
                                 }
@@ -255,7 +255,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                             usbLockedRateHz = null,
                             outputFacts = audioFacts,
                             outputStatus = corePlayer.currentStatus(),
-                            transientStatus = reason,
+                            statusEvent = statusMessage(reason),
                         )
                     }
                 }
@@ -462,7 +462,7 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
                 playbackState = PlaybackState.Stopped,
                 directDsdPath = if (track.codec.isDsd()) "Stopped" else null,
                 usbLockedRateHz = null,
-                transientStatus = failure.message,
+                statusEvent = statusMessage(failure.message),
             )
         }
         syncMediaSession(force = true)

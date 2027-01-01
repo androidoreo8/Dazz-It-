@@ -17,7 +17,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
         cur.copy(
             upNextQueue = initialQueue,
             smartDjUpcoming = initialQueue,
-            transientStatus = "Radio · ${seedTrack.title}",
+            statusEvent = statusMessage("Radio · ${seedTrack.title}"),
         )
     }
     selectTrackAndPlay(seedTrack)
@@ -49,7 +49,7 @@ internal fun DazzitViewModel.startArtistRadioImpl(artistName: String, adventurou
         startTrackRadio(seed, adventurousness)
     } else {
         if (st.localOnly) return
-        _uiState.update { it.copy(transientStatus = "Starting $clean Radio…") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Starting $clean Radio…")) }
         onlineScope.launch(Dispatchers.IO) {
             val online = runCatching { catalogue(clean, musicLogin.session) }.getOrDefault(emptyList())
             val first = online.firstOrNull()

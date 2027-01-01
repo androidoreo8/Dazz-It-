@@ -232,7 +232,7 @@ internal class StorageCommands(
                             } else {
                                 "Downloading ${idx + 1}/${targets.size} · ${track.title}"
                             },
-                            transientStatus = if (idx == 0) "Downloading ${track.title} ($quality)…" else it.transientStatus,
+                            statusEvent = if (idx == 0) StatusEvent("Downloading ${track.title} ($quality)…") else it.statusEvent,
                         )
                     }
                 }
@@ -314,7 +314,7 @@ internal class StorageCommands(
                     checkDownloadActive()
                     it.copy(
                         activeDownloadLabel = null,
-                        transientStatus = summaryMessage,
+                        statusEvent = statusMessage(summaryMessage),
                     )
                 }
             }
@@ -363,7 +363,7 @@ internal class StorageCommands(
                 queue = mergedQueue,
                 savedTracks = mergedSaved,
                 savedSongCount = mergedSaved.size,
-                transientStatus = "Saved ${valid.size} track(s) to Library",
+                statusEvent = statusMessage("Saved ${valid.size} track(s) to Library"),
             )
         }
     }
@@ -378,7 +378,7 @@ internal class StorageCommands(
             state.copy(
                 queue = mergedQueue,
                 settings = state.settings.copy(likedTrackIds = mergedLikes),
-                transientStatus = "Liked ${valid.size} track(s)",
+                statusEvent = statusMessage("Liked ${valid.size} track(s)"),
             )
         }
         viewModelScope.launch {

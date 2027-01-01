@@ -65,11 +65,11 @@ internal fun DazzitViewModel.searchLyricsWithMetadataImpl(title: String, artist:
                     } else {
                         st.lyricsLookupFailedPromptToken
                     },
-                    transientStatus = if (resolved != null) {
+                    statusEvent = statusMessage(if (resolved != null) {
                         "Lyrics loaded (${resolved.sourceLabel})"
                     } else {
                         "No verified lyrics match found"
-                    },
+                    }),
                 )
             }
             if (resolved != null && _uiState.value.settings.autoRomanizeLyrics) {
@@ -155,10 +155,10 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
                     } else {
                         st.lyricsLookupFailedPromptToken
                     },
-                    transientStatus = when {
-                        forceOnlineOnly && resolved != null -> "Lyrics refreshed (${resolved.sourceLabel})"
-                        failedRefresh -> "No verified lyrics found · Edit tags to retry"
-                        else -> st.transientStatus
+                    statusEvent = when {
+                        forceOnlineOnly && resolved != null -> StatusEvent("Lyrics refreshed (${resolved.sourceLabel})")
+                        failedRefresh -> StatusEvent("No verified lyrics found · Edit tags to retry")
+                        else -> st.statusEvent
                     },
                 )
             }
@@ -262,17 +262,17 @@ internal fun DazzitViewModel.downloadSmartLyricModelImpl(info: app.dazzit.player
         val current = _uiState.value.settings.smartLyricEnabledModels.toMutableSet()
         current.add(info.modelId)
         settingsStore.setSmartLyricEnabledModels(current)
-        _uiState.update { it.copy(transientStatus = "Downloading ${info.displayName}…") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Downloading ${info.displayName}…")) }
         if (!smartLyricSyncManager.sileroVadInstalled()) {
             smartLyricSyncManager.downloadModel(app.dazzit.player.core.SmartLyricSyncCatalog.sileroVadInfo())
         }
         val result = smartLyricSyncManager.downloadModel(info)
         _uiState.update {
             it.copy(
-                transientStatus = result.fold(
+                statusEvent = statusMessage(result.fold(
                     onSuccess = { "Downloaded ${info.displayName}" },
                     onFailure = { err -> err.message ?: "Download failed for ${info.displayName}" },
-                ),
+                )),
             )
         }
     }
@@ -289,10 +289,10 @@ internal fun DazzitViewModel.importSmartLyricModelImpl(info: app.dazzit.player.c
         }
         _uiState.update {
             it.copy(
-                transientStatus = result.fold(
+                statusEvent = statusMessage(result.fold(
                     onSuccess = { "Imported ${info.displayName}" },
                     onFailure = { err -> err.message ?: "Import failed for ${info.displayName}" },
-                ),
+                )),
             )
         }
     }
@@ -306,13 +306,13 @@ internal fun DazzitViewModel.deleteSmartLyricModelImpl(modelId: String) {
         settingsStore.setSmartLyricEnabledModels(remaining)
         _uiState.update {
             it.copy(
-                transientStatus = if (removed) {
+                statusEvent = statusMessage(if (removed) {
                     "Removed $modelId"
                 } else if (remaining.contains(modelId)) {
                     "Kept $modelId (still used by another pack)"
                 } else {
                     "$modelId is not downloaded"
-                },
+                }),
             )
         }
     }

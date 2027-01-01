@@ -93,49 +93,49 @@ internal class AppearanceCommands(
     fun setMergeListeningStats(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setMergeListeningStats(enabled) }
         _uiState.update {
-            it.copy(transientStatus = if (enabled) "Merged Recap On" else "Recap Cards Split")
+            it.copy(statusEvent = statusMessage(if (enabled) "Merged Recap On" else "Recap Cards Split"))
         }
     }
 
     fun resetArcConfig() {
         viewModelScope.launch {
             settingsRepo.resetArcConfig()
-            _uiState.update { it.copy(transientStatus = "Default settings reset") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Default settings reset")) }
         }
     }
 
     fun resetCardDeckConfig() {
         viewModelScope.launch {
             settingsRepo.resetCardDeckConfig()
-            _uiState.update { it.copy(transientStatus = "Card Deck settings reset") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Card Deck settings reset")) }
         }
     }
 
     fun resetClusterConfig() {
         viewModelScope.launch {
             settingsRepo.resetClusterConfig()
-            _uiState.update { it.copy(transientStatus = "Cluster settings reset") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Cluster settings reset")) }
         }
     }
 
     fun resetDoorFlipConfig() {
         viewModelScope.launch {
             settingsRepo.resetDoorFlipConfig()
-            _uiState.update { it.copy(transientStatus = "Door Flip settings reset") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Door Flip settings reset")) }
         }
     }
 
     fun resetWall3DConfig() {
         viewModelScope.launch {
             settingsRepo.resetWall3DConfig()
-            _uiState.update { it.copy(transientStatus = "3D Wall settings reset") }
+            _uiState.update { it.copy(statusEvent = statusMessage("3D Wall settings reset")) }
         }
     }
 
     fun resetCoverFlowConfig() {
         viewModelScope.launch {
             settingsRepo.resetCoverFlowConfig()
-            _uiState.update { it.copy(transientStatus = "Flow settings reset") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Flow settings reset")) }
         }
     }
 
@@ -150,7 +150,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(defaultPlayerConfig = defaults),
-                transientStatus = "Default Player settings reset",
+                statusEvent = statusMessage("Default Player settings reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetDefaultPlayerConfig() }
@@ -167,7 +167,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(coverFlowPlayerConfig = defaults),
-                transientStatus = "Flow player settings reset",
+                statusEvent = statusMessage("Flow player settings reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetCoverFlowPlayerConfig() }
@@ -184,7 +184,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(cassettePlayerConfig = defaults),
-                transientStatus = "Cassette settings reset",
+                statusEvent = statusMessage("Cassette settings reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetCassettePlayerConfig() }
@@ -201,7 +201,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(vinylPlayerConfig = defaults),
-                transientStatus = "Vinyl settings reset",
+                statusEvent = statusMessage("Vinyl settings reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetVinylPlayerConfig() }
@@ -218,7 +218,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(appleMusicPlayerConfig = defaults),
-                transientStatus = "Dazzle player reset",
+                statusEvent = statusMessage("Dazzle player reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetAppleMusicPlayerConfig() }
@@ -287,7 +287,7 @@ internal class AppearanceCommands(
                         val next = state.settings.playlistCoverOverrides + (playlistId to savedUri)
                         state.copy(
                             settings = state.settings.copy(playlistCoverOverrides = next),
-                            transientStatus = "Playlist cover updated",
+                            statusEvent = statusMessage("Playlist cover updated"),
                         )
                     }
                     settingsRepo.setPlaylistCoverOverride(playlistId, savedUri)
@@ -306,7 +306,7 @@ internal class AppearanceCommands(
             val next = state.settings.playlistCoverOverrides - playlistId
             state.copy(
                 settings = state.settings.copy(playlistCoverOverrides = next),
-                transientStatus = "Playlist cover reset",
+                statusEvent = statusMessage("Playlist cover reset"),
             )
         }
         viewModelScope.launch {
@@ -391,7 +391,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = updatedSettings,
-                transientStatus = if (announce) "Applied theme pack: ${pack.name}" else it.transientStatus,
+                statusEvent = if (announce) StatusEvent("Applied theme pack: ${pack.name}") else it.statusEvent,
             )
         }
         withContext(Dispatchers.IO) {
@@ -426,7 +426,7 @@ internal class AppearanceCommands(
             _uiState.update {
                 it.copy(
                     settings = it.settings.copy(activeThemePackName = null, previousThemeSnapshotJson = null),
-                    transientStatus = "Reverted to previous theme",
+                    statusEvent = statusMessage("Reverted to previous theme"),
                 )
             }
         }
@@ -443,7 +443,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(cdPlayerConfig = defaults),
-                transientStatus = "CD Player settings reset",
+                statusEvent = statusMessage("CD Player settings reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetCdPlayerConfig() }
@@ -460,7 +460,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(cdTrayPlayerConfig = defaults),
-                transientStatus = "CD Tray settings reset",
+                statusEvent = statusMessage("CD Tray settings reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetCdTrayPlayerConfig() }
@@ -477,7 +477,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(dazuVisualizerConfig = defaults),
-                transientStatus = "dazu! visualizer reset",
+                statusEvent = statusMessage("dazu! visualizer reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetDazuVisualizerConfig() }
@@ -494,7 +494,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(dazhuVisualizerConfig = defaults),
-                transientStatus = "dazhu visualizer reset",
+                statusEvent = statusMessage("dazhu visualizer reset"),
             )
         }
         viewModelScope.launch { settingsRepo.resetDazhuVisualizerConfig() }

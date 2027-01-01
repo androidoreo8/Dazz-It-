@@ -32,7 +32,7 @@ internal class PlaylistEdits(
             val updated = listOf(newPl) + state.customPlaylists
             state.copy(
                 customPlaylists = updated,
-                transientStatus = "Created $clean",
+                statusEvent = statusMessage("Created $clean"),
             )
         }
     }
@@ -70,7 +70,7 @@ internal class PlaylistEdits(
     fun deletePlaylist(playlistId: String) {
         change { state ->
             val updated = state.customPlaylists.filterNot { it.id == playlistId }
-            state.copy(customPlaylists = updated, transientStatus = "Deleted playlist")
+            state.copy(customPlaylists = updated, statusEvent = statusMessage("Deleted playlist"))
         }
     }
 
@@ -82,7 +82,7 @@ internal class PlaylistEdits(
                 } else pl
             }
             val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
-            state.copy(queue = mergeTracks(state.queue, sequenceOf(track)), customPlaylists = updated, transientStatus = "Added to $plName")
+            state.copy(queue = mergeTracks(state.queue, sequenceOf(track)), customPlaylists = updated, statusEvent = statusMessage("Added to $plName"))
         }
     }
 
@@ -161,7 +161,7 @@ internal class PlaylistEdits(
             state.copy(
                 queue = mergedQueue,
                 customPlaylists = updated,
-                transientStatus = "Added ${tracks.size} track(s) to $plName",
+                statusEvent = statusMessage("Added ${tracks.size} track(s) to $plName"),
             )
         }
     }

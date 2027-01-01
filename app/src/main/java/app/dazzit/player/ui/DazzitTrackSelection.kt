@@ -118,7 +118,7 @@ internal fun DazzitViewModel.choose(
             track.uri == null && track.videoId == null)) {
         val spotifyTrackId = track.id.removePrefix("spotify:")
         _uiState.update {
-            it.copy(transientStatus = "Finding a match…", smartDjActive = false, youTubeOffer = null)
+            it.copy(statusEvent = statusMessage("Finding a match…"), smartDjActive = false)
         }
         streamJob = viewModelScope.launch {
             var reader: ReadAhead? = null
@@ -164,13 +164,12 @@ internal fun DazzitViewModel.choose(
             if (matched == null) {
                 reader?.close()
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
-                _uiState.update { it.copy(transientStatus = "No local or stream match for ${track.title}") }
+                _uiState.update { it.copy(statusEvent = statusMessage("No local or stream match for ${track.title}")) }
                 return@launch
             }
             _uiState.update {
                 it.copy(
-                    transientStatus = if (matched.videoId == null) "Playing local match" else "Streaming match",
-                    youTubeOffer = null,
+                    statusEvent = statusMessage(if (matched.videoId == null) "Playing local match" else "Streaming match"),
                 )
             }
             app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
@@ -202,7 +201,7 @@ internal fun DazzitViewModel.choose(
     }
     if (track.videoId == null) return play(track)
     _uiState.update {
-        it.copy(transientStatus = "Loading song…", smartDjActive = false, youTubeOffer = null)
+        it.copy(statusEvent = statusMessage("Loading song…"), smartDjActive = false)
     }
     streamJob = viewModelScope.launch {
         var reader: ReadAhead? = null
@@ -230,7 +229,7 @@ internal fun DazzitViewModel.choose(
             val localFallback = withContext(Dispatchers.IO) { runCatching { localMatch(track) }.getOrNull() }
             if (localFallback != null) {
                 app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
-                _uiState.update { it.copy(transientStatus = "Playing local", youTubeOffer = null) }
+                _uiState.update { it.copy(statusEvent = statusMessage("Playing local")) }
                 play(localFallback, null)
                 return@launch
             }
@@ -256,8 +255,7 @@ internal fun DazzitViewModel.choose(
         }
         _uiState.update {
             it.copy(
-                transientStatus = if (prepared.videoId == null) "Playing local" else null,
-                youTubeOffer = null,
+                statusEvent = statusMessage(if (prepared.videoId == null) "Playing local" else null),
             )
         }
         if (prepared.videoId == null) reader?.close()
@@ -272,7 +270,7 @@ internal fun DazzitViewModel.choose(
  * status updates or early returns can show it against the new track.
  */
 internal fun DazzitViewModel.beginTrackSelection() {
-    _uiState.update { it.copy(youTubeOffer = null) }
+    _uiState.update { if (it.currentYouTubeOffer == null) it else it.copy(statusEvent = statusMessage(it.transientStatus)) }
 }
 
 internal fun DazzitUiState.withStreamFailure(
@@ -281,8 +279,7 @@ internal fun DazzitUiState.withStreamFailure(
     message: String = streamFailureMessage(action),
 ): DazzitUiState {
     return copy(
-        transientStatus = message,
-        youTubeOffer = officialYouTubeVideoId(videoId)?.let { YouTubeOffer(it, message) },
+        statusEvent = StatusEvent(message, officialYouTubeVideoId(videoId)?.let { YouTubeOffer(it, message) }),
     )
 }
 
@@ -291,8 +288,7 @@ internal fun DazzitViewModel.openStreamInYouTube(offer: YouTubeOffer) {
     val url = officialYouTubeWatchUrl(offer.videoId) ?: return
     val before = _uiState.getAndUpdate { st ->
         if (st.currentYouTubeOffer !== offer) st else st.copy(
-            youTubeOffer = null,
-            transientStatus = "Opening in YouTube Music — this track plays there, not in Dazz It!",
+            statusEvent = statusMessage("Opening in YouTube Music — this track plays there, not in Dazz It!"),
         )
     }
     if (before.currentYouTubeOffer !== offer) return
@@ -332,7 +328,7 @@ private fun DazzitViewModel.playPrepared(
             if (reason == null && device != null) pendingNative = track to device
             _uiState.update { it.copy(activeTrack = track, nativePrompt = reason == null,
                 directDsdPath = "Native DSD pending", dsdReport = reason,
-                transientStatus = reason ?: "Confirm exclusive USB") }
+                statusEvent = statusMessage(reason ?: "Confirm exclusive USB")) }
             return
         }
     }
@@ -391,7 +387,7 @@ private fun DazzitViewModel.playPrepared(
                 positionMs = 0L,
                 isPlaying = false,
                 playbackState = PlaybackState.RenegotiatingHardware(hardwareTargetFormat),
-                transientStatus = "Locking ${track.format.formatted()}...",
+                statusEvent = statusMessage("Locking ${track.format.formatted()}..."),
                 isMiniplayerVisible = true,
             )
         }

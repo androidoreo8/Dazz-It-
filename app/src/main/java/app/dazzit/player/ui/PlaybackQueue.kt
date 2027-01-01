@@ -198,17 +198,17 @@ internal class PlaybackQueue(
 
     fun enqueue(track: LibraryTrack, first: Boolean) {
         state.update { st ->
-            if (!st.allowsPlayback(track)) return@update st.copy(transientStatus = "Switch to Mixed to queue online tracks")
+            if (!st.allowsPlayback(track)) return@update st.copy(statusEvent = statusMessage("Switch to Mixed to queue online tracks"))
             val anchor = st.activeTrack ?: st.upNextQueue.firstOrNull()
             if (!st.localOnly && !st.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
-                return@update st.copy(transientStatus = "Enable Mixed Queue")
+                return@update st.copy(statusEvent = statusMessage("Enable Mixed Queue"))
             val queue = buildList {
                 if (first) add(track)
                 st.upNextQueue.filterTo(this) { it.id != track.id && st.allowsPlayback(it) }
                 if (!first) add(track)
             }
             st.copy(upNextQueue = queue, smartDjUpcoming = queue,
-                transientStatus = if (first) "Playing next" else "Added to queue")
+                statusEvent = statusMessage(if (first) "Playing next" else "Added to queue"))
         }
     }
 

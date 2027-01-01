@@ -252,6 +252,28 @@ class StreamFailureHotfixTest {
         assertNull(shadow.nextStartedActivity)
     }
 
+    @Test fun delayedDismissChecksTheLiveEventInsideTheViewModel() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext<Application>())
+        awaitStartup(vm)
+        vm.setTransientStatus("Saved")
+        val timer = requireNotNull(vm.uiState.value.statusEvent)
+        vm.setTransientStatus("Saved")
+        vm.clearTransientStatus(timer)
+        assertEquals("Saved", vm.uiState.value.transientStatus)
+
+        val reason = StreamFailureAction.NO_PLAYABLE_STREAM
+        vm._uiState.update { it.withStreamFailure(reason, "aaaaaaaaaaa") }
+        val pinned = requireNotNull(vm.uiState.value.statusEvent)
+        vm._uiState.update { it.withStreamFailure(reason, "aaaaaaaaaaa") }
+        val replacement = requireNotNull(vm.uiState.value.statusEvent)
+        vm.clearTransientStatus(pinned)
+        assertSame(replacement, vm.uiState.value.statusEvent)
+        assertSame(requireNotNull(replacement.offer), vm.uiState.value.currentYouTubeOffer)
+        vm.clearTransientStatus(replacement)
+        assertNull(vm.uiState.value.transientStatus)
+        assertNull(vm.uiState.value.currentYouTubeOffer)
+    }
+
     @Test fun oldTapCannotOpenAnotherTrackOrReplaceAnUnrelatedStatus() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DazzitViewModel(app)
