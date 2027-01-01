@@ -116,9 +116,13 @@ internal fun rememberSpeedDialState(): SpeedDialState {
 }
 
 @Composable
-internal fun rememberSpeedDialTiles(uiState: DazzitUiState, pins: List<SpeedDialPin>): List<SpeedDialTile> {
+internal fun rememberSpeedDialTiles(
+    uiState: DazzitUiState,
+    pins: List<SpeedDialPin>,
+    feed: MusicHomeFeedState,
+): List<SpeedDialTile> = androidx.compose.runtime.key(feed) {
     val tiles by produceState(
-        emptyList<SpeedDialTile>(),
+        feed.dialTiles,
         pins, uiState.queue, uiState.savedTracks, uiState.youtubeLikedTracks, uiState.customPlaylists,
         uiState.spotifyPlaylists, uiState.youtubeMusicPlaylists, uiState.linkedTracks, uiState.localOnly,
         uiState.isStartupReady,
@@ -126,9 +130,10 @@ internal fun rememberSpeedDialTiles(uiState: DazzitUiState, pins: List<SpeedDial
         value = if (pins.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
             tilesFor(uiState, pins)
         }
+        feed.dialTiles = value
         SpeedDial.shownCount = if (uiState.isStartupReady) value.size else null
     }
-    return tiles
+    tiles
 }
 
 private fun tilesFor(uiState: DazzitUiState, pins: List<SpeedDialPin>): List<SpeedDialTile> {

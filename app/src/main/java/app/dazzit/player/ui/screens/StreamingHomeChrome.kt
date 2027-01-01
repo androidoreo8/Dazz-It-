@@ -55,7 +55,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.stream.HomeRecommendationPage
 import app.dazzit.player.stream.InnerTubeSessionExpiredException
@@ -73,10 +74,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+// The Home NavBackStackEntry owns this holder, independently of the activity player.
+internal class HomeEntryModel : ViewModel() {
+    val feeds = HomeReturn { MusicHomeFeedState() }
+}
+
 @Stable
 internal class MusicHomeFeedState(
     initialInput: String = "",
 ) {
+    val requests = HomeRequests()
+    var dialTiles = emptyList<SpeedDialTile>()
     var input by mutableStateOf(initialInput)
     var query by mutableStateOf("")
     var results by mutableStateOf(emptyList<LibraryTrack>())
@@ -110,21 +118,26 @@ internal class MusicHomeFeedState(
 
 @Composable
 internal fun rememberMusicHomeFeedState(
-    vm: DazzitViewModel = playerModel(),
+    vm: DazzitViewModel,
+    uiState: DazzitUiState,
 ): MusicHomeFeedState {
-    val uiState by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
-    val feedState = remember { MusicHomeFeedState() }
+    val entry = viewModel<HomeEntryModel>()
     val session = if (uiState.localOnly) null else vm.musicLogin.session
     val authError = if (uiState.localOnly) null else vm.musicLogin.error
     val mode = uiState.settings.homeFeedMode
 
-    LaunchedEffect(authError) {
+    val feedState = remember(entry, mode, session, uiState.queue, uiState.savedTracks, uiState.lastScanEpochMs) {
+        entry.feeds.current(mode, session?.playbackScope, uiState.queue, uiState.savedTracks, uiState.lastScanEpochMs)
+    }
+    LaunchedEffect(feedState, authError) {
         if (!authError.isNullOrBlank()) {
             feedState.message = authError
         }
     }
 
-    LaunchedEffect(mode, feedState.query, session?.sapisid, session?.pageId, feedState.reload) {
+    val revision = feedState.query to feedState.reload
+    LaunchedEffect(feedState, revision) {
+        if (!feedState.requests.needsLoad(revision)) return@LaunchedEffect
         feedState.busy = true
         feedState.youtubeSettled = false
         feedState.message = ""
@@ -136,10 +149,11 @@ internal fun rememberMusicHomeFeedState(
             feedState.results = emptyList()
             feedState.youtubeSettled = true
             feedState.busy = false
+            feedState.requests.complete(revision)
             return@LaunchedEffect
         }
         try {
-            val query = feedState.query
+            val query = revision.first
             val (effectiveRewind, browse, tracks) = withContext(Dispatchers.IO) {
                 val rewind = fetchYouTubeRewind(session)
                 ensureActive()
@@ -171,6 +185,7 @@ internal fun rememberMusicHomeFeedState(
             if (feedState.results.isEmpty() && mode == HomeFeedMode.ONLINE) {
                 feedState.message = "No songs found"
             }
+            feedState.requests.complete(revision)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: InnerTubeSessionExpiredException) {
@@ -181,6 +196,8 @@ internal fun rememberMusicHomeFeedState(
             vm.clearYoutubeLikedTracks()
             feedState.message = "Session expired — sign in again"
         } catch (_: Exception) {
+            ensureActive()
+            feedState.requests.complete(revision)
             if (mode == HomeFeedMode.ONLINE) {
                 feedState.message = "Music unavailable"
             }
@@ -190,9 +207,11 @@ internal fun rememberMusicHomeFeedState(
         }
     }
 
-    LaunchedEffect(feedState.loadMoreNonce, mode, session?.sapisid) {
+    val nonce = feedState.loadMoreNonce
+    LaunchedEffect(feedState, revision, nonce) {
+        if (!feedState.requests.takeMore(nonce)) return@LaunchedEffect
         val token = feedState.youtubeContinuation
-        if (feedState.loadMoreNonce > 0 && mode != HomeFeedMode.LOCAL && !token.isNullOrBlank()) {
+        if (mode != HomeFeedMode.LOCAL && !token.isNullOrBlank()) {
             runCatching {
                 withContext(Dispatchers.IO) {
                     fetchYouTubeHomeShelves(session, continuation = token)
