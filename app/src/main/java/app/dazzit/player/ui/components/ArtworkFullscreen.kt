@@ -38,6 +38,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -51,6 +52,7 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.hig.LocalUnlockFirst
+import app.dazzit.player.ui.screens.LocalImmersiveStage
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.delay
@@ -67,7 +69,13 @@ internal fun ArtworkEntryButton(
     tint: Color = LocalContentColor.current,
 ) {
     val entry = LocalArtworkEntry.current ?: return
-    IconButton(onClick = entry.open, modifier = Modifier.focusRequester(entry.focus).size(48.dp).testTag("artwork_fullscreen")) {
+    // The immersive view's outline starts from this button.
+    val stage = LocalImmersiveStage.current
+    IconButton(
+        onClick = entry.open,
+        modifier = Modifier.focusRequester(entry.focus).size(48.dp).testTag("artwork_fullscreen")
+            .onGloballyPositioned { stage?.button = it },
+    ) {
         Icon(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics", iconModifier, tint = tint)
     }
 }

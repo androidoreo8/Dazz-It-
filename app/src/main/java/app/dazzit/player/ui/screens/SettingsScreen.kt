@@ -992,6 +992,14 @@ fun SettingsScreen(
                                                     tag = "settings_ghost_fade_toggle",
                                                     onToggle = onSetFadeGhostOpacity,
                                                 )
+                                                val hintTools = LocalAudioTools.current
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.TouchApp,
+                                                    title = "Hint Highlights",
+                                                    checked = settings.hintHighlights,
+                                                    tag = "settings_hint_highlights_toggle",
+                                                    onToggle = { hintTools?.setHintHighlights(it) },
+                                                )
                                             }
                                             SettingsSubmenuGroupCard(
                                                 title = "Player UI Sounds",

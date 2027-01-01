@@ -34,6 +34,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "gestures" -> SettingsDestination(1, id)
         "controls_fade", "text_fade", "hud_fade" -> row(1, "settings_$id", "autofade")
         "ghost_fade" -> row(1, "settings_ghost_fade_toggle", "autofade")
+        "hint_highlights" -> row(1, "settings_hint_highlights_toggle", "autofade")
         "other_ui_sounds" -> row(1, "settings_interface_sounds_toggle")
         "lyrics", "smart_lyric_sync" -> SettingsDestination(2, id)
         "startup_page" -> SettingsDestination(3, "start_page")

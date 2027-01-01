@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +68,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.util.lerp
 import app.dazzit.player.data.VinylEdgeDiscMaterial
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
@@ -224,8 +227,6 @@ internal fun computeEdgeTonearmGeometry(
         y = if (isLandscape) hPx * 0.05f + discRadiusPx else discRadiusPx * 0.764f,
     )
     val labelRadiusPx = discRadiusPx * if (isLandscape) 0.42f else 0.382f
-    val rOuterGroove = discRadiusPx * 0.96f // Lead-in just inside the pressed rim
-    val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
     // Bottom-right gimbal mount sweeping up-left across outer -> inner grooves
     val pivot = Offset(
         x = if (isLandscape) {
@@ -239,11 +240,41 @@ internal fun computeEdgeTonearmGeometry(
             (discCenter.y + discRadiusPx).coerceAtMost(hPx * 0.81f)
         },
     )
+    return edgeGeometryOf(discRadiusPx, discCenter, labelRadiusPx, pivot, discRadiusPx * 1.32f)
+}
+
+/**
+ * Portrait once the controls have faded ([t] = 1): a larger record, still cut off by the left edge, with its
+ * bottom at 0.691 of the height and its rim at 0.83 of the width. [t] between 0 and 1 is the way there.
+ */
+internal fun computeEdgeImmersiveGeometry(widthPx: Float, heightPx: Float, t: Float): EdgeTonearmGeometry {
+    val rest = computeEdgeTonearmGeometry(widthPx, heightPx)
+    if (t <= 0f) return rest
+    val w = widthPx.coerceAtLeast(1f)
+    val h = heightPx.coerceAtLeast(1f)
+    val r0 = rest.discRadiusPx
+    val r1 = maxOf(r0, minOf(maxOf(0.382f * h, 0.691f * w), 0.764f * h / 1.764f))
+    val cy = maxOf(0.691f * h, 1.764f * r1) - r1
+    val centre = lerp(rest.discCenter, Offset(minOf(rest.discCenter.x, 0.83f * w - r1), cy), t)
+    val r = lerp(r0, r1, t)
+    val pivot = lerp(rest.pivot, Offset(0.89f * w, cy + 0.618f * r1), t)
+    return edgeGeometryOf(r, centre, r * 0.382f, pivot, r * 1.32f)
+}
+
+private fun edgeGeometryOf(
+    discRadiusPx: Float,
+    discCenter: Offset,
+    labelRadiusPx: Float,
+    pivot: Offset,
+    wantedArmPx: Float,
+): EdgeTonearmGeometry {
+    val rOuterGroove = discRadiusPx * 0.96f // Lead-in just inside the pressed rim
+    val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
     val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)
     // Ensure arm reaches both rInnerGroove and rOuterGroove cleanly on any aspect ratio
     val minReachLen = kotlin.math.max(kotlin.math.abs(d - rInnerGroove), kotlin.math.abs(d - rOuterGroove))
     val maxReachLen = (d + rInnerGroove).coerceAtLeast(minReachLen + 8f)
-    val desiredLen = (discRadiusPx * 1.32f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
+    val desiredLen = wantedArmPx.coerceIn(minReachLen + 4f, maxReachLen - 4f)
     val outerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rOuterGroove) ?: 132f
     val innerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rInnerGroove) ?: 106f
     // Parked, the tube stands exactly upright beside the record. The stylus sits a little to its left.
@@ -260,6 +291,25 @@ internal fun computeEdgeTonearmGeometry(
         outerAngleDeg = outerDeg,
         innerAngleDeg = innerDeg,
         parkedAngleDeg = parkedDeg,
+    )
+}
+
+/** The Edge arm from counterweight to cartridge, as the immersive view outlines it. [unit] is one arm unit in px. */
+private fun edgeArmOutline(pivot: Offset, armPx: Float, angleDeg: Float, unit: Float): FloatArray {
+    val tip = edgeStylusTipOffset(pivot, armPx, angleDeg)
+    val rad = angleDeg * (PI / 180.0)
+    val ux = (-sin(rad)).toFloat()
+    val uy = cos(rad).toFloat()
+    fun along(d: Float) = Offset(pivot.x + ux * d, pivot.y + uy * d)
+    val tail = along(-38f * unit)
+    val elbow = along(armPx * 0.76f)
+    return capsuleOutline(
+        floatArrayOf(
+            tail.x, tail.y, 13f * unit,
+            pivot.x, pivot.y, 21f * unit,
+            elbow.x, elbow.y, 9f * unit,
+            tip.x, tip.y, 14f * unit,
+        ),
     )
 }
 
@@ -596,6 +646,7 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     var armGeometry by remember { mutableStateOf<EdgeTonearmGeometry?>(null) }
+    var deckMoving by remember { mutableStateOf(false) }
     val activeProgress = if (isScrubbingBar) effectiveProgress else liveProgress
     val targetArmDeg = run {
         val g = armGeometry
@@ -617,7 +668,7 @@ fun VinylEdgeNowPlayingScreen(
     }
     val animatedArmDeg by animateFloatAsState(
         targetValue = targetArmDeg,
-        animationSpec = if (isScrubbingBar || isDraggingArmDirect || !animateMotion) {
+        animationSpec = if (isScrubbingBar || isDraggingArmDirect || deckMoving || !animateMotion) {
             androidx.compose.animation.core.snap()
         } else {
             spring(dampingRatio = 0.80f, stiffness = 175f)
@@ -668,10 +719,13 @@ fun VinylEdgeNowPlayingScreen(
         // Portrait uses full-bleed unclipped stage so the oversized vinyl starts at y = 0;
         // landscape keeps AnalogNowPlayingShell's split layout (left stage + right controls).
         unclippedFullScreenStage = !adaptive.useSplitLandscapeLayout,
+        immersiveDeck = true,
         titleSideRoom = if (adaptive.useSplitLandscapeLayout) 0.dp else {
             edgeTitleSideRoomDp(adaptive.widthDp.value, adaptive.heightDp.value).dp
         },
         stageVisual = { _, _, _ ->
+            val stage = LocalImmersiveStage.current
+            var deckCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -679,21 +733,52 @@ fun VinylEdgeNowPlayingScreen(
                         scaleX = vinylCfg.uiScale
                         scaleY = vinylCfg.uiScale
                     }
+                    .onGloballyPositioned { deckCoords = it }
                     .testTag("vinyl_edge_stage"),
             ) {
                 val density = LocalDensity.current
                 val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-                val geom = remember(wPx, hPx) { computeEdgeTonearmGeometry(wPx, hPx) }
+                val immersiveT = stage?.move?.value ?: 0f
+                val geom = remember(wPx, hPx, immersiveT) { computeEdgeImmersiveGeometry(wPx, hPx, immersiveT) }
                 val discRadiusPx = geom.discRadiusPx
                 val discCenter = geom.discCenter
                 val labelRadiusPx = geom.labelRadiusPx
                 val pivot = geom.pivot
                 val armLengthPx = geom.effectiveArmLenPx
+                fun hitsArm(at: Offset): Boolean {
+                    val tip = edgeStylusTipOffset(pivot, armLengthPx, animatedArmDeg)
+                    return with(density) {
+                        hypot(at.x - tip.x, at.y - tip.y) <= 56.dp.toPx() ||
+                            hypot(at.x - pivot.x, at.y - pivot.y) <= 40.dp.toPx() ||
+                            distancePointToSegment(at, pivot, tip) <= 36.dp.toPx()
+                    }
+                }
                 SideEffect {
                     if (armGeometry != geom) {
                         armGeometry = geom
+                    }
+                    deckMoving = stage?.move?.isRunning == true
+                    val coords = deckCoords
+                    if (stage != null && coords != null) {
+                        val settled = computeEdgeImmersiveGeometry(wPx, hPx, 1f)
+                        val unit = density.density * edgeArmScale(settled.discRadiusPx / density.density)
+                        stage.register(
+                            ImmersiveTarget(
+                                coords = coords,
+                                outline = {
+                                    edgeArmOutline(
+                                        pivot, armLengthPx, animatedArmDeg,
+                                        density.density * edgeArmScale(discRadiusPx / density.density),
+                                    )
+                                },
+                                hits = ::hitsArm,
+                                // Below the record and the arm's 92-unit base plate, 61 units of it under the pivot.
+                                lyricsTop = maxOf(settled.discCenter.y + settled.discRadiusPx, settled.pivot.y + 61f * unit) +
+                                    8f * density.density,
+                            ),
+                        )
                     }
                 }
 
@@ -716,17 +801,12 @@ fun VinylEdgeNowPlayingScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(wPx, hPx, vinylCfg.disableTonearmSeekbar) {
+                        .pointerInput(wPx, hPx, geom, vinylCfg.disableTonearmSeekbar) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val downPos = down.position
 
-                                val currentTip = edgeStylusTipOffset(pivot, armLengthPx, animatedArmDeg)
-                                val hitsTonearm = !vinylCfg.disableTonearmSeekbar && (
-                                    hypot(downPos.x - currentTip.x, downPos.y - currentTip.y) <= with(density) { 56.dp.toPx() } ||
-                                        hypot(downPos.x - pivot.x, downPos.y - pivot.y) <= with(density) { 40.dp.toPx() } ||
-                                        distancePointToSegment(downPos, pivot, currentTip) <= with(density) { 36.dp.toPx() }
-                                    )
+                                val hitsTonearm = !vinylCfg.disableTonearmSeekbar && hitsArm(downPos)
                                 val inSeekCorridor = !vinylCfg.disableTonearmSeekbar &&
                                     isPointInEdgeInvisibleSeekBar(
                                         point = downPos,
@@ -1040,6 +1120,19 @@ fun VinylEdgeNowPlayingScreen(
                                 style = Stroke(width = 3.dp.toPx()),
                             )
                         }
+                        // Soft edge where the label sits on the record.
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.26f),
+                            radius = labelRadiusPx + 1.5.dp.toPx(),
+                            center = activeCenter,
+                            style = Stroke(width = 3.dp.toPx()),
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.08f),
+                            radius = labelRadiusPx + 3.5.dp.toPx(),
+                            center = activeCenter,
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
                         if (deckLight != null && !translucent) pressedSurface(
                             Pressing.VINYL, activeCenter,
                             maxOf(labelRadiusPx, discRadiusPx * 0.45f), discRadiusPx * 0.965f,

@@ -19,6 +19,15 @@ Built by: Claude Opus 5.6, Claude Sonnet 5.6.
 
 Built by: Claude Sonnet 5.6.
 
+## Immersive view on the vinyl decks (`feature/immersive-view`, on `candidate/nightly-8`, not built)
+
+- Portrait, with Dock, Seekbar and Bottom Buttons all set to fade: once they fade, Full Platter moves to the golden point and stays whole; Edge grows and stays cut off by the screen edge. The title, badge and minimize button go too, and the lyrics take the free space.
+- Only a tap on the tonearm, D-pad centre/Enter or TalkBack's "Show player controls" brings the controls back. Dragging the arm still seeks.
+- A faint outline leaves the full screen button and settles on the tonearm. New setting "Hint Highlights" (on) turns it off. The button has no filled background to lose, so the outline starts as a ring around it.
+- Full Platter usually fills the width already, so on most phones it moves without growing.
+- A soft edge around both record labels. Cassette and CD decks are not wired yet (`ImmersiveStage.kt` is ready for them).
+- Nothing compiled or run. Check on a phone: both decks fading and returning, arm drag and tap while immersive, swipes on the moved record, lyrics with and without words, Hint Highlights off, Reduced motion, and rotation.
+
 ## Published: v2.0.5-nightly.7 (2027-01-01)
 
 - Tag run 53124934695 passed every job, and both signed APKs are attached. The ARMv8 file was installed on the Samsung A04 and opened with no crash.

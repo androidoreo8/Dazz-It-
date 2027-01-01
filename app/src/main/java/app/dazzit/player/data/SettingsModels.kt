@@ -673,6 +673,8 @@ data class UserSettings(
     val textFadeSeconds: Int = 5,
     val hudFadeSeconds: Int = 2,
     val fadeGhostOpacity: Boolean = false,
+    /** The faint outline that marks the tonearm as the way out of the immersive view. */
+    val hintHighlights: Boolean = true,
     val showRemainingTime: Boolean = false,
     /** Routine notes such as the format a song locked to. Problems and replies to a tap always show. */
     val showPlaybackNotes: Boolean = false,

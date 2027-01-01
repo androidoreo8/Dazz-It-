@@ -131,6 +131,7 @@ class SettingsRepository(private val context: Context) {
         val TEXT_FADE_SECONDS = intPreferencesKey("text_fade_seconds")
         val HUD_FADE_SECONDS = intPreferencesKey("hud_fade_seconds")
         val FADE_GHOST_OPACITY = booleanPreferencesKey("fade_ghost_opacity")
+        val HINT_HIGHLIGHTS = booleanPreferencesKey("hint_highlights")
         val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
         val SHOW_PLAYBACK_NOTES = booleanPreferencesKey("show_playback_notes")
         val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
@@ -437,6 +438,7 @@ class SettingsRepository(private val context: Context) {
             textFadeSeconds = (prefs[Keys.TEXT_FADE_SECONDS] ?: 5).coerceAtLeast(0),
             hudFadeSeconds = (prefs[Keys.HUD_FADE_SECONDS] ?: 2).coerceAtLeast(0),
             fadeGhostOpacity = prefs[Keys.FADE_GHOST_OPACITY] ?: false,
+            hintHighlights = prefs[Keys.HINT_HIGHLIGHTS] ?: true,
             showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
             showPlaybackNotes = prefs[Keys.SHOW_PLAYBACK_NOTES] ?: false,
             showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
@@ -737,6 +739,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setHudFadeSeconds(seconds: Int) {
         save(Keys.HUD_FADE_SECONDS, seconds.coerceAtLeast(0))
+    }
+
+    suspend fun setHintHighlights(enabled: Boolean) {
+        save(Keys.HINT_HIGHLIGHTS, enabled)
     }
 
     suspend fun setFadeGhostOpacity(enabled: Boolean) {
