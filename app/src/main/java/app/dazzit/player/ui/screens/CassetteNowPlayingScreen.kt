@@ -2276,7 +2276,7 @@ fun CassetteNowPlayingScreen(
                             val activeSegs = when {
                                 isStraining -> segs - 1
                                 uiState.isPlaying || effectiveSeekDir != 0 -> {
-                                    val pulse = abs(sin(Math.toRadians((leftReelAngle() * 2.3).toDouble()))).toFloat()
+                                    val pulse = abs(sin(Math.toRadians((leftReelAngle() * 2.5).toDouble()))).toFloat()
                                     (8 + (pulse * 8f)).toInt().coerceIn(4, segs)
                                 }
                                 else -> 2

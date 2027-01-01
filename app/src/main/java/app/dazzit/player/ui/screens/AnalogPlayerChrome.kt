@@ -126,6 +126,12 @@ import kotlin.math.roundToInt
 
 internal val LocalPlayerControlsVisible = compositionLocalOf { true }
 
+/**
+ * Reflections turn at a fraction of the disc's speed (0.12, 0.35 and 0.45), so wrapping after one turn makes them
+ * jump. After 100 turns every one of them is back where it started.
+ */
+internal const val SPIN_WRAP_DEGREES = 36_000f
+
 /** Read the angle while drawing. Reading it in composition would rebuild the whole deck every frame. */
 @Composable
 internal fun rememberContinuousSpinAngle(
@@ -142,7 +148,7 @@ internal fun rememberContinuousSpinAngle(
             withFrameNanos { frameNs ->
                 if (lastNs != 0L) {
                     val dt = ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    angle.floatValue = (angle.floatValue + degreesPerSecond * motionSpeed * dt) % 360f
+                    angle.floatValue = (angle.floatValue + degreesPerSecond * motionSpeed * dt) % SPIN_WRAP_DEGREES
                 }
                 lastNs = frameNs
             }

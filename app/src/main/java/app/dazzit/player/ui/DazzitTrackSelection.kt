@@ -266,7 +266,7 @@ internal fun DazzitViewModel.choose(
             }
             _uiState.update {
                 it.copy(
-                    statusEvent = statusMessage(if (matched.videoId == null) "Playing local match" else "Streaming match"),
+                    statusEvent = playbackNote(if (matched.videoId == null) "Playing local match" else "Streaming match"),
                 )
             }
             app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
@@ -338,7 +338,7 @@ internal fun DazzitViewModel.choose(
             if (stalePreparation(null)) return@launch
             if (localFallback != null) {
                 app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
-                _uiState.update { it.copy(statusEvent = statusMessage("Playing local")) }
+                _uiState.update { it.copy(statusEvent = playbackNote("Playing local")) }
                 play(localFallback, null)
                 return@launch
             }
@@ -364,7 +364,7 @@ internal fun DazzitViewModel.choose(
         if (stalePreparation(reader)) return@launch
         _uiState.update {
             it.copy(
-                statusEvent = statusMessage(if (prepared.videoId == null) "Playing local" else null),
+                statusEvent = playbackNote(if (prepared.videoId == null) "Playing local" else null),
             )
         }
         if (prepared.videoId == null) reader?.close()
@@ -503,7 +503,7 @@ private fun DazzitViewModel.playPrepared(
                 positionMs = 0L,
                 isPlaying = false,
                 playbackState = PlaybackState.RenegotiatingHardware(hardwareTargetFormat),
-                statusEvent = statusMessage("Locking ${track.format.formatted()}..."),
+                statusEvent = playbackNote("Locking ${track.format.formatted()}..."),
                 isMiniplayerVisible = true,
             )
         }

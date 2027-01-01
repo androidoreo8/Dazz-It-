@@ -60,6 +60,7 @@ object SettingsSearchEngine {
         IndexedSetting("hide_status_bar", "Hide Status Bar", "Immersive full-screen player UI", SettingsCategory.PLAYER_UI, listOf("status bar", "fullscreen", "immersive", "hide")),
         IndexedSetting("battery_bar", "Battery Indicator", "Show slim battery bar indicator", SettingsCategory.PLAYER_UI, listOf("battery", "indicator", "power", "bar")),
         IndexedSetting("remaining_time", "Remaining Time", "Display countdown instead of total duration", SettingsCategory.PLAYER_UI, listOf("remaining", "time", "duration", "countdown", "clock")),
+        IndexedSetting("playback_notes", "Playback Notes", "Show routine notes such as the format a song locked to", SettingsCategory.PLAYER_UI, listOf("pill", "notification", "alert", "locking", "notes", "toast")),
         IndexedSetting("wave_overlay", "Wave Overlay", "Show reactive waveform over artwork", SettingsCategory.PLAYER_UI, listOf("wave", "waveform", "overlay", "visualizer", "artwork")),
         IndexedSetting("codec_badge", "Audio Codec Logo", "Show FLAC / Hi-Res / DSD badge on Now Playing", SettingsCategory.PLAYER_UI, listOf("codec", "logo", "badge", "hi-res", "hires", "flac", "dsd")),
         IndexedSetting("auto_play_select", "Auto-Play Select", "Start playback immediately when picking a track", SettingsCategory.PLAYER_UI, listOf("auto play", "autoplay", "select", "library", "start")),

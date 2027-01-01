@@ -53,4 +53,11 @@ class OpenReelLayoutTest {
             assertEquals(0f, out.x * tape.x + out.y * tape.y, 0.5f)
         }
     }
+
+    @Test fun reflectionsMeetTheirStartWhenTheSpinWraps() {
+        for (share in listOf(0.12, 0.35, 0.45)) {
+            val turns = SPIN_WRAP_DEGREES * share / 360.0
+            assertEquals(Math.round(turns).toDouble(), turns, 1e-6)
+        }
+    }
 }

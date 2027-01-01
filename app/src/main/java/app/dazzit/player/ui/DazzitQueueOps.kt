@@ -283,7 +283,7 @@ internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, m
             smartDjNote = djSet.curatorNote,
             smartDjUpcoming = upcoming,
             upNextQueue = upcoming,
-            statusEvent = statusMessage("Smart DJ · ${djSet.chapterTitle}"),
+            statusEvent = playbackNote("Smart DJ · ${djSet.chapterTitle}"),
         )
     }
 

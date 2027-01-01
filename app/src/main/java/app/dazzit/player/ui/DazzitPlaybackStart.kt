@@ -164,7 +164,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                 corePlayer.reportOutputFacts(facts)
                 _uiState.update { it.copy(directDsdPath = "$path · $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
                     usbSelectedAltSummary = path, outputFacts = facts, outputStatus = corePlayer.currentStatus(),
-                    statusEvent = statusMessage("$path · $rate Hz")) }
+                    statusEvent = playbackNote("$path · $rate Hz")) }
             },
             fadeInMs = fadeIn,
             tierABitPerfectEncoding = tierA?.androidEncoding,

@@ -238,6 +238,9 @@ class VinylEdgeWidditR2rSquigTest {
             val parkedTip = edgeStylusTipOffset(g.pivot, g.effectiveArmLenPx, g.parkedAngleDeg)
             val parkedDist = kotlin.math.hypot(parkedTip.x - g.discCenter.x, parkedTip.y - g.discCenter.y)
             assertTrue("Parked stylus clears disc rim on ${w}x$h", parkedDist > g.discRadiusPx)
+            val besideTube = g.discRadiusPx * 14f / 165f
+            val upright = app.dazzit.player.ui.screens.edgeCanvasRotateDegForTip(g.parkedAngleDeg, besideTube, g.effectiveArmLenPx)
+            assertEquals("Parked arm stands upright on ${w}x$h", 180f, upright, 0.05f)
         }
     }
 

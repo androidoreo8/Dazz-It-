@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.Animatable
 import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
@@ -176,33 +178,30 @@ internal fun LyricsStyleBackdrop(
         (style == LyricsWindowStyle.APPLE_MUSIC || style == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
             style == LyricsWindowStyle.MINIMAL_SINGLE_LINE || style == LyricsWindowStyle.KARAOKE_STAGE ||
             style == LyricsWindowStyle.CINEMA)
-    val artworkMotion = if (animateArtwork) {
-        val infinite = rememberInfiniteTransition(label = "canvasBackdropBreath")
-        val animatedScale by infinite.animateFloat(
-            initialValue = 1.08f,
-            targetValue = 1.18f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8500, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "canvasScale",
-        )
-        val animatedShiftY = if (style == LyricsWindowStyle.CINEMA) null else infinite.animateFloat(
-            initialValue = -14f,
-            targetValue = 14f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 10500, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "canvasShift",
-        )
-        Modifier.graphicsLayer {
-            scaleX = animatedScale
-            scaleY = animatedScale
-            translationY = animatedShiftY?.value ?: 0f
+    // Pausing leaves the picture where it is, and playing carries on from there.
+    val breathScale = remember { Animatable(1.10f) }
+    val breathShift = remember { Animatable(0f) }
+    LaunchedEffect(animateArtwork, style) {
+        if (!animateArtwork) return@LaunchedEffect
+        launch {
+            while (true) {
+                breathScale.animateTo(1.18f, tween(durationMillis = 8500, easing = FastOutSlowInEasing))
+                breathScale.animateTo(1.08f, tween(durationMillis = 8500, easing = FastOutSlowInEasing))
+            }
         }
-    } else {
-        Modifier.graphicsLayer { scaleX = 1.10f; scaleY = 1.10f }
+        if (style == LyricsWindowStyle.CINEMA) {
+            breathShift.animateTo(0f, tween(durationMillis = 1200, easing = FastOutSlowInEasing))
+        } else {
+            while (true) {
+                breathShift.animateTo(14f, tween(durationMillis = 10500, easing = FastOutSlowInEasing))
+                breathShift.animateTo(-14f, tween(durationMillis = 10500, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+    val artworkMotion = Modifier.graphicsLayer {
+        scaleX = breathScale.value
+        scaleY = breathScale.value
+        translationY = breathShift.value
     }
     val flat = lyricsStageColor(style)
     val showArtwork = allowBackdropBlur && (flat == null || style == LyricsWindowStyle.KARAOKE_STAGE || style == LyricsWindowStyle.CINEMA)

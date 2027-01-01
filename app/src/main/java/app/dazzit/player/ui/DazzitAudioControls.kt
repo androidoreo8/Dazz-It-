@@ -416,7 +416,7 @@ internal fun DazzitViewModel.applyDeviceEqBindingIfPresent(deviceType: OutputDev
             eqPreset = parsed,
             eqError = null,
             settings = nextSettings,
-            statusEvent = statusMessage("Auto-EQ · ${binding.presetName}"),
+            statusEvent = playbackNote("Auto-EQ · ${binding.presetName}"),
         )
     }
     syncDspChain(settings = nextSettings)

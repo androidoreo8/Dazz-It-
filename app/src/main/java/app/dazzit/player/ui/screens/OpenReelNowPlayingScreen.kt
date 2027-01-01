@@ -430,14 +430,15 @@ internal fun OpenReelDeckStage(
     var takeupAngle by remember { mutableFloatStateOf(0f) }
     val activelySpinning = (uiState.isPlaying || seekSpinDir != 0) && readyToPlay && !isPreparingPlay
 
-    LaunchedEffect(activelySpinning, seekSpinDir, config.reelSpinSpeed, progress) {
+    val latestProgress by rememberUpdatedState(progress)
+    LaunchedEffect(activelySpinning, seekSpinDir, config.reelSpinSpeed) {
         if (!activelySpinning) return@LaunchedEffect
         var lastNs = 0L
         while (true) {
             withFrameNanos { ns ->
                 if (lastNs != 0L) {
                     val dt = ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val (lPack, rPack) = computeOpenReelRadii(progress, 0.36f, 0.88f)
+                    val (lPack, rPack) = computeOpenReelRadii(latestProgress, 0.36f, 0.86f)
                     val dirMul = when {
                         seekSpinDir > 0 -> 4.6f
                         seekSpinDir < 0 -> -4.6f

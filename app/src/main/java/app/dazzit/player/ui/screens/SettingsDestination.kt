@@ -24,7 +24,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
     fun row(group: Int, tag: String, sheet: String? = null) = SettingsDestination(group, sheet, tag)
     fun display(tag: String) = row(0, tag, "player_display")
     return when (id) {
-        "custom_volume_hud", "fit_artwork", "drag_only_volume", "hide_status_bar", "battery_bar", "remaining_time", "wave_overlay" -> display("settings_${id}_toggle")
+        "custom_volume_hud", "fit_artwork", "drag_only_volume", "hide_status_bar", "battery_bar", "remaining_time", "playback_notes", "wave_overlay" -> display("settings_${id}_toggle")
         "codec_badge" -> display("settings_audio_codec_badge_toggle")
         "artwork_video" -> display("settings_track_artwork_video")
         "volume_position" -> display("volume_bar_side")

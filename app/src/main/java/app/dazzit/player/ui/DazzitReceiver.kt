@@ -64,7 +64,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 streamUnderruns = 0,
                 streamSequenceGaps = 0,
                 isMiniplayerVisible = true,
-                statusEvent = statusMessage("Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}"),
+                statusEvent = playbackNote("Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}"),
             )
         }
 

@@ -565,28 +565,26 @@ internal fun PlayerUiLivePreviewCard(
                                         .border(1.dp, colorScheme.outline, CircleShape),
                                 )
                             }
-                            // Bottom-left machined gimbal & S-tonearm (no dashed seekbar arc)
+                            // The same tonearm the player draws, so its finish and style show here first.
+                            val accents = listOf(colorScheme.primary, colorScheme.secondary, colorScheme.tertiary)
                             Canvas(modifier = Modifier.fillMaxSize()) {
-                                val pivot = Offset(size.width * 0.16f, size.height * 0.86f)
-                                val armR = size.minDimension * 0.50f
-                                drawCircle(colorScheme.surfaceContainerHighest, 11.dp.toPx(), pivot)
-                                drawCircle(colorScheme.outlineVariant, 11.dp.toPx(), pivot, style = Stroke(1.dp.toPx()))
-                                drawCircle(colorScheme.primary, 4.dp.toPx(), pivot)
-                                val tipAngle = if (isPlaying) -122f else -92f
-                                rotate(tipAngle, pivot = pivot) {
-                                    drawLine(
-                                        color = Color(0xFFD4DCE0),
-                                        start = pivot,
-                                        end = Offset(pivot.x + 5.dp.toPx(), pivot.y + armR),
-                                        strokeWidth = 3.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                    )
-                                    drawRoundRect(
-                                        color = Color(0xFF2B3438),
-                                        topLeft = Offset(pivot.x + 1.dp.toPx(), pivot.y + armR - 4.dp.toPx()),
-                                        size = Size(8.dp.toPx(), 13.dp.toPx()),
-                                        cornerRadius = CornerRadius(2.dp.toPx()),
-                                    )
+                                val pivot = Offset(size.width * 0.84f, size.height * 0.20f)
+                                val scale = size.height * 0.62f / 222f
+                                for (shadow in listOf(true, false)) {
+                                    val at = if (shadow) pivot + Offset(2.dp.toPx(), 3.dp.toPx()) else pivot
+                                    rotate(if (isPlaying) 30f else 4f, pivot = at) {
+                                        drawTonearmGeometry(
+                                            pivot = at,
+                                            scale = scale,
+                                            primaryAccent = accents[0],
+                                            secondaryAccent = accents[1],
+                                            tertiaryAccent = accents[2],
+                                            isPlaying = isPlaying,
+                                            shadowOnly = shadow,
+                                            isStraight = cfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_2_EDGE_STRAIGHT,
+                                            tonearmFinish = cfg.tonearmFinish,
+                                        )
+                                    }
                                 }
                             }
                         }

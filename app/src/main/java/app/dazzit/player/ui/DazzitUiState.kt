@@ -91,9 +91,12 @@ class YouTubeOffer internal constructor(val videoId: String, val message: String
 
 // Identity is intentional. Even two consecutive posts of the same string are distinct events.
 // Ordinary state copies keep the event, including its optional action, intact.
-class StatusEvent internal constructor(val text: String, val offer: YouTubeOffer? = null)
+// A note is routine news nobody asked for, so it only shows when Playback Notes is on.
+class StatusEvent internal constructor(val text: String, val offer: YouTubeOffer? = null, val note: Boolean = false)
 
 internal fun statusMessage(text: String?): StatusEvent? = text?.let { StatusEvent(it) }
+
+internal fun playbackNote(text: String?): StatusEvent? = text?.let { StatusEvent(it, note = true) }
 
 data class DazzitUiState(
     val streaming: StreamSettings = StreamSettings(),
@@ -215,7 +218,7 @@ data class DazzitUiState(
     val automixStatus: app.dazzit.player.core.AutomixStatus = app.dazzit.player.core.AutomixStatus(),
     val stopAfterTrackId: String? = null,
 ) {
-    val transientStatus: String? get() = statusEvent?.text
+    val transientStatus: String? get() = statusEvent?.takeIf { !it.note || settings.showPlaybackNotes }?.text
     val currentYouTubeOffer: YouTubeOffer? get() = statusEvent?.offer
 
     internal fun clearStatusIfCurrent(expected: StatusEvent): DazzitUiState =

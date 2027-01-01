@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Waves
@@ -216,6 +217,7 @@ fun SettingsScreen(
     onSetHudFadeSeconds: (Int) -> Unit,
     onSetFadeGhostOpacity: (Boolean) -> Unit,
     onSetShowRemainingTime: (Boolean) -> Unit,
+    onSetShowPlaybackNotes: (Boolean) -> Unit = {},
     onSetShowArtworkWaveOverlay: (Boolean) -> Unit,
     onSetShowAudioCodecBadge: (Boolean) -> Unit = {},
     onSetPlayerNavButtonTarget: (PlayerNavButtonTarget) -> Unit,
@@ -777,6 +779,13 @@ fun SettingsScreen(
                                                     checked = settings.showRemainingTime,
                                                     tag = "settings_remaining_time_toggle",
                                                     onToggle = onSetShowRemainingTime,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Info,
+                                                    title = "Playback Notes",
+                                                    checked = settings.showPlaybackNotes,
+                                                    tag = "settings_playback_notes_toggle",
+                                                    onToggle = onSetShowPlaybackNotes,
                                                 )
                                                 SettingsSwitchRow(
                                                     icon = Icons.Outlined.Waves,

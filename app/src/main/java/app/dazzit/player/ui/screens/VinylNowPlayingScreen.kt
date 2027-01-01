@@ -1789,11 +1789,16 @@ internal fun DrawScope.drawTonearmGeometry(
         startX = px - 12f * s,
         endX = px + 14f * s,
     )
+    val counterweight = if (tonearmFinish == app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER) {
+        listOf(Color(0xFF1E2325), Color(0xFF5B6569), Color(0xFF353B3E), Color(0xFF15191A))
+    } else {
+        armMetalColors
+    }
     val counterweightBrush = Brush.horizontalGradient(
-        0.00f to Color(0xFF1E2325),
-        0.40f to Color(0xFF5B6569),
-        0.75f to Color(0xFF353B3E),
-        1.00f to Color(0xFF15191A),
+        0.00f to counterweight[0],
+        0.40f to counterweight[1],
+        0.75f to counterweight[2],
+        1.00f to counterweight[3],
         startX = px - 12f * s,
         endX = px + 12f * s,
     )
@@ -1814,7 +1819,7 @@ internal fun DrawScope.drawTonearmGeometry(
         cornerRadius = CornerRadius(3f * s, 3f * s),
     )
     drawRoundRect(
-        color = Color(0xFF6B7578),
+        color = armMetalColors[2],
         topLeft = Offset(px - 12f * s, py - 45f * s),
         size = Size(24f * s, 24f * s),
         cornerRadius = CornerRadius(3f * s, 3f * s),
@@ -1822,14 +1827,14 @@ internal fun DrawScope.drawTonearmGeometry(
     )
     val knurlDash = PathEffect.dashPathEffect(floatArrayOf(2f * s, 2f * s), 0f)
     drawLine(
-        color = Color(0xFF8C979B),
+        color = armMetalColors[2],
         start = Offset(px - 11f * s, py - 39f * s),
         end = Offset(px + 11f * s, py - 39f * s),
         strokeWidth = 0.8f * s,
         pathEffect = knurlDash,
     )
     drawLine(
-        color = Color(0xFF8C979B),
+        color = armMetalColors[2],
         start = Offset(px - 11f * s, py - 35f * s),
         end = Offset(px + 11f * s, py - 35f * s),
         strokeWidth = 0.8f * s,
@@ -1857,7 +1862,7 @@ internal fun DrawScope.drawTonearmGeometry(
         cornerRadius = CornerRadius(4f * s, 4f * s),
     )
     drawRoundRect(
-        color = Color(0xFF7A8589),
+        color = armMetalColors[1],
         topLeft = Offset(px - 10f * s, py - 10f * s),
         size = Size(20f * s, 20f * s),
         cornerRadius = CornerRadius(4f * s, 4f * s),
@@ -1898,7 +1903,7 @@ internal fun DrawScope.drawTonearmGeometry(
     }
     drawPath(
         path = armHighlightPath,
-        color = Color(0xFFEEF4F6).copy(alpha = 0.65f),
+        color = armMetalColors[1].copy(alpha = 0.75f),
         style = Stroke(width = 1.1f * s, cap = StrokeCap.Round),
     )
 
@@ -1932,7 +1937,7 @@ internal fun DrawScope.drawTonearmGeometry(
         }
         drawPath(
             path = fingerLiftPath,
-            color = Color(0xFFD4DCE0),
+            color = armMetalColors[1],
             style = Stroke(width = 2.2f * s, cap = StrokeCap.Round),
         )
 

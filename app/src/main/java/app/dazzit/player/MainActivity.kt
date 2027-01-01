@@ -750,7 +750,7 @@ class MainActivity : ComponentActivity() {
             val statusEvent = uiState.statusEvent
             LaunchedEffect(statusEvent, uiState.settings.hudFadeSeconds, statusPillPin) {
                 if (app.dazzit.player.ui.components.statusPillAutoDismissAllowed(
-                        uiState.transientStatus, uiState.settings.hudFadeSeconds, statusPillPin,
+                        statusEvent?.text, uiState.settings.hudFadeSeconds, statusPillPin,
                     )
                 ) {
                     delay(uiState.settings.hudFadeSeconds * 1000L)

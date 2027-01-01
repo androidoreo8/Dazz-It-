@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -93,6 +94,9 @@ import kotlin.math.sin
 // Angles in degrees measured clockwise from straight-down (+Y) around the top-right gimbal pivot.
 // Positive angles rotate the tonearm further down-left across the cropped vinyl platter.
 internal const val EDGE_ARM_PARKED_DEG = 10f
+
+/** How far the stylus sits beside the arm tube, as a fraction of the record radius. */
+private const val EDGE_TIP_OFFSET = 14f / 165f
 internal const val EDGE_ARM_OUTER_DEG = 21f
 internal const val EDGE_ARM_INNER_DEG = 46f
 internal const val EDGE_ARM_PAUSE_THRESHOLD_DEG = 15.5f
@@ -231,8 +235,9 @@ internal fun computeEdgeTonearmGeometry(
     val desiredLen = (discRadiusPx * 1.32f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
     val outerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rOuterGroove) ?: 132f
     val innerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rInnerGroove) ?: 106f
-    // Swing clockwise (right, away from the disc edge) when paused
-    val parkedDeg = outerDeg + 14f
+    // Parked, the tube stands exactly upright beside the record. The stylus sits a little to its left.
+    val uprightDeg = 180f - (kotlin.math.atan2(discRadiusPx * EDGE_TIP_OFFSET, desiredLen) * (180.0 / PI)).toFloat()
+    val parkedDeg = maxOf(uprightDeg, outerDeg + 3f)
     return EdgeTonearmGeometry(
         discRadiusPx = discRadiusPx,
         discCenter = discCenter,
@@ -834,12 +839,9 @@ fun VinylEdgeNowPlayingScreen(
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) {
                                             val taken = change.isConsumed
-                                            if (!dragged || taken) {
-                                                scratchOffsetDeg = 0f
-                                            } else if (abs(totalDx) > wPx * 0.22f && abs(totalDx) > abs(totalDy) * 1.15f) {
+                                            // A scratched record carries on from where it was left.
+                                            if (dragged && !taken && abs(totalDx) > wPx * 0.22f && abs(totalDx) > abs(totalDy) * 1.15f) {
                                                 swapRecord(if (totalDx < 0f) 1 else -1)
-                                            } else {
-                                                scratchOffsetDeg = 0f
                                             }
                                             break
                                         }
@@ -852,7 +854,7 @@ fun VinylEdgeNowPlayingScreen(
                                         if (dragged) {
                                             if (abs(totalDy) > abs(totalDx)) {
                                                 change.consume()
-                                                scratchOffsetDeg = (scratchOffsetDeg + delta.y * 0.35f).coerceIn(-180f, 180f)
+                                                scratchOffsetDeg = (scratchOffsetDeg + delta.y * 0.35f) % SPIN_WRAP_DEGREES
                                             } else {
                                                 change.consume()
                                             }
@@ -1083,6 +1085,11 @@ fun VinylEdgeNowPlayingScreen(
                     }
 
                     // 3. Machined Aluminum Tonearm Assembly (Lower-Right Pivot, Parked on Right When Paused)
+                    val edgeArmColors = when (vinylCfg.tonearmFinish) {
+                        app.dazzit.player.data.VinylTonearmFinish.MATTE_BLACK -> listOf(Color(0xFF1D2126), Color(0xFF3E454E), Color(0xFF15181C))
+                        app.dazzit.player.data.VinylTonearmFinish.CHAMPAGNE_GOLD -> listOf(Color(0xFF9C804A), Color(0xFFF0DAA4), Color(0xFF7D6333))
+                        app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER -> listOf(Color(0xFF94A0AA), Color(0xFFF3F7FA), Color(0xFF7F8B95))
+                    }
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val armUnit = 1.dp.toPx() * (discRadiusPx / 165.dp.toPx()).coerceIn(1.12f, 1.6f)
                         val liftScale = if (isTonearmLifted) 1.025f else 1.0f
@@ -1093,13 +1100,13 @@ fun VinylEdgeNowPlayingScreen(
                         val baseH = 92f * armUnit
                         drawRoundRect(
                             color = Color(0xFF14181C),
-                            topLeft = Offset(pivot.x - baseW * 0.56f, pivot.y - baseH * 0.34f),
+                            topLeft = Offset(pivot.x - baseW * 0.5f, pivot.y - baseH * 0.34f),
                             size = Size(baseW, baseH),
                             cornerRadius = CornerRadius(baseW * 0.5f, baseW * 0.5f),
                         )
                         drawRoundRect(
                             color = Color.White.copy(alpha = 0.10f),
-                            topLeft = Offset(pivot.x - baseW * 0.56f, pivot.y - baseH * 0.34f),
+                            topLeft = Offset(pivot.x - baseW * 0.5f, pivot.y - baseH * 0.34f),
                             size = Size(baseW, baseH),
                             cornerRadius = CornerRadius(baseW * 0.5f, baseW * 0.5f),
                             style = Stroke(width = 1f * armUnit),
@@ -1108,7 +1115,7 @@ fun VinylEdgeNowPlayingScreen(
                         // Gimbal outer ring
                         drawCircle(
                             brush = Brush.linearGradient(
-                                colors = listOf(Color(0xFFB5C0C9), Color(0xFF47515A)),
+                                colors = listOf(edgeArmColors[1], lerp(edgeArmColors[2], Color.Black, 0.35f)),
                                 start = Offset(pivot.x - 18f * armUnit, pivot.y - 18f * armUnit),
                                 end = Offset(pivot.x + 18f * armUnit, pivot.y + 18f * armUnit),
                             ),
@@ -1154,7 +1161,7 @@ fun VinylEdgeNowPlayingScreen(
                             // Counterweight cylinder behind pivot
                             drawRoundRect(
                                 brush = Brush.horizontalGradient(
-                                    colors = listOf(Color(0xFF7B858E), Color(0xFFE7EEF4), Color(0xFF7E8891)),
+                                    colors = edgeArmColors,
                                     startX = pivot.x - 10f * armUnit,
                                     endX = pivot.x + 10f * armUnit,
                                 ),
@@ -1164,11 +1171,6 @@ fun VinylEdgeNowPlayingScreen(
                             )
 
                             // Brushed aluminum arm tube (honors Tonearm Finish + Tonearm Style!)
-                            val edgeArmColors = when (vinylCfg.tonearmFinish) {
-                                app.dazzit.player.data.VinylTonearmFinish.MATTE_BLACK -> listOf(Color(0xFF1D2126), Color(0xFF3E454E), Color(0xFF15181C))
-                                app.dazzit.player.data.VinylTonearmFinish.CHAMPAGNE_GOLD -> listOf(Color(0xFF9C804A), Color(0xFFF0DAA4), Color(0xFF7D6333))
-                                app.dazzit.player.data.VinylTonearmFinish.BRUSHED_SILVER -> listOf(Color(0xFF94A0AA), Color(0xFFF3F7FA), Color(0xFF7F8B95))
-                            }
                             val isSCurveArm = vinylCfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_1_FULL_PLATTER
                             if (isSCurveArm) {
                                 val sCurvePath = androidx.compose.ui.graphics.Path().apply {
@@ -1222,7 +1224,7 @@ fun VinylEdgeNowPlayingScreen(
                             // Machined gimbal saddle cap
                             drawRoundRect(
                                 brush = Brush.linearGradient(
-                                    colors = listOf(Color(0xFFF2F6FA), Color(0xFF9AA5AF)),
+                                    colors = listOf(edgeArmColors[1], edgeArmColors[0]),
                                     start = Offset(pivot.x - 14f * armUnit, pivot.y - 16f * armUnit),
                                     end = Offset(pivot.x + 14f * armUnit, pivot.y + 18f * armUnit),
                                 ),
@@ -1245,7 +1247,7 @@ fun VinylEdgeNowPlayingScreen(
                             val cartW = 19f * armUnit
                             val cartH = 38f * armUnit
                             drawLine(
-                                color = Color(0xFFE6EDF3).copy(alpha = 0.80f),
+                                color = edgeArmColors[1],
                                 start = Offset(tipX + cartW * 0.4f, tipY - 12f * armUnit),
                                 end = Offset(tipX + cartW * 0.95f, tipY - 2f * armUnit),
                                 strokeWidth = 2.4f * armUnit,

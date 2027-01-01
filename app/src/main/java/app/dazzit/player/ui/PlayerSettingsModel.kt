@@ -119,6 +119,10 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setFadeGhostOpacity(enabled) }
     }
 
+    fun setShowPlaybackNotes(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowPlaybackNotes(enabled) }
+    }
+
     fun setShowRemainingTime(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setShowRemainingTime(enabled) }
     }

@@ -132,6 +132,7 @@ class SettingsRepository(private val context: Context) {
         val HUD_FADE_SECONDS = intPreferencesKey("hud_fade_seconds")
         val FADE_GHOST_OPACITY = booleanPreferencesKey("fade_ghost_opacity")
         val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
+        val SHOW_PLAYBACK_NOTES = booleanPreferencesKey("show_playback_notes")
         val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
         val PLAYER_NAV_BUTTON_TARGET = stringPreferencesKey("player_nav_button_target")
         val STARTUP_PAGE_MODE = stringPreferencesKey("startup_page_mode")
@@ -435,6 +436,7 @@ class SettingsRepository(private val context: Context) {
             hudFadeSeconds = (prefs[Keys.HUD_FADE_SECONDS] ?: 2).coerceAtLeast(0),
             fadeGhostOpacity = prefs[Keys.FADE_GHOST_OPACITY] ?: false,
             showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
+            showPlaybackNotes = prefs[Keys.SHOW_PLAYBACK_NOTES] ?: false,
             showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
             playerNavButtonTarget = PlayerNavButtonTarget.fromStoredName(prefs[Keys.PLAYER_NAV_BUTTON_TARGET]),
             startupPageMode = StartupPageMode.fromStoredName(prefs[Keys.STARTUP_PAGE_MODE]),
@@ -739,6 +741,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setShowRemainingTime(enabled: Boolean) {
         save(Keys.SHOW_REMAINING_TIME, enabled)
+    }
+
+    suspend fun setShowPlaybackNotes(enabled: Boolean) {
+        save(Keys.SHOW_PLAYBACK_NOTES, enabled)
     }
 
     suspend fun setShowArtworkWaveOverlay(enabled: Boolean) {

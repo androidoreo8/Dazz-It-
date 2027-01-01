@@ -1586,7 +1586,7 @@ class DazzitViewModel internal constructor(
             it.copy(
                 playbackMode = PlaybackMode.SMART_SHUFFLE,
                 smartDjActive = false,
-                statusEvent = statusMessage("Smart Shuffle · ${chosen.title}"),
+                statusEvent = playbackNote("Smart Shuffle · ${chosen.title}"),
             )
         }
         selectTrackAndPlay(chosen)
@@ -1616,7 +1616,7 @@ class DazzitViewModel internal constructor(
 
     fun restartTrack() {
         seekTo(0L)
-        _uiState.update { it.copy(statusEvent = statusMessage("Restarted")) }
+        _uiState.update { it.copy(statusEvent = playbackNote("Restarted")) }
     }
 
     private fun unregisterSystemVolumeObserver() {

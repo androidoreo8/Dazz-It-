@@ -674,6 +674,8 @@ data class UserSettings(
     val hudFadeSeconds: Int = 2,
     val fadeGhostOpacity: Boolean = false,
     val showRemainingTime: Boolean = false,
+    /** Routine notes such as the format a song locked to. Problems and replies to a tap always show. */
+    val showPlaybackNotes: Boolean = false,
     val showArtworkWaveOverlay: Boolean = true,
     val playerNavButtonTarget: PlayerNavButtonTarget = PlayerNavButtonTarget.HOME,
     val startupPageMode: StartupPageMode = StartupPageMode.LAST_OPENED,

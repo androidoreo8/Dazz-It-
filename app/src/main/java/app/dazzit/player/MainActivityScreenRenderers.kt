@@ -168,6 +168,7 @@ private class DisplayActions(vm: DazzitViewModel) {
     val setHudFadeSeconds = vm::setHudFadeSeconds
     val setFadeGhostOpacity = vm::setFadeGhostOpacity
     val setShowRemainingTime = vm::setShowRemainingTime
+    val setShowPlaybackNotes = vm::setShowPlaybackNotes
     val setShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay
     val setShowAudioCodecBadge = vm::setShowAudioCodecBadge
     val setPlayerNavButtonTarget = vm::setPlayerNavButtonTarget
@@ -220,6 +221,7 @@ internal fun renderSettingsScreen(
         onSetHudFadeSeconds = displayActions.setHudFadeSeconds,
         onSetFadeGhostOpacity = displayActions.setFadeGhostOpacity,
         onSetShowRemainingTime = displayActions.setShowRemainingTime,
+        onSetShowPlaybackNotes = displayActions.setShowPlaybackNotes,
         onSetShowArtworkWaveOverlay = displayActions.setShowArtworkWaveOverlay,
         onSetShowAudioCodecBadge = displayActions.setShowAudioCodecBadge,
         onSetPlayerNavButtonTarget = displayActions.setPlayerNavButtonTarget,
