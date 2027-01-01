@@ -1,6 +1,8 @@
 package app.dazzit.player
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.data.WoodPaletteArgb
@@ -15,6 +17,7 @@ import app.dazzit.player.ui.hig.popupInnerCardColor
 import app.dazzit.player.ui.hig.popupTint
 import app.dazzit.player.ui.hig.popupTintForFinish
 import app.dazzit.player.ui.hig.softenPixels
+import app.dazzit.player.ui.hig.tonePixels
 import app.dazzit.player.ui.screens.PlayerInteraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,13 +41,47 @@ class PopupAndPlayerPerformanceTest {
     }
 
     @Test
-    fun popupTintStaysReadableAtEveryTransparency() {
-        listOf(0f, 0.2f, 0.5f, 0.8f).forEach { transparency ->
-            assertTrue(popupTint(dark = true, transparency).alpha >= 0.45f)
-            assertTrue(popupTint(dark = false, transparency).alpha >= 0.5f)
+    fun popupTextStaysReadableOverAnyCoverAtEveryTransparency() {
+        val levels = listOf(0xFF000000.toInt(), 0xFF808080.toInt(), 0xFFFFFFFF.toInt())
+        val channel = { color: Int, shift: Int -> color and (0xFF shl shift) }
+        val scenes = levels.flatMap { r ->
+            levels.flatMap { g ->
+                levels.map { b -> 0xFF000000.toInt() or channel(r, 16) or channel(g, 8) or channel(b, 0) }
+            }
         }
+        for (dark in listOf(true, false)) for (saturation in listOf(1f, 1.25f, 1.5f)) {
+            val pixels = scenes.toIntArray()
+            tonePixels(pixels, dark, saturation)
+            for (transparency in listOf(0f, 0.2f, 0.5f, 0.8f)) for (pixel in pixels) {
+                val plate = popupTint(dark, transparency).compositeOver(Color(pixel))
+                val card = popupInnerCardColor(dark).compositeOver(plate)
+                for (behind in listOf(plate, card)) {
+                    val label = if (dark) Color.White else Color.Black
+                    val second = (if (dark) Color(0x99EBEBF5) else Color(0xCC3C3C43)).compositeOver(behind)
+                    assertTrue("label on $behind", contrast(label, behind) >= 4.5f)
+                    assertTrue("second label on $behind", contrast(second, behind) >= 3f)
+                }
+            }
+        }
+        // Colour has to survive at the default setting, or glass looks like a grey sheet.
+        assertTrue(popupTint(true, DEFAULT_CARD_TRANSPARENCY).alpha < 0.5f)
         assertTrue(popupTint(true, 0.2f).alpha > popupTint(true, 0.8f).alpha)
-        assertTrue(popupTint(true, 0f).alpha > 0.99f)
+        assertEquals(1f, popupTint(true, 0f).alpha, 0.001f)
+    }
+
+    @Test
+    fun popupPictureKeepsItsColourAndAlpha() {
+        val pixels = intArrayOf(0x80CC3311.toInt(), 0xFF000000.toInt())
+        tonePixels(pixels, dark = true, saturation = 1.5f)
+        assertEquals(0x80, pixels[0] ushr 24)
+        val (r, g, b) = listOf(16, 8, 0).map { (pixels[0] shr it) and 0xFF }
+        assertTrue(r > g && g >= b)
+        assertEquals(0xFF000000.toInt(), pixels[1])
+    }
+
+    private fun contrast(a: Color, b: Color): Float {
+        val (low, high) = listOf(a.luminance(), b.luminance()).sorted()
+        return (high + 0.05f) / (low + 0.05f)
     }
 
     @Test
@@ -136,7 +173,7 @@ class PopupAndPlayerPerformanceTest {
     }
 
     @Test
-    fun popupTintForFinishEnforcesReadableAlphaBounds() {
+    fun popupTintForFinishKeepsColourAndStaysOpaqueWhereItShould() {
         val wood = WoodPaletteArgb(
             base = 0xFF4A3122L,
             grain = 0xFF28170EL,
@@ -165,23 +202,20 @@ class PopupAndPlayerPerformanceTest {
         val levels = listOf(0f, 0.2f, 0.5f, 0.8f)
 
         levels.forEach { transparency ->
-            assertTrue(popupTintForFinish(SurfaceFinish.LIQUID, true, transparency, darkColors, agslLensActive = true).alpha >= 0.34f)
-            assertTrue(popupTintForFinish(SurfaceFinish.LIQUID, false, transparency, lightColors, agslLensActive = true).alpha >= 0.40f)
-            assertTrue(popupTintForFinish(SurfaceFinish.LIQUID, true, transparency, darkColors, agslLensActive = false).alpha >= 0.45f)
-            assertTrue(popupTintForFinish(SurfaceFinish.LIQUID, false, transparency, lightColors, agslLensActive = false).alpha >= 0.50f)
-
-            listOf(SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM).forEach { finish ->
-                assertTrue(popupTintForFinish(finish, true, transparency, darkColors, agslLensActive = false).alpha >= 0.42f)
-                assertTrue(popupTintForFinish(finish, false, transparency, lightColors, agslLensActive = false).alpha >= 0.48f)
+            listOf(true to darkColors, false to lightColors).forEach { (dark, colors) ->
+                val clear = popupTintForFinish(SurfaceFinish.LIQUID, dark, transparency, colors).alpha
+                assertEquals(clear, popupTintForFinish(SurfaceFinish.ACRYLIC, dark, transparency, colors).alpha, 0.01f)
+                assertEquals(clear, popupTintForFinish(SurfaceFinish.PRISM, dark, transparency, colors).alpha, 0.01f)
+                assertTrue(popupTintForFinish(SurfaceFinish.FROST, dark, transparency, colors).alpha >= clear)
             }
 
             listOf(SurfaceFinish.WOOD, SurfaceFinish.ANODIZED, SurfaceFinish.CARBON).forEach { finish ->
-                assertEquals(1f, popupTintForFinish(finish, true, transparency, darkColors, agslLensActive = false).alpha, 0.001f)
-                assertEquals(1f, popupTintForFinish(finish, false, transparency, lightColors, agslLensActive = false).alpha, 0.001f)
+                assertEquals(1f, popupTintForFinish(finish, true, transparency, darkColors).alpha, 0.001f)
+                assertEquals(1f, popupTintForFinish(finish, false, transparency, lightColors).alpha, 0.001f)
             }
         }
 
-        assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, true, DEFAULT_CARD_TRANSPARENCY, darkColors, agslLensActive = false).alpha < 1f)
-        assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, false, DEFAULT_CARD_TRANSPARENCY, lightColors, agslLensActive = false).alpha < 1f)
+        assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, true, DEFAULT_CARD_TRANSPARENCY, darkColors).alpha < 1f)
+        assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, false, DEFAULT_CARD_TRANSPARENCY, lightColors).alpha < 1f)
     }
 }

@@ -79,6 +79,7 @@ import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.audible
+import app.dazzit.player.ui.hig.rememberPopupCardSurface
 import app.dazzit.player.ui.soundDialActive
 import androidx.compose.runtime.collectAsState
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -830,10 +831,13 @@ fun XmbAudioPipelineSheet(
                 accent = accent,
             )
 
+            val (scoreCardBg, _) = rememberPopupCardSurface(fallback = MaterialTheme.colorScheme.surfaceContainer)
+            val (actionBg, _) = rememberPopupCardSurface(fallback = MaterialTheme.colorScheme.surfaceContainerHigh)
             // Audio Fidelity Score (1 lowest to 10 highest)
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = scoreCardBg,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
@@ -957,7 +961,8 @@ fun XmbAudioPipelineSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = actionBg,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .weight(1f)
                         .applePressScale(0.95f)
@@ -989,7 +994,8 @@ fun XmbAudioPipelineSheet(
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = actionBg,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .weight(1f)
                         .applePressScale(0.95f)

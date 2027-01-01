@@ -366,7 +366,8 @@ object LiquidGlassAgsl {
         }
 
         half4 main(float2 xy) {
-            float2 halfSize = resolution * 0.5;
+            // A sheet meets the screen edge, so its rim continues past the bottom instead of bending there.
+            float2 halfSize = (resolution + float2(0.0, topOnly > 0.5 ? rimWidth : 0.0)) * 0.5;
             float2 p = xy - halfSize;
             float r = (topOnly > 0.5 && p.y > 0.0) ? 0.0 : cornerRadius;
             float sdf = sdRoundBox(p, halfSize, r);
