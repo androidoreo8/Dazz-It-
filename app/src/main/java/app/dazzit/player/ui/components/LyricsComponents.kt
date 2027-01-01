@@ -452,9 +452,7 @@ fun CanvasLyricsStage(
         return
     }
     val lineByLine = track != null && LineByLineLyrics.trackId == track.id
-    val lyrics = remember(lyrics, lineByLine) { if (lineByLine) lyrics?.lineTimed() else lyrics }
     val animationStyle = if (lineByLine) LyricsAnimationStyle.VINYL_SCROLL else animationStyle
-    val lyricsWindowStyle = if (lineByLine) lyricsWindowStyle.forLineByLine() else lyricsWindowStyle
     val lyricsBehavior = if (lineByLine) lyricsBehavior.withMode(app.dazzit.player.data.LyricsBehaviorMode.LINE_SCROLL)
         else lyricsBehavior
     val motion = LocalDazzitMotion.current
@@ -477,15 +475,16 @@ fun CanvasLyricsStage(
     val lyricsListState = key(track?.id) { rememberLazyListState() }
     // Freeze the displayed document through drag and fling. The existing
     // follow timer and animated list scroll then resume from the live position.
-    val incoming = lyrics
+    val incoming = remember(lyrics, lineByLine) { if (lineByLine) lyrics?.lineTimed() else lyrics }
     var displayed by remember(track?.id) { mutableStateOf(incoming) }
     LaunchedEffect(incoming, lyricsListState) {
         snapshotFlow { lyricsListState.isScrollInProgress }.first { !it }
         displayed = incoming
     }
     val lyrics = displayed
-    val lyricsWindowStyle = remember(lyrics, lyricsWindowStyle) {
-        if (lyricsWindowStyle == LyricsWindowStyle.DUET && duetPartner(lyrics?.lines.orEmpty()) == null)
+    val lyricsWindowStyle = remember(lyrics, lyricsWindowStyle, lineByLine) {
+        if (lineByLine) lyricsWindowStyle.forLineByLine()
+        else if (lyricsWindowStyle == LyricsWindowStyle.DUET && duetPartner(lyrics?.lines.orEmpty()) == null)
             LyricsWindowStyle.APPLE_MUSIC else lyricsWindowStyle
     }
     val perTrackOffsetMs = LocalPerTrackLyricsOffsetMs.current
