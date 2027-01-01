@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class LibraryFilterQuery(
-    val minStars: Int = 0,
+    val minStars: Float = 0f,
     val onlyLossless: Boolean = false,
     val onlyHiRes: Boolean = false,
     val onlyDsd: Boolean = false,
@@ -27,7 +27,7 @@ data class LibraryFilterQuery(
     val excludeUnavailable: Boolean = false,
 ) {
     internal fun normalized() = copy(
-        minStars = minStars.coerceIn(0, 5),
+        minStars = StarRatingsStore.nearestQuarter(minStars.coerceIn(0f, 5f)) ?: 0f,
         codecs = codecs.mapNotNullTo(linkedSetOf()) { it.trim().uppercase().ifEmpty { null } },
         minSampleRateHz = minSampleRateHz.coerceAtLeast(0),
         artistContains = artistContains.trim(),
@@ -46,16 +46,16 @@ data class SavedLibraryView(
 )
 
 val starterLibraryViews = listOf(
-    SavedLibraryView("top", "Top Rated (4★+)", LibraryFilterQuery(minStars = 4), 0L),
+    SavedLibraryView("top", "Top Rated (4★+)", LibraryFilterQuery(minStars = 4f), 0L),
     SavedLibraryView("hires", "Hi-Res Lossless", LibraryFilterQuery(onlyHiRes = true, onlyLossless = true), 0L),
-    SavedLibraryView("favorites", "Favorites & 5★", LibraryFilterQuery(onlyLiked = true, minStars = 5), 0L),
+    SavedLibraryView("favorites", "Favorites & 5★", LibraryFilterQuery(onlyLiked = true, minStars = 5f), 0L),
 )
 
 /** All active filters must match. Within the codec picker, any selected format qualifies. */
 fun filterTracks(
     tracks: List<LibraryTrack>,
     query: LibraryFilterQuery,
-    ratings: Map<String, Int>,
+    ratings: Map<String, Float>,
     likedIds: Set<String>,
     unavailableIds: Set<String> = emptySet(),
 ): List<LibraryTrack> {
@@ -66,7 +66,7 @@ fun filterTracks(
         val format = track.format
         (!q.excludeUnavailable || (!track.streamUnavailable && track.id !in unavailableIds)) &&
             (!q.onlyLiked || track.id in likedIds) &&
-            (q.minStars == 0 || (ratings[StarRatingsStore.trackKey(track)] ?: 0) >= q.minStars) &&
+            (q.minStars == 0f || (ratings[StarRatingsStore.trackKey(track)] ?: 0f) >= q.minStars) &&
             (!q.onlyLossless || codec.isLossless()) &&
             (!q.onlyDsd || codec.isDsd()) &&
             (!q.onlyHiRes || format.sampleRate > 48_000 || format.bitDepth >= 24 || codec.isDsd()) &&

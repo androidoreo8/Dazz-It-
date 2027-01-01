@@ -25,6 +25,7 @@ import app.dazzit.player.data.SpeedDial
 import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.SpeedDialState
+import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.TrackStatEntry
 import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.data.mergeBackupPlaylists
@@ -156,6 +157,34 @@ class BackupRepositoryRoundTripTest {
         SpeedDial.clearQuickAdd(app)
     }
 
+    @Test fun appDataAcceptsOldFilesAndMergesOnlyValidRatings() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        val state = MutableStateFlow(DazzitUiState())
+        val actions = BackupActions(app, this, state, settings, ListeningStatsRepository(app),
+            PlaylistRepository(app), Mutex(), LinkedTrackStore(File(app.filesDir, "rating-links.json")),
+            PeqLibrary(app, { PeqOutput("output", "Wired") }, {}), AppearanceCommands(state, this, settings, app) {}) { _, _ -> }
+        val sections = setOf(BackupSection.APP_DATA)
+        val old = """{"schemaVersion":2,"appData":{"artists":[],"speedDial":{"pins":[],"quickAddId":null},"likedTrackIds":[]}}"""
+        StarRatingsStore.importJson(app, """{"old":4}""", merge = false)
+        try {
+            actions.applyBackupJson(old, sections)
+            assertEquals(4f, StarRatingsStore.ratingOf("old"), 0f)
+            fun file(values: Map<String, Float>) = BackupBundleCodec.encode(BackupBundle(2,
+                appData = BackupAppData(emptySet(), SpeedDialState(), emptySet(), values)))
+            val bad = actions.applyBackupJson(file(mapOf("old" to 0f, "invalid" to 6f)), sections)
+            assertEquals(listOf(BackupSection.APP_DATA), bad.failedSections)
+            assertEquals(4f, StarRatingsStore.ratingOf("old"), 0f)
+            val restored = actions.applyBackupJson(file(mapOf("new" to 3.25f)), sections)
+            assertEquals(listOf(BackupSection.APP_DATA), restored.restoredSections)
+            StarRatingsStore.setRating(app, "new", 3.25f)
+            assertEquals(3.25f, StarRatingsStore.ratingOf("new"), 0f)
+            assertEquals(4f, StarRatingsStore.ratingOf("old"), 0f)
+        } finally {
+            StarRatingsStore.importJson(app, "{}", merge = false)
+        }
+    }
+
     @Test fun appDataOnlyKeepsQuickAddUntilPlaylistExists() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val settings = SettingsRepository(app)
@@ -213,7 +242,8 @@ class BackupRepositoryRoundTripTest {
             mapOf("bass_db" to BackupPreference("float", "2.5")), EasyEqState(autoSwitchByDevice = false),
             SpeakerEqProfileState(speakerProfileEnabled = true))
         val appData = BackupAppData(setOf("Singer"), SpeedDialState(listOf(
-            SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_p", "Mix")), "p"), setOf("missing"))
+            SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_p", "Mix")), "p"), setOf("missing"),
+            starRatings = mapOf("yt:abc" to 3.25f, "missing" to 5f))
         val theme = DeclarativeThemePack(name = "Night", darkTheme = false)
         val input = BackupBundle(2, history = ListeningStatsData(totalPlays = 7), appData = appData,
             preferences = mapOf("lyrics_offset_ms" to BackupPreference("int", "300")),
@@ -233,6 +263,7 @@ class BackupRepositoryRoundTripTest {
         assertEquals(input.history, stats.backup())
         assertEquals(input.history, output.history)
         assertEquals(input.appData, output.appData)
+        assertEquals(3.25f, StarRatingsStore.ratingOf("yt:abc"), 0f)
         assertEquals(input.preferences?.get("lyrics_offset_ms"), output.preferences?.get("lyrics_offset_ms"))
         assertEquals("Night", output.themes?.activeThemePackName)
         assertFalse(settings.settingsFlow.first().darkTheme)

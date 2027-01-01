@@ -744,7 +744,7 @@ private fun SpotlightActions(
             }
             if (more && ratingKey.isNotEmpty()) {
                 HorizontalDivider(color = divider, thickness = higHairline())
-                StarRatingRow(ratings[ratingKey] ?: 0, { StarRatingsStore.setRating(context, ratingKey, it) },
+                StarRatingRow(ratings[ratingKey] ?: 0f, { StarRatingsStore.setRating(context, ratingKey, it) },
                     Modifier.align(Alignment.CenterHorizontally).testTag("spotlight_star_rating_row"))
             }
         }

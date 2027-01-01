@@ -500,6 +500,8 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .rateSongOnHold()
+                        .semantics { onClick { latestToggle(); true } }
                         .dapButton { latestToggle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestToggle() })
@@ -803,6 +805,8 @@ internal fun StitchCompactNavMiniplayer(
                 .width(48.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .rateSongOnHold()
+                .semantics { onClick { latestToggle(); true } }
                 .dapButton { latestToggle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })

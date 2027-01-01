@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.ui.components.rateSongOnHold
 import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
@@ -324,6 +326,11 @@ internal fun PlayerTransportBar(
                 }
             }
 
+            val gameplay = when (settings.playerUiStyle) {
+                PlayerUiStyle.DAZU_OSU -> settings.dazuVisualizerConfig.interactiveMode
+                PlayerUiStyle.DAZHU_GD -> settings.dazhuVisualizerConfig.interactiveMode
+                else -> false
+            }
             var playDragX by remember { mutableFloatStateOf(0f) }
             var playDragY by remember { mutableFloatStateOf(0f) }
             Box(
@@ -332,6 +339,7 @@ internal fun PlayerTransportBar(
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
+                    .rateSongOnHold(enabled = !gameplay)
                     .actsAsButton { latestOnTogglePlayPause() }
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestOnTogglePlayPause() })

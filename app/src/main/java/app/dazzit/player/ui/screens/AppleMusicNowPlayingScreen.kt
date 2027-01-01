@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.ui.components.rateSongOnHold
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -771,7 +772,7 @@ fun AppleMusicNowPlayingScreen(
                     glyph = 62.dp,
                     ink = ink,
                     tag = "apple_music_play_pause_btn",
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).rateSongOnHold(),
                     onClick = onTogglePlay,
                 )
                 DazzleTransportButton(Icons.Rounded.FastForward, "Next", 46.dp, ink, "apple_music_next_btn", Modifier.weight(1f, fill = false), onNext)

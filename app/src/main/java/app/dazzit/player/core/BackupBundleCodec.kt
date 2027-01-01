@@ -60,6 +60,7 @@ data class BackupAppData(
     val artists: Set<String>,
     val speedDial: SpeedDialState,
     val likedTrackIds: Set<String>,
+    val starRatings: Map<String, Float> = emptyMap(),
 )
 
 @Serializable
@@ -220,14 +221,15 @@ object BackupBundleCodec {
         }
         val serverPlaylists = BackupSection.PLAYLISTS in restored &&
             bundle.playlists.orEmpty().any { it.trackIds.any(ServerLinks::isServerTrack) }
-        val serverPinsOrLikes = BackupSection.APP_DATA in restored && bundle.appData?.let { data ->
+        val serverAppData = BackupSection.APP_DATA in restored && bundle.appData?.let { data ->
             data.likedTrackIds.any(ServerLinks::isServerTrack) ||
+                data.starRatings.keys.any(ServerLinks::isServerTrack) ||
                 data.speedDial.pins.any { ServerLinks.isServerTrack(it.id) }
         } == true
         return BackupRestoreSummary(
             restored, requested.filterNot { it in present }, failed, bundle.schemaVersion == 1,
             unusedSections = requested.filter { it in present && it !in restored && it !in failed },
-            hasServerReferences = serverPlaylists || serverPinsOrLikes,
+            hasServerReferences = serverPlaylists || serverAppData,
         )
     }
 }

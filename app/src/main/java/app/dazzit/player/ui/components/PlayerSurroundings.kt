@@ -32,6 +32,7 @@ internal fun ProvidePlayerSurroundings(
         app.dazzit.player.ui.screens.LocalPlayerDockScale provides settings.playerDockButtonScale,
         LocalAudioTools provides vm,
         LocalVideoLight provides remember { VideoLight() },
+        LocalRatingWindow provides rememberRatingWindow(uiState.activeTrack, vm),
         LocalInterfaceSound provides remember(vm) { vm::playInterfaceSound },
         LocalDeepPerformanceMode provides settings.deepPerformanceMode,
         LocalSurfaceFinish provides settings.surfaceFinish,

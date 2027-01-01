@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 
 internal val LocalRailBackdrop = compositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
 
@@ -66,7 +67,8 @@ fun AppUiShellHost(
         val backdrop = if (resolvedShell == AppUiShell.OBBY) {
             Modifier.background(app.dazzit.player.ui.hig.rememberHigColors().groupedBackground)
         } else Modifier
-        Box(modifier = modifier.fillMaxSize().then(backdrop)) {
+        val ratings = LocalRatingWindow.current
+        Box(modifier = modifier.fillMaxSize().then(backdrop).onGloballyPositioned { ratings?.root?.coords = it }) {
             when (resolvedShell) {
                 AppUiShell.XROSS_MEDIA_BAR,
                 AppUiShell.PIXEL,
@@ -74,6 +76,7 @@ fun AppUiShellHost(
                 -> xmbContent()
                 AppUiShell.ALTERNATIVE_PREVIEW -> (alternativeContent ?: xmbContent)()
             }
+            if (ratings != null) RatingOverlay(ratings)
         }
     }
 }

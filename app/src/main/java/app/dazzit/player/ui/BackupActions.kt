@@ -29,6 +29,7 @@ import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.SpeedDial
 import app.dazzit.player.data.SpeedDialRules
+import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.data.mergeBackupPlaylists
 import app.dazzit.player.ui.screens.PlayerControls
@@ -124,7 +125,10 @@ class BackupActions internal constructor(
         val user = settings.settingsFlow.first()
         val lists = current.customPlaylists.takeIf { BackupSection.PLAYLISTS in selected }
         val data = if (BackupSection.APP_DATA in selected) {
-            BackupAppData(StanShelfStore.ensureLoaded(context), SpeedDial.load(context), user.likedTrackIds)
+            BackupAppData(
+                StanShelfStore.ensureLoaded(context), SpeedDial.load(context), user.likedTrackIds,
+                starRatings = StarRatingsStore.ensureLoaded(context),
+            )
         } else null
         val referenced = referencedTracks(lists, data)
         val linked = if (referenced.isEmpty()) emptyList() else {
@@ -188,8 +192,9 @@ class BackupActions internal constructor(
                         StanShelfStore.restore(context, names)
                     } else {
                         val data = requireNotNull(bundle.appData)
+                        val ratings = requireNotNull(StarRatingsStore.validateRatings(data.starRatings))
                         val dial = data.speedDial
-                        if (data.artists.isEmpty() && data.likedTrackIds.isEmpty() &&
+                        if (ratings.isEmpty() && data.artists.isEmpty() && data.likedTrackIds.isEmpty() &&
                             dial.pins.isEmpty() && dial.quickAddId == null) return@restore false
                         restoreLinks(bundle, referencedTracks(null, data))
                         val existing = state.value.customPlaylists.associate { it.id to it.id }
@@ -199,6 +204,7 @@ class BackupActions internal constructor(
                         missingPins = SpeedDialRules.missingPlaylistPins(dial, targets)
                         StanShelfStore.restore(context, data.artists)
                         settings.addLikedTracks(data.likedTrackIds)
+                        if (ratings.isNotEmpty()) StarRatingsStore.restore(context, ratings, merge = true)
                     }
                 }
                 BackupSection.SETTINGS -> {
@@ -278,6 +284,7 @@ class BackupActions internal constructor(
         lists?.forEach { addAll(it.trackIds) }
         data?.let {
             addAll(it.likedTrackIds)
+            addAll(it.starRatings.keys)
             for (pin in it.speedDial.pins) if (pin.kind == PinKind.SONG) add(pin.id)
         }
     }

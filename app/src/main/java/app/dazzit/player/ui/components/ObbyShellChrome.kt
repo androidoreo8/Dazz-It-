@@ -660,6 +660,7 @@ fun ObbyFloatingMiniplayer(
                         .clip(CircleShape)
                         .background(playCircleBg)
                         .border(1.dp, GlassRim, CircleShape)
+                        .rateSongOnHold()
                         .higPressable(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

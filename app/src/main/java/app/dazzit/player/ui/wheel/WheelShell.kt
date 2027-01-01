@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.ui.components.rateSongOnHold
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
@@ -259,7 +260,7 @@ private fun MiniLine(ui: DazzitUiState, look: WheelLook, open: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(if (ui.isPlaying) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                if (ui.isPlaying) "Playing" else "Paused", Modifier.size(18.dp),
+                if (ui.isPlaying) "Playing" else "Paused", Modifier.size(18.dp).rateSongOnHold(),
                 tint = MaterialTheme.colorScheme.primary)
             Text("${track.title} · ${track.artist}", style = look.type(HigType.footnote),
                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -3,7 +3,7 @@
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
 - Verified on the Y700 (CI builds `c071e654` and `2834fb8b`, all tests green on the second): Library views centred, one background wave in Card Deck, waves keep moving, real folder names for songs from Android's media list, Dazz Draw from a hold on the Player tab with a pull that returns a song even when the whole library is queued, play mode button keeps the song (paused), Repeat One skip restarts without a disc change, normal skip still changes the disc, studio previews for five styles, grouped Player display sheet. CD Tray portrait centred. Not yet: listening checks of the shared Rust EQ and effects engine, other player styles, landscape, phones.
-- In progress (owner request 2027-01-02): star rating from a hold on play/pause, a full gacha-style Dazz Draw, and the Listening Pressing as an owned first vinyl. Text dividers such as slashes and dots are to be removed app-wide afterwards.
+- In progress (owner request 2027-01-02): a full gacha-style Dazz Draw and the Listening Pressing as an owned first vinyl. Text dividers such as slashes and dots are to be removed app-wide afterwards.
 - Settings sheets group related controls and sliders. Library Indexing and Add & Scan count device tracks only. Build and compact-screen checks pending.
 - Player UI Studio now scales the real music players with saved layouts, artwork and lyrics. Preview controls are silent, rhythm previews stay still. Build and device checks pending.
 - Changing the play order keeps the current song and the listener's queue. Smart DJ lines up its picks behind them.
@@ -24,6 +24,11 @@
 - From the function audit, merged and not device tested: tag, lyric, playlist and speed dial data loss (D1-D7); refused links renewed by identity, complete downloads only, network quality limits, Repeat All order, DJ refills, Radio races, Mixed Queue rules, and USB reopening for wider audio (Y1-Y5, P1-P3, U1). Not done: U2.
 - Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
+
+### Quarter-star ratings on `star-rating`
+
+- Hold play/pause and slide or tap across five stars. Lifting without choosing keeps the current rating. The song menu, minimum rating filter, saved views and App data backups support quarter stars and older whole stars.
+- Checked the geometry separately at 320, 384 and 640 dp and in landscape. Added gesture, migration and backup tests. Build, test run, TalkBack, touch, haptics and wheel checks await CI and devices.
 
 ### Pre-beta function audit, 2027-01-02
 
