@@ -96,7 +96,7 @@ fun FirstLaunchGesturesTutorialDialog(
             TutorialCardData(
                 icon = Icons.Outlined.PlayCircle,
                 title = "Swipe Play / Pause",
-                body = "Tap to play or pause. Swipe left for the next song or right for the last one, and swipe Up or Down for custom shortcuts.",
+                body = "Tap to play or pause. Swipe right for the next song or left for the last one, and swipe Up or Down for custom shortcuts.",
             ),
             TutorialCardData(
                 icon = Icons.AutoMirrored.Outlined.QueueMusic,

@@ -362,8 +362,8 @@ internal fun PlayerTransportBar(
                                 if (abs(playDragX) > slopPx && abs(playDragX) >= abs(playDragY) &&
                                     (abs(playDragX) > flickDistPx || abs(vel.x) > flickVelPx)
                                 ) {
-                                    // Left is forward, exactly like swiping the cover.
-                                    if (playDragX < 0f) latestOnSkipNext() else latestOnSkipPrevious()
+                                    // Right is forward, like the play button on the mini player.
+                                    if (playDragX > 0f) latestOnSkipNext() else latestOnSkipPrevious()
                                 } else if (abs(playDragY) > slopPx && abs(playDragY) > abs(playDragX) &&
                                     (abs(playDragY) > flickDistPx || abs(vel.y) > flickVelPx)
                                 ) {
