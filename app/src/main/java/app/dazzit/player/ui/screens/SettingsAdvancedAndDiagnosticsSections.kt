@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Security
@@ -362,6 +363,9 @@ internal fun LazyListScope.settingsAdvancedSection(
                 ) { uri ->
                     if (uri != null) backups?.restore(uri, selectedSections)
                 }
+                SettingsNavRow(
+                    Icons.Outlined.Devices, "My devices", "One profile on all of them", MyDevices::open, "my_devices_row",
+                )
                 app.dazzit.player.ui.components.SelectableBackupSettingsCard(
                     selectedSections = selectedSections,
                     statusMessage = backupStatus.message,

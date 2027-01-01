@@ -50,6 +50,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "performance_mode" -> row(0, "deep_performance_mode_toggle", "perf_and_fps")
         "card_transparency" -> row(0, "card_transparency_slider", "perf_and_fps")
         "content_and_background", "repair_tracks", "background_playback" -> row(1, id)
+        "my_devices" -> SettingsDestination(2, "backup")
         "backup", "updates" -> SettingsDestination(2, id)
         "telemetry" -> row(2, "settings_telemetry_toggle", "diagnostics")
         "dazzer_points" -> display("settings_dazzer_points_mode_btn")
