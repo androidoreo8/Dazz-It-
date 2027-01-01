@@ -38,7 +38,7 @@ object SettingsSearchEngine {
         // PLAYER UI
         IndexedSetting("player_ui_studio", "Player UI Studio", "Switch player decks, edit layout & preview styles", SettingsCategory.PLAYER_UI, listOf("studio", "deck", "style", "theme", "player", "preview", "customize", "edit layout", "freeform", "stack"), SettingsSearchAction.OPEN_PLAYER_UI_STUDIO),
         IndexedSetting("startup_page", "Start page", "Open to Home, Library or a playlist, folder, album or artist", SettingsCategory.PLAYER_UI, listOf("startup page", "startup", "default page", "open app", "launch", "home page", "opening page")),
-        IndexedSetting("open_transition", "Open Transition Style", "Paint droplet or behind miniplayer transition", SettingsCategory.PLAYER_UI, listOf("miniplayer", "transition", "droplet", "paint", "morph", "open")),
+        IndexedSetting("open_transition", "Miniplayer Open Transition", "Paint droplet or behind miniplayer transition", SettingsCategory.PLAYER_UI, listOf("miniplayer", "transition", "droplet", "paint", "morph", "open")),
         IndexedSetting("mixxit", "MixxIt!", "Live automix, BPM & Camelot key transitions, loudness match, silence skip", SettingsCategory.AUDIO_DAC, listOf("automix", "dixxit", "mix", "crossfade", "fade", "bpm", "key", "camelot", "harmonic", "loudness", "silence", "bass swap", "echo drop", "filter ride"), SettingsSearchAction.OPEN_MIXXIT),
         IndexedSetting("custom_volume_hud", "Custom Volume HUD (Replace System Popup)", "Show the in-app volume bar when pressing the volume keys", SettingsCategory.PLAYER_UI, listOf("volume", "volume bar", "volume pill", "volume popup", "volume hud", "system popup", "hijack", "hardware volume", "replace")),
         IndexedSetting("gaming_mode", "Gaming Mode", "Adjust music during games", SettingsCategory.DSP_PEQ, listOf("game", "gaming", "duck", "fps")),
@@ -100,9 +100,9 @@ object SettingsSearchEngine {
 
         // LIBRARY UI
         IndexedSetting("add_scan", "Add & Scan Music", "Scan local folders and SD cards for audio files", SettingsCategory.LIBRARY_UI, listOf("scan", "add", "folder", "sd card", "storage", "library", "index", "local"), SettingsSearchAction.OPEN_ADD_AND_SCAN),
-        IndexedSetting("ui_sounds", "UI Sound Effects", "Tactile click & snap feedback", SettingsCategory.LIBRARY_UI, listOf("sound", "sfx", "click", "haptic", "feedback", "ui sound")),
+        IndexedSetting("ui_sounds", "Library UI Sounds", "Clicks and snaps while browsing", SettingsCategory.LIBRARY_UI, listOf("sound", "sfx", "click", "haptic", "feedback", "ui sound")),
         IndexedSetting("other_ui_sounds", "Other UI Sounds", "Sounds for switches, buttons and menus", SettingsCategory.PLAYER_UI, listOf("sound", "sfx", "interface sounds", "control sounds", "button", "menu", "ui sound")),
-        IndexedSetting("library_view", "Library View & Sorting", "Layout, categories, and folder hierarchy", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
+        IndexedSetting("library_view", "Library UI Studio", "Views, sorting and folders", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
         IndexedSetting("flow_style", "Flow style", "Covers or vinyl discs", SettingsCategory.LIBRARY_UI, listOf("flow", "cover flow", "disc", "discs", "vinyl", "records", "library")),
         IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("potential duplicates", "differing metadata", "add lyrics", "conflicting tags", "batch", "health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
@@ -112,7 +112,7 @@ object SettingsSearchEngine {
         IndexedSetting("widgets_add", "Add widget", "Put a widget on the home screen", SettingsCategory.WIDGETS_UI, listOf("widget", "home screen", "pin", "place", "now playing", "library", "controls", "volume", "stats", "rive")),
         IndexedSetting("widgets_looks", "Saved widget looks", "Reuse a look on another widget", SettingsCategory.WIDGETS_UI, listOf("widget", "preset", "look", "style", "reuse", "match the app")),
         IndexedSetting("lyrics", "Lyrics & Romanization", "Translation, language, captions and reading styles", SettingsCategory.PLAYER_UI, listOf("lyrics", "translation", "translation on top", "translate", "romanized", "karaoke", "paper", "nocturne")),
-        IndexedSetting("smart_lyric_sync", "Smart Lyric Sync", "Use song audio for line and word timing", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "audio", "timing", "offset", "words", "lrc", "estimate")),
+        IndexedSetting("smart_lyric_sync", "Smart lyric sync", "Use song audio for line and word timing", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "audio", "timing", "offset", "words", "lrc", "estimate")),
 
         // STREAMING
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),
