@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.sound.DrawSounds
 import app.dazzit.player.sound.InterfaceSound
 import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.ui.DazzitViewModel
