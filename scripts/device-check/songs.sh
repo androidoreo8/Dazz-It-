@@ -3,16 +3,16 @@
 set -euo pipefail
 OUT=${1:?folder}; mkdir -p "$OUT"
 make() { # file title artist album rate format seconds tone color
-  ffmpeg -v error -y -f lavfi -i "color=c=$9:s=600x600:d=1" -frames:v 1 "$OUT/cover.png"
+  ffmpeg -v error -y -f lavfi -i "$9" -frames:v 1 "$OUT/cover.png"
   ffmpeg -v error -y -f lavfi -i "sine=f=$8:r=$5:d=$7" -f lavfi -i "anoisesrc=r=$5:d=$7:a=0.03:c=pink" -i "$OUT/cover.png" \
     -filter_complex "[0:a][1:a]amix=inputs=2,volume=0.5,aformat=sample_fmts=$6:channel_layouts=stereo[a]" -map "[a]" -map 2:v \
     -c:a flac -c:v copy -disposition:v attached_pic \
     -metadata title="$2" -metadata artist="$3" -metadata album="$4" "$OUT/$1.flac"
 }
-make one "First Light" "Test Band" "Test Album" 44100 s16 75 220 0x305080
-make two "Quiet Harbour, a Rather Long Title for a Small Screen" "Test Band" "Test Album" 96000 s32 70 330 0x804020
-make three "Third Rail" "Other Band" "Test Album" 48000 s16 70 440 0x702060
-make four "夜の海" "Other Band" "Second Album" 44100 s16 65 262 0x206050
+make one "First Light" "Test Band" "Test Album" 44100 s16 75 220 "color=c=0xF4F4F4:s=600x600:d=1"
+make two "Quiet Harbour, a Rather Long Title for a Small Screen" "Test Band" "Test Album" 96000 s32 70 330 "color=c=0x804020:s=600x600:d=1"
+make three "Third Rail" "Other Band" "Test Album" 48000 s16 70 440 "testsrc2=s=600x600:d=1"
+make four "夜の海" "Other Band" "Second Album" 44100 s16 65 262 "color=c=0x206050:s=600x600:d=1"
 cp "$OUT/one.flac" "$OUT/one copy.flac"
 for f in one two three four; do
   {

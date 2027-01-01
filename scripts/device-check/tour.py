@@ -243,6 +243,172 @@ def tabs():
     time.sleep(6)
 
 
+def scroll_to(label, tries=10):
+    w, h = d.window_size()
+    for _ in range(tries):
+        node = find(label)
+        if node and node.info["bounds"]["bottom"] < h * 0.85:
+            return node
+        d.swipe(w // 2, int(h * 0.7), w // 2, int(h * 0.35), 0.3)
+        time.sleep(1)
+    return None
+
+
+def look(finish, transparency=None):
+    """Settings > Advanced, where the finish and Card transparency live."""
+    settings_home()
+    if not find("Advanced"):
+        node = find("Player UI")
+        if node:
+            box, w = node.info["bounds"], d.window_size()[0]
+            for _ in range(5):
+                if find("Advanced"):
+                    break
+                y = (box["top"] + box["bottom"]) // 2
+                d.swipe(int(w * 0.8), y, int(w * 0.25), y, 0.2)
+                time.sleep(0.8)
+    tap("Advanced")
+    if not scroll_to("Finish"):
+        problem("no Finish setting")
+        return
+    if not find(finish):
+        tap("Finish")
+    scroll_to(finish)
+    tap(finish)
+    if transparency is not None and scroll_to("Card transparency"):
+        row = find("Card transparency").info["bounds"]
+        slider = [n for n in d(className="android.widget.SeekBar") if n.info["bounds"]["top"] >= row["top"]]
+        if slider:
+            b = slider[0].info["bounds"]
+            d.click(int(b["left"] + (b["right"] - b["left"]) * (0.05 + 0.9 * transparency / 0.8)), (b["top"] + b["bottom"]) // 2)
+            time.sleep(1)
+    shot(f"look {finish} {transparency}")
+
+
+def popups():
+    for finish, transparency in (("Liquid Glass", None), ("Acrylic", None), ("Frosted", None), ("Prism", None), ("Liquid Glass", 0.8)):
+        look(finish, transparency)
+        for _ in range(3):
+            if find("Open Player"):
+                break
+            d.press("back")
+            time.sleep(1)
+        tap("Open Player")
+        time.sleep(2)
+        name = f"{finish} {transparency or 'default'}"
+        shot(f"player {name}")
+        for sheet in ("Pipeline", "Queue"):
+            if not tap(sheet, need=False):
+                tap("More actions", need=False)
+                if not tap(sheet, need=False):
+                    w, h = d.window_size()
+                    d.swipe(int(w * 0.85), int(h * 0.93), int(w * 0.2), int(h * 0.93), 0.2)
+                    time.sleep(1)
+                    if not tap(sheet):
+                        continue
+            time.sleep(2)
+            shot(f"{sheet} {name}")
+            if sheet == "Pipeline":
+                w, h = d.window_size()
+                for _ in range(4):
+                    d.swipe(w // 2, int(h * 0.8), w // 2, int(h * 0.3), 0.2)
+                    time.sleep(0.5)
+                time.sleep(1)
+                shot(f"{sheet} end {name}")
+            d.press("back")
+            time.sleep(1.5)
+            if not find("Queue") and not find("Pipeline"):
+                tap("Open Player", need=False)
+        d.press("back")
+        time.sleep(1)
+
+
+def open_deck(name):
+    settings_home()
+    if not tap("Player UI Studio"):
+        return False
+    for _ in range(7):
+        if find(name):
+            break
+        w, h = d.window_size()
+        chips = d(text="Default") if d(text="Default").exists else None
+        y = chips.info["bounds"]["top"] + 20 if chips else int(h * 0.22)
+        d.swipe(int(w * 0.8), y, int(w * 0.25), y, 0.2)
+        time.sleep(0.7)
+    if not tap(name):
+        return False
+    tap("Back to Settings", need=False)
+    tap("Open Player")
+    time.sleep(3)
+    return True
+
+
+def moving(what):
+    """Playback has to run once the deck settles."""
+    time.sleep(7)
+    first = clock()
+    time.sleep(4)
+    second = clock()
+    print(what, state(), first, second, flush=True)
+    shot(what)
+    if first == second:
+        problem(f"{what}: playback stopped, {first} {state()}")
+        media("play")
+        time.sleep(5)
+
+
+def quick(*keys, gap=0.35):
+    shell("; ".join(f"cmd media_session dispatch {k}; sleep {gap}" for k in keys))
+
+
+def mash():
+    """Presses that land while a deck is still moving."""
+    for name, opener in (("Vinyl Turntable", None), ("CD Player", "CD lid"), ("CD Tray", "CD tray"), ("Cassette Tape", "cassette door")):
+        if not open_deck(name):
+            continue
+        media("play")
+        moving(f"{name} start")
+        film = "/sdcard/mash.mp4"
+        camera = threading.Thread(target=lambda: shell(f"screenrecord --time-limit 14 {film}"))
+        camera.start()
+        time.sleep(1)
+        quick("next", "next", "next")
+        time.sleep(4)
+        quick("next", "previous")
+        camera.join()
+        adb("pull", film, str(out / f"mash-{name.lower().replace(' ', '-')}.mp4"))
+        moving(f"{name} after quick skips")
+        if not opener:
+            continue
+        media("pause")
+        time.sleep(3)
+        node = find(f"Open {opener}") or find("Eject cassette door")
+        if not node:
+            problem(f"{name}: nothing to open")
+            continue
+        node.click()
+        time.sleep(0.4)
+        quick("play")
+        moving(f"{name} play while opening")
+        media("pause")
+        time.sleep(3)
+        node = find(f"Open {opener}") or find("Eject cassette door")
+        if node:
+            node.click()
+            time.sleep(3)
+            shot(f"{name} open")
+            quick("next")
+            time.sleep(1)
+            node = find(f"Close {opener}") or find("Eject cassette door")
+            if node:
+                node.click()
+                time.sleep(0.3)
+            quick("play")
+            moving(f"{name} new song while open")
+        d.press("back")
+        time.sleep(1)
+
+
 def restart():
     before = state()
     shell(f"am force-stop {APP}")
