@@ -111,7 +111,7 @@ private fun sideSettings(context: Context): Map<String, BackupPreference> = buil
 }
 
 /** Checks every value before changing any of them. */
-private fun restoreSideSettings(context: Context, values: Map<String, BackupPreference>): Boolean {
+private fun sideSettingsWrites(context: Context, values: Map<String, BackupPreference>): List<() -> Unit> {
     val work = mutableListOf<() -> Unit>()
     for ((key, switch) in sideSwitches) {
         val saved = values[key] ?: continue
@@ -120,13 +120,14 @@ private fun restoreSideSettings(context: Context, values: Map<String, BackupPref
         work += { switch.write(context, on) }
     }
     values[MIX_PRESET]?.let { saved ->
+        require(saved.type == "string")
         DixxitPreset.entries.firstOrNull { it.name == saved.value }?.let { work += { DixxitMixStore.setAutoPreset(context, it) } }
     }
     values[UPDATE_CHANNEL]?.let { saved ->
+        require(saved.type == "string")
         UpdateChannel.entries.firstOrNull { it.id == saved.value }?.let { work += { GitHubReleaseUpdater.saveChannel(context, it) } }
     }
-    work.forEach { it() }
-    return work.isNotEmpty()
+    return work
 }
 
 /** Owned by the ViewModel: changing shell or closing Settings must not interrupt a restore. */
@@ -310,10 +311,11 @@ class BackupActions internal constructor(
             editor.putString(slot, saved.value)
             controls = true
         }
-        val side = restoreSideSettings(context, values)
+        val side = sideSettingsWrites(context, values)
         val restored = settings.restorePreferences(values, eq = false)
         if (controls) check(editor.commit())
-        return controls || side || restored
+        side.forEach { it() }
+        return controls || side.isNotEmpty() || restored
     }
 
     private suspend fun restoreLegacySettings(snap: BackupSettingsSnapshot) {

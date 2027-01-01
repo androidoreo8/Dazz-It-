@@ -310,6 +310,12 @@ class BackupRepositoryRoundTripTest {
         DixxitMixStore.setAutoEnabled(app, false)
         DixxitMixStore.setAutoSkipSilence(app, true)
         GitHubReleaseUpdater.saveChannel(app, UpdateChannel.NIGHTLY)
+        val malformed = only.copy(preferences = only.preferences.orEmpty() +
+            ("deep_performance_mode" to BackupPreference("string", "true")))
+        val failed = actions.applyBackupJson(BackupBundleCodec.encode(malformed), setOf(BackupSection.SETTINGS))
+        assertEquals(listOf(BackupSection.SETTINGS), failed.failedSections)
+        assertFalse(DixxitMixStore.isAutoEnabled(app))
+        assertEquals(UpdateChannel.NIGHTLY, GitHubReleaseUpdater.loadChannel(app))
         assertFalse("player_controls.private" in only.preferences.orEmpty())
         controls.edit().putString("slot0", "lyrics").putString("slot1", "like")
             .putInt("min_anchor", 0).putInt("bottom", 0).commit()
