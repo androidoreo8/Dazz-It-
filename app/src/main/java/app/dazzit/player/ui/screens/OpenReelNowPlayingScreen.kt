@@ -2,8 +2,6 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.rememberDeckLight
-import app.dazzit.player.ui.components.Pressing
-import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
@@ -56,16 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -93,12 +82,9 @@ import app.dazzit.player.ui.theme.resolvePlayerElementColors
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -401,26 +387,26 @@ internal fun OpenReelDeckStage(
         }
     }
 
-    val leftMountAnim by animateFloatAsState(
-        targetValue = if (leftReelMounted) 1f else 1.18f,
-        animationSpec = if (animateMotion) spring(dampingRatio = 0.68f, stiffness = 310f) else androidx.compose.animation.core.snap(),
-        label = "openReelLeftMount",
+    val leftLift = animateFloatAsState(
+        targetValue = if (leftReelMounted) 0f else 1f,
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.74f, stiffness = 260f) else androidx.compose.animation.core.snap(),
+        label = "openReelLeftLift",
     )
-    val rightMountAnim by animateFloatAsState(
-        targetValue = if (rightReelMounted) 1f else 1.18f,
-        animationSpec = if (animateMotion) spring(dampingRatio = 0.68f, stiffness = 310f) else androidx.compose.animation.core.snap(),
-        label = "openReelRightMount",
+    val rightLift = animateFloatAsState(
+        targetValue = if (rightReelMounted) 0f else 1f,
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.74f, stiffness = 260f) else androidx.compose.animation.core.snap(),
+        label = "openReelRightLift",
     )
-    val leftAlpha by animateFloatAsState(
-        targetValue = if (leftReelMounted) 1f else 0.56f,
-        animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
-        label = "openReelLeftAlpha",
-    )
-    val rightAlpha by animateFloatAsState(
-        targetValue = if (rightReelMounted) 1f else 0.56f,
-        animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
-        label = "openReelRightAlpha",
-    )
+    // A held reel is never perfectly still.
+    var heldSeconds by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(leftReelMounted && rightReelMounted, animateMotion) {
+        if ((leftReelMounted && rightReelMounted) || !animateMotion) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) withFrameNanos { ns ->
+            if (lastNs != 0L) heldSeconds += ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNs = ns
+        }
+    }
     val threadAnim by animateFloatAsState(
         targetValue = if (tapeThreaded) 1f else 0f,
         animationSpec = if (animateMotion) spring(dampingRatio = 0.76f, stiffness = 240f) else androidx.compose.animation.core.snap(),
@@ -484,10 +470,9 @@ internal fun OpenReelDeckStage(
             .fillMaxSize()
             .clipToBounds()
             .graphicsLayer {
-                translationX = strainOffsetX + resistShakeAnim.value + swapSlideRatio.value * size.width * 0.72f
+                translationX = strainOffsetX + resistShakeAnim.value
                 translationY = strainOffsetY
                 rotationZ = strainRotDeg
-                alpha = swapAlpha.value
             }
             .testTag("open_reel_chassis"),
         contentAlignment = Alignment.Center,
@@ -496,31 +481,15 @@ internal fun OpenReelDeckStage(
         val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val isWide = maxWidth >= maxHeight * 1.1f
 
-        // Reference diagonal layout (matching images 5 & 6): ZERO reel overlap in both portrait & landscape.
-        val supplyCenter = if (isWide) {
-            Offset(wPx * 0.25f, hPx * 0.34f)
-        } else {
-            Offset(wPx * 0.29f, hPx * 0.30f)
-        }
-        val takeupCenter = if (isWide) {
-            Offset(wPx * 0.72f, hPx * 0.59f)
-        } else {
-            Offset(wPx * 0.71f, hPx * 0.56f)
-        }
-        val centerDist = hypot(takeupCenter.x - supplyCenter.x, takeupCenter.y - supplyCenter.y)
-        val maxNonOverlappingR = (centerDist * 0.455f).coerceAtLeast(48f)
-        val baseReelR = minOf(
-            if (isWide) minOf(wPx * 0.23f, hPx * 0.31f) else minOf(wPx * 0.27f, hPx * 0.24f),
-            maxNonOverlappingR,
-        )
-        val headY = if (isWide) hPx * 0.80f else hPx * 0.82f
-        val guideLeft = Offset(supplyCenter.x - baseReelR * 0.28f, headY - baseReelR * 0.14f)
-        val headCenter = Offset(wPx * 0.48f, headY)
-        val guideRight = Offset(takeupCenter.x + baseReelR * 0.28f, headY - baseReelR * 0.14f)
-
-        val supplyRadiusPx = baseReelR * leftMountAnim
-        val takeupRadiusPx = baseReelR * rightMountAnim
-        val hubArtRadiusPx = supplyRadiusPx * 0.34f
+        val layout = remember(wPx, hPx, isWide, density.density) { OpenReelLayout(wPx, hPx, isWide, density.density) }
+        val supplyCenter = layout.supply
+        val takeupCenter = layout.takeup
+        val baseReelR = layout.radius
+        val headY = layout.head.y
+        val guideLeft = layout.guideLeft
+        val headCenter = layout.head
+        val guideRight = layout.guideRight
+        val hubArtRadiusPx = baseReelR * 0.34f
 
         val interactionModifier = Modifier.pointerInput(
             wPx, hPx, isWide, leftReelMounted, rightReelMounted, tapeThreaded,
@@ -615,75 +584,36 @@ internal fun OpenReelDeckStage(
                 .fillMaxSize()
                 .then(interactionModifier),
         ) {
-            // Skeuomorphic brushed deck plate + reels + tape path + head block (NO outer border)
+            // The deck itself never moves, so it is drawn once.
+            val plateTint = elementColors.primaryAccent
             Canvas(modifier = Modifier.fillMaxSize()) {
+                drawOpenReelFaceplate(plateTint)
                 drawOpenReelPlate()
-
-                // Recessed circular platter wells behind each reel
-                listOf(supplyCenter to baseReelR, takeupCenter to baseReelR).forEach { (center, r) ->
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.18f), Color.Transparent),
-                            center = center + Offset(0f, 8.dp.toPx()),
-                            radius = r * 1.12f,
-                        ),
-                        radius = r * 1.12f,
-                        center = center + Offset(0f, 8.dp.toPx()),
-                    )
-                    // Exposed steel spindle hub underneath when unmounted
-                    drawCircle(color = Color(0xFF232832), radius = r * 0.24f, center = center)
-                    drawCircle(color = Color(0xFF94A3B8), radius = r * 0.12f, center = center)
-                }
-
-                val (leftPackRatio, rightPackRatio) = computeOpenReelRadii(
-                    progress = progress,
-                    minRadius = 0.36f,
-                    maxRadius = 0.86f,
-                )
-                val leftPackR = supplyRadiusPx * leftPackRatio
-                val rightPackR = takeupRadiusPx * rightPackRatio
-
-                // Magnetic tape ribbon connecting supply -> tension guides -> head block -> take-up.
-                // When unthreaded, sag the ribbon cleanly BELOW the reels so it is always visible & grabbable!
-                val tFactor = threadAnim.coerceIn(0f, 1f)
-                val sagY = (headY - baseReelR * 0.28f).coerceAtLeast(maxOf(supplyCenter.y, takeupCenter.y) + baseReelR * 0.22f)
-                val tapePath = Path().apply {
-                    moveTo(supplyCenter.x - leftPackR * 0.72f, supplyCenter.y + leftPackR * 0.68f)
-                    val pLeft = Offset(
-                        guideLeft.x,
-                        guideLeft.y * tFactor + (sagY - 12.dp.toPx()) * (1f - tFactor),
-                    )
-                    val pHead = Offset(
-                        headCenter.x,
-                        headCenter.y * tFactor + sagY * (1f - tFactor),
-                    )
-                    val pRight = Offset(
-                        guideRight.x,
-                        guideRight.y * tFactor + (sagY - 12.dp.toPx()) * (1f - tFactor),
-                    )
-                    lineTo(pLeft.x, pLeft.y)
-                    lineTo(pHead.x, pHead.y)
-                    lineTo(pRight.x, pRight.y)
-                    lineTo(takeupCenter.x + rightPackR * 0.72f, takeupCenter.y + rightPackR * 0.68f)
-                }
+                drawReelSpindle(supplyCenter, baseReelR)
+                drawReelSpindle(takeupCenter, baseReelR)
+            }
+            val (leftPackRatio, rightPackRatio) = computeOpenReelRadii(
+                progress = progress,
+                minRadius = 0.36f,
+                maxRadius = 0.86f,
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
                 if (leftReelMounted && rightReelMounted) {
-                    drawPath(
-                        path = tapePath,
-                        color = Color.Black.copy(alpha = 0.45f),
-                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    drawPath(
-                        path = tapePath,
-                        color = if (tapeThreaded) tapeColor else tapeColor.copy(alpha = 0.92f),
-                        style = Stroke(width = if (tapeThreaded) 4.2.dp.toPx() else 5.2.dp.toPx(), cap = StrokeCap.Round),
-                    )
-                    drawPath(
-                        path = tapePath,
-                        color = if (tapeThreaded) Color.White.copy(alpha = 0.26f) else Color(0xFFFBBF24).copy(alpha = 0.55f),
-                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+                    // Loose tape hangs above the head until it is threaded.
+                    val slack = 1f - threadAnim.coerceIn(0f, 1f)
+                    val lifted = Offset(0f, -slack * 30.dp.toPx())
+                    val ribbon = Path().apply {
+                        val out = tapeTangent(supplyCenter, baseReelR * leftPackRatio, guideLeft, leaving = true)
+                        val back = tapeTangent(takeupCenter, baseReelR * rightPackRatio, guideRight, leaving = false)
+                        moveTo(out.x, out.y)
+                        listOf(guideLeft + lifted * 0.6f, headCenter + lifted, guideRight + lifted * 0.2f, back)
+                            .forEach { lineTo(it.x, it.y) }
+                    }
+                    drawReelTape(
+                        ribbon, tapeColor,
+                        if (tapeThreaded) Color.White.copy(alpha = 0.24f) else Color(0xFFFBBF24).copy(alpha = 0.55f),
                     )
                 }
-
                 drawOpenReelHead(
                     headCenter = headCenter,
                     guides = listOf(guideLeft, guideRight),
@@ -693,76 +623,86 @@ internal fun OpenReelDeckStage(
                         else -> Color(0xFFEF4444)
                     },
                 )
-
-                // Draw Supply (Left) & Take-Up (Right) Flanged NAB Reels
-                drawOpenReelSpool(
-                    light = deckLight,
-                    center = supplyCenter,
-                    outerRadius = supplyRadiusPx,
-                    tapeRadius = leftPackR,
-                    angleDeg = supplyAngle,
-                    metalBase = baseMetal,
-                    tapeColor = tapeColor,
-                    finish = config.reelFinish,
-                    accent = elementColors.primaryAccent,
-                    alphaScale = leftAlpha,
-                )
-                drawOpenReelSpool(
-                    light = deckLight,
-                    center = takeupCenter,
-                    outerRadius = takeupRadiusPx,
-                    tapeRadius = rightPackR,
-                    angleDeg = takeupAngle,
-                    metalBase = baseMetal,
-                    tapeColor = tapeColor,
-                    finish = config.reelFinish,
-                    accent = elementColors.primaryAccent,
-                    alphaScale = rightAlpha,
-                )
             }
 
-            // Album artwork integrated cleanly into the center hub of the supply (left) reel
-            val hubDiamDp = with(density) { (hubArtRadiusPx * 2f).toDp() }
+            // Only the reels leave the deck when the song changes.
             Box(
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (supplyCenter.x - hubArtRadiusPx).roundToInt(),
-                            y = (supplyCenter.y - hubArtRadiusPx).roundToInt(),
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = swapSlideRatio.value * size.width * 0.72f
+                        alpha = swapAlpha.value
+                    },
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    for (side in intArrayOf(-1, 1)) {
+                        val left = side < 0
+                        val lift = if (left) leftLift.value else rightLift.value
+                        val pose = heldReelPose(side, lift, heldSeconds)
+                        val spot = (if (left) supplyCenter else takeupCenter) + Offset(pose.dx, pose.dy) * baseReelR
+                        val radius = baseReelR * pose.scale
+                        drawReelShadow(spot, radius, lift)
+                        drawOpenReelSpool(
+                            light = deckLight,
+                            center = spot,
+                            outerRadius = radius,
+                            tapeRadius = radius * if (left) leftPackRatio else rightPackRatio,
+                            angleDeg = (if (left) supplyAngle else takeupAngle) + pose.turn,
+                            metalBase = baseMetal,
+                            tapeColor = tapeColor,
+                            finish = config.reelFinish,
+                            accent = elementColors.primaryAccent,
                         )
                     }
-                    .size(hubDiamDp)
-                    .graphicsLayer {
-                        rotationZ = supplyAngle
-                        alpha = leftAlpha
-                    }
-                    .clip(CircleShape)
-                    .border(2.dp, Color.White.copy(alpha = 0.48f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!track?.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
-                        contentDescription = track?.title ?: "Reel center artwork",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    StitchTrackArtwork(
-                        uri = track?.uri,
-                        contentDescription = track?.title ?: "Reel center artwork",
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
-                app.dazzit.player.ui.components.ArtworkVideoLayer(circle = true)
-                // Center NAB spindle nut
+
+                // Album artwork integrated cleanly into the center hub of the supply (left) reel
+                val hubDiamDp = with(density) { (hubArtRadiusPx * 2f).toDp() }
                 Box(
                     modifier = Modifier
-                        .size((hubDiamDp * 0.28f).coerceAtLeast(10.dp))
+                        .offset {
+                            IntOffset(
+                                x = (supplyCenter.x - hubArtRadiusPx).roundToInt(),
+                                y = (supplyCenter.y - hubArtRadiusPx).roundToInt(),
+                            )
+                        }
+                        .size(hubDiamDp)
+                        .graphicsLayer {
+                            val pose = heldReelPose(-1, leftLift.value, heldSeconds)
+                            translationX = pose.dx * baseReelR
+                            translationY = pose.dy * baseReelR
+                            scaleX = pose.scale
+                            scaleY = pose.scale
+                            rotationZ = supplyAngle + pose.turn
+                        }
                         .clip(CircleShape)
-                        .background(Color(0xFF14181F))
-                        .border(1.5.dp, Color(0xFFE2E8F0), CircleShape),
-                )
+                        .border(2.dp, Color.White.copy(alpha = 0.48f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!track?.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
+                            contentDescription = track?.title ?: "Reel center artwork",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        StitchTrackArtwork(
+                            uri = track?.uri,
+                            contentDescription = track?.title ?: "Reel center artwork",
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    app.dazzit.player.ui.components.ArtworkVideoLayer(circle = true)
+                    // Center NAB spindle nut
+                    Box(
+                        modifier = Modifier
+                            .size((hubDiamDp * 0.28f).coerceAtLeast(10.dp))
+                            .clip(CircleShape)
+                            .background(Color(0xFF14181F))
+                            .border(1.5.dp, Color(0xFFE2E8F0), CircleShape),
+                    )
+                }
             }
         }
     }
@@ -940,246 +880,5 @@ fun OpenReelNowPlayingScreen(
             isLandscape = adaptive.useSplitLandscapeLayout,
             testTag = "open_reel_back_btn",
         )
-    }
-}
-
-internal fun DrawScope.drawOpenReelSpool(
-    light: app.dazzit.player.ui.components.DeckLight?,
-    center: Offset,
-    outerRadius: Float,
-    tapeRadius: Float,
-    angleDeg: Float,
-    metalBase: Color,
-    tapeColor: Color,
-    finish: TapeReelFinish,
-    accent: Color,
-    alphaScale: Float = 1f,
-) {
-    val isClear = finish == TapeReelFinish.SMOKED_CLEAR
-    val brightMetal = Color(
-        red = (metalBase.red + 0.18f).coerceAtMost(1f),
-        green = (metalBase.green + 0.18f).coerceAtMost(1f),
-        blue = (metalBase.blue + 0.18f).coerceAtMost(1f),
-        alpha = (if (isClear) 0.48f else 0.98f) * alphaScale,
-    )
-    val darkMetal = Color(
-        red = (metalBase.red * 0.42f).coerceAtLeast(0f),
-        green = (metalBase.green * 0.42f).coerceAtLeast(0f),
-        blue = (metalBase.blue * 0.42f).coerceAtLeast(0f),
-        alpha = (if (isClear) 0.42f else 0.96f) * alphaScale,
-    )
-    val brushedSweep = Brush.sweepGradient(
-        colorStops = arrayOf(
-            0.00f to brightMetal,
-            0.14f to darkMetal,
-            0.28f to brightMetal,
-            0.46f to darkMetal,
-            0.62f to brightMetal,
-            0.78f to darkMetal,
-            1.00f to brightMetal,
-        ),
-        center = center,
-    )
-
-    // Deep recessed dark cutout backing so spokes pop like images 5 & 6
-    drawCircle(
-        color = Color(0xFF07090D).copy(alpha = 0.92f * alphaScale),
-        radius = outerRadius * 0.95f,
-        center = center,
-    )
-    // Magnetic tape pack visible beneath flange with rich concentric winding sheen
-    val clampedTapeR = tapeRadius.coerceIn(outerRadius * 0.30f, outerRadius * 0.92f)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                tapeColor.copy(alpha = alphaScale),
-                Color(0xFF1F130B).copy(alpha = alphaScale),
-                tapeColor.copy(alpha = 0.88f * alphaScale),
-            ),
-            center = center,
-            radius = clampedTapeR,
-        ),
-        radius = clampedTapeR,
-        center = center,
-    )
-    if (light != null) pressedSurface(Pressing.OXIDE, center, outerRadius * 0.36f, clampedTapeR, alphaScale, light = light)
-    val windSteps = 10
-    for (i in 1..windSteps) {
-        val r = outerRadius * 0.36f + (clampedTapeR - outerRadius * 0.36f) * (i / windSteps.toFloat())
-        if (r > outerRadius * 0.36f) {
-            drawCircle(
-                color = if (i % 2 == 0) Color.White.copy(alpha = 0.14f * alphaScale) else Color.Black.copy(alpha = 0.28f * alphaScale),
-                radius = r,
-                center = center,
-                style = Stroke(width = 1.4f),
-            )
-        }
-    }
-
-    // Rotating 3-spoke brushed-aluminum flanged NAB reel
-    rotate(degrees = angleDeg, pivot = center) {
-        // Outer machined rim with conic brushed sheen
-        drawCircle(
-            brush = brushedSweep,
-            radius = outerRadius,
-            center = center,
-            style = Stroke(width = outerRadius * 0.12f),
-        )
-        if (light != null) pressedSurface(Pressing.ALLOY, center, outerRadius * 0.94f, outerRadius * 1.06f, alphaScale * if (isClear) 0.25f else 1f, light = light)
-        // Outer chamfer highlight + inner shadow groove
-        drawCircle(
-            color = Color.White.copy(alpha = (if (isClear) 0.36f else 0.65f) * alphaScale),
-            radius = outerRadius * 1.05f,
-            center = center,
-            style = Stroke(width = 2.0f),
-        )
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.55f * alphaScale),
-            radius = outerRadius * 0.94f,
-            center = center,
-            style = Stroke(width = 2.4f),
-        )
-        // 3 classic brushed-metal trapezoidal spokes
-        for (i in 0..2) {
-            val baseAngle = (i * 120.0) * PI / 180.0
-            val spread = 0.36
-            val innerR = outerRadius * 0.30f
-            val outerR = outerRadius * 0.95f
-            val spoke = Path().apply {
-                moveTo(center.x + (cos(baseAngle - spread * 0.72) * innerR).toFloat(), center.y + (sin(baseAngle - spread * 0.72) * innerR).toFloat())
-                lineTo(center.x + (cos(baseAngle - spread) * outerR).toFloat(), center.y + (sin(baseAngle - spread) * outerR).toFloat())
-                lineTo(center.x + (cos(baseAngle + spread) * outerR).toFloat(), center.y + (sin(baseAngle + spread) * outerR).toFloat())
-                lineTo(center.x + (cos(baseAngle + spread * 0.72) * innerR).toFloat(), center.y + (sin(baseAngle + spread * 0.72) * innerR).toFloat())
-                close()
-            }
-            drawPath(path = spoke, brush = brushedSweep)
-            drawPath(
-                path = spoke,
-                color = Color.White.copy(alpha = 0.32f * alphaScale),
-                style = Stroke(width = 1.5f),
-            )
-            drawPath(
-                path = spoke,
-                color = Color.Black.copy(alpha = 0.38f * alphaScale),
-                style = Stroke(width = 2.2f),
-            )
-        }
-        // Center brushed NAB metal locking hub + dark recessed core + 6-bolt ring
-        drawCircle(
-            brush = brushedSweep,
-            radius = outerRadius * 0.35f,
-            center = center,
-        )
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.45f * alphaScale),
-            radius = outerRadius * 0.35f,
-            center = center,
-            style = Stroke(width = 2.0f),
-        )
-        drawCircle(
-            color = Color(0xFF14181F).copy(alpha = alphaScale),
-            radius = outerRadius * 0.14f,
-            center = center,
-        )
-        for (k in 0..5) {
-            val a = (k * 60.0) * PI / 180.0
-            drawCircle(
-                color = accent.copy(alpha = 0.82f * alphaScale),
-                radius = outerRadius * 0.024f,
-                center = Offset(
-                    center.x + (cos(a) * outerRadius * 0.105f).toFloat(),
-                    center.y + (sin(a) * outerRadius * 0.105f).toFloat(),
-                ),
-            )
-        }
-    }
-}
-
-/** Brushed face and corner screws of the reel deck. */
-internal fun DrawScope.drawOpenReelPlate() {
-    // Brushed aluminum horizontal micro-grain texture across the open deck face
-    val grainCount = 60
-    for (i in 0 until grainCount) {
-        val gy = (size.height * i) / grainCount
-        val alpha = if (i % 3 == 0) 0.032f else 0.014f
-        drawLine(
-            color = Color.White.copy(alpha = alpha),
-            start = Offset(0f, gy),
-            end = Offset(size.width, gy),
-            strokeWidth = 1f,
-        )
-    }
-
-    // Machined corner chassis screws
-    val screwInset = 18.dp.toPx()
-    val screwPositions = listOf(
-        Offset(screwInset, screwInset),
-        Offset(size.width - screwInset, screwInset),
-        Offset(screwInset, size.height - screwInset),
-        Offset(size.width - screwInset, size.height - screwInset),
-    )
-    screwPositions.forEach { pos ->
-        drawCircle(color = Color(0xFF14181F), radius = 6.dp.toPx(), center = pos)
-        drawCircle(
-            brush = Brush.linearGradient(
-                listOf(Color(0xFFCBD5E1), Color(0xFF334155)),
-                start = pos - Offset(4f, 4f),
-                end = pos + Offset(4f, 4f),
-            ),
-            radius = 4.2.dp.toPx(),
-            center = pos,
-        )
-        drawLine(
-            color = Color(0xFF0F172A),
-            start = pos + Offset(-3.dp.toPx(), -1.5.dp.toPx()),
-            end = pos + Offset(3.dp.toPx(), 1.5.dp.toPx()),
-            strokeWidth = 1.4.dp.toPx(),
-        )
-    }
-}
-
-/** Head bridge, its lamp and the guide rollers of the reel deck. */
-internal fun DrawScope.drawOpenReelHead(headCenter: Offset, guides: List<Offset>, lamp: Color) {
-    // Skeuomorphic magnetic head bridge assembly
-    val bridgeW = 68.dp.toPx()
-    val bridgeH = 38.dp.toPx()
-    drawRoundRect(
-        color = Color.Black.copy(alpha = 0.50f),
-        topLeft = Offset(headCenter.x - bridgeW * 0.5f, headCenter.y - bridgeH * 0.36f + 4.dp.toPx()),
-        size = Size(bridgeW, bridgeH),
-        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-    )
-    drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color(0xFF3A414C), Color(0xFF1A1E25))),
-        topLeft = Offset(headCenter.x - bridgeW * 0.5f, headCenter.y - bridgeH * 0.44f),
-        size = Size(bridgeW, bridgeH),
-        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-    )
-    drawRoundRect(
-        brush = Brush.horizontalGradient(listOf(Color(0xFF94A3B8), Color(0xFFF1F5F9), Color(0xFF64748B))),
-        topLeft = Offset(headCenter.x - bridgeW * 0.32f, headCenter.y - bridgeH * 0.30f),
-        size = Size(bridgeW * 0.64f, 11.dp.toPx()),
-        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-    )
-    // Head tension LED status jewel
-    drawCircle(
-        color = lamp,
-        radius = 4.5.dp.toPx(),
-        center = Offset(headCenter.x, headCenter.y + 8.dp.toPx()),
-    )
-
-    // Chrome machined guide rollers & pinch capstan
-    guides.forEach { pos ->
-        drawCircle(color = Color.Black.copy(alpha = 0.52f), radius = 14.dp.toPx(), center = pos + Offset(0f, 3.dp.toPx()))
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF334155)),
-                center = pos - Offset(3f, 3f),
-                radius = 14.dp.toPx(),
-            ),
-            radius = 12.dp.toPx(),
-            center = pos,
-        )
-        drawCircle(color = Color(0xFF1E293B), radius = 4.dp.toPx(), center = pos)
     }
 }

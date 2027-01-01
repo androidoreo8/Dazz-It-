@@ -648,7 +648,7 @@ private fun DrawScope.openReel(m: DeckMoment) {
         drawOpenReelSpool(
             light = light,
             center = spot,
-            outerRadius = reel * 0.94f,
+            outerRadius = reel,
             tapeRadius = reel * pack,
             angleDeg = turn,
             metalBase = Color(0xFFD0D5DC),
