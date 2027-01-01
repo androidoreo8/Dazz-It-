@@ -653,6 +653,7 @@ class DazzitViewModel internal constructor(
     internal val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     internal var exploreSearchJob: Job? = null
+    internal var radioJob: Job? = null
     @Volatile internal var dacItTx: DacItSender? = null
     internal val dacItRx = java.util.concurrent.atomic.AtomicReference<DacItReceiver?>(null)
     internal val outgoing = java.util.concurrent.atomic.AtomicReference<DacSession?>(null)

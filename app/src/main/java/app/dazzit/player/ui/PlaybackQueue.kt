@@ -271,6 +271,7 @@ internal class PlaybackQueue(
 ) {
     // Clearing an already-empty tail is a user edit too. StateFlow conflates equal empty lists.
     private val revision = java.util.concurrent.atomic.AtomicLong()
+    val editRevision get() = revision.get()
 
     /** A connection failure has no provider action. Only a confirmed unavailable song is removed. */
     fun onStreamFailure(track: LibraryTrack, take: QueueConsumption?, action: StreamFailureAction? = null) {
@@ -296,6 +297,7 @@ internal class PlaybackQueue(
     }
 
     fun enqueue(track: LibraryTrack, first: Boolean) {
+        revision.incrementAndGet()
         state.update { st ->
             if (!st.allowsPlayback(track)) return@update st.copy(statusEvent = statusMessage("Switch to Mixed to queue online tracks"))
             val anchor = st.activeTrack ?: st.upNextQueue.firstOrNull()
@@ -352,6 +354,7 @@ internal class PlaybackQueue(
     }
 
     fun removeFromUpNext(index: Int) {
+        revision.incrementAndGet()
         state.update { state ->
             if (index !in state.upNextQueue.indices) return@update state
             val updated = state.upNextQueue.toMutableList().apply { removeAt(index) }
@@ -360,6 +363,7 @@ internal class PlaybackQueue(
     }
 
     fun moveUpNext(fromIndex: Int, toIndex: Int) {
+        revision.incrementAndGet()
         state.update { state ->
             val list = state.upNextQueue.toMutableList()
             if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {

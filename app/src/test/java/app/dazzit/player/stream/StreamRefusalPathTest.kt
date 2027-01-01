@@ -5,6 +5,7 @@ import android.net.Uri
 import app.dazzit.player.hardware.StreamDownloadCandidate
 import app.dazzit.player.hardware.StreamDownloadManager
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.beginTrackSelection
 import app.dazzit.player.ui.matchOfflineRecording
 import app.dazzit.player.ui.readerRefusal
 import app.dazzit.player.ui.skipUnreadable
@@ -197,6 +198,33 @@ class StreamRefusalPathTest {
             )
         }
         return vm
+    }
+
+    @Test fun delayedArtistRadioCannotUndoAClearOrANewerSelection() {
+        for (clear in listOf(true, false)) {
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val vm = player(Replies {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                200 to results
+            })
+            vm.clearUpNext()
+            val original = vm.uiState.value.activeTrack
+            vm.startArtistRadio("Absent artist")
+            val job = requireNotNull(vm.radioJob)
+            try {
+                await { started.count == 0L }
+                if (clear) vm.clearUpNext() else vm.beginTrackSelection()
+            } finally {
+                release.countDown()
+            }
+            await { job.isCompleted }
+            assertEquals(!clear, job.isCancelled)
+            assertTrue(vm.uiState.value.upNextQueue.isEmpty())
+            assertEquals(original, vm.uiState.value.activeTrack)
+            assertNull(vm.streamJob)
+        }
     }
 
     @Test fun introDenialStopsPreparationLaterTicksAndAutomaticAdvanceButAllowsPlay() {

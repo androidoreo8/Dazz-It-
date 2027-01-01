@@ -381,6 +381,7 @@ internal fun DazzitViewModel.choose(
  * status updates or early returns can show it against the new track.
  */
 internal fun DazzitViewModel.beginTrackSelection() {
+    radioJob?.cancel()
     transportRevision++
     selectionId++
     streamJob?.cancel()

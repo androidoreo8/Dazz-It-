@@ -8,13 +8,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun DazzitViewModel.radioSearch(query: String, publish: (List<LibraryTrack>) -> Unit) {
+private fun DazzitViewModel.radioSearch(
+    query: String, seedId: String? = null, publish: (List<LibraryTrack>) -> Unit,
+) {
+    radioJob?.cancel()
     val attempt = musicLogin.capture(songs)
-    onlineScope.launch {
+    val before = _uiState.value
+    val selection = selectionId
+    val transport = transportRevision
+    val revision = playbackQueue.editRevision
+    radioJob = onlineScope.launch {
         val result = withContext(Dispatchers.IO) {
             runCatching { searchCatalogueRanked(query, attempt.session, open = attempt).tracks }
         }
-        if (!attempt.current || _uiState.value.localOnly) return@launch
+        ensureActive()
+        val current = _uiState.value
+        val active = current.activeTrack?.id
+        if (!attempt.current || current.localOnly || selection != selectionId || transport != transportRevision ||
+            revision != playbackQueue.editRevision || current.upNextQueue != before.upNextQueue ||
+            (active != before.activeTrack?.id && (seedId == null || active != seedId))) return@launch
         result.onSuccess(publish).onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
             setTransientStatus(playbackRefusalMessage(it, attempt.session, musicLogin.session))
@@ -37,7 +49,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
     selectTrackAndPlay(seedTrack)
     if (st.localOnly) return
     // Also fetch online YouTube Music discovery tracks to blend into the radio queue!
-    radioSearch("${seedTrack.artist} ${seedTrack.title} mix") { tracks ->
+    radioSearch("${seedTrack.artist} ${seedTrack.title} mix", seedTrack.id) { tracks ->
         val online = tracks.filter { it.id != seedTrack.id }.take(10)
         if (online.isNotEmpty()) {
             _uiState.update { cur ->
