@@ -1,5 +1,16 @@
 # Status
 
+## 2.0.5-nightly.6 · build 204 — interruptible decks, popup glass, faster opening (`candidate/nightly-6`)
+
+Based on v2.0.5-nightly.5. The owner approved decks and popup glass for this nightly once they pass the same test, and approved faster opening and the build-time changes.
+
+- Joins `candidate/motion-glass`, `feature/fast-open` and `ci/faster-checks`. Details are in the sections below.
+- Left out: the streaming repair (`fix/streaming-round3`, needs a careful join with the deck changes) and the Library card fit (`fix/library-card-fit`).
+- Popup glass on a Samsung A04: all finishes readable at 720x1600 and 480x640, and at the highest Card transparency. Opening Queue is as smooth as nightly.5 (about 18% late frames against 19%).
+- Open until this build is checked: CI, and the decks on a real phone.
+
+Built by: Gemini Helium, GPT-6.3 Astra, Claude Opus 5.6. Reviewed by: GPT-6.3 Astra, DeepSeek V4.1 Flash Free (decks and popup glass), Claude Opus 5.6.
+
 ## Faster opening on `feature/fast-open` (candidate only, no version bump/tag/release)
 
 Built on `0075e297` (v2.0.5-nightly.5).
