@@ -61,8 +61,8 @@ fn replay_restore_and_skew_cannot_inflate_plays() {
     let play = json!({
         "kind":"play","song":song,"date":"2099-01-01","hour":0,"listenMs":40,"lossless":true
     });
-    let left = edit(&seed, A, json!([base,play]));
-    let right = edit(&seed, B, json!([base,play]));
+    let left = edit(&seed, A, json!([base, play]));
+    let right = edit(&seed, B, json!([base, play]));
     let joined = merge(&left, &right).unwrap();
     assert_eq!(joined, merge(&right, &left).unwrap());
     assert_eq!(joined, merge(&joined, &joined).unwrap());
@@ -118,7 +118,7 @@ fn duplicate_occurrences_keep_their_positions_even_when_missing() {
     let list = format!("0000000000000002-{A}");
     let item = json!({"kind":"item","list":list,"song":song,"position":5});
     let playlist = json!({"kind":"playlist","name":"Blue"});
-    let seed = edit(&seed, A, json!([playlist,item]));
+    let seed = edit(&seed, A, json!([playlist, item]));
     let another = edit(&seed, B, json!([item]));
     let moved = edit(
         &seed,

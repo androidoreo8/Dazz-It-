@@ -60,9 +60,7 @@ pub(crate) fn import(device: &str, facts: &str) -> Option<String> {
     for row in data.tracks {
         let song = emit(Change::Song { tags: row.tags })?;
         if row.liked {
-            emit(Change::Like {
-                song: song.clone(),
-            })?;
+            emit(Change::Like { song: song.clone() })?;
         }
         if row.pinned {
             emit(Change::Pin {

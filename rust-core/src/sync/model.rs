@@ -38,7 +38,11 @@ impl Song {
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub(super) enum Change {
     Song {
         tags: Song,
@@ -213,7 +217,10 @@ impl Change {
             Self::Remove { target } => matches!(
                 prior(target),
                 Some(
-                    Self::Like { .. } | Self::Pin { .. } | Self::Item { .. } | Self::Playlist { .. }
+                    Self::Like { .. }
+                        | Self::Pin { .. }
+                        | Self::Item { .. }
+                        | Self::Playlist { .. }
                 )
             ),
             Self::Setting { key, value } => portable(key, value),

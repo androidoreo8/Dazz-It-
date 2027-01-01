@@ -281,8 +281,14 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
         {
             let key = out.aliases[song.as_str()];
             out.totals.play(*listen_ms, *lossless);
-            out.tracks.entry(key).or_default().play(*listen_ms, *lossless);
-            out.daily.entry(date).or_default().play(*listen_ms, *lossless);
+            out.tracks
+                .entry(key)
+                .or_default()
+                .play(*listen_ms, *lossless);
+            out.daily
+                .entry(date)
+                .or_default()
+                .play(*listen_ms, *lossless);
             out.hourly[usize::from(*hour)] += 1;
         }
     }

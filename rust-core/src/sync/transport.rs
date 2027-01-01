@@ -252,7 +252,9 @@ impl Endpoint {
                     Err(_) => return None,
                 }
             },
-            Route::Client(addr) => TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok()?,
+            Route::Client(addr) => {
+                TcpStream::connect_timeout(&addr, Duration::from_secs(5)).ok()?
+            }
         };
         let IpAddr::V4(peer) = stream.peer_addr().ok()?.ip() else {
             return None;
