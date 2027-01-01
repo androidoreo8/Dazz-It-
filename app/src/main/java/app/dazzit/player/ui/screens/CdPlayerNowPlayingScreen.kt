@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import app.dazzit.player.ui.components.Pressing
@@ -989,6 +990,7 @@ fun CdPlayerNowPlayingScreen(
                                 1.0f to colorScheme.surfaceContainerLowest,
                             ),
                         )
+                        .softBody(chassisDiameterDp / 2)
                         .border(1.dp, colorScheme.outline.copy(alpha = 0.28f), CircleShape)
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,

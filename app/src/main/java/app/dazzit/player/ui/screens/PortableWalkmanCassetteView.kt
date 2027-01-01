@@ -2,6 +2,7 @@ package app.dazzit.player.ui.screens
 
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.rounded.Fullscreen
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.core.Animatable
@@ -299,21 +300,12 @@ internal fun PortableWalkmanCassetteDeck(
                                 colors = listOf(tealLight, baseTeal, tealDark),
                             )
                         )
+                        .softBody(0.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    // Subtle brushed metal micro-grain & corner Phillips screws for skeuomorphic depth
+                    // Moulded grain, and corner screws when the setting asks for them
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        deckGrain(deckLight, brushed = true)
-                        val grainCount = 26
-                        for (i in 0 until grainCount) {
-                            val y = size.height * (i.toFloat() / grainCount)
-                            drawLine(
-                                color = if (i % 2 == 0) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.03f),
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 1f,
-                            )
-                        }
+                        deckGrain(deckLight)
                         if (cassetteCfg.showMicroScrews) {
                             val inset = 9.dp.toPx()
                             val r = 3.2.dp.toPx()
@@ -690,6 +682,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 colors = listOf(deckSilverTop, deckSilverBottom),
                             )
                         )
+                        .softBody(0.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Column(

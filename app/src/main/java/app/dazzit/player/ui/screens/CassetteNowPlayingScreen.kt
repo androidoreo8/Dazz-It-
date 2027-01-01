@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.mouldedShell
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -1441,6 +1442,7 @@ fun CassetteNowPlayingScreen(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(colorScheme.surfaceContainerLowest)
+                                .softBody(12.dp)
                                 .border(1.dp, outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
                         ) {
                             Column(

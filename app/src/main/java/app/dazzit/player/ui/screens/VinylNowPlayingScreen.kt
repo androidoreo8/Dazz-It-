@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.recordEdge
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.Pressing
 import app.dazzit.player.ui.components.pressedSurface
@@ -1029,7 +1030,8 @@ fun VinylNowPlayingScreen(
                             y = (platterCenter.y - platterRadiusPx).roundToInt(),
                         )
                     }
-                    .size(platterDiameterDp),
+                    .size(platterDiameterDp)
+                    .recordEdge(),
                 contentAlignment = Alignment.Center,
             ) {
                 // Optional Strobe Rim Ticks (off by default to strictly match bezel-free HTML; customizable in Studio)

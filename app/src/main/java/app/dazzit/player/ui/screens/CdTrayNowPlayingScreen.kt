@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -992,6 +993,7 @@ fun CdTrayNowPlayingScreen(
                                 1.0f to colorScheme.surfaceContainerLowest,
                             ),
                         )
+                        .softBody(16.dp)
                         .border(1.dp, colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                         .padding(12.dp),
                 ) {
