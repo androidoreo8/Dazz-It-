@@ -27,6 +27,10 @@ import kotlinx.coroutines.launch
 abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(application) {
     protected val settingsRepo = SettingsRepository(application)
 
+    fun setStemAnyTime(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setStemAnyTime(enabled) }
+    }
+
     fun setAutoSwitchEqByDevice(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setAutoSwitchEqByDevice(enabled) }
     }

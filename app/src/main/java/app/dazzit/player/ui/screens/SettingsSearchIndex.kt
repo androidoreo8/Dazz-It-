@@ -139,6 +139,11 @@ object SettingsSearchEngine {
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
         IndexedSetting("open_source_licences", "Open-source licences", "Third-party components and licence texts", SettingsCategory.ADVANCED, listOf("licenses", "licences", "open source", "third party", "notices", "copyright", "about", "legal", "gpl", "apache", "mit", "ofl"), SettingsSearchAction.OPEN_LICENCES),
+    ) + if (app.dazzit.player.core.stems.approvedStemModels.isEmpty()) emptyList() else listOf(
+        IndexedSetting(
+            "stem_any_time", "Mixxit+", "Prepare songs on battery", SettingsCategory.AUDIO_DAC,
+            listOf("stem mixer", "charging", "vocals", "drums", "bass"),
+        ),
     )
 
     fun search(rawQuery: String): List<RankedSettingResult> {

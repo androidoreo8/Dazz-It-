@@ -144,6 +144,12 @@ class DazzitViewModel internal constructor(
     init { AppPowerPolicy.initialize(application) }
 
     internal val settingsStore get() = settingsRepo
+    internal val stemWork by lazy {
+        app.dazzit.player.core.stems.StemWork(
+            getApplication<Application>(), viewModelScope,
+            { uiState.value.settings.stemAnyTime }, { uiState.value.activeTrack?.id },
+        )
+    }
     internal val corePlayer = DazzitCorePlayer()
     internal val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     internal val audioProbe = AudioProbe(audioManager)

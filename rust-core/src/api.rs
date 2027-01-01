@@ -2105,6 +2105,105 @@ pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
     crate::visual_scan::live(&samples, density)
 }
 
+/// Input facts and the approved model's fixed window dimensions.
+#[derive(Clone, uniffi::Record)]
+pub struct StemRequest {
+    pub root: String,
+    pub key: String,
+    pub model_rate: u32,
+    pub window: u32,
+    pub overlap: u32,
+    pub fft: u32,
+    pub delay: u32,
+    pub padding: u32,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(uniffi::Object)]
+pub struct StemPreparation {
+    job: Mutex<crate::stems::Preparation>,
+}
+
+#[uniffi::export]
+impl StemPreparation {
+    #[uniffi::constructor]
+    pub fn new(input_fd: i32, request: StemRequest) -> Result<Self, PlayerError> {
+        let source = crate::decode::DecodeSession::open_fd(input_fd, None)?;
+        let job = crate::stems::Preparation::open(source, request)?;
+        Ok(Self {
+            job: Mutex::new(job),
+        })
+    }
+
+    pub fn reserve(&self, limit: u64, free: u64, playing: String) -> Result<(), PlayerError> {
+        self.job.lock().unwrap().reserve(limit, free, &playing)
+    }
+
+    pub fn progress(&self) -> u32 {
+        self.job.lock().unwrap().progress()
+    }
+
+    /// Skip in bounded steps so even a long resume is interruptible.
+    pub fn aligned(&self) -> Result<bool, PlayerError> {
+        self.job.lock().unwrap().aligned()
+    }
+
+    pub fn input(&self) -> Result<Vec<u8>, PlayerError> {
+        let pcm = self.job.lock().unwrap().input()?;
+        Ok(pcm.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+
+    pub fn commit(&self, output: Vec<u8>) -> Result<(), PlayerError> {
+        if !output.len().is_multiple_of(4) {
+            return Err(crate::stems::invalid());
+        }
+        self.job.lock().unwrap().commit(bytes_to_f32_le(&output))
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct StemPlayback {
+    reader: crate::stems::Playback,
+}
+
+#[uniffi::export]
+impl StemPlayback {
+    #[uniffi::constructor]
+    pub fn new(root: String, key: String) -> Result<Self, PlayerError> {
+        Ok(Self {
+            reader: crate::stems::Playback::open(&root, &key)?,
+        })
+    }
+
+    /// Disk reads belong to a background worker, never the audio callback.
+    pub fn prefetch(&self) {
+        self.reader.prefetch();
+    }
+
+    pub fn progress(&self) -> u32 {
+        self.reader.progress()
+    }
+
+    pub fn mix(
+        &self,
+        pcm: Vec<u8>,
+        pts_us: i64,
+        rate: u32,
+        channels: u8,
+        levels: Vec<f32>,
+    ) -> Option<Vec<u8>> {
+        if levels == [1.0; 4] || !pcm.len().is_multiple_of(4) {
+            return None;
+        }
+        let mut samples = bytes_to_f32_le(&pcm);
+        self.reader
+            .mix(&mut samples, pts_us, rate, channels, levels.try_into().ok()?)
+            .then(|| samples.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+}
+
 /// Decoded stream metadata returned by `RustDecoder`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct DecodedTrackFormat {

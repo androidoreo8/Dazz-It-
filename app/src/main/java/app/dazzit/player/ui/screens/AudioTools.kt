@@ -56,6 +56,7 @@ internal fun PlayerAudioTools(activeDockIds: List<String>, openEditor: () -> Uni
     val vm = LocalAudioTools.current ?: return
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     PureModeRow()
+    StemMixerMenu(vm, state)
     if ("equalizer" !in activeDockIds) AudioToolRow("Equalizer", if (state.eqEnabled) state.eqPreset.name else "Off") {
         HigNavigationRow("Open equalizer", openEditor)
         HigToggleRow("Parametric EQ", state.eqEnabled, vm::toggleEqEnabled)

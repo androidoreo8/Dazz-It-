@@ -124,7 +124,7 @@ internal class MixLiveProcessor(val plan: MixPlan, private val commitIncoming: (
 
     fun process(
         samples: FloatArray, deck: MixInput, config: DixxitMixConfig, now: Long,
-        underruns: Int, bridge: AutomixBridge,
+        underruns: Int, bridge: AutomixBridge, stemMix: Boolean = false,
     ): Boolean {
         val channels = deck.outputChannels
         val rate = deck.outputRate
@@ -154,7 +154,7 @@ internal class MixLiveProcessor(val plan: MixPlan, private val commitIncoming: (
         if (incoming != null && !consumed && !commitIncoming()) return false
         starved = false
         val p = config.progressAt(end)
-        outgoing(samples, config, channels, rate, now, p)
+        outgoing(samples, config, channels, rate, now, p, stemMix)
         // Split a straddling codec block at the entry frame. Never advance B under a zero envelope.
         if (first > 0) {
             val from = config.outgoingGain(now)
@@ -195,6 +195,7 @@ internal class MixLiveProcessor(val plan: MixPlan, private val commitIncoming: (
 
     private fun outgoing(
         samples: FloatArray, cfg: DixxitMixConfig, channels: Int, rate: Int, now: Long, p: Float,
+        stemMix: Boolean,
     ) {
         val style = cfg.preset
         val wash = style == DixxitPreset.FILTER_RIDE
@@ -202,7 +203,8 @@ internal class MixLiveProcessor(val plan: MixPlan, private val commitIncoming: (
         val harmonic = style == DixxitPreset.HARMONIC_BLEND
         val pocket = style == DixxitPreset.VOCAL_POCKET
         val curve = 4f * p * (1f - p)
-        if (pocket || harmonic || style == DixxitPreset.SMOOTH_BLEND || style == DixxitPreset.CLUB_BASS_SWAP) {
+        // A pre-rendered outro would reintroduce parts muted by the listener.
+        if (!stemMix && (pocket || harmonic || style == DixxitPreset.SMOOTH_BLEND || style == DixxitPreset.CLUB_BASS_SWAP)) {
             val amount = curve * if (pocket) 0.68f else 0.26f
             val ready = stem
             val start = if (ready == null) 0L else cfg.song1DurationMs - ready.frames * 1000L / ready.sampleRate

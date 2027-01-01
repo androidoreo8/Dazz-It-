@@ -3,6 +3,7 @@ package app.dazzit.player.data
 import app.dazzit.player.net.openHttp
 import app.dazzit.player.net.withCancellableHttp
 import android.content.Context
+import app.dazzit.player.core.stems.approvedStemModels
 import app.dazzit.player.core.LocalOnnxRuntime
 import app.dazzit.player.core.OnnxPackException
 import app.dazzit.player.core.OnnxRuntimePack
@@ -165,8 +166,7 @@ object VocalStemPackStore {
             before?.join()
             modelFile(app).delete()
             stemCacheDir(app).deleteRecursively()
-            // No other model uses the engine: the lyric models are not run through it.
-            OnnxRuntimePack.remove(app)
+            if (approvedStemModels.isEmpty()) OnnxRuntimePack.remove(app)
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SHA).apply()
             _state.value = read(app, "Model removed. Using lightweight Mid-band vocal ducking.")
         }
