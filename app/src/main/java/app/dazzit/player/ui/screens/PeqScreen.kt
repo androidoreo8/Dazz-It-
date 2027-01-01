@@ -252,6 +252,7 @@ fun PeqScreen(
         if (dspExtras.r2rDac.isAudiblyChanging()) add("R2R DAC")
         if (dspExtras.ditherSettings.enabled) add("Dither")
         if (dspExtras.dazzmosphere.enabled) add("Dazzmosphere")
+        if (dspExtras.dazzhhh != null) add("Dazzhhh")
         if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) add("Crossfeed")
         if (dspExtras.impulseActive) add("Correction")
     }

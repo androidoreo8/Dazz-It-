@@ -151,6 +151,7 @@ internal fun ListeningEffects() {
             PureModeRow()
             CrossfeedRow()
             DazzmosphereRow()
+            DazzhhhRow()
             ImpulseRow()
         }
         Text(

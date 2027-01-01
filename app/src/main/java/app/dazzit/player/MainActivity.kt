@@ -1579,6 +1579,7 @@ class MainActivity : ComponentActivity() {
                         navigateTopLevel = ::navigateTopLevel,
                         openSettingsPage = ::openSettingsPage,
                     )
+                    app.dazzit.player.ui.screens.DazzhhhHost(vm)
                     } // Shared overlay depth includes Output and global dialogs.
                     // Nothing can be pressed before it can be seen.
                     if (!contentShown) Box(Modifier.fillMaxSize().pointerInput(Unit) {

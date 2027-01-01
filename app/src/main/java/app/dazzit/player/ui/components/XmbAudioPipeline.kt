@@ -260,6 +260,7 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.r2rDac.enabled) add("R2R On")
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
             if (extras.dazzmosphere.enabled) add("Dazzmosphere")
+            if (extras.dazzhhh != null) add("Dazzhhh")
             if (extras.crossfeed != CrossfeedLevel.OFF) add("Crossfeed ${extras.crossfeed.title}")
             if (extras.impulseActive) add("Correction On")
         }.joinToString(", ")
@@ -408,6 +409,7 @@ object XmbAudioPipelineTelemetry {
             uiState.settings.ditherSettings.enabled && dspActive -> "Dither"
             extras.impulseActive -> "Correction 32f"
             extras.dazzmosphere.enabled -> "Dazzmosphere 32f"
+            extras.dazzhhh != null -> "Dazzhhh 32f"
             extras.crossfeed != CrossfeedLevel.OFF -> "Crossfeed 32f"
             ReplayGainMode.fromStoredName(uiState.settings.replayGainMode) != ReplayGainMode.OFF && dspActive -> "RG 32f"
             else -> "32f Bypass"
@@ -445,6 +447,7 @@ object XmbAudioPipelineTelemetry {
             }
             append(", Dither $ditherLabel")
             if (extras.dazzmosphere.enabled) append(", Dazzmosphere")
+            if (extras.dazzhhh != null) append(", Dazzhhh")
             if (extras.crossfeed != CrossfeedLevel.OFF) append(", Crossfeed ${extras.crossfeed.title}")
             if (extras.impulseActive) append(", ${uiState.settings.impulseName}")
         }
@@ -622,7 +625,7 @@ fun XmbAudioPipelineSheet(
         uiState.settings.replayGainFallbackDb,
         uiState.settings.pureMode,
         uiState.settings.crossfeed,
-        uiState.settings.headphoneRooms, uiState.roomKey, uiState.roomPreview, uiState.casting,
+        uiState.settings.headphoneRooms, uiState.roomKey, uiState.roomPreview, uiState.noiseSession, uiState.casting,
         uiState.settings.impulseEnabled,
         uiState.settings.gaplessPlaybackEnabled,
         uiState.outputFacts,
@@ -660,7 +663,7 @@ fun XmbAudioPipelineSheet(
         uiState.settings.replayGainMode,
         uiState.settings.pureMode,
         uiState.settings.crossfeed,
-        uiState.settings.headphoneRooms, uiState.roomKey, uiState.roomPreview, uiState.casting,
+        uiState.settings.headphoneRooms, uiState.roomKey, uiState.roomPreview, uiState.noiseSession, uiState.casting,
         uiState.settings.impulseEnabled,
         uiState.activeOutputDeviceType,
         uiState.volume,

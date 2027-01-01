@@ -101,7 +101,7 @@ private fun RoomPanel(vm: DazzitViewModel, state: DazzitUiState, saved: Dazzmosp
         EarComparison(vm, value, window) { selected ->
             excerpt = null
             if (selected == null) vm.previewRoom(null) else {
-                value = value.copy(ears = selected)
+                value = value.copy(ears = selected.copy(seal = value.ears.seal))
                 save()
             }
         }

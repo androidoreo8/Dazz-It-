@@ -67,7 +67,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "bit_perfect" -> row(2, "settings_tier_a_toggle", "dac_routing")
         "cast_speakers" -> row(3, id)
         "pure_mode" -> row(1, "pure_mode_toggle")
-        "crossfeed", "dazzmosphere", "correction_file" -> row(1, "${id}_row")
+        "crossfeed", "dazzmosphere", "dazzhhh", "correction_file" -> row(1, "${id}_row")
         "dither" -> SettingsDestination(2, "dsp_dither")
         "tube_amp" -> SettingsDestination(2, "dsp_tube")
         "r2r_dac" -> SettingsDestination(2, "dsp_r2r")

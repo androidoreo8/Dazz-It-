@@ -1127,7 +1127,7 @@ fun FileInfoSheet(
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
     val dspExtras = remember(
-        uiState.settings, uiState.activeOutputDeviceType, uiState.roomKey, uiState.roomPreview,
+        uiState.settings, uiState.activeOutputDeviceType, uiState.roomKey, uiState.roomPreview, uiState.noiseSession,
         uiState.eqAudition, uiState.casting, track,
     ) { uiState.dspExtras() }
     val flacReport = rememberHeaderReport(
@@ -1328,6 +1328,7 @@ fun FileInfoSheet(
                 add(StreamInfoRowItem("Tube Amp", dspExtras.tubeAmp.topology.title))
             }
             if (dspExtras.dazzmosphere.enabled) add(StreamInfoRowItem("Dazzmosphere", "On"))
+            if (dspExtras.dazzhhh != null) add(StreamInfoRowItem("Dazzhhh", "On"))
             if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
                 add(StreamInfoRowItem("Crossfeed", dspExtras.crossfeed.title))
             }

@@ -32,7 +32,8 @@ internal class RustPcmEffects(private val rate: Int, private val channels: Int) 
     private var ladder: R2rDacSettings? = null
     private var crossfeed = CrossfeedLevel.OFF
     private var listeningRoom = Dazzmosphere.Off
-    val roomActive get() = listeningRoom.enabled
+    private var compensation: DazzhhhLive? = null
+    val roomActive get() = listeningRoom.enabled || compensation != null
 
     fun resetRoom() {
         if (roomActive) handle.resetDazzmosphere()
@@ -49,7 +50,13 @@ internal class RustPcmEffects(private val rate: Int, private val channels: Int) 
     private var started = false
     private var tailBuffer: FloatArray? = null
 
-    fun update(peq: PeqPreset?, tube: TubeAmpSettings, dac: R2rDacSettings, space: Dazzmosphere) {
+    fun update(
+        peq: PeqPreset?, tube: TubeAmpSettings, dac: R2rDacSettings, space: Dazzmosphere, noise: DazzhhhLive?,
+    ) {
+        if (compensation !== noise) {
+            if (noise == null) handle.setDazzhhh(null) else noise.attach(handle::setDazzhhh)
+            compensation = noise
+        }
         if (preset !== peq) {
             handle.setPeq(peq.playbackEq())
             preset = peq

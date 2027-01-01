@@ -5,6 +5,7 @@ pub mod biquad;
 pub mod chain;
 pub mod convolver;
 pub mod crossfeed;
+pub mod dazzhhh;
 pub mod dazzmosphere;
 pub mod dither;
 pub mod gain;
