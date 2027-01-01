@@ -1067,8 +1067,7 @@ internal fun AnalogNowPlayingShell(
 
     if (showDixxitSheet) {
         DixxitMixerSheet(
-            song1 = activeTrack,
-            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }

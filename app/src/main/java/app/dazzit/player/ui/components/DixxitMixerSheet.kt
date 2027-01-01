@@ -77,7 +77,9 @@ import app.dazzit.player.data.DixxitMixStore
 import app.dazzit.player.data.DixxitPreset
 import app.dazzit.player.data.DixxitTempoMode
 import app.dazzit.player.data.generatePreviewWaveformBars
-import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.screens.LocalAudioTools
+import app.dazzit.player.ui.withShownTrack
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -87,11 +89,18 @@ import kotlin.math.roundToLong
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DixxitMixerSheet(
-    song1: LibraryTrack?,
-    song2: LibraryTrack?,
+    uiState: DazzitUiState,
     onDismiss: () -> Unit,
     onSaved: (DixxitMixConfig) -> Unit = {},
 ) {
+    val vm = LocalAudioTools.current
+    val state = uiState.withShownTrack()
+    val song1 = state.activeTrack
+    val song2 = remember(vm, song1, state.upNextQueue, state.smartDjUpcoming, state.smartDjActive,
+        state.queue, state.playOrder, state.playbackMode, state.stopAfterTrackId, state.settings, state.streaming) {
+        vm?.let { it.transitionPreview.mixTarget(state, it.smartMemory) }
+    }
+    val hasPair = song1 != null && song2 != null
     val context = LocalContext.current
     val store = remember(context) { DixxitMixStore.fromContext(context) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -114,7 +123,7 @@ fun DixxitMixerSheet(
                 ),
         )
     }
-    var savedBanner by remember { mutableStateOf<String?>(null) }
+    var savedBanner by remember(s1Id, s2Id) { mutableStateOf<String?>(null) }
     var autoEnabled by remember(context) { mutableStateOf(DixxitMixStore.isAutoEnabled(context)) }
     var autoPickStyle by remember(context) { mutableStateOf(DixxitMixStore.isAutoPickStyle(context)) }
     var autoMatchLoudness by remember(context) { mutableStateOf(DixxitMixStore.isAutoMatchLoudness(context)) }
@@ -412,14 +421,14 @@ fun DixxitMixerSheet(
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                         Text(
-                            text = song2?.title ?: "Next track",
+                            text = song2?.title ?: "No next track",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = song2?.artist ?: "Queued track",
+                            text = song2?.artist ?: "A mix needs two tracks",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -685,6 +694,7 @@ fun DixxitMixerSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
+                    enabled = hasPair,
                     onClick = {
                         store.deleteMix(s1Id, s2Id)
                         config = DixxitMixConfig.defaultForPair(
@@ -705,6 +715,7 @@ fun DixxitMixerSheet(
                     Text("Reset")
                 }
                 Button(
+                    enabled = hasPair,
                     onClick = {
                         val saved = store.saveMix(config)
                         config = saved

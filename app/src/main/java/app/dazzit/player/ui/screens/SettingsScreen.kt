@@ -1828,12 +1828,8 @@ fun SettingsScreen(
     }
 
     if (showDixxitSheet) {
-        val song1 = uiState.activeTrack ?: uiState.queue.firstOrNull()
-        val song2 = uiState.upNextQueue.firstOrNull { it.id != song1?.id }
-            ?: uiState.queue.firstOrNull { it.id != song1?.id }
         DixxitMixerSheet(
-            song1 = song1,
-            song2 = song2,
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }

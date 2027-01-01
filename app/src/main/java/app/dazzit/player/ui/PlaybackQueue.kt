@@ -170,6 +170,13 @@ internal class TransitionPreview {
     private var mode: PlaybackMode? = null
     private var reserved: String? = null
 
+    /** Match the editor to the same song pair as the preload, including a reserved shuffle pick. */
+    fun mixTarget(state: DazzitUiState, memory: SmartSessionMemory): LibraryTrack? {
+        val current = state.activeTrack ?: return null
+        if (state.stopAfterTrackId == current.id) return null
+        return peek(state, current.id, memory)
+    }
+
     @Synchronized
     fun peek(state: DazzitUiState, current: String, memory: SmartSessionMemory): LibraryTrack? {
         return nextTrack(state, current) { temperature ->

@@ -330,6 +330,17 @@ class PlaybackQueueTest {
         assertTrue(flow.value.upNextQueue.isEmpty())
     }
 
+    @Test fun mixEditorFollowsTheActualNextSongAndDoesNotInventAPairAtTheEnd() {
+        val preview = TransitionPreview()
+        val memory = SmartSessionMemory()
+        val middle = initial.copy(activeTrack = b, settings = initial.settings.copy(queueAutoContinueEnabled = true))
+        assertEquals(c, preview.mixTarget(middle, memory))
+        assertEquals(a, preview.mixTarget(middle.copy(upNextQueue = listOf(a)), memory))
+        assertNull(preview.mixTarget(middle.copy(stopAfterTrackId = b.id), memory))
+        assertNull(preview.mixTarget(middle.copy(activeTrack = c), memory))
+        assertNull(preview.mixTarget(middle.copy(activeTrack = null), memory))
+    }
+
     @Test fun mixPreviewReservesShuffleButRespectsEditsAndExplicitQueue() {
         val preview = TransitionPreview()
         val memory = SmartSessionMemory()
