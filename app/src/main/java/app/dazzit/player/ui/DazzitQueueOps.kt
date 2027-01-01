@@ -1,6 +1,7 @@
 package app.dazzit.player.ui
 
 import app.dazzit.player.data.importPlaylistRows
+import app.dazzit.player.hardware.AudioTagWriter
 
 import android.app.Application
 import android.net.Uri
@@ -219,18 +220,17 @@ internal fun DazzitViewModel.exportPlaylistToUriImpl(
 ) {
     viewModelScope.launch {
         val payload = PlaylistCodec.export(playlistName, tracks, format)
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
-                    out.write(payload.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                }
-                true
-            }.getOrDefault(false)
+        val message = withContext(Dispatchers.IO) {
+            try {
+                AudioTagWriter.writeDocument(getApplication<Application>(), targetUri, payload.toByteArray())
+                "Exported $playlistName.${format.extension}"
+            } catch (failure: AudioTagWriter.RecoveryRequired) {
+                "Export failed. Restore from ${failure.original.path}"
+            } catch (_: Exception) {
+                "Playlist export failed"
+            }
         }
-        setTransientStatus(
-            if (ok) "Exported $playlistName.${format.extension}" else "Playlist export failed"
-        )
+        setTransientStatus(message)
     }
 }
 
