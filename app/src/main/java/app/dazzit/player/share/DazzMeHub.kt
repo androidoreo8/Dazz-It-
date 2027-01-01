@@ -21,9 +21,10 @@ import app.dazzit.player.ui.hig.HigSheet
 
 internal object DazzMeHub {
     // A known published release, independent of the local development build.
-    private const val PUBLIC_VERSION = "2.0.3-nightly.6"
+    private const val PUBLIC_VERSION = "2.0.4-nightly.9"
     private sealed interface Page {
         data object Menu : Page
+        data object ShareRelease : Page
         data class Stats(val totals: PressingStats, val sending: Boolean) : Page
         data class Release(val version: String) : Page
         data class Playlist(val offer: PlaylistOffer?) : Page
@@ -144,9 +145,16 @@ internal object DazzMeHub {
                             if (Build.VERSION.SDK_INT >= 33) {
                                 HigButton("Pair a DACIt device", { page = Page.Pairing("") })
                             }
+                            HigButton("Share official release", { page = Page.ShareRelease })
+                        }
+                        Page.ShareRelease -> {
+                            var visible by remember { mutableStateOf(false) }
                             val url = ReleaseLink.publicUrl(PUBLIC_VERSION)
                             Text("Share Dazz It! v$PUBLIC_VERSION", style = MaterialTheme.typography.titleMedium)
-                            OfferQr(url)
+                            Text(url, style = MaterialTheme.typography.bodySmall)
+                            Text("This opens the official GitHub page. Nothing installs automatically.")
+                            if (visible) OfferQr(url)
+                            HigButton(if (visible) "Hide QR" else "Show release QR", { visible = !visible })
                             HigButton("Share release link", {
                                 launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"

@@ -10,7 +10,6 @@ import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
 import app.dazzit.player.ui.screens.CdPlayerNowPlayingScreen
 import app.dazzit.player.ui.screens.CdTrayNowPlayingScreen
 import app.dazzit.player.ui.screens.CoverFlowNowPlayingScreen
-import app.dazzit.player.ui.screens.DazhuGdVisualizerScreen
 import app.dazzit.player.ui.screens.DazuOsuVisualizerScreen
 import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
@@ -370,52 +369,7 @@ fun NowPlayingDeckHost(
             onSheetDragCancel = null,
         )
 
-        PlayerUiStyle.DAZHU_GD -> DazhuGdVisualizerScreen(
-            uiState = uiState,
-            onOpenAudioFile = onOpenAudioFile,
-            onMinimize = onMinimize,
-            onNavigateHome = onNavigateHome,
-            onNavigateLibrary = onNavigateLibrary,
-            onNavigateEq = onNavigateEq,
-            onNavigateProbe = onNavigateProbe,
-            onNavigateSettings = onNavigateSettings,
-            onTogglePlayPause = { vm.togglePlayPause() },
-            onSkipNext = { vm.skipNext() },
-            onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
-            onRestartTrack = vm::restartTrack,
-            onCyclePlaybackMode = vm::cyclePlaybackMode,
-            onSeekTo = vm::seekTo,
-            onVolumeChange = vm::setVolume,
-            onToggleLyrics = vm::toggleLyrics,
-            onDockIndexChange = vm::setXmbDockIndex,
-            onPivotSmartDj = vm::pivotSmartDj,
-            onSelectTrack = { vm.selectTrackAndPlay(it) },
-            onSetSmartDjVoice = vm::setSmartDjVoice,
-            onSetSmartTransitions = vm::setSmartTransitions,
-            onLoadLrcFile = onLoadLrcFile,
-            onRefreshLyrics = vm::refreshLyricsForActiveTrack,
-            onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
-            onToggleAutoRomanize = toggleAutoRomanize,
-            onAdjustLyricsOffsetMs = vm::setActiveTrackLyricsOffsetMs,
-            onViewLocalMetadata = onViewLocalMetadata,
-            onPlayFromUpNext = vm::playFromUpNext,
-            onRemoveFromUpNext = vm::removeFromUpNext,
-            onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = clearUpNext,
-            onToggleLikeTrack = vm::toggleLikeTrack,
-            onAddTrackToPlaylist = vm::addTrackToPlaylist,
-            onCreatePlaylist = vm::createPlaylist,
-            onToggleInteractiveMode = { enabled ->
-                vm.setDazhuVisualizerConfig(uiState.settings.dazhuVisualizerConfig.copy(interactiveMode = enabled))
-            },
-            sharedVisibilityScope = sharedVisibilityScope,
-            onSheetDragDelta = onSheetDragDelta,
-            onSheetDragEnd = onSheetDragEnd,
-            onSheetDragCancel = onSheetDragCancel,
-        )
-
-        PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
+        PlayerUiStyle.DAZHU_GD, PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
             uiState = uiState,
             onOpenAudioFile = onOpenAudioFile,
             onMinimize = onMinimize,

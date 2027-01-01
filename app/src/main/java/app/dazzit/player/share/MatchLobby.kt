@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.screens.IZ_ROUNDS_PER_GAME
+import app.dazzit.player.ui.screens.IZ_SNIPPET_LABELS
+import app.dazzit.player.ui.screens.IZ_TIER_BASE_POINTS
 
 @Composable
 internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
@@ -24,15 +26,25 @@ internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
             HigButton(option.label, { selected = option },
                 style = if (option == challenge) HigButtonStyle.Filled else HigButtonStyle.Tinted)
         }
-        if (challenge != null) {
-            Text("This public code shares settings only.")
-            OfferQr(challenge.link)
-        }
+
     } else {
         Text(incoming.label)
         Text("This public preset has no verified sender or score.")
     }
     if (challenge != null) {
+        Text("Clips run from ${IZ_SNIPPET_LABELS.first()} to ${IZ_SNIPPET_LABELS.last()}. Earlier correct answers earn more points.")
+        var details by remember(challenge) { mutableStateOf(false) }
+        HigButton(if (details) "Hide scoring" else "Review scoring", { details = !details }, style = HigButtonStyle.Tinted)
+        if (details) {
+            IZ_SNIPPET_LABELS.zip(IZ_TIER_BASE_POINTS).forEach { (length, points) ->
+                Text("$length · $points base points")
+            }
+        }
+        if (incoming == null) {
+            var visible by remember(challenge) { mutableStateOf(false) }
+            HigButton(if (visible) "Hide code" else "Show rules QR", { visible = !visible })
+            if (visible) OfferQr(challenge.link)
+        }
         Text("Long-press the mode button on Home to open Iz Dazz It? when ready.")
         HigButton(if (incoming == null) "Use these settings" else "Accept settings", {
             matchInbox.accept(challenge)

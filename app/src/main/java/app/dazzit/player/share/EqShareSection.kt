@@ -12,19 +12,19 @@ import app.dazzit.player.ui.hig.HigButtonStyle
 internal fun EqShareSection(vm: DazzitViewModel, scanned: String?, onDone: () -> Unit) {
     Text("Parametric EQ", style = MaterialTheme.typography.titleMedium)
     if (scanned == null) {
-        var qr by remember { mutableStateOf<String?>(null) }
-        var unsupported by remember { mutableStateOf(false) }
-        Text("Anyone who scans this code can copy your EQ filters, preamp and channel trims.")
-        val code = qr
-        if (code == null) {
-            HigButton("Show current EQ code", {
-                qr = EqShare.encode(vm.uiState.value.eqPreset)
-                unsupported = qr == null
-            }, style = HigButtonStyle.Tinted)
-            if (unsupported) Text("This EQ can’t be shared in one code.")
+        // Freeze the exact wire snapshot the sender reviews, even if playback changes EQ.
+        val code = remember { EqShare.encode(vm.uiState.value.eqPreset) }
+        val snapshot = remember(code) { code?.let { EqShare.parse(it) } }
+        if (code == null || snapshot == null) {
+            Text("This EQ can’t be shared in one code.")
         } else {
-            OfferQr(code)
-            HigButton("Hide EQ code", { qr = null }, style = HigButtonStyle.Tinted)
+            var visible by remember(code) { mutableStateOf(false) }
+            Text("Anyone who scans this code can copy these filters and levels.")
+            EqPreview(snapshot)
+            if (visible) OfferQr(code)
+            HigButton(if (visible) "Hide EQ code" else "Show EQ code", {
+                visible = !visible
+            }, style = HigButtonStyle.Tinted)
         }
         return
     }
@@ -34,8 +34,7 @@ internal fun EqShareSection(vm: DazzitViewModel, scanned: String?, onDone: () ->
         return
     }
     Text("Unverified EQ. Saving a copy leaves playback and device assignments unchanged.")
-    Text("Preamp ${preset.preampDb} dB · Left ${preset.leftTrimDb} dB · Right ${preset.rightTrimDb} dB")
-    Text(remember(preset) { preset.previewBands() }, style = MaterialTheme.typography.bodySmall)
+    EqPreview(preset)
     var saved by remember(scanned) { mutableStateOf(false) }
     var failed by remember(scanned) { mutableStateOf(false) }
     HigButton("Save inactive copy", {
@@ -61,3 +60,9 @@ private fun PeqPreset.previewBands(): String = buildString {
         }
     }
 }.trimEnd()
+
+@Composable
+private fun EqPreview(preset: PeqPreset) {
+    Text("Preamp ${preset.preampDb} dB · Left ${preset.leftTrimDb} dB · Right ${preset.rightTrimDb} dB")
+    Text(remember(preset) { preset.previewBands() }, style = MaterialTheme.typography.bodySmall)
+}
