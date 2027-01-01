@@ -8,7 +8,10 @@ import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.screens.allowsLocalDraw
 import app.dazzit.player.ui.screens.canAcceptDraw
+import app.dazzit.player.ui.screens.drawChoices
+import app.dazzit.player.ui.screens.drawKey
 import app.dazzit.player.ui.screens.localDrawCatalog
+import app.dazzit.player.ui.screens.stopDrawPreview
 import app.dazzit.player.ui.screens.visibleLibrarySource
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +36,7 @@ class LibraryDrawTest {
         check(localDrawCatalog(emptyList(), sequenceOf(one), emptySet()).isEmpty())
     }
 
-    @Test fun mixedViewSkipsCurrentQueueAndPriorPreviews() {
+    @Test fun viewSkipsCurrentQueueAndPriorPreviews() {
         val next = one.copy(id = "local2")
         val seen = one.copy(id = "local3")
         val fresh = one.copy(id = "local4")
@@ -41,7 +44,6 @@ class LibraryDrawTest {
         val online = one.copy(id = "stream", videoId = "example")
         val all = listOf(one, next, seen, fresh, filteredOut, online)
         val filtered = all - filteredOut
-        check(allowsLocalDraw(HomeFeedMode.MIXED, LibrarySourceFilter.ALL))
         val choices = localDrawCatalog(all, all.asSequence(), emptySet(), one.id, listOf(next), filtered, setOf(seen.id))
         check(choices == listOf(fresh))
         val conflict = fresh.copy(uri = Uri.parse("file:///conflict"))
@@ -67,9 +69,43 @@ class LibraryDrawTest {
         }
     }
 
-    @Test fun onlineViewsDoNotUseTheLocalCatalog() {
-        check(!allowsLocalDraw(HomeFeedMode.ONLINE, LibrarySourceFilter.ALL))
-        check(!allowsLocalDraw(HomeFeedMode.MIXED, LibrarySourceFilter.SPOTIFY))
-        check(allowsLocalDraw(HomeFeedMode.MIXED, LibrarySourceFilter.LOCAL))
+    @Test fun onlyLocalModeAndSourceCanDraw() {
+        for (mode in HomeFeedMode.entries) for (source in LibrarySourceFilter.entries) {
+            check(allowsLocalDraw(mode, source) ==
+                (mode == HomeFeedMode.LOCAL && source == LibrarySourceFilter.LOCAL))
+        }
+    }
+
+    @Test fun bookmarksFollowTheFileAndCueAcrossViews() {
+        val local = one.copy(uri = Uri.parse("file:///Music/1.flac"))
+        val other = one.copy(id = "other", uri = Uri.parse("content://media/external/audio/media/2"))
+        val saved = setOf(local.drawKey())
+        val all = listOf(local.copy(), other)
+        check(drawChoices(all, saved, null) == listOf(local))
+        check(drawChoices(all, saved, setOf(other.id)).isEmpty())
+        check(drawChoices(all, null, setOf(other.id)) == listOf(other))
+        check(drawChoices(all, emptySet(), null).isEmpty())
+        check(drawChoices(listOf(other), saved, null).isEmpty())
+        val changed = listOf(local.copy(uri = other.uri), local.copy(cueStartMs = 30),
+            local.copy(durationMs = 900), local.copy(title = "New"))
+        check(drawChoices(changed, saved, null).isEmpty())
+    }
+
+    @Test fun cleanupNeverResumesOrStopsAnotherSession() {
+        val exits = mutableListOf<Boolean>()
+        stopDrawPreview(null, null) { exits.add(it) }
+        stopDrawPreview(1L, null) { exits.add(it) }
+        stopDrawPreview(1L, 2L) { exits.add(it) }
+        check(exits.isEmpty())
+        stopDrawPreview(1L, 1L) { exits.add(it) }
+        check(exits == listOf(false))
+    }
+
+    @Test fun drawRejectsUnknownProvidersAndDisguisedOnlineEntries() {
+        val local = one.copy(uri = Uri.parse("content://com.android.externalstorage.documents/document/1"))
+        val rows = listOf(one, local.copy(id = "yt:1"), local.copy(id = "byos:1"),
+            local.copy(uri = Uri.parse("content://media/picker/0/cloud/media/1")),
+            local.copy(uri = Uri.parse("https://example.invalid/file")), local)
+        check(drawChoices(rows, null, null) == listOf(local))
     }
 }

@@ -767,7 +767,7 @@ fun LibraryScreen(
                             library = uiState.queue,
                             activeId = uiState.activeTrack?.id,
                             queued = uiState.upNextQueue,
-                            currentState = { vm.uiState.value },
+                            vm = vm,
                             mode = uiState.settings.homeFeedMode,
                             source = visibleSource,
                             onEnqueue = onEnqueueTrack,

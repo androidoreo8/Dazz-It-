@@ -10,11 +10,17 @@ internal fun visibleLibrarySource(mode: HomeFeedMode, saved: LibrarySourceFilter
     if (mode == HomeFeedMode.LOCAL) LibrarySourceFilter.LOCAL else saved
 
 internal fun allowsLocalDraw(mode: HomeFeedMode, source: LibrarySourceFilter): Boolean =
-    when (source) {
-        LibrarySourceFilter.LOCAL -> true
-        LibrarySourceFilter.ALL -> mode != HomeFeedMode.ONLINE
-        LibrarySourceFilter.YOUTUBE, LibrarySourceFilter.SPOTIFY -> false
-    }
+    mode == HomeFeedMode.LOCAL && source == LibrarySourceFilter.LOCAL
+
+internal fun drawChoices(
+    catalog: List<LibraryTrack>,
+    saved: Set<String>?,
+    liked: Set<String>?,
+): List<LibraryTrack> = catalog.filter {
+    !it.id.startsWith("byos:") && !it.id.startsWith("yt:") && it.hasLocalDrawSource() &&
+        (liked == null || it.id in liked) &&
+        (saved == null || it.drawKey() in saved)
+}
 
 /** Resolve only indexed files in the current view. A playlist entry alone cannot grant access. */
 internal fun localDrawCatalog(

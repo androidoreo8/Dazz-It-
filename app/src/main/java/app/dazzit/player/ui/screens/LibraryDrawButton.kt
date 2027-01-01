@@ -21,29 +21,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.UnavailableTracksStore
+import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibrarySourceFilter
-import app.dazzit.player.dap.dapScroll
-import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigSheet
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigToggleRow
 import app.dazzit.player.ui.theme.applePressScale
+import java.io.IOException
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.PersonalSongPreview
 import uniffi.dazzit_core.revealPersonalSong
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryDrawButton(
     items: List<LibraryBrowserItem>,
@@ -51,7 +58,7 @@ internal fun LibraryDrawButton(
     library: List<LibraryTrack>,
     activeId: String?,
     queued: List<LibraryTrack>,
-    currentState: () -> DazzitUiState,
+    vm: DazzitViewModel,
     mode: HomeFeedMode,
     source: LibrarySourceFilter,
     onEnqueue: (LibraryTrack) -> Unit,
@@ -64,18 +71,25 @@ internal fun LibraryDrawButton(
         Icon(Icons.Outlined.AutoAwesome, "Dazz Draw", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (!open) return
+    if (!allowsLocalDraw(mode, source)) {
+        HigSheet(onDismissRequest = { open = false }) {
+            Text("Switch to Local to draw a song.", Modifier.padding(HigSpacing.x2))
+            HigButton("Close", { open = false })
+        }
+        return
+    }
     val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
     // Replace the entire preview if the query, permission facts or selection change.
     val session = remember(items, filteredQueue, library, mode, source, unavailable) { Any() }
     key(session) {
         LibraryDrawSheet(
-            allowed = allowsLocalDraw(mode, source),
+            vm = vm,
             catalog = { seen ->
                 localDrawCatalog(library, items.asSequence().flatMap { it.tracks }, unavailable,
                     activeId, queued, filteredQueue, seen)
             },
             stillAllowed = { track ->
-                val live = currentState()
+                val live = vm.uiState.value
                 val settings = live.settings
                 settings.homeFeedMode == mode &&
                     visibleLibrarySource(mode, settings.librarySourceFilter) == source &&
@@ -105,12 +119,27 @@ private fun revealLocalSong(tracks: List<LibraryTrack>): DrawResult? {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryDrawSheet(
-    allowed: Boolean,
+    vm: DazzitViewModel,
     catalog: (Set<String>) -> List<LibraryTrack>,
     stillAllowed: (LibraryTrack) -> Boolean,
     onEnqueue: (LibraryTrack) -> Unit,
     dismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val bookmarks = remember { LibraryDrawSaved.get(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var saveError by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val selections = remember(bookmarks) {
+        bookmarks.selections.catch {
+            if (it !is IOException) throw it
+            saveError = true
+            // Leave saved actions disabled until the sheet is reopened.
+        }
+    }
+    val saved: Set<String>? by selections.collectAsStateWithLifecycle(initialValue = null)
+    var savedOnly by remember { mutableStateOf(false) }
+    var likedOnly by remember { mutableStateOf(false) }
     var seen by remember { mutableStateOf(emptySet<String>()) }
     var hasMore by remember { mutableStateOf(false) }
     var revealing by remember { mutableStateOf(false) }
@@ -122,7 +151,9 @@ private fun LibraryDrawSheet(
     }
     if (revealing) LaunchedEffect(Unit) {
         val previous = seen
-        val tracks = withContext(Dispatchers.Default) { catalog(previous) }
+        val selected = if (savedOnly) saved.orEmpty() else null
+        val liked = if (likedOnly) vm.uiState.value.settings.likedTrackIds else null
+        val tracks = withContext(Dispatchers.Default) { drawChoices(catalog(previous), selected, liked) }
         hasMore = tracks.size > 1
         if (tracks.isEmpty()) {
             error = "No more unqueued local songs in this view."
@@ -157,10 +188,20 @@ private fun LibraryDrawSheet(
         ) {
             Text("Dazz Draw", style = MaterialTheme.typography.titleLarge)
             when {
-                !allowed -> Text("Switch to Local or Mixed to draw a song.")
-                error != null -> Text(error.orEmpty())
+                error != null -> {
+                    Text(error.orEmpty())
+                    HigButton("Start over", {
+                        result?.preview?.let { it.cancel(); it.close() }
+                        result = null
+                        seen = emptySet()
+                        error = null
+                    })
+                }
                 pick == null -> {
                     Text("Draw from local songs in this view, skipping the current song and queue.")
+                    HigToggleRow("Saved Draw picks only", savedOnly, { savedOnly = it },
+                        enabled = !revealing && saved != null)
+                    HigToggleRow("Liked only", likedOnly, { likedOnly = it }, enabled = !revealing)
                     HigButton(
                         text = if (revealing) "Drawing…" else "Reveal song",
                         onClick = { revealing = true },
@@ -173,11 +214,37 @@ private fun LibraryDrawSheet(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(listOf(pick.track.artist, pick.track.album).filter { it.isNotBlank() }.joinToString(" · "),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    fun valid() = result === pick && stillAllowed(pick.track) &&
+                        (!likedOnly || pick.track.id in vm.uiState.value.settings.likedTrackIds)
+                    LibraryDrawPreview(vm, pick.track, ::valid)
+                    val bookmark = remember(pick.track) { pick.track.drawKey() }
+                    val stored = bookmark in saved.orEmpty()
+                    HigButton(
+                        if (stored) "Remove from saved picks" else "Save pick on device",
+                        onClick = {
+                            if (!saving && valid()) {
+                                saving = true
+                                scope.launch {
+                                    try {
+                                        bookmarks.setSaved(bookmark, !stored)
+                                        saveError = false
+                                    } catch (_: IOException) {
+                                        saveError = true
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            } else if (!saving) error = "This song changed."
+                        },
+                        enabled = saved != null && !saving,
+                        modifier = Modifier.fillMaxWidth().testTag("dazz_draw_save"),
+                        style = HigButtonStyle.Tinted,
+                    )
                     HigButton(
                         text = "Add to queue",
                         onClick = accept@{
                             if (result !== pick) return@accept
-                            val live = if (stillAllowed(pick.track)) pick.handle else 0u
+                            val live = if (valid()) pick.handle else 0u
                             if (pick.preview.accept(live) == pick.handle) {
                                 onEnqueue(pick.track)
                                 dismiss()
@@ -202,6 +269,7 @@ private fun LibraryDrawSheet(
                     )
                 }
             }
+            if (saveError) Text("Saved picks unavailable.")
             HigButton("Cancel", dismiss, Modifier.fillMaxWidth().testTag("dazz_draw_cancel"), HigButtonStyle.Plain)
         }
     }
