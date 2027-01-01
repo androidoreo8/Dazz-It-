@@ -382,7 +382,8 @@ private fun PreviewScreen(state: DazzitUiState) {
             onTogglePlayPause = {}, onSkipNext = {}, onSkipPrevious = {}, onStopAndReset = {},
             onRestartTrack = {}, onCyclePlaybackMode = {}, onSeekTo = {}, onVolumeChange = {},
             onToggleLyrics = {}, onDockIndexChange = {},
-            hero = if (style == PlayerUiStyle.SPECTRUM) { { SpectrumStage(state, it) } } else null,
+            hero = if (style == PlayerUiStyle.SPECTRUM) { { SpectrumStage(state, it) } }
+                else if (state.settings.defaultPlayerConfig.coverDrum) { { CoverDrumStage(state, {}, {}, it) } } else null,
         )
         PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
             uiState = state, onOpenAudioFile = {}, onMinimize = {}, onNavigateHome = {},

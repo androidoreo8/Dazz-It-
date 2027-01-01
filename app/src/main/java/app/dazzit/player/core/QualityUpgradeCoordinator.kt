@@ -2,7 +2,6 @@ package app.dazzit.player.core
 
 import android.content.Context
 import app.dazzit.player.data.AddonSourceEntry
-import app.dazzit.player.data.AddonSourcesConfig
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -369,15 +368,6 @@ object QualityUpgradeCoordinator {
                 .thenByDescending { it.bitDepth }
                 .thenByDescending { it.sampleRateHz },
         )
-    }
-
-    /**
-     * Ordered list of priority-ranked addons eligible for lossless/Hi-Res upgrading.
-     */
-    fun eligibleAddonsInPriorityOrder(config: AddonSourcesConfig): List<AddonSourceEntry> {
-        return config.enabledSourcesInPriorityOrder().filter {
-            it.id != AddonSourcesConfig.ID_MUZO_DATA
-        }
     }
 
     /**

@@ -571,28 +571,6 @@ internal val GlassRimLight = Brush.linearGradient(
 internal fun liquidRimBrush(isDark: Boolean): Brush = if (isDark) GlassRim else GlassRimLight
 
 /**
- * Alias matching DESIGN.md §12 naming. Delegates directly to [higLiquidGlass] so
- * both call styles share one optical refraction/fallback path.
- */
-fun Modifier.liquidGlass(
-    style: LiquidGlassStyle = LiquidGlassStyle.NavPill,
-    shape: Shape,
-    hazeState: HazeState? = null,
-    corner: Dp? = null,
-    tintOverride: Color? = null,
-    glintBoost: Float = 0f,
-    lightVelocity: () -> Offset = { Offset.Zero },
-): Modifier = higLiquidGlass(
-    style = style,
-    shape = shape,
-    hazeState = hazeState,
-    tintOverride = tintOverride,
-    glintBoost = glintBoost,
-    corner = corner,
-    lightVelocity = lightVelocity,
-)
-
-/**
  * Applies a layered, cached surface material compatible with both `Daxx` and `Obby` shells:
  * - Optical modes (`Liquid Glass`, `Acrylic`, `Frosted`, `Prism`): real Haze backdrop blur + tailored depth/glints/rim.
  * - `Translucent`: clean alpha-scaled tint driven by the transparency slider, zero blur and zero gloss.

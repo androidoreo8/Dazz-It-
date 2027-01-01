@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.CardDeckConfig
@@ -165,7 +166,10 @@ fun CardDeckLibraryStage(
                             borderColor = if (slot == top) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                             onClick = { if (slot == top) onActivateItem(item) else onActiveIndexChange(slot) },
                             onLongClick = onLongPressItem?.let { open -> { open(item) } },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().then(
+                                if (slot == top) Modifier.pageActions(slot, items.size, onActiveIndexChange)
+                                else Modifier.clearAndSetSemantics {}
+                            ),
                         )
                     }
                 }

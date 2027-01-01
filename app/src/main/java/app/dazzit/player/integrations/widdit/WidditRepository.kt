@@ -1,6 +1,8 @@
 package app.dazzit.player.integrations.widdit
 
 import android.content.Context
+import kotlinx.coroutines.flow.filter
+import com.google.firebase.firestore.MetadataChanges
 import app.dazzit.player.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -117,7 +119,9 @@ class WidditFirestoreRepository(
         }
     }
 
-    suspend fun requestJoinRoom(rawRoomCode: String): Result<Pair<String, String>> {
+    data class JoinTarget(val code: String, val hostName: String, val asHost: Boolean)
+
+    suspend fun requestJoinRoom(rawRoomCode: String): Result<JoinTarget> {
         val code = WidditProtocol.normalizeRoomCode(rawRoomCode)
         if (!WidditProtocol.isValidRoomCode(code)) {
             return Result.failure(IllegalArgumentException("Enter a valid 6-character Widdit code."))
@@ -137,7 +141,7 @@ class WidditFirestoreRepository(
                 return Result.failure(IllegalStateException("Room $code has already ended."))
             }
             if (hostUid == uid) {
-                return Result.success(code to hostName)
+                return Result.success(JoinTarget(code, hostName, asHost = true))
             }
 
             activePath = "widdit_rooms/$code/join_requests/$uid"
@@ -157,7 +161,7 @@ class WidditFirestoreRepository(
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 ).await()
-            Result.success(code to hostName)
+            Result.success(JoinTarget(code, hostName, asHost = false))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -279,6 +283,7 @@ class WidditFirestoreRepository(
         trackSource: String,
         playing: Boolean,
         positionMs: Long,
+        playbackEpochMs: Long = System.currentTimeMillis(),
     ): Result<Unit> {
         val activePath = "widdit_rooms/$roomCode"
         return try {
@@ -295,7 +300,7 @@ class WidditFirestoreRepository(
                     "trackSource" to safeSource,
                     "playing" to playing,
                     "positionMs" to positionMs.coerceIn(0L, 86_400_000L),
-                    "playbackEpochMs" to System.currentTimeMillis().coerceAtLeast(0L),
+                    "playbackEpochMs" to playbackEpochMs.coerceAtLeast(0L),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             ).await()
@@ -462,7 +467,9 @@ class WidditFirestoreRepository(
                 .document(roomCode)
                 .collection("join_requests")
                 .document(uid)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
+                // The phone may still remember the previous request being deleted. Only the server can say it is gone.
+                .filter { it.exists() || !it.metadata.isFromCache }
                 .map { snap ->
                     if (!snap.exists()) null
                     else snap.toObject(WidditJoinRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)

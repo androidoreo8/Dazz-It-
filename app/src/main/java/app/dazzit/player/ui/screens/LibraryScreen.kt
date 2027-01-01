@@ -133,6 +133,8 @@ import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
+import app.dazzit.player.ui.components.libraryCardArtPx
+import app.dazzit.player.ui.components.stitchArtworkMaxPx
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.dapCollection
@@ -387,8 +389,8 @@ fun LibraryScreen(
         activeDrillDownId?.let { id -> items.firstOrNull { it.id == id } }
     }
 
-    LaunchedEffect(activeDrillDownId, items) {
-        if (activeDrillDownId != null && activeDrillDownItem == null) {
+    LaunchedEffect(activeDrillDownId, items, uiState.isStartupReady) {
+        if (uiState.isStartupReady && activeDrillDownId != null && activeDrillDownItem == null) {
             activeDrillDownId = null
         }
     }
@@ -413,7 +415,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(items.size) {
+    LaunchedEffect(items.size, uiState.isStartupReady) {
+        if (!uiState.isStartupReady) return@LaunchedEffect
         if (items.isEmpty()) {
             activeIndex = 0
         } else if (activeIndex !in items.indices) {
@@ -1099,11 +1102,13 @@ fun LibraryScreen(
                                         },
                                     )
                                 }
-                            } else if (catItems.isNotEmpty() && currentTheme == LibraryTheme.MIXTAPE) {
+                            } else if (catItems.isNotEmpty() && currentTheme == LibraryTheme.MIXTAPE && categoryState == selectedCategory) {
                                 LaunchedEffect(Unit) { headerReadout = null }
                                 val visible = remember(catItems) { catItems.map { it.primaryTrack } }
                                 MixtapeStage(
                                     vm = vm,
+                                    category = categoryState,
+                                    library = uiState.queue,
                                     visible = visible,
                                     playing = uiState.activeTrack,
                                     isPlaying = uiState.isPlaying,
@@ -1149,7 +1154,10 @@ fun LibraryScreen(
                                         val prewarmDim = when (currentTheme) {
                                             LibraryTheme.BOOK -> 720
                                             LibraryTheme.MIXTAPE -> null
-                                            LibraryTheme.DEFAULT -> if (wheelStyle) null else uiState.settings.arcConfig.artResolution.maxDimPx
+                                            LibraryTheme.DEFAULT -> if (wheelStyle) null else {
+                                                val arc = uiState.settings.arcConfig
+                                                stitchArtworkMaxPx(libraryCardArtPx(arc.gradientStyle, arc.artResolution.maxDimPx))
+                                            }
                                             LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.cardPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
                                             LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.cardPx
@@ -1307,7 +1315,8 @@ fun LibraryScreen(
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
             val playlistDock = selectedCategory == LibraryCategory.PLAYLISTS
-            val dockActions = NavDockActions(playlistDock, items.isNotEmpty() && (!playlistDock || wheelNavActive))
+            val showItemActions = currentTheme != LibraryTheme.MIXTAPE && items.isNotEmpty() && (!playlistDock || wheelNavActive)
+            val dockActions = NavDockActions(playlistDock, showItemActions)
             val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
                 targetValue = if (showFloatingPill && !searchExpanded) {
                     navDockWidthDp(adaptive.isShortWindow, dockActions).dp + HigSpacing.x1
@@ -1541,7 +1550,7 @@ fun LibraryScreen(
                                     }
                                 }
                             }
-                        } else if (items.isNotEmpty()) {
+                        } else if (showItemActions) {
                             val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
                             if (focusedItem != null) {
                                 IconButton(

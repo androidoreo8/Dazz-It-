@@ -29,13 +29,6 @@ object RecapLeaderboardStore {
             ?.ifBlank { "You" }
             ?: "You"
 
-    fun saveSelfHandle(context: Context, handle: String) {
-        val clean = handle.trim().take(24).ifBlank { "You" }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-            putString(KEY_SELF_HANDLE, clean)
-        }
-    }
-
     fun loadCompetitors(context: Context): List<RecapLeaderboardEntry> {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_COMPETITORS, null)

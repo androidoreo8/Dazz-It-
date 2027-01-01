@@ -8,7 +8,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -81,42 +80,4 @@ object CloudflareLeaderboardClient {
                 }
             }
         }
-
-    suspend fun fetchBoard(
-        context: Context,
-        metric: String = "minutes",
-        limit: Int = 100,
-    ): Result<List<LeaderboardPackEntry>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val base = getEndpointUrl(context)
-            require(base.startsWith("https://")) { "Configure your Cloudflare Worker https:// URL first." }
-            val safeMetric = metric.lowercase().replace(Regex("[^a-z_]"), "")
-            val req = Request.Builder()
-                .url("$base/board?metric=$safeMetric&limit=${limit.coerceIn(1, 200)}")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                check(resp.isSuccessful) { "Board fetch failed (HTTP ${resp.code})" }
-                val root = JSONObject(resp.body?.string().orEmpty())
-                val arr = root.optJSONArray("entries") ?: JSONArray()
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        add(
-                            LeaderboardPackEntry(
-                                handle = o.optString("handle", "Listener").take(20),
-                                totalMinutes = o.optInt("total_minutes", 0),
-                                streakDays = o.optInt("streak_days", 0),
-                                losslessPct = o.optInt("lossless_pct", 0),
-                                abxBestPct = o.optInt("abx_best_pct", 0),
-                                abxXp = o.optInt("abx_xp", 0),
-                                dazuHighScore = o.optInt("dazu_high_score", 0),
-                                dazhuHighScore = o.optInt("dazhu_high_score", 0),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
 }

@@ -15,6 +15,7 @@ import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProfiles
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DeclarativeThemePack
+import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.DixxitMixStore
 import app.dazzit.player.data.LinkedTrack
 import app.dazzit.player.data.LinkedTrackStore
@@ -22,6 +23,7 @@ import app.dazzit.player.data.ListeningSessionEntry
 import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.SpeedDial
@@ -212,6 +214,25 @@ class BackupRepositoryRoundTripTest {
         assertEquals("new", SpeedDial.state.value.quickAddId)
     }
 
+    @Test fun oldWheelAndTraySelectionsSurviveChangingViews() = runBlocking {
+        val repo = SettingsRepository(RuntimeEnvironment.getApplication())
+        repo.restorePreferences(mapOf(
+            "library_theme" to BackupPreference("string", "WHEEL"),
+            "player_ui_style" to BackupPreference("string", "CD_TRAY"),
+            "cd_player_config_json" to BackupPreference("string", """{"showLaserBeam":false}"""),
+        ), eq = false)
+        assertEquals(DefaultLibraryStyle.WHEEL, repo.settingsFlow.first().defaultLibraryStyle)
+        assertTrue(repo.settingsFlow.first().cdPlayerConfig.tray)
+        repo.setDefaultLibraryStyle(DefaultLibraryStyle.RIGHT_ARC)
+        repo.setPlayerUiStyle(PlayerUiStyle.VINYL)
+        val changed = repo.settingsFlow.first()
+        assertEquals(DefaultLibraryStyle.RIGHT_ARC, changed.defaultLibraryStyle)
+        assertTrue(changed.cdPlayerConfig.tray)
+        assertFalse(changed.cdPlayerConfig.showLaserBeam)
+        repo.setPlayerUiStyle(PlayerUiStyle.CD_PLAYER)
+        assertFalse(repo.settingsFlow.first().cdPlayerConfig.tray)
+    }
+
     @Test fun validatesDeclaredTypesEvenWhenNoValueExistsYet() = runBlocking {
         val repo = SettingsRepository(RuntimeEnvironment.getApplication())
         val invalid = mapOf("deep_performance_mode" to BackupPreference("string", "true"))
@@ -289,6 +310,12 @@ class BackupRepositoryRoundTripTest {
         DixxitMixStore.setAutoEnabled(app, false)
         DixxitMixStore.setAutoSkipSilence(app, true)
         GitHubReleaseUpdater.saveChannel(app, UpdateChannel.NIGHTLY)
+        val malformed = only.copy(preferences = only.preferences.orEmpty() +
+            ("deep_performance_mode" to BackupPreference("string", "true")))
+        val failed = actions.applyBackupJson(BackupBundleCodec.encode(malformed), setOf(BackupSection.SETTINGS))
+        assertEquals(listOf(BackupSection.SETTINGS), failed.failedSections)
+        assertFalse(DixxitMixStore.isAutoEnabled(app))
+        assertEquals(UpdateChannel.NIGHTLY, GitHubReleaseUpdater.loadChannel(app))
         assertFalse("player_controls.private" in only.preferences.orEmpty())
         controls.edit().putString("slot0", "lyrics").putString("slot1", "like")
             .putInt("min_anchor", 0).putInt("bottom", 0).commit()

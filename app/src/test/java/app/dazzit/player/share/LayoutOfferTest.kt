@@ -7,6 +7,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LayoutOfferTest {
+    @Test fun wheelRoundTripsOnlyInTheLibraryField() {
+        val code = LayoutOffer.PREFIX + "-/WHEEL/-"
+        val offer = LayoutOffer(null, LibraryTheme.DEFAULT, null, wheel = true)
+        assertEquals(offer, LayoutOffer.parse(code))
+        assertEquals(code, offer.encode())
+        assertNull(LayoutOffer.parse(LayoutOffer.PREFIX + "WHEEL/-/-"))
+    }
+
     @Test fun everySelectionRoundTrips() {
         for (p in PlayerUiStyle.selectable + null) for (l in LibraryTheme.entries + null)
             for (s in SeekbarStyle.entries + null) {

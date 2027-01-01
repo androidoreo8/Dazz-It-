@@ -18,6 +18,8 @@ data class DefaultPlayerConfig(
     val showBackgroundArcGuide: Boolean = false,
     val showCodecBadge: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    /** Covers sit on a rolling drum instead of a single picture. */
+    val coverDrum: Boolean = false,
 ) {
     fun clamped(): DefaultPlayerConfig = copy(
         artworkCornerDp = artworkCornerDp.coerceIn(0f, 44f),

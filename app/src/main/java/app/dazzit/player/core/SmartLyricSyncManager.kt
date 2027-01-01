@@ -588,11 +588,6 @@ class SmartLyricSyncManager(private val context: Context) {
         return aligned
     }
 
-    fun hasInstalledModel(selectedModelIds: Set<String>): Boolean =
-        selectedModelIds.any { id ->
-            id != SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID && modelFile(id).let { it.exists() && it.length() > 0L }
-        }
-
     private fun parseSimpleLrc(lrc: String): List<Pair<Long, String>> {
         val regex = Regex("""\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?](.*)""")
         val out = ArrayList<Pair<Long, String>>()

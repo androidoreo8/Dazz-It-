@@ -71,24 +71,6 @@ val LocalQualityUpgradeStatus = compositionLocalOf { QualityUpgradeUiStatus() }
 val LocalPidazzItTrigger = compositionLocalOf<() -> Unit> { {} }
 
 /**
- * Landscape & wide-screen left-shift container that anchors a Player UI stage cleanly to
- * the left ~50% of the display (auto-fit safe, zero clipping), leaving portrait layouts
- * untouched. Cassette Walkman deliberately opts out.
- */
-@Composable
-fun LandscapeLeftShiftContainer(
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
-) {
-    androidx.compose.foundation.layout.Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-        content = content,
-    )
-}
-
-/**
  * Animated pill container that smoothly morphs width, tint, and label crossfade with
  * damped spring physics whenever its text shortens or lengthens.
  * Snaps instantaneously when [LocalDeepPerformanceMode] is active.

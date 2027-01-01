@@ -56,7 +56,6 @@ import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.smart.SmartAudioEngine
-import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.core.smart.SmartSessionMemory
 import app.dazzit.player.data.AddonSourceEntry
 import app.dazzit.player.data.AddonSourcesConfig
@@ -1210,14 +1209,6 @@ class DazzitViewModel internal constructor(
         viewModelScope.launch(Dispatchers.IO) { songs.trim() }
     }
 
-    fun clearSongs() {
-        streamJob?.cancel()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { songs.trim(0) }
-            _uiState.update { it.copy(statusEvent = statusMessage("Cache cleared"), savedSongCount = 0, savedTracks = emptyList()) }
-        }
-    }
-
     fun refreshSavedSongCount() { storageCommands.refreshSavedSongCount() }
 
     fun refreshYoutubeLikedTracks() {
@@ -1440,8 +1431,6 @@ class DazzitViewModel internal constructor(
     fun scanLibrary(depth: LibraryScanDepth) = scanLibraryImpl(depth)
 
     fun scanAllStorage(depth: LibraryScanDepth) = scanAllStorageImpl(depth)
-
-    fun playPlaylist(playlist: SmartPlaylist) = playPlaylistImpl(playlist)
 
     fun playTrackList(tracks: List<LibraryTrack>, startIndex: Int = 0, shuffle: Boolean = false) = playTrackListImpl(tracks, startIndex, shuffle)
 
@@ -2115,8 +2104,6 @@ class DazzitViewModel internal constructor(
     fun toggleAddonSource(id: String, enabled: Boolean) = toggleAddonSourceImpl(id, enabled)
 
     fun setAllowLocalHttpForModules(enabled: Boolean) = setAllowLocalHttpForModulesImpl(enabled)
-
-    fun addAddonSourceByUrl(rawUrl: String): AddonSourceEntry? = addAddonSourceByUrlImpl(rawUrl)
 
     fun installWebModuleByUrl(
         rawUrl: String,

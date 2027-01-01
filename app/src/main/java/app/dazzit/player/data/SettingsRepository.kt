@@ -481,7 +481,9 @@ class SettingsRepository(private val context: Context) {
                         cfg
                     }
                 },
-            cdPlayerConfig = cache.decode(prefs, Keys.CD_PLAYER_CONFIG_JSON) { CdPlayerConfig() }.clamped(),
+            cdPlayerConfig = cache.decode(prefs, Keys.CD_PLAYER_CONFIG_JSON) { CdPlayerConfig() }.clamped().let {
+                if (prefs[Keys.PLAYER_UI_STYLE] == PlayerUiStyle.CD_TRAY.name) it.copy(tray = true) else it
+            },
             cdTrayPlayerConfig = cache.decode(prefs, Keys.CD_TRAY_PLAYER_CONFIG_JSON) { CdTrayPlayerConfig() }.clamped(),
             dazuVisualizerConfig = cache.decode(prefs, Keys.DAZU_VISUALIZER_CONFIG_JSON) { DazuVisualizerConfig() }.clamped(),
             dazhuVisualizerConfig = cache.decode(prefs, Keys.DAZHU_VISUALIZER_CONFIG_JSON) { DazhuVisualizerConfig() }.clamped(),
@@ -672,7 +674,12 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setDefaultLibraryStyle(style: DefaultLibraryStyle) {
-        save(Keys.DEFAULT_LIBRARY_STYLE, style.name)
+        store.edit { prefs ->
+            if (prefs[Keys.LIBRARY_THEME] == DefaultLibraryStyle.WHEEL.name) {
+                prefs[Keys.LIBRARY_THEME] = LibraryTheme.DEFAULT.name
+            }
+            prefs[Keys.DEFAULT_LIBRARY_STYLE] = style.name
+        }
     }
 
     suspend fun setSeekbarStyle(style: SeekbarStyle) {
@@ -875,7 +882,20 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setPlayerUiStyle(style: PlayerUiStyle) {
-        save(Keys.PLAYER_UI_STYLE, style.selectableOrDefault().name)
+        store.edit { prefs ->
+            val next = style.selectableOrDefault()
+            // Remember an older Tray selection even if the first action is to leave CD Player.
+            val deck = when (next) {
+                PlayerUiStyle.CD_TRAY, PlayerUiStyle.CD_PLAYER -> next
+                else -> PlayerUiStyle.fromStoredName(prefs[Keys.PLAYER_UI_STYLE])
+            }
+            if (deck == PlayerUiStyle.CD_TRAY || deck == PlayerUiStyle.CD_PLAYER) {
+                val config = decodeOrDefault(prefs[Keys.CD_PLAYER_CONFIG_JSON]) { CdPlayerConfig() }
+                val tray = deck == PlayerUiStyle.CD_TRAY
+                if (config.tray != tray) prefs[Keys.CD_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.copy(tray = tray))
+            }
+            prefs[Keys.PLAYER_UI_STYLE] = next.name
+        }
     }
 
     suspend fun setMiniplayerTransitionStyle(style: MiniplayerTransitionStyle) {

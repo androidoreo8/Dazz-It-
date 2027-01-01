@@ -158,16 +158,6 @@ class MixStyleSelector {
 }
 
 /**
- * Snaps [targetMs] to the nearest musical beat boundary using [bpm] and [firstBeatOffsetMs].
- */
-fun snapToNearestBeatMs(targetMs: Long, bpm: Float, firstBeatOffsetMs: Long): Long {
-    val beatMs = (60_000f / bpm.coerceIn(60f, 190f)).toLong().coerceAtLeast(250L)
-    val rel = (targetMs - firstBeatOffsetMs).coerceAtLeast(0L)
-    val beats = kotlin.math.round(rel.toFloat() / beatMs.toFloat()).toLong()
-    return (firstBeatOffsetMs + beats * beatMs).coerceAtLeast(0L)
-}
-
-/**
  * Linear gain multiplier to match Song 2 loudness to Song 1 during overlap,
  * clamped safely to ±6 dB so quiet/dynamic tracks never pump harshly.
  */
@@ -365,170 +355,6 @@ class AutomixEchoTail(private val maxDelayMs: Int = 700) {
 }
 
 /**
- * Bounded interleaved float ring buffer for decoupling Deck 2 MediaCodec decoding
- * onto a dedicated producer thread so the AudioTrack loop never stalls.
- */
-class AutomixRingBuffer(private val capacityFloats: Int) {
-    private val data = FloatArray(capacityFloats.coerceAtLeast(16_384))
-    private val lock = Object()
-    private var readPos = 0
-    private var writePos = 0
-    private var count = 0
-    @Volatile var finished = false
-
-    fun available(): Int = synchronized(lock) { count }
-    fun freeSpace(): Int = synchronized(lock) { data.size - count }
-
-    // The producer is interrupted on stop. Do not poll a full ring during pre-cue.
-    fun awaitSpace() = synchronized(lock) {
-        while (count == data.size) lock.wait()
-    }
-
-    fun write(src: FloatArray, offset: Int, len: Int): Int {
-        if (len <= 0) return 0
-        synchronized(lock) {
-            val space = data.size - count
-            val toWrite = minOf(len, space)
-            if (toWrite <= 0) return 0
-            val first = minOf(toWrite, data.size - writePos)
-            System.arraycopy(src, offset, data, writePos, first)
-            val rem = toWrite - first
-            if (rem > 0) System.arraycopy(src, offset + first, data, 0, rem)
-            writePos = (writePos + toWrite) % data.size
-            count += toWrite
-            return toWrite
-        }
-    }
-
-    fun read(dst: FloatArray, offset: Int, len: Int): Int {
-        if (len <= 0) return 0
-        synchronized(lock) {
-            val toRead = minOf(len, count)
-            if (toRead <= 0) return 0
-            val first = minOf(toRead, data.size - readPos)
-            System.arraycopy(data, readPos, dst, offset, first)
-            val rem = toRead - first
-            if (rem > 0) System.arraycopy(data, 0, dst, offset + first, rem)
-            readPos = (readPos + toRead) % data.size
-            count -= toRead
-            lock.notifyAll()
-            return toRead
-        }
-    }
-
-    fun clear() {
-        synchronized(lock) {
-            readPos = 0
-            writePos = 0
-            count = 0
-            lock.notifyAll()
-            finished = false
-        }
-    }
-}
-
-/**
- * Streaming fractional-phase resampler for cross-sample-rate & mono/stereo Automix overlaps.
- * Uses 4-point Hermite cubic interpolation on full-tier devices and linear interpolation on
- * weak DAPs. Tracks exact consumed native frames so handover resumes at true Track 2 position.
- */
-class AutomixResampler(
-    private val srcSr: Int,
-    private val dstSr: Int,
-    private val srcCh: Int,
-    private val dstCh: Int,
-    private val cubic: Boolean,
-) {
-    private var phase = 0.0
-    private val step = srcSr.coerceAtLeast(8_000).toDouble() / dstSr.coerceAtLeast(8_000).toDouble()
-    private val chMap = dstCh.coerceIn(1, 2)
-    private var consumedSrcFrames = 0L
-
-    fun totalConsumedSourceFrames(): Long = consumedSrcFrames
-
-    fun needsResample(): Boolean = srcSr != dstSr || srcCh != dstCh
-
-    /**
-     * Resamples [src] (interleaved at [srcSr]/[srcCh]) into [dst] up to [dstSampleCount] floats
-     * (interleaved at [dstSr]/[dstCh]). Returns Pair(dstFloatsWritten, srcFloatsConsumed).
-     */
-    fun process(src: FloatArray, srcFloatCount: Int, dst: FloatArray, dstSampleCount: Int): Pair<Int, Int> {
-        val sCh = srcCh.coerceAtLeast(1)
-        val dCh = chMap
-        val availableSrcFrames = srcFloatCount / sCh
-        val maxDstFrames = dstSampleCount / dCh
-        if (availableSrcFrames <= 0 || maxDstFrames <= 0) return 0 to 0
-
-        if (srcSr == dstSr && sCh == dCh) {
-            val frames = minOf(availableSrcFrames, maxDstFrames)
-            val floats = frames * dCh
-            System.arraycopy(src, 0, dst, 0, floats)
-            consumedSrcFrames += frames
-            return floats to floats
-        }
-
-        val minTailFrames = if (cubic) 3 else 1
-        var outFrames = 0
-        while (outFrames < maxDstFrames) {
-            val idx = phase.toInt()
-            if (idx + minTailFrames >= availableSrcFrames) break
-            val frac = (phase - idx).toFloat()
-            val outOff = outFrames * dCh
-            for (c in 0 until dCh) {
-                val sc = if (c < sCh) c else 0
-                val sample = if (cubic && idx >= 1) {
-                    val y0 = src[(idx - 1) * sCh + sc]
-                    val y1 = src[idx * sCh + sc]
-                    val y2 = src[(idx + 1) * sCh + sc]
-                    val y3 = src[(idx + 2) * sCh + sc]
-                    hermite(y0, y1, y2, y3, frac)
-                } else {
-                    val y1 = src[idx * sCh + sc]
-                    val y2 = src[(idx + 1).coerceAtMost(availableSrcFrames - 1) * sCh + sc]
-                    y1 + (y2 - y1) * frac
-                }
-                dst[outOff + c] = sample
-            }
-            outFrames++
-            phase += step
-        }
-        val dropFrames = phase.toInt().coerceIn(0, availableSrcFrames)
-        phase -= dropFrames
-        consumedSrcFrames += dropFrames
-        return (outFrames * dCh) to (dropFrames * sCh)
-    }
-
-    private fun hermite(y0: Float, y1: Float, y2: Float, y3: Float, t: Float): Float {
-        val c0 = y1
-        val c1 = 0.5f * (y2 - y0)
-        val c2 = y0 - 2.5f * y1 + 2f * y2 - 0.5f * y3
-        val c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2)
-        return ((c3 * t + c2) * t + c1) * t + c0
-    }
-}
-
-/**
- * Mixes outgoing [deck1] and incoming [deck2] float buffers in place with soft headroom limiting
- * so summed bass/transients never hard-clip.
- */
-fun mixAutomixBuffers(
-    deck1: FloatArray,
-    deck2: FloatArray,
-    sampleCount: Int,
-    gain1: Float,
-    gain2: Float,
-) {
-    val g1 = gain1.coerceIn(0f, 1.25f)
-    val g2 = gain2.coerceIn(0f, 1.25f)
-    for (i in 0 until sampleCount) {
-        val s2 = if (i < deck2.size) deck2[i] else 0f
-        val sum = deck1[i] * g1 + s2 * g2
-        val excess = abs(sum) - 0.92f
-        deck1[i] = if (excess <= 0f) sum else kotlin.math.sign(sum) * (0.92f + 0.08f * excess / (0.08f + excess))
-    }
-}
-
-/**
  * Clean-room onset-flux + autocorrelation BPM, RMS loudness, and 12-bin chroma Camelot key estimator.
  * Decodes a single ~18 s window from ~25% into the track on a background dispatcher and caches
  * results in memory per URI.
@@ -538,9 +364,6 @@ object AutomixBpmAnalyzer {
 
     fun getCachedProfile(uri: Uri?): TrackMixProfile? = uri?.let { cache.get(it.toString()) }
     fun getCachedBpm(uri: Uri?): Float? = getCachedProfile(uri)?.bpm
-
-    suspend fun analyzeBpm(context: Context, uri: Uri, durationMs: Long): Float? =
-        analyzeProfile(context, uri, durationMs)?.bpm
 
     suspend fun analyzeProfile(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? =
         withContext(QuietWork) {

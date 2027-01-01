@@ -115,8 +115,9 @@ internal fun LibraryDrillDownOverlay(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val countLabel = songCount(rows.size)
-        val lengthLabel = detailLength(tracks.map { it.durationMs })
-        val dirOrSub = groupItem.subtitle.replace(countSuffix, "")
+        // The cover changes size each frame while the header folds. The collection doesn't.
+        val lengthLabel = remember(tracks) { detailLength(tracks.map { it.durationMs }) }
+        val dirOrSub = remember(groupItem.subtitle) { groupItem.subtitle.replace(countSuffix, "") }
         // Long lists trade artwork size for rows once scrolled. Short ones stay put, so the
         // taller list can never make itself unscrollable and flicker.
         val collapsed by remember(drillListState, rows.size) {
@@ -203,9 +204,10 @@ internal fun LibraryDrillDownOverlay(
                     modifier = Modifier.weight(1f).testTag("drilldown_shuffle"),
                 )
                 // Songs already on this phone have nothing to download.
-                val download = onDownloadPlaylist?.takeIf {
-                    showExportButton && tracks.any { it.uri == null || it.videoId != null }
+                val downloadable = remember(tracks, showExportButton, onDownloadPlaylist != null) {
+                    onDownloadPlaylist != null && showExportButton && tracks.any { it.uri == null || it.videoId != null }
                 }
+                val download = onDownloadPlaylist?.takeIf { downloadable }
                 val canSort = tracks.size > 1
                 if (canSort || showExportButton) {
                     var menuOpen by remember { mutableStateOf(false) }
@@ -315,10 +317,12 @@ internal fun LibraryDrillDownOverlay(
                         key = { _, row -> row.first },
                         contentType = { _, _ -> "drill_track" },
                     ) { idx, (rowKey, item) ->
+                        // Only a manually ordered playlist has drag handles or needs the lift layer.
+                        val rowModifier = if (canReorder) higReorderRow(drillReorder, rowKey) else Modifier
                         val track = item.track
                         if (track == null) {
                             Row(
-                                modifier = higReorderRow(drillReorder, rowKey).fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                                modifier = rowModifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -339,7 +343,7 @@ internal fun LibraryDrillDownOverlay(
                         val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
                         val canRetry = recovery != null && !recovery.uiState.value.localOnly && isMissingStream
                         Row(
-                            modifier = higReorderRow(drillReorder, rowKey)
+                            modifier = rowModifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
                                 .clip(RoundedCornerShape(12.dp))

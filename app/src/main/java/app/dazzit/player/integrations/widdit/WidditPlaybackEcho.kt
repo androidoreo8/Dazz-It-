@@ -33,6 +33,11 @@ internal class WidditPlaybackEcho {
 
     /** The room moved. Stay quiet until this phone has caught up, or clearly cannot. */
     fun received(room: WidditLocalPlayback, now: Long) {
+        if (room.id.isBlank()) {
+            reset()
+            agree(room, now)
+            return
+        }
         awaiting = room
         agreedAt = now
         awaitUntil = now + SETTLE_MS
@@ -46,9 +51,11 @@ internal class WidditPlaybackEcho {
         last = local
         lastAt = now
         awaiting?.let { target ->
-            val caughtUp = sameSong(target, local) && target.playing == local.playing &&
+            val matched = sameSong(target, local)
+            val caughtUp = matched && target.playing == local.playing &&
                 abs(local.positionMs - target.at(now - agreedAt)) <= SEEK_MS
-            if (caughtUp || now >= awaitUntil) {
+            // A guest missing the song must not publish their personal queue when it advances.
+            if (caughtUp || now >= awaitUntil && (matched || host)) {
                 awaiting = null
                 agree(local, now)
             }
@@ -60,11 +67,13 @@ internal class WidditPlaybackEcho {
             return false
         }
         if (local.id.isBlank()) return false
-        if (!sameSong(base, local) || base.playing != local.playing) {
+        if (base.id.isBlank() && !host) return false
+        // After agreement both IDs are local. Two versions may have identical tags.
+        if (base.id != local.id || base.playing != local.playing) {
             // A loading song can report paused for a moment. Send only what holds for two samples.
             val seen = changed
             changed = local
-            if (seen == null || !sameSong(seen, local) || seen.playing != local.playing) return false
+            if (seen == null || seen.id != local.id || seen.playing != local.playing) return false
             agree(local, now)
             return true
         }
@@ -85,7 +94,7 @@ internal class WidditPlaybackEcho {
     private fun WidditLocalPlayback.at(elapsed: Long) = if (playing) positionMs + elapsed.coerceAtLeast(0) else positionMs
 
     // File IDs differ between phones, so the same song may only match by name.
-    private fun sameSong(a: WidditLocalPlayback, b: WidditLocalPlayback) = a.id == b.id ||
+    private fun sameSong(a: WidditLocalPlayback, b: WidditLocalPlayback) = (a.id == b.id && !a.id.isDeviceUri()) ||
         (a.title.isNotBlank() && a.title.equals(b.title, ignoreCase = true) && a.artist.equals(b.artist, ignoreCase = true))
 
     private companion object {
@@ -93,3 +102,6 @@ internal class WidditPlaybackEcho {
         const val SETTLE_MS = 15_000L
     }
 }
+
+// MediaStore row numbers and document paths are only meaningful on the sending phone.
+internal fun String.isDeviceUri() = startsWith("content://") || startsWith("file://")

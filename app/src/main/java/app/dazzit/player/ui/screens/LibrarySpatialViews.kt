@@ -71,6 +71,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +89,7 @@ import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
+import app.dazzit.player.ui.components.systemMotionOff
 import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
@@ -851,8 +853,8 @@ fun DoorFlipLibraryStage(
     }
 
     val doorPos = remember(items.size) { Animatable(activeIndex.toFloat()) }
-    var isDragging by remember { mutableStateOf(false) }
-    var settlingTarget by remember { mutableStateOf<Int?>(null) }
+    var isDragging by remember(doorPos) { mutableStateOf(false) }
+    var settlingTarget by remember(doorPos) { mutableStateOf<Int?>(null) }
     var liveDoorPos by remember(items.size) { mutableFloatStateOf(activeIndex.toFloat()) }
     var shakeEnergy by remember { mutableFloatStateOf(0f) }
     var impactEnergy by remember { mutableFloatStateOf(0f) }
@@ -869,7 +871,7 @@ fun DoorFlipLibraryStage(
     val outlineColor = MaterialTheme.colorScheme.outline
 
     val motion = LocalDazzitMotion.current
-    val deepPerf = LocalDeepPerformanceMode.current
+    val deepPerf = LocalDeepPerformanceMode.current || systemMotionOff()
     val emitUiTick = LocalUiSoundTick.current
     val latestItems by rememberUpdatedState(items)
     val latestOnIdx by rememberUpdatedState(onActiveIndexChange)
@@ -898,7 +900,7 @@ fun DoorFlipLibraryStage(
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
             settlingTarget = null
             val curWrapped = wrapIndex(doorPos.value.roundToInt(), items.size)
-            if (curWrapped != activeIndex) {
+            if (curWrapped != activeIndex || doorPos.isRunning || doorPos.value != doorPos.value.roundToInt().toFloat()) {
                 val target = shortestWrapTarget(doorPos.value, activeIndex, items.size)
                 if (latestMotion.enabled && !latestDeepPerf && abs(target - doorPos.value) <= 3.5f) {
                     doorPos.animateTo(
@@ -917,7 +919,7 @@ fun DoorFlipLibraryStage(
     }
 
     // Running-down-hallway camera shake + heavy door threshold bash/slam impact simulation (dt-independent)
-    LaunchedEffect(motion.enabled, deepPerf) {
+    LaunchedEffect(doorPos, motion.enabled, deepPerf) {
         if (!motion.enabled || deepPerf) {
             shakeEnergy = 0f
             impactEnergy = 0f
@@ -1354,7 +1356,9 @@ fun DoorFlipLibraryStage(
                             }
                             .clip(RoundedCornerShape(16.dp))
                             .doorLight(opensRight) { slot - (if (isDragging) liveDoorPos else doorPos.value) }
-                            .then(if (isFrontDoor) Modifier.testTag("door_flip_front") else Modifier),
+                            .then(if (isFrontDoor) Modifier.testTag("door_flip_front")
+                                .pageActions(wrapIndex(slot, items.size), items.size, onActiveIndexChange)
+                            else Modifier.clearAndSetSemantics {}),
                     )
                 }
             }

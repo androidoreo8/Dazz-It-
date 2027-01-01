@@ -11,12 +11,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -148,70 +144,4 @@ fun HigArmAndConfirmButton(
             maxLines = 1,
         )
     }
-}
-
-/**
- * Poweramp-style track removal prompt:
- * - Far-left: **Delete File** (deletes from storage — guarded by 5s red shake double-tap!)
- * - Right: **Remove Entry** (removes from playlist/library only, keeps file on disk) + **Noddit** (cancel)
- */
-@Composable
-fun HigTrackDeleteDialog(
-    trackTitle: String,
-    entryActionLabel: String = "Remove Entry",
-    onDeleteFile: () -> Unit,
-    onRemoveEntry: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = rememberHigColors()
-    HigAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = "Remove track?", style = HigType.headline, color = colors.label)
-        },
-        text = {
-            Text(
-                text = "\"$trackTitle\" — remove only from this list, or permanently delete the file from storage.",
-                style = HigType.subheadline,
-                color = colors.secondaryLabel,
-            )
-        },
-        confirmButton = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HigArmAndConfirmButton(
-                    idleLabel = "Delete File",
-                    armedLabel = "Confirm Delete",
-                    onConfirm = {
-                        onDeleteFile()
-                        onDismiss()
-                    },
-                    modifier = Modifier.height(44.dp),
-                    idleContainerColor = AppleDestructiveRed.copy(alpha = 0.16f),
-                    idleContentColor = AppleDestructiveRed,
-                )
-                HigButton(
-                    text = entryActionLabel,
-                    onClick = {
-                        onRemoveEntry()
-                        onDismiss()
-                    },
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Small,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                )
-            }
-        },
-        dismissButton = {
-            HigButton(
-                text = "Noddit",
-                onClick = onDismiss,
-                style = HigButtonStyle.Gray,
-                size = HigButtonSize.Small,
-            )
-        },
-    )
 }

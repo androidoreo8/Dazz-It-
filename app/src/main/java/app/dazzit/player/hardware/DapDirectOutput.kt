@@ -228,17 +228,12 @@ object DapDirectOutput {
     fun readEs9018HardwareVolume(): Int? =
         readSysProp("persist.vendor.audiohal.es9018_volume").toIntOrNull()
 
-    fun hasEs9018HardwareVolume(): Boolean = readEs9018HardwareVolume() != null
-
     fun readEs9018Gain(): Int? =
         readSysProp("persist.vendor.audio.es9018.gain").toIntOrNull()
             ?: readSysProp("persist.sys.audio.es9018.gain").toIntOrNull()
 
     fun isBesLoudnessEnabled(): Boolean =
         readSysProp("persist.vendor.audiohal.besloudness_state") == "1"
-
-    fun readWiredDirectFocusUid(): String =
-        readSysProp("sys.audio.wired_direct_focus_uid")
 
     @android.annotation.SuppressLint("PrivateApi")
     private fun readSysProp(key: String): String =
@@ -283,16 +278,6 @@ object DapDirectOutput {
             applyVendorDirectHint(audioManager, config)
         }
         return accepted
-    }
-
-    /**
-     * Selects the highest-fidelity PCM encoding supported by Android's AudioTrack for a source depth.
-     */
-    fun preferredPcmEncoding(bitDepth: Int): Int = when {
-        bitDepth >= 32 -> AndroidFormat.ENCODING_PCM_32BIT
-        bitDepth >= 24 && Build.VERSION.SDK_INT >= 31 -> AndroidFormat.ENCODING_PCM_24BIT_PACKED
-        bitDepth >= 24 -> AndroidFormat.ENCODING_PCM_FLOAT
-        else -> AndroidFormat.ENCODING_PCM_16BIT
     }
 
     fun buildReport(context: Context, audioManager: AudioManager): DapDirectReport {

@@ -85,18 +85,4 @@ object GamingModePrefs {
     fun update(context: Context, transform: (GamingModeConfig) -> GamingModeConfig) {
         save(context, transform(ensureLoaded(context)))
     }
-
-    /**
-     * Returns true if Gaming Mode should auto-activate for [foregroundPackage].
-     * Strictly refuses to trigger when Dazz It! is paused/idle if [onlyWhenPlayingInBackground] is on.
-     */
-    fun shouldAutoTriggerFor(
-        config: GamingModeConfig,
-        foregroundPackage: String?,
-        isActivelyPlayingInBackground: Boolean,
-    ): Boolean {
-        if (foregroundPackage.isNullOrBlank()) return false
-        if (config.onlyWhenPlayingInBackground && !isActivelyPlayingInBackground) return false
-        return config.triggerPackages.any { it.equals(foregroundPackage, ignoreCase = true) }
-    }
 }
