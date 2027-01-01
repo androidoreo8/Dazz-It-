@@ -2,6 +2,8 @@ package app.dazzit.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +50,9 @@ import app.dazzit.player.dap.dapScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,8 +71,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
@@ -80,7 +88,7 @@ import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigMaterial
-import app.dazzit.player.ui.hig.HigProgressBar
+import app.dazzit.player.ui.hig.higSmoothSpring
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.glassIconShadow
@@ -193,7 +201,6 @@ fun ObbyFloatingIconNavBar(
                     percent = batteryState.percent,
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(pillShape)
                         .testTag("nav_battery_indicator"),
                 )
             }
@@ -695,21 +702,27 @@ fun ObbyFloatingMiniplayer(
 private fun BoxScope.ObbyMiniplayerProgress(played: State<Float>, buffered: Float) {
     val progress = played.value
     if (buffered > progress + 0.002f) {
-        HigProgressBar(
-            progress = buffered,
-            height = 2.5.dp,
-            trackColor = Color.Transparent,
-            fillColor = rememberHigColors().label.copy(alpha = 0.28f),
-            modifier = Modifier.align(Alignment.BottomStart),
-        )
+        ObbyProgressFill(buffered, rememberHigColors().label.copy(alpha = 0.28f))
     }
     if (progress > 0.002f) {
-        HigProgressBar(
-            progress = progress,
-            height = 2.5.dp,
-            trackColor = Color.Transparent,
-            fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-            modifier = Modifier.align(Alignment.BottomStart),
+        ObbyProgressFill(progress, MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
+    }
+}
+
+/** Same spring and whole-pixel width as HigProgressBar, without resizing a clipped child each frame. */
+@Composable
+private fun BoxScope.ObbyProgressFill(target: Float, color: Color) {
+    val animated = animateFloatAsState(target, animationSpec = higSmoothSpring(), label = "obbyProgress")
+    Canvas(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.5.dp).clip(CircleShape)) {
+        val fraction = animated.value
+        if (fraction <= 0.002f) return@Canvas
+        val width = (size.width * fraction.coerceAtMost(1f)).roundToInt().toFloat()
+        val left = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(left, 0f),
+            size = Size(width, size.height),
+            cornerRadius = CornerRadius(minOf(width, size.height) / 2f),
         )
     }
 }

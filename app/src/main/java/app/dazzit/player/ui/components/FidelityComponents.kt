@@ -509,7 +509,28 @@ private class XmbSilkScratch {
     val sheetPath = Path()
     val crestYs = FloatArray(SILK_COLUMNS)
     val depths = FloatArray(SILK_COLUMNS)
-    val strip = FloatArray(SILK_COLUMNS * 4)
+    val near = FloatArray(SILK_COLUMNS * 4)
+    val far = FloatArray(SILK_COLUMNS * 4)
+    val glowUp = FloatArray(SILK_COLUMNS * 4)
+    val glowDown = FloatArray(SILK_COLUMNS * 4)
+    private var stripWidth = 0f
+
+    // Each pair of vertices shares an x coordinate, fixed until the canvas changes width.
+    fun prepareStrips(width: Float) {
+        if (width == stripWidth) return
+        stripWidth = width
+        val start = -width * 0.03f
+        val step = width * 1.06f / SILK_SAMPLES
+        for (i in 0 until SILK_COLUMNS) {
+            val x = start + step * i
+            near[i * 4] = x
+            near[i * 4 + 2] = x
+        }
+        near.copyInto(far)
+        near.copyInto(glowUp)
+        near.copyInto(glowDown)
+    }
+
     val paint = android.graphics.Paint().apply {
         color = android.graphics.Color.WHITE
         if (android.os.Build.VERSION.SDK_INT >= 29) blendMode = android.graphics.BlendMode.SCREEN
@@ -597,22 +618,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
     // Hardware canvases draw shaded meshes from Android 10. Older phones get a few flat layers instead.
     val meshes = android.os.Build.VERSION.SDK_INT >= 29
 
-    fun mesh(colors: IntArray, upper: (Int) -> Float, lower: (Int) -> Float) {
-        val strip = scratch.strip
-        for (i in 0 until SILK_COLUMNS) {
-            val x = startX + stepX * i
-            strip[i * 4] = x
-            strip[i * 4 + 1] = upper(i)
-            strip[i * 4 + 2] = x
-            strip[i * 4 + 3] = lower(i)
-        }
+    if (meshes) scratch.prepareStrips(w)
+    fun mesh(strip: FloatArray, colors: IntArray) {
         drawContext.canvas.nativeCanvas.drawVertices(
             android.graphics.Canvas.VertexMode.TRIANGLE_STRIP,
             strip.size, strip, 0, null, 0, colors, 0, null, 0, 0, scratch.paint,
         )
     }
 
-    XmbRibbonMath.ribbons.forEachIndexed { index, ribbon ->
+    val ribbons = XmbRibbonMath.ribbons
+    for (index in ribbons.indices) {
+        val ribbon = ribbons[index]
         val crestPath = scratch.crestPath
         val hemPath = scratch.hemPath
         crestPath.rewind()
@@ -623,8 +639,23 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
                 (if (wind > 0.005f) XmbRibbonMath.chop(ribbon, x, t, spec.span) * wind else 0f) -
                 beat.swell(i / SILK_SAMPLES.toFloat() + index * 0.05f) * swellPx
             val depth = XmbRibbonMath.sheetDepth(ribbon, x, t, spec.span)
-            crestYs[i] = crest
-            depths[i] = depth
+            if (meshes) {
+                // Fill all four strips in the path pass, without boxed per-vertex callbacks.
+                val upper = i * 4 + 1
+                val lower = upper + 2
+                val middle = crest + depth * 0.38f
+                scratch.near[upper] = crest
+                scratch.near[lower] = middle
+                scratch.far[upper] = middle
+                scratch.far[lower] = crest + depth
+                scratch.glowUp[upper] = crest - spec.glowPx
+                scratch.glowUp[lower] = crest
+                scratch.glowDown[upper] = crest
+                scratch.glowDown[lower] = crest + spec.glowPx
+            } else {
+                crestYs[i] = crest
+                depths[i] = depth
+            }
             if (i == 0) {
                 crestPath.moveTo(x, crest)
                 hemPath.moveTo(x, crest + depth)
@@ -635,10 +666,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
         }
 
         if (meshes) {
-            mesh(spec.nearColors[index], { crestYs[it] }, { crestYs[it] + depths[it] * 0.38f })
-            mesh(spec.farColors[index], { crestYs[it] + depths[it] * 0.38f }, { crestYs[it] + depths[it] })
-            mesh(spec.glowUpColors[index], { crestYs[it] - spec.glowPx }, { crestYs[it] })
-            mesh(spec.glowDownColors[index], { crestYs[it] }, { crestYs[it] + spec.glowPx })
+            mesh(scratch.near, spec.nearColors[index])
+            mesh(scratch.far, spec.farColors[index])
+            mesh(scratch.glowUp, spec.glowUpColors[index])
+            mesh(scratch.glowDown, spec.glowDownColors[index])
         } else {
             val sheet = scratch.sheetPath
             for (layer in 1..3) {

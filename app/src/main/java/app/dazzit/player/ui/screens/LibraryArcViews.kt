@@ -413,7 +413,7 @@ private fun VerticalArcLibraryStage(
                     .testTag("default_vertical_wheel"),
                 contentAlignment = Alignment.Center,
             ) {
-                val curPos = scrollAnim.value
+                val curPos by remember(scrollAnim) { derivedStateOf { arcCompositionPosition(scrollAnim.value) } }
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 // Mirror TransformOrigin cleanly so Left Arc bends just as dramatically as Right Arc!
                 val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
@@ -426,7 +426,7 @@ private fun VerticalArcLibraryStage(
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
-                        val relNow = virtualSlot - scrollAnim.value
+                        val relNow = virtualSlot - curPos
                         val absNow = abs(relNow)
                         val isCenterCard = absNow < 0.5f
                         val isNearCard = absNow < 1.5f
@@ -747,7 +747,7 @@ private fun HorizontalArcLibraryStage(
                 val scaleFit = (maxWidth / 400.dp).coerceIn(0.75f, 1.15f)
                 val baseW = (config.cardWidthDp * 0.78f * config.cardScale * scaleFit).dp
                 val baseH = (config.cardLengthDp * 2.15f * config.cardScale * scaleFit).dp
-                val curPos = scrollAnim.value
+                val curPos by remember(scrollAnim) { derivedStateOf { arcCompositionPosition(scrollAnim.value) } }
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 val origin = if (isBottomAnchored) TransformOrigin(0.5f, 1f) else TransformOrigin(0.5f, 0f)
 
@@ -755,7 +755,7 @@ private fun HorizontalArcLibraryStage(
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
-                        val relNow = virtualSlot - scrollAnim.value
+                        val relNow = virtualSlot - curPos
                         val absNow = abs(relNow)
                         val isCenterCard = absNow < 0.5f
                         val isNearCard = absNow < 1.5f
@@ -1365,7 +1365,7 @@ internal fun VerticalAzRail(
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
     onLongPressSort: (() -> Unit)? = null,
-    scrollPos: Float = activeIndex.toFloat(),
+    scrollPos: () -> Float = { activeIndex.toFloat() },
     showSortButton: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -1380,6 +1380,7 @@ internal fun VerticalAzRail(
     var pendingJumpTargetIdx by remember { mutableIntStateOf(-1) }
 
     val itemLetters = remember(items) { items.map { it.letter } }
+    val latestLetters by rememberUpdatedState(itemLetters)
     val rawLetters = remember(itemLetters) { itemLetters.distinct() }
     val latestScrollPos by rememberUpdatedState(scrollPos)
     val latestItemCount by rememberUpdatedState(items.size)
@@ -1388,15 +1389,17 @@ internal fun VerticalAzRail(
             val size = latestItemCount
             if (size <= 0) 0
             else {
-                val pos = latestScrollPos
+                val pos = latestScrollPos()
                 val rounded = if (pos.isNaN()) 0 else pos.roundToInt()
                 ((rounded % size) + size) % size
             }
         }
     }
-    LaunchedEffect(pendingJumpTargetIdx, scrollPos, isScrubbing) {
+    // Only a pending jump needs the exact position to restart its timeout as the list moves.
+    val jumpPosition = if (pendingJumpTargetIdx >= 0 && !isScrubbing) scrollPos() else 0f
+    LaunchedEffect(pendingJumpTargetIdx, jumpPosition, isScrubbing) {
         if (pendingJumpTargetIdx >= 0 && !isScrubbing) {
-            if (kotlin.math.abs(scrollPos - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
+            if (kotlin.math.abs(jumpPosition - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
                 pendingJumpTargetIdx = -1
             } else {
                 kotlinx.coroutines.delay(650L)
@@ -1472,12 +1475,11 @@ internal fun VerticalAzRail(
             val thumbHeightDp = if (shortRail) 15.dp else 20.dp
             val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
             val travelPx = (innerHeightPx - thumbHeightPx).coerceAtLeast(1f)
-            val thumbOffsetPx = (thumbFraction * travelPx).roundToInt()
 
             fun dispatchVerticalAtY(yPx: Float, isTap: Boolean) {
                 val list = latestItems
                 if (list.isEmpty()) return
-                val curLetters = list.map { it.letter }
+                val curLetters = latestLetters
                 val spanPx = (innerHeightPx - pillHeightPx).coerceAtLeast(1f)
                 val normalized = ((yPx - pillHeightPx * 0.5f) / spanPx).coerceIn(0f, 1f)
                 scrubbingYRatio = normalized
@@ -1547,7 +1549,7 @@ internal fun VerticalAzRail(
                 if (items.size > 1 && visibleLetters.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(0, thumbOffsetPx) }
+                            .offset { IntOffset(0, (thumbFraction * travelPx).roundToInt()) }
                             .width(24.dp)
                             .height(thumbHeightDp)
                             .clip(CircleShape)
@@ -1689,6 +1691,18 @@ internal fun computeReleaseSlot(
             }
         }
     }
+}
+
+/**
+ * Only slot membership, centre/near labels and sibling draw order need composition. All three
+ * stay constant between consecutive half slots. The layer and tap handlers use the live position.
+ */
+internal fun arcCompositionPosition(position: Float): Float {
+    val half = floor(position * 2f) * 0.5f
+    val fraction = position - half
+    // Keep float ties in 10f - distance (and the exact midpoint with no focused card).
+    if (fraction <= 0.000001f || fraction >= 0.499999f) return position
+    return half + 0.25f
 }
 
 @Composable

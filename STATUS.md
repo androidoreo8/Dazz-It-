@@ -2,6 +2,7 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Beta 2 performance work by GPT-6.3 Astra: XMB builds its mesh in one pass per ribbon at the existing frame rate. Default arcs and the letter rail update less often during scrolling, cover preloads match card limits, and the mini player and navigation bars do less work. Source review and separate checks of mesh coordinates and card ordering passed. CI, visual checks and A04 frame times pending.
 - Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
 - Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.
 - New library views: Mixtape and Book. Card Deck rebuilt (pull left for the next song, right to take the last one back). Door Flip gains shade, light and handles. Wheel is now a style inside Default, and CD Tray a variation inside CD Player; old choices move over. Verified on the A04 in portrait: all six open and follow the finger, Mixtape keeps, swaps and saves, Lid and Tray switch. Fixed from that check, awaiting a build: Door Flip opening too fast and sitting under the letter strip, faint seams on a bending Book page, the tape title over bright covers. Not checked: landscape, tablet, wheel, reduced motion, other shells.

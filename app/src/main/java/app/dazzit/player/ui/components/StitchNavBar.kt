@@ -18,6 +18,7 @@ import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -135,35 +137,31 @@ internal fun NavBatteryFadeLight(
         animationSpec = motion.tweenSpec(320),
         label = "navBatteryFillFraction",
     )
-    Canvas(modifier = modifier) {
+    // NavigationGlass already clips the full bar. Reuse the gradients across unrelated redraws.
+    Spacer(modifier.drawWithCache {
         val fillWidth = size.width * batteryFraction.coerceIn(0f, batteryFillFraction(percent))
-        if (fillWidth <= 0f) return@Canvas
+        if (fillWidth <= 0f) return@drawWithCache onDrawBehind { }
         val washAlpha = if (isDarkSurface) 0.14f else 0.10f
         val edgeAlpha = if (isDarkSurface) 0.24f else 0.28f
         val stripHeight = 1.5.dp.toPx().coerceAtMost(size.height)
-        clipRect(right = fillWidth) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to batteryColor.copy(alpha = washAlpha),
-                    0.58f to batteryColor.copy(alpha = washAlpha * 0.45f),
-                    1f to batteryColor.copy(alpha = 0f),
-                    startX = 0f,
-                    endX = fillWidth,
-                ),
-                size = Size(fillWidth, size.height),
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to batteryColor.copy(alpha = edgeAlpha),
-                    1f to batteryColor.copy(alpha = 0f),
-                    startX = 0f,
-                    endX = fillWidth,
-                ),
-                topLeft = Offset(0f, size.height - stripHeight),
-                size = Size(fillWidth, stripHeight),
-            )
+        val wash = Brush.horizontalGradient(
+            0f to batteryColor.copy(alpha = washAlpha),
+            0.58f to batteryColor.copy(alpha = washAlpha * 0.45f),
+            1f to batteryColor.copy(alpha = 0f),
+            endX = fillWidth,
+        )
+        val edge = Brush.horizontalGradient(
+            0f to batteryColor.copy(alpha = edgeAlpha),
+            1f to batteryColor.copy(alpha = 0f),
+            endX = fillWidth,
+        )
+        onDrawBehind {
+            clipRect(right = fillWidth) {
+                drawRect(wash, size = Size(fillWidth, size.height))
+                drawRect(edge, topLeft = Offset(0f, size.height - stripHeight), size = Size(fillWidth, stripHeight))
+            }
         }
-    }
+    })
 }
 
 /**
@@ -249,7 +247,6 @@ fun StitchPrimaryNavBar(
                 percent = batteryState.percent,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(navShape)
                     .testTag("nav_battery_indicator"),
             )
         }
@@ -305,11 +302,14 @@ fun StitchPrimaryNavBar(
                             animationSpec = motion.springSpec(0.90f, 520f),
                             label = "navTint_${tab.name}",
                         )
-                        val tabAlpha = if (!collapsedMiniplayerVisible || isCollapsedAnchor) {
-                            1f
-                        } else {
-                            (1f - effectiveCollapse * 2.1f).coerceIn(0f, 1f)
-                        }
+                        // Only the tabs yielding space to the compact player transform.
+                        val collapseLayer = if (!isCollapsedAnchor && effectiveCollapse > 0f) {
+                            Modifier.graphicsLayer {
+                                alpha = (1f - effectiveCollapse * 2.1f).coerceIn(0f, 1f)
+                                scaleX = (1f - effectiveCollapse * 0.25f).coerceIn(0.6f, 1f)
+                                scaleY = scaleX
+                            }
+                        } else Modifier
                         val clickableEnabled = when {
                             disablePlayerTrigger -> isCollapsedAnchor
                             else -> true
@@ -320,14 +320,7 @@ fun StitchPrimaryNavBar(
                                 .width(slotWidth)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(8.dp))
-                                .graphicsLayer {
-                                    alpha = tabAlpha
-                                    if (collapsedMiniplayerVisible && !isCollapsedAnchor && effectiveCollapse > 0f) {
-                                        val s = (1f - effectiveCollapse * 0.25f).coerceIn(0.6f, 1f)
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                }
+                                .then(collapseLayer)
                                 .then(if (clickableEnabled) Modifier.applePressScale(0.97f) else Modifier)
                                 .navTab(
                                     selected = selected,

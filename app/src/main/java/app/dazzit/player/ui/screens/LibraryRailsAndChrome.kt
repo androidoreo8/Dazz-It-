@@ -84,7 +84,7 @@ internal fun LiveScrollRail(
             VerticalAzRail(
                 items = items,
                 activeIndex = activeIndex,
-                scrollPos = scrollPos(),
+                scrollPos = scrollPos,
                 onSelectIndex = onSelectIndex,
                 onToggleSort = onToggleSort,
                 onLongPressSort = onLongPressSort,
@@ -141,7 +141,7 @@ internal fun DrillScrollRail(
             VerticalAzRail(
                 items = items,
                 activeIndex = activeIndex,
-                scrollPos = scrollPos,
+                scrollPos = { scrollPos },
                 onSelectIndex = onSelectIndex,
                 onToggleSort = onToggleSort,
             )
