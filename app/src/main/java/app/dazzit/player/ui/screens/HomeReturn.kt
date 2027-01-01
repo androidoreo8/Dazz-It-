@@ -1,14 +1,22 @@
 package app.dazzit.player.ui.screens
 
+/**
+ * What makes Home's loaded feed a different feed: the chosen source and the signed-in account.
+ * The library is deliberately not here. Playing a song saves it and changes those lists, and
+ * local rows already follow them live.
+ */
+internal data class HomeSource(val mode: Any, val account: Any?)
+
 /** One Home entry, one current source. Never put session or feed contents in saved state. */
 internal class HomeReturn<T : Any>(private val create: () -> T) {
-    private var source: List<Any?>? = null
+    private var source: HomeSource? = null
     private var value: T? = null
 
-    fun current(mode: Any, session: Any?, library: List<*>, saved: List<*>, scan: Long): T {
-        val key = listOf(mode, session, library, saved, scan)
-        if (source == key) value?.let { return it }
-        source = key
+    /** [account] must stay the same while the same person is signed in, even if the session is copied. */
+    fun current(mode: Any, account: Any?): T {
+        val next = HomeSource(mode, account)
+        if (source == next) value?.let { return it }
+        source = next
         return create().also { value = it }
     }
 }

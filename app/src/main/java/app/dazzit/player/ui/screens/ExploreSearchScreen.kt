@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -215,9 +216,15 @@ fun ExploreSearchScreen(
         initialFirstVisibleItemScrollOffset = searchSession.firstVisibleItemScrollOffset,
     )
 
+    var adopted by rememberSaveable(initialQuery) { mutableStateOf(false) }
+    var savedQuery by rememberSaveable { mutableStateOf("") }
+    // Declared before the writer below, so a restored query is read before it is overwritten.
     LaunchedEffect(initialQuery) {
-        vm.adoptExploreInitialQuery(initialQuery)
+        app.dazzit.player.ui.exploreEntryQuery(adopted, initialQuery, savedQuery, vm.exploreSearchState.value)
+            ?.let(vm::adoptExploreInitialQuery)
+        adopted = true
     }
+    LaunchedEffect(activeQuery) { savedQuery = activeQuery }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
@@ -255,8 +262,8 @@ fun ExploreSearchScreen(
         }
     }
 
-    var sortOption by remember { mutableStateOf(app.dazzit.player.data.DetailSortOption.RELEVANCE) }
-    var sortAscending by remember { mutableStateOf(true) }
+    var sortOption by rememberSaveable { mutableStateOf(app.dazzit.player.data.DetailSortOption.RELEVANCE) }
+    var sortAscending by rememberSaveable { mutableStateOf(true) }
     val combinedResults = remember(remoteResults, localMatches, sortOption, sortAscending, activeQuery, uiState.playCountsById) {
         val merged = (remoteResults + localMatches).distinctBy { it.videoId ?: it.id }
         app.dazzit.player.ui.components.sortLibraryTracks(
