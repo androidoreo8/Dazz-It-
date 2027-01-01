@@ -257,24 +257,6 @@ internal fun DrawScope.drawReelSpindle(center: Offset, radius: Float) {
     drawCircle(Color(0xFFDCE2EA), radius * 0.055f, center)
 }
 
-/** The metal face the reels sit on. */
-internal fun DrawScope.drawOpenReelFaceplate(tint: Color) {
-    val inset = 8.dp.toPx()
-    val area = Size(size.width - inset * 2f, size.height - inset)
-    val corner = CornerRadius(26.dp.toPx(), 26.dp.toPx())
-    val top = Offset(inset, inset * 0.5f)
-    drawRoundRect(
-        Brush.verticalGradient(listOf(lerp(Color(0xFF30353D), tint, 0.10f), lerp(Color(0xFF15181D), tint, 0.05f))),
-        top, area, corner, alpha = 0.94f,
-    )
-    drawRoundRect(
-        Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.03f), Color.Black.copy(alpha = 0.35f)),
-        ),
-        top, area, corner, style = Stroke(1.dp.toPx()),
-    )
-}
-
 /** Fine brushed grain and corner screws of the reel deck. */
 internal fun DrawScope.drawOpenReelPlate() {
     val edge = 9.dp.toPx()

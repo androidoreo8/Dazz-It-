@@ -5,6 +5,22 @@
 - `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.
 - Open: CI for the joined code, and a check of the join by another model before any release.
 
+## 2.0.5-nightly.7 · build 205 — player touches, Open Reel redraw, streaming repair join (`candidate/nightly-7`, `feature/player-touches`)
+
+Resume here. Not released. Based on nightly.6, and joins the streaming repair (`fix/streaming-round3`).
+
+- Full screen button moved to the lower controls of every player. Seek bars glide between position reports. In portrait the main lyrics style takes the controls' place once they have all faded.
+- Open Reel: new machined reels with light that stays still, head and rollers never covered, no metal sheet or screws (owner's choice). Lifted reels are held apart, drift slightly and never overlap. The second reel follows the first by a beat when mounting and changing songs. The bare-reel swipe still keeps playback paused. If a song plays with the reels off for 1.5 s, the deck mounts them.
+- Edge Vinyl: portrait framing by the golden ratio, base plate centred, parked arm exactly upright. Tonearm finish and style now change the whole arm on both decks and in the studio preview.
+- No more jumps: disc shine, soft colour backdrop, cassette meter, lyrics picture on pause.
+- Routine notes ("Locking 96 kHz", "Playing local", "Auto-EQ") are a setting, Playback Notes, off by default. Problems and replies to a tap always show.
+- Small fixes: floating search button over the first Settings tab, "1 play", FLAC heading wrap, Queue artist beside the source tag.
+- Seen on a Galaxy S24 in earlier builds of this branch: full screen button on Edge Vinyl and Open Reel, and the new reels. Everything else here is still unchecked on a device.
+- Before release: CI for the newest commit, then on a phone: every player's full screen button, each seek bar style, lower lyrics, held and moving reels, Edge framing, tonearm options, Playback Notes, 480x640 fit, streaming skips.
+- Not in: Library card fit (`fix/library-card-fit`), waiting for the owner's yes.
+
+Built by: Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra, Gemini Helium. Reviewed by: Claude Sonnet 5.6, DeepSeek V4.1 Flash Free (streaming join).
+
 ## 2.0.5-nightly.6 · build 204 — interruptible decks, popup glass, faster opening (`candidate/nightly-6`)
 
 Based on v2.0.5-nightly.5. The owner approved decks and popup glass for this nightly once they pass the same test, and approved faster opening and the build-time changes.

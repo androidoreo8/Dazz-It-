@@ -661,10 +661,7 @@ internal fun OpenReelDeckStage(
                 .then(interactionModifier),
         ) {
             // The deck itself never moves, so it is drawn once.
-            val plateTint = elementColors.primaryAccent
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawOpenReelFaceplate(plateTint)
-                drawOpenReelPlate()
                 drawReelSpindle(supplyCenter, baseReelR)
                 drawReelSpindle(takeupCenter, baseReelR)
             }
