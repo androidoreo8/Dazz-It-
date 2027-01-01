@@ -239,7 +239,13 @@ impl SpectrumScan {
         } else {
             self.mono.fill(0.0);
             for (dst, frame) in self.mono.iter_mut().zip(block) {
-                *dst = frame.chunks_exact(4).map(read_sample).sum::<f32>() / channels as f32;
+                *dst = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| read_sample(b))
+                    .sum::<f32>()
+                    / channels as f32;
             }
             p.project(|i| self.mono[i], &mut self.matrix, true)?;
         }
