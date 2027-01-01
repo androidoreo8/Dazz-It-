@@ -64,8 +64,8 @@ internal fun prepareYouTubeCast(
         resolve(first.itag)
     }
     return CastItem(source, null, CastMetadata(
-        // Library tags can be edited and may contain private links. Keep them on the phone.
-        "Music", "", "", source.mime, source.length, track.durationMs,
+        // The speaker shows the same names as for songs on this phone.
+        track.title, track.artist, track.album, source.mime, source.length, track.durationMs,
     ))
 }
 
