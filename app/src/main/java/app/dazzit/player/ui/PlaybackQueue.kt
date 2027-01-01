@@ -64,9 +64,13 @@ internal fun nextTrack(
     state: DazzitUiState,
     currentId: String? = state.activeTrack?.id,
     manual: Boolean = false,
+    recovery: Boolean = false,
     shuffle: ((Float?) -> LibraryTrack?)? = null,
 ): NextTrack? {
     val active = state.activeTrack?.takeIf { it.id == currentId }
+    // A skip only goes to a song the listener lined up. Escaping a broken file may look further.
+    val skip = manual && !recovery
+    if (skip && state.repeatsOneSong(currentId)) return null
     if (!manual && state.playbackMode == PlaybackMode.REPEAT_ONE) {
         return (active ?: state.queue.firstOrNull { it.id == currentId && state.allowsPlayback(it) })
             ?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.REPEAT) }
@@ -79,11 +83,12 @@ internal fun nextTrack(
         return state.repeatFrom(currentId).firstOrNull()?.let { NextTrack(it, Origin.ORDER) }
     }
     if (!state.localOnly && active?.videoId != null && !state.streaming.mixed) {
-        return if (state.playbackMode == PlaybackMode.REPEAT_ALL) NextTrack(active, Origin.REPEAT) else null
+        return if (state.playbackMode == PlaybackMode.REPEAT_ALL && !skip) NextTrack(active, Origin.REPEAT) else null
     }
     if (state.playbackMode == PlaybackMode.SMART_DJ) {
         return state.smartDjUpcoming.firstOrNull { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.DJ) }
     }
+    if (skip && !state.libraryRun) return null
     // All consumers, including gapless preloads and manual skips, share this boundary.
     if (!state.settings.queueAutoContinueEnabled && state.playbackMode != PlaybackMode.REPEAT_ALL) return null
     val library = state.playableLibrary()
@@ -100,6 +105,11 @@ internal fun nextTrack(
     }
     return track?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.LIBRARY) }
 }
+
+/** Repeat One, or Repeat All around a single song: a skip has nowhere to go. */
+internal fun DazzitUiState.repeatsOneSong(currentId: String?): Boolean = playbackMode == PlaybackMode.REPEAT_ONE ||
+    playbackMode == PlaybackMode.REPEAT_ALL && upNextQueue.none { allowsPlayback(it) } &&
+    repeatOrder().let { order -> order.isNotEmpty() && order.all { it.id == currentId } }
 
 /** What is left once [id] starts. Songs ahead of it that can't play now are passed over, so it never waits twice. */
 internal fun List<LibraryTrack>.after(id: String): List<LibraryTrack> =
@@ -222,18 +232,27 @@ internal fun previousDestination(
     // While Next is resolving online, the audible song hasn't entered history yet.
     var target = state.activeTrack.takeIf { undoNext }
     val order = state.repeatOrder()
-    val library = order.ifEmpty { state.playableLibrary() }
+    val library = order.ifEmpty { if (state.libraryRun) state.playableLibrary() else emptyList() }
     val passed = mutableSetOf<String>()
     repeat(if (target == null) steps else steps - 1) {
         val current = target ?: from
+        if (state.repeatsOneSong(current?.id)) return target
         if (!state.localOnly && current?.videoId != null && !state.streaming.mixed && history.isEmpty() && order.isEmpty()) return target
-        target = if (history.isEmpty() && passed.isNotEmpty() &&
+        target = if (state.libraryRun && history.isEmpty() && passed.isNotEmpty() &&
             (state.playbackMode == PlaybackMode.SHUFFLE || state.playbackMode == PlaybackMode.SMART_SHUFFLE)
         ) LibraryShuffle.pick(state.copy(activeTrack = current), memory, 0.65f, passed = passed) ?: return target
-        else DazzitViewModel.resolvePreviousTrack(current, library, state.playbackMode, history, memory) ?: return target
+        else DazzitViewModel.resolvePreviousTrack(current, library, state.playbackMode, history, memory)
+            ?: state.playedBefore(current?.id) ?: return target
         current?.let { passed.add(it.id) }
     }
     return target
+}
+
+/** The song ahead of [id] in the album, playlist or list it was started from. */
+private fun DazzitUiState.playedBefore(id: String?): LibraryTrack? {
+    if (playbackMode == PlaybackMode.REPEAT_ALL) return null // Its order already wraps.
+    val order = playableTracks(playOrder)
+    return order.getOrNull(order.indexOfFirst { it.id == id } - 1)
 }
 
 /** Resolve a burst against a private cursor. Only the final song is loaded or enters history. */
@@ -247,6 +266,7 @@ internal fun queueDestination(
     state: DazzitUiState,
     manual: Boolean,
     steps: Int,
+    recovery: Boolean = false,
     shuffle: (DazzitUiState, Float?, Set<String>) -> LibraryTrack?,
 ): QueueDestination? {
     var cursor = state
@@ -255,7 +275,7 @@ internal fun queueDestination(
     var note = state.smartDjNote
     val passed = mutableSetOf<String>()
     repeat(steps) { index ->
-        val next = nextTrack(cursor, manual = manual) { shuffle(cursor, it, passed) } ?: return destination
+        val next = nextTrack(cursor, manual = manual, recovery = recovery) { shuffle(cursor, it, passed) } ?: return destination
         val pending = when (next.origin) {
             Origin.QUEUED -> cursor.upNextQueue
             Origin.ORDER -> cursor.repeatFrom(cursor.activeTrack?.id)
@@ -352,7 +372,7 @@ internal class PlaybackQueue(
         while (true) {
             val st = state.value
             val cursor = if (from == null) st else st.copy(activeTrack = from)
-            val destination = queueDestination(cursor, manual, steps) { current, temperature, passed ->
+            val destination = queueDestination(cursor, manual, steps, recovery = unreadable != null) { current, temperature, passed ->
                 preview.take(current, current.activeTrack?.id)?.takeIf { passed.isEmpty() }
                     ?: LibraryShuffle.pick(current, memory, temperature, passed = passed)
             } ?: return null

@@ -27,6 +27,7 @@ internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
         it.copy(
             smartDjActive = false,
             playOrder = tracks,
+            libraryRun = false,
             smartDjChapterTitle = playlist.title,
             smartDjNote = playlist.subtitle,
             smartDjUpcoming = remaining,
@@ -35,7 +36,8 @@ internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
         )
     }
     unreadable.reset()
-    choose(first, history = true, switching = false)
+    startFresh()
+    choose(first, history = false, switching = false)
 }
 
 internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, startIndex: Int, shuffle: Boolean) {
@@ -51,12 +53,14 @@ internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, start
         it.copy(
             smartDjActive = false,
             playOrder = ordered,
+            libraryRun = false,
             upNextQueue = remaining,
             smartDjUpcoming = remaining,
         )
     }
     unreadable.reset()
-    choose(first, history = true, switching = false)
+    startFresh()
+    choose(first, history = false, switching = false)
 }
 
 internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
@@ -294,6 +298,7 @@ internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, m
             playbackMode = PlaybackMode.SMART_DJ,
             smartDjActive = true,
             playOrder = emptyList(),
+            libraryRun = false,
             smartDjChapterTitle = djSet.chapterTitle,
             smartDjNote = djSet.curatorNote,
             smartDjUpcoming = upcoming,

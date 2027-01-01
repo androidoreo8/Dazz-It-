@@ -92,7 +92,7 @@ class PlaybackQueueTest {
     @Test fun shuffleBurstAvoidsPassedSongsWithoutRecordingThem() {
         for (mode in listOf(PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)) {
             val memory = SmartSessionMemory()
-            val state = initial.copy(playbackMode = mode, upNextQueue = listOf(b))
+            val state = initial.copy(playbackMode = mode, upNextQueue = listOf(b), libraryRun = true)
             val queue = PlaybackQueue(MutableStateFlow(state))
             assertEquals(c, queue.advance(true, memory, steps = 2)?.track)
             val picked = mutableListOf<LibraryTrack>()
@@ -116,10 +116,37 @@ class PlaybackQueueTest {
     }
 
     @Test fun previousBurstWalksHistoryThenWrapsFromThatSong() {
+        val initial = this.initial.copy(libraryRun = true)
         val history = mutableListOf(b)
         assertEquals(a, previousDestination(initial, c, 2, history, SmartSessionMemory()))
         assertTrue(history.isEmpty())
         assertEquals(b, previousDestination(initial, a, 2, history, SmartSessionMemory()))
+    }
+
+    @Test fun skipsWithNowhereToGoStayOnTheSong() {
+        val memory = SmartSessionMemory()
+        fun next(state: DazzitUiState) = nextTrack(state, manual = true) { c }?.track
+        fun previous(state: DazzitUiState, history: List<LibraryTrack> = emptyList()) =
+            previousDestination(state, state.activeTrack, 1, history.toMutableList(), memory)
+        for (mode in PlaybackMode.entries) {
+            val alone = initial.copy(playbackMode = mode)
+            assertNull("$mode", next(alone))
+            assertNull("$mode", previous(alone))
+            val single = alone.copy(playOrder = listOf(a))
+            assertNull("$mode", next(single))
+            assertNull("$mode", previous(single))
+        }
+        for (mode in listOf(PlaybackMode.REPEAT_ONE, PlaybackMode.REPEAT_ALL)) {
+            assertNull(previous(initial.copy(playbackMode = mode, playOrder = listOf(a)), listOf(b)))
+        }
+        val first = initial.copy(playOrder = listOf(a, b, c), upNextQueue = listOf(b, c))
+        assertNull(previous(first))
+        assertEquals(b, next(first))
+        // A list opened in the middle can step back through the songs above it.
+        assertEquals(b, previous(first.copy(activeTrack = c, upNextQueue = emptyList())))
+        assertEquals(c, previous(first.copy(playbackMode = PlaybackMode.REPEAT_ALL)))
+        // A broken file still gets past itself.
+        assertEquals(b, nextTrack(initial, manual = true, recovery = true)?.track)
     }
 
     @Test fun explicitQueueEndsBeforeLibraryFallback() {
@@ -188,7 +215,7 @@ class PlaybackQueueTest {
             assertEquals(initial.activeTrack, state.activeTrack)
             assertEquals(initial.playbackState, state.playbackState)
             assertEquals(listOf(b), state.upNextQueue)
-            assertEquals(b, nextTrack(state, manual = true)?.track)
+            assertEquals(if (mode == PlaybackMode.REPEAT_ONE) null else b, nextTrack(state, manual = true)?.track)
         }
         val dj = state.switchMode(PlaybackMode.SMART_DJ).copy(upNextQueue = listOf(c, b), smartDjUpcoming = listOf(c, b))
         assertEquals(c, nextTrack(dj)?.track)
@@ -286,14 +313,14 @@ class PlaybackQueueTest {
         assertTrue(flow.value.smartDjUpcoming.isEmpty())
     }
 
-    @Test fun repeatOneDoesNotConsumeExplicitQueueUntilManualSkip() {
+    @Test fun repeatOneKeepsTheSongAndTheQueueEvenOnSkip() {
         val flow = MutableStateFlow(initial.copy(playbackMode = PlaybackMode.REPEAT_ONE))
         val queue = PlaybackQueue(flow)
         queue.enqueue(b, false)
         assertEquals(a, queue.advance(false, SmartSessionMemory())?.track)
         assertEquals(listOf(b), flow.value.upNextQueue)
-        assertEquals(b, queue.advance(true, SmartSessionMemory())?.track)
-        assertTrue(flow.value.upNextQueue.isEmpty())
+        assertNull(queue.advance(true, SmartSessionMemory()))
+        assertEquals(listOf(b), flow.value.upNextQueue)
     }
 
     @Test fun mixPreviewReservesShuffleButRespectsEditsAndExplicitQueue() {
@@ -324,7 +351,8 @@ class PlaybackQueueTest {
     @Test fun sequentialStopsAndManualNextWraps() {
         val end = initial.copy(activeTrack = c)
         assertNull(nextTrack(end))
-        assertEquals(a, nextTrack(end, manual = true)?.track)
+        assertNull(nextTrack(end, manual = true))
+        assertEquals(a, nextTrack(end.copy(libraryRun = true), manual = true)?.track)
         assertEquals(a, nextTrack(end.copy(playbackMode = PlaybackMode.REPEAT_ALL))?.track)
         val shuffle = initial.copy(playbackMode = PlaybackMode.SHUFFLE)
         assertNull(nextTrack(shuffle))

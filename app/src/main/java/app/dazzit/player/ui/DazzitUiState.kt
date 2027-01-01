@@ -128,6 +128,8 @@ data class DazzitUiState(
     val smartDjUpcoming: List<LibraryTrack> = emptyList(),
     val upNextQueue: List<LibraryTrack> = emptyList(),
     val playOrder: List<LibraryTrack> = emptyList(),
+    /** The whole library is the queue: Shuffle all, or playback carried on by itself after a queue ended. */
+    val libraryRun: Boolean = false,
     val customPlaylists: List<CustomPlaylist> = emptyList(),
     val activeLyrics: TrackLyrics? = null,
     val activeTrackLyricsOffsetMs: Int = 0,

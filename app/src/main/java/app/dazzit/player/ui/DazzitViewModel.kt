@@ -391,6 +391,8 @@ class DazzitViewModel internal constructor(
 
     internal var smartMemory = SmartSessionMemory()
     internal val playHistory = mutableListOf<LibraryTrack>()
+    /** Outlives [playHistory], so stations don't suggest what was just heard. */
+    internal val heardIds = LinkedHashSet<String>()
     internal var smartDjMoodPivot = 0
     internal val listening = PlaybackProgress { track, delta ->
         if (track.videoId == null || _uiState.value.settings.mergeListeningStats) {
@@ -1386,8 +1388,37 @@ class DazzitViewModel internal constructor(
         bypassMechanicalGate: Boolean = false,
     ) {
         unreadable.reset()
-        if (recordInHistory) _uiState.update { if (it.playOrder.isEmpty()) it else it.copy(playOrder = emptyList()) }
-        choose(track, recordInHistory, false, bypassMechanicalGate)
+        if (recordInHistory) {
+            _uiState.update { if (it.playOrder.isEmpty() && !it.libraryRun) it else it.copy(playOrder = emptyList(), libraryRun = false) }
+            startFresh()
+        }
+        choose(track, false, false, bypassMechanicalGate)
+    }
+
+    /** A newly chosen song or list is the first one: Previous does not leave it for an unrelated song. */
+    internal fun startFresh() {
+        _uiState.value.activeTrack?.let(::rememberHeard)
+        playHistory.clear()
+    }
+
+    private fun rememberHeard(track: LibraryTrack) {
+        heardIds.remove(track.id)
+        heardIds.add(track.id)
+        if (heardIds.size > 50) heardIds.remove(heardIds.first())
+    }
+
+    /** Whether a skip has somewhere to go. Players ask before they animate. 1 is next, -1 is previous. */
+    fun canSkip(direction: Int): Boolean {
+        if (dacItRx.get() != null) return true
+        val state = _uiState.value
+        if (direction > 0) {
+            return state.canStartNextDjSet(manual = true) || nextTrack(state, manual = true) {
+                state.queue.firstOrNull { it.id != state.activeTrack?.id }
+            } != null
+        }
+        val loading = pendingDeckLoad
+        if (loading?.forward == true && state.activeTrack != null) return true
+        return previousDestination(state, loading?.track ?: state.activeTrack, 1, playHistory.toMutableList(), smartMemory) != null
     }
 
     fun addAndPlayUri(uri: Uri) = addAndPlayUriImpl(uri)
@@ -1510,6 +1541,7 @@ class DazzitViewModel internal constructor(
     fun skipNext(bypassMechanicalGate: Boolean = false) = skipNextImpl(bypassMechanicalGate)
 
     internal fun recordPlayHistoryTrack(track: LibraryTrack) {
+        rememberHeard(track)
         playHistory.removeAll { it.id == track.id }
         playHistory.add(track)
         while (playHistory.size > 50) {
@@ -1602,6 +1634,7 @@ class DazzitViewModel internal constructor(
             )
         }
         selectTrackAndPlay(chosen)
+        _uiState.update { it.copy(libraryRun = true) }
     }
 
     internal val statusPillPin = androidx.compose.runtime.mutableStateOf<app.dazzit.player.ui.components.StatusPillPin?>(null)
@@ -1784,10 +1817,12 @@ class DazzitViewModel internal constructor(
             if (st.canStartNextDjSet(manual)) {
                 startSmartDjImpl(seedTracks = st.queue, moodPivotDelta = 1, deckResume = deckResume)
             } else if (!manual) markQueueStopped()
+            else if (st.repeatsOneSong(st.activeTrack?.id)) seekTo(0L)
             return
         }
         // Decoder recovery uses manual queue policy to escape repeat-one, without a user retry.
         val userRequested = manual && failedTrack == null
+        if (!userRequested && next.origin == Origin.LIBRARY) _uiState.update { it.copy(libraryRun = true) }
         if (!userRequested && !_uiState.value.localOnly && (effectiveVideoId(next.track) != null ||
             (next.track.uri == null && app.dazzit.player.stream.isCatalogOnlyTrackId(next.track.id)))
         ) markQueueStopped()

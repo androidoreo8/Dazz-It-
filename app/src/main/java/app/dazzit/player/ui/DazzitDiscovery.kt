@@ -103,7 +103,7 @@ internal fun DazzitViewModel.continueWithStation() {
         val found = withContext(Dispatchers.IO) { runCatching { stationTracks(id, attempt.session, attempt) } }
         found.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
         if (!attempt.current || !stationRequests.current(request)) return@launch
-        val heard = playHistory.mapTo(mutableSetOf()) { it.id }
+        val heard = heardIds.toMutableSet()
         val next = onePerRecording(listOf(seed) + found.getOrDefault(emptyList()))
             .filter { it.id != seed.id && it.id !in heard }.take(25)
         if (next.isEmpty()) {

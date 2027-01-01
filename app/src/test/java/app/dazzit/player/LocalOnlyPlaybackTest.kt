@@ -76,7 +76,7 @@ class LocalOnlyPlaybackTest {
         assertEquals(listOf(download), flow.value.upNextQueue)
         assertEquals(download, queue.take(0))
         assertEquals(download, nextTrack(flow.value)?.track)
-        assertEquals(file, nextTrack(flow.value.copy(activeTrack = download), manual = true)?.track)
+        assertEquals(file, nextTrack(flow.value.copy(activeTrack = download, libraryRun = true), manual = true)?.track)
         assertNull(nextTrack(local.copy(activeTrack = online, playbackMode = PlaybackMode.REPEAT_ONE)))
     }
 

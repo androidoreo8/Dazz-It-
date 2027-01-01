@@ -324,6 +324,8 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
             outputStatus = corePlayer.currentStatus(),
             upNextQueue = newUpNext,
             smartDjUpcoming = newSmartDj,
+            libraryRun = st.libraryRun || !wrap && nextTrack.id != st.activeTrack?.id &&
+                st.upNextQueue.none { it.id == nextTrack.id } && st.smartDjUpcoming.none { it.id == nextTrack.id },
             smartDjNote = if (st.smartDjActive) {
                 "${st.smartDjChapterTitle ?: "Smart DJ"} · Playing ${nextTrack.title}"
             } else st.smartDjNote,

@@ -179,7 +179,7 @@ internal fun DazzitViewModel.skipNextImpl(
 
     if (active != null && state.isPlaying && !state.isMechanicalGatePending && !castActive &&
         !state.settings.playerUiStyle.isMechanicalGateStyle && state.automixStatus.enabled &&
-        state.playbackMode != PlaybackMode.REPEAT_ONE && !bypassMechanicalGate
+        canSkip(1) && !bypassMechanicalGate
     ) {
         val next = gaplessBridge.peekNextCandidate(active.id)
         if (next != null && localEngine.requestManualMix(active.id, next.trackId)) return
