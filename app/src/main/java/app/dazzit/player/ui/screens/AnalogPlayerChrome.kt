@@ -406,6 +406,8 @@ internal fun AnalogNowPlayingShell(
 
     val hidden = if (immersiveDeck) Modifier.immersiveHidden(immersiveStage) else Modifier
     val captionOn = settings.showBottomLyricsCaption && !uiState.activeLyrics?.lines.isNullOrEmpty()
+    val reserveCaption = settings.showBottomLyricsCaption && (!immersiveDeck || captionOn || uiState.isLoadingLyrics)
+    val deckInsets = if (immersiveDeck && !uiState.showLyrics) Modifier.playerSideInsets() else Modifier
     immersiveStage.split = isSplitLandscape
     val readingLyrics by rememberUpdatedState(
         !controlsVisible && uiState.isPlaying && (uiState.showLyrics || sideLyrics || lowerLyrics),
@@ -560,7 +562,7 @@ internal fun AnalogNowPlayingShell(
                                 unclippedFullScreenStage -> 0.dp
                                 fullScreenWhenControlsFade && !controlsVisible -> 0.dp
                                 adaptive.isTinyScreen && uiState.activeLyrics?.lines.isNullOrEmpty() -> 4.dp
-                                settings.showBottomLyricsCaption && !isSplitLandscape -> 44.dp
+                                reserveCaption && !isSplitLandscape -> 44.dp
                                 else -> if (isSplitLandscape) 6.dp else 10.dp
                             }
                             Box(
@@ -888,6 +890,7 @@ internal fun AnalogNowPlayingShell(
                     .fillMaxSize()
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
             ) {
                 val stageW = maxWidth * stageWidthFraction
@@ -919,6 +922,7 @@ internal fun AnalogNowPlayingShell(
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {

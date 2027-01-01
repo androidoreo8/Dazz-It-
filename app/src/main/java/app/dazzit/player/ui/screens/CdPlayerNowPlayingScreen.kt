@@ -952,23 +952,23 @@ fun CdPlayerNowPlayingScreen(
             val spindleClearancePx = with(density) { 20.dp.toPx() }
             val lidDragSlopPx = with(density) { 5.dp.toPx() }
 
-            // Circular Sony Discman Chassis (296x296 proportions, enlarged to max safe stage bounds)
+            // The 40 dp housing is centred in 48 dp keys offset 16 dp below the chassis.
+            val keyOverhang = if (cdCfg.showDiscmanKeys) 12.dp else 0.dp
             Box(
                 modifier = Modifier
-                    .padding(bottom = if (cdCfg.showDiscmanKeys) 16.dp else 4.dp)
                     .size(chassisDiameterDp)
                     .graphicsLayer {
                         scaleX = stageVisualScale
                         scaleY = stageVisualScale
                         translationX = lidResistShake.value + strainJitterXPx
-                        translationY = strainJitterYPx
+                        translationY = strainJitterYPx - keyOverhang.toPx() * stageVisualScale / 2f
                         rotationZ = strainJitterRotDeg
                     }
                     .then(
                         immersiveDevice { size ->
                             val round = Rect(0f, 0f, size.width, size.height)
                             // The hinge keys hang below the body.
-                            val keys = if (cdCfg.showDiscmanKeys) 16.dp.toPx() else 0f
+                            val keys = keyOverhang.toPx()
                             ImmersiveDevice(
                                 Rect(0f, 0f, size.width, size.height + keys),
                                 { roundedRectOutline(round, round.width / 2f) },

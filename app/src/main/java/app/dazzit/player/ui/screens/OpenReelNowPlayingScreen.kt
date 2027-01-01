@@ -836,6 +836,7 @@ fun OpenReelNowPlayingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .playerSideInsets()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .widthIn(max = adaptive.stageMaxWidth)

@@ -51,6 +51,23 @@ class ImmersiveStageTest {
     }
 
     @Test
+    fun tallMachineHasEqualMarginsWithoutLyrics() {
+        val moved = placed(Rect(15f, 80f, 315f, 800f), centred = true)
+        assertEquals(moved.top, 850f - moved.bottom, 0.1f)
+    }
+
+    @Test
+    fun splitMachineCentresInItsInsetPaneThenInTheWindow() {
+        val deck = Rect(10f, 20f, 320f, 260f)
+        val start = Offset(40f, 24f)
+        for (alone in listOf(false, true)) {
+            val move = immersiveMove(deck, start, 800f, 384f, centred = alone, split = true, paneWidth = 360f)
+            assertEquals(if (alone) 400f else 220f, start.x + move.x + deck.center.x * move.scale, 0.1f)
+            assertEquals(192f, start.y + move.y + deck.center.y * move.scale, 0.1f)
+        }
+    }
+
+    @Test
     fun aTallMachineRisesToClearTheLyrics() {
         assertEquals(425f, placed(Rect(0f, 0f, 200f, 500f), centred = false).bottom, 0.1f)
     }

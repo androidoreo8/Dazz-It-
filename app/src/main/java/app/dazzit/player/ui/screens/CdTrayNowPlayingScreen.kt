@@ -912,6 +912,8 @@ fun CdTrayNowPlayingScreen(
             else -> 0f
         }
 
+        // Half the 40 dp button housing sits below the chassis.
+        val keyOverhang = if (trayCfg.showDeckKeys) 20.dp else 0.dp
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -929,13 +931,13 @@ fun CdTrayNowPlayingScreen(
                         val deckH = deckW * (296f / 308f)
                         val scale = trayCfg.uiScale.coerceIn(0.70f, (maxW / deckW).coerceIn(1.0f, 1.15f))
                         val extend = trayOpenProgress * deckH * (245f / 296f)
-                        val pan = if (trayCfg.autoPanOnTrayOpen) -extend * 0.76f else 0f
+                        val pan = if (trayCfg.autoPanOnTrayOpen) -extend * scale * 0.76f else 0f
+                        val keys = keyOverhang.toPx() * scale
                         fun square(shift: Float) = Rect(
-                            Offset((size.width - deckW * scale) / 2f, (size.height - deckH * scale) / 2f + shift),
+                            Offset((size.width - deckW * scale) / 2f, (size.height - deckH * scale - keys) / 2f + shift),
                             Size(deckW * scale, deckH * scale),
                         )
                         val rest = square(0f)
-                        val keys = if (trayCfg.showDeckKeys) 24.dp.toPx() * scale else 0f
                         val shown = square(pan)
                         ImmersiveDevice(
                             body = Rect(rest.left, rest.top, rest.right, rest.bottom + keys),
@@ -975,7 +977,7 @@ fun CdTrayNowPlayingScreen(
                         scaleX = stageVisualScale
                         scaleY = stageVisualScale
                         translationX = strainJitterXPx
-                        translationY = chassisPanY + strainJitterYPx
+                        translationY = (chassisPanY - keyOverhang.toPx() / 2f) * stageVisualScale + strainJitterYPx
                         rotationZ = strainJitterRotDeg
                     },
                 contentAlignment = Alignment.Center,

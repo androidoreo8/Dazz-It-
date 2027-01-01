@@ -347,6 +347,7 @@ fun CoverFlowNowPlayingScreen(
                 .fillMaxSize()
                 .widthIn(max = adaptive.stageMaxWidth)
                 .align(Alignment.Center)
+                .then(if (uiState.showLyrics) Modifier else Modifier.playerSideInsets())
                 .then(
                     if (isImmersiveLyricsFullscreen) Modifier
                     else Modifier.statusBarsPadding().navigationBarsPadding(),
@@ -1032,6 +1033,7 @@ private fun CoverFlowStageBody(
                                 }
                             },
                             itemTagPrefix = "cf_player_cover",
+                            centerCover = true,
                             centerOverlay = { app.dazzit.player.ui.components.ArtworkVideoLayer(corner = 10.dp) },
                             enableUiSoundTick = false,
                             modifier = Modifier

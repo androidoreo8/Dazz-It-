@@ -2,6 +2,7 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Reviewed all 11 player layouts and corrected cover, deck and inset alignment. Enlarged navigation, chapter and layout editor targets and let tutorial buttons grow with text. Build, tests and compact device checks pending.
 - UI source review only. Home account controls and Pixel tabs reserve more touch space. Settings, navigation, Output, Widdit, DACIt, Library, search, recap and Dazz Off! expose clearer names or selection states. Build, TalkBack, wheel and compact screen checks pending.
 - Share lyrics: pick up to six lines, then Image or Video. Videos are 1080x1920 at 30 fps (720x1280 if the phone refuses), drawn through the encoder's own surface. Words light up at their real time when the lyrics have it, otherwise evenly. Lines that follow each other play through without cuts. Export shows a percentage and can be cancelled.
 - Video sound is on by default for timed lyrics. Rust decodes the chosen lines (FLAC, WAV, DSF, DFF and the rest it reads; DST is not supported), eases both ends, and Android makes 256 kbps AAC. An online song uses the same recording from the library when there is one, or a file the listener picks. No streamed sound is captured or fetched.

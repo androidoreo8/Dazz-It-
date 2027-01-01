@@ -421,12 +421,14 @@ fun AppleMusicNowPlayingScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .playerSideInsets()
                     .fillMaxWidth(if (split) 0.5f else 1f)
                     .fillMaxHeight()
                     .statusBarsPadding()
-                    .padding(top = if (tight) 12.dp else 40.dp)
+                    .then(if (split) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(top = if (tight) 0.dp else 40.dp)
                     .layout { measurable, constraints ->
-                        val floor = if (split) 24.dp.roundToPx() else artworkFloor.value.coerceAtLeast(0f).roundToInt()
+                        val floor = if (split) 0 else artworkFloor.value.coerceAtLeast(0f).roundToInt()
                         val content = measurable.measure(constraints.offset(vertical = -floor))
                         layout(content.width, constraints.constrainHeight(content.height + floor)) { content.place(0, 0) }
                     },
@@ -478,6 +480,7 @@ fun AppleMusicNowPlayingScreen(
         Column(
             modifier = Modifier
                 .align(if (split) Alignment.CenterEnd else Alignment.BottomCenter)
+                .playerSideInsets()
                 .fillMaxWidth(if (split) 0.5f else 1f)
                 .onSizeChanged { controlsHeight = it.height }
                 .navigationBarsPadding()
