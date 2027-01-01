@@ -33,6 +33,10 @@ fn safe_text(text: &str, key: bool) -> bool {
         return true;
     }
     let compact = lower.replace(['_', '-', ' '], "");
+    // "hourly" only looks like it holds an address.
+    if compact == "hourly" {
+        return true;
+    }
     if compact.contains("auth") && compact != "author" {
         return false;
     }
