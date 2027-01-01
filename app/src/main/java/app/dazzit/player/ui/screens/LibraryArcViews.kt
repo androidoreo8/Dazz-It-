@@ -413,7 +413,7 @@ private fun VerticalArcLibraryStage(
                     .testTag("default_vertical_wheel"),
                 contentAlignment = Alignment.Center,
             ) {
-                val curPos = scrollAnim.value
+                val curPos by remember(scrollAnim) { derivedStateOf { arcCompositionPosition(scrollAnim.value) } }
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 // Mirror TransformOrigin cleanly so Left Arc bends just as dramatically as Right Arc!
                 val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
@@ -426,7 +426,7 @@ private fun VerticalArcLibraryStage(
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
-                        val relNow = virtualSlot - scrollAnim.value
+                        val relNow = virtualSlot - curPos
                         val absNow = abs(relNow)
                         val isCenterCard = absNow < 0.5f
                         val isNearCard = absNow < 1.5f
@@ -747,7 +747,7 @@ private fun HorizontalArcLibraryStage(
                 val scaleFit = (maxWidth / 400.dp).coerceIn(0.75f, 1.15f)
                 val baseW = (config.cardWidthDp * 0.78f * config.cardScale * scaleFit).dp
                 val baseH = (config.cardLengthDp * 2.15f * config.cardScale * scaleFit).dp
-                val curPos = scrollAnim.value
+                val curPos by remember(scrollAnim) { derivedStateOf { arcCompositionPosition(scrollAnim.value) } }
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 val origin = if (isBottomAnchored) TransformOrigin(0.5f, 1f) else TransformOrigin(0.5f, 0f)
 
@@ -755,7 +755,7 @@ private fun HorizontalArcLibraryStage(
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
-                        val relNow = virtualSlot - scrollAnim.value
+                        val relNow = virtualSlot - curPos
                         val absNow = abs(relNow)
                         val isCenterCard = absNow < 0.5f
                         val isNearCard = absNow < 1.5f
@@ -1689,6 +1689,18 @@ internal fun computeReleaseSlot(
             }
         }
     }
+}
+
+/**
+ * Only slot membership, centre/near labels and sibling draw order need composition. All three
+ * stay constant between consecutive half slots. The layer and tap handlers use the live position.
+ */
+internal fun arcCompositionPosition(position: Float): Float {
+    val half = floor(position * 2f) * 0.5f
+    val fraction = position - half
+    // Keep float ties in 10f - distance (and the exact midpoint with no focused card).
+    if (fraction <= 0.000001f || fraction >= 0.499999f) return position
+    return half + 0.25f
 }
 
 @Composable
