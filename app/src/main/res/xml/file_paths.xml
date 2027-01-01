@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="share_cards" path="share_cards/" />
     <cache-path name="updates" path="updates/" />
+    <cache-path name="qr_scan" path="qr_scan/" />
 </paths>

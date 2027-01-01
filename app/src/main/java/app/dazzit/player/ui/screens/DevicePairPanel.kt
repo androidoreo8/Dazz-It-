@@ -2,8 +2,6 @@ package app.dazzit.player.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -20,20 +18,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.dazzit.player.share.readQr
+import app.dazzit.player.share.rememberQrCamera
 import app.dazzit.player.stream.dacit.pair.*
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigSpacing
 import kotlinx.coroutines.*
-
-private fun scannedPin(image: Bitmap): String {
-    val w = image.width
-    val h = image.height
-    require(w in 1..1024 && h in 1..1024)
-    val pixels = IntArray(w * h)
-    image.getPixels(pixels, 0, w, 0, 0, w, h)
-    return decodePin(w, h, pixels)
-}
 
 @RequiresApi(33)
 @Composable
@@ -71,12 +62,23 @@ internal fun DevicePairPanel(scanned: String = "", exit: () -> Unit) {
         profile = withContext(Dispatchers.IO) { runCatching { DevicePairing.load(context) }.getOrNull() }
         message = if (profile == null) "Secure identity unavailable." else ""
     }
-    val camera = rememberLauncherForActivityResult(TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            input = runCatching { scannedPin(bitmap) }.getOrDefault("")
-            message = if (input.isEmpty()) "Move closer or enter the fingerprint." else ""
-        }
-    }
+    var reading by remember { mutableStateOf(false) }
+    val camera = rememberQrCamera(
+        onResult = { load ->
+            if (load != null) {
+                reading = true
+                message = "Reading QR code…"
+                scope.launch {
+                    input = withContext(Dispatchers.IO) {
+                        runCatching { readQr(load(), ::decodePin) }.getOrDefault("")
+                    }
+                    message = if (input.isEmpty()) "Move closer or enter the fingerprint." else ""
+                    reading = false
+                }
+            }
+        },
+        onUnavailable = { message = "No camera. Enter the fingerprint." },
+    )
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Device identity", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         HigButton("Done", { stop(); exit() }, style = HigButtonStyle.Plain)
@@ -135,8 +137,8 @@ internal fun DevicePairPanel(scanned: String = "", exit: () -> Unit) {
         Text("On both devices, scan or enter the full fingerprint from the other screen.")
         HigButton("Scan fingerprint", {
             input = ""
-            runCatching { camera.launch(null) }.onFailure { message = "No camera. Enter the fingerprint." }
-        }, style = HigButtonStyle.Tinted)
+            camera()
+        }, style = HigButtonStyle.Tinted, enabled = !reading)
         OutlinedTextField(input, { value ->
             input = value.take(128).filterNot { it.isWhitespace() }.uppercase().take(65)
             message = ""
