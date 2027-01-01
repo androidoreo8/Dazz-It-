@@ -154,7 +154,7 @@ object RustFidelityBridge {
         FilterKind.BAND_PASS -> RustFilterKind.BAND_PASS
     }
 
-    // Shared by the fidelity authority and the native mono playback cascade.
+    // Fidelity summary only. Playback sends separate left and right cascades.
     internal fun PeqPreset.toRust(): RustPeqPreset = RustPeqPreset(
         name = name,
         preampDb = when {

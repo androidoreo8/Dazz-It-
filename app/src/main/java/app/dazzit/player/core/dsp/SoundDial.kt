@@ -74,8 +74,7 @@ object SoundDial {
     private fun ceiling(preset: PeqPreset, rate: Int): Float {
         val perChannel = PeqEngine.recommendedPreampDb(preset, rate)
         if (!preset.dualChannel) return perChannel
-        // RustFidelityBridge currently serializes L + R as one mono cascade.
-        // Budget for that topology too, without changing either manual channel.
+        // Preserve the existing conservative headroom of saved Sound Dial profiles.
         val mono = PeqPreset(preset.name, 0f, preset.nativeBands())
         return minOf(perChannel, PeqEngine.recommendedPreampDb(mono, rate))
     }

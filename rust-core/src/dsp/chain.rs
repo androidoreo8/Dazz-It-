@@ -281,7 +281,7 @@ impl RustDspChain {
 
     /// Called from playback configuration only. Preserve the FFT history on unrelated updates.
     pub(crate) fn set_impulse(&mut self, revision: u64, wave: Option<&ImpulseWave>) {
-        if self.impulse_revision != Some(revision) {
+        if self.channels == 2 && self.impulse_revision != Some(revision) {
             let convolver = wave.map_or_else(Convolver::empty, |wave| {
                 Convolver::from_wave(wave, self.sample_rate)
             });

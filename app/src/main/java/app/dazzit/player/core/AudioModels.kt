@@ -195,7 +195,7 @@ data class PeqPreset(
 ) {
     internal fun nativeBands(): List<PeqBand> {
         if (!dualChannel) return bands
-        // The native bridge has one cascade. Keep independent manual filters,
+        // The fidelity summary has one cascade. Keep independent manual filters,
         // including deliberately identical ones, but send the shared tail once.
         return bands.dropLast(easyEqTail) + rightBands
     }

@@ -125,7 +125,7 @@ impl ReplayGainProcessor {
         } else {
             1.0
         };
-        if !glide && next != self.target {
+        if !glide && (!enabled || next != self.target) {
             self.current = next;
         }
         self.target = next;

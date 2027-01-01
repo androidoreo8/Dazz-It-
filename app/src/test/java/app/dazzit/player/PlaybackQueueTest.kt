@@ -327,9 +327,9 @@ class PlaybackQueueTest {
     }
 
     @Test fun sharedChainMatchesReferenceAcrossBlocksAndFormatChanges() {
-        val chain = PcmEffects()
         val preset = PeqEngine.flatDefault().copy(preampDb = -4f)
         val gain = ReplayGainProcessor().apply { configure(true, -3f) }
+        val chain = PcmEffects(gain)
         for ((rate, channels) in listOf(44100 to 2, 96000 to 2, 48000 to 1)) {
             val reference = PeqProcessor(preset, rate, channels)
             repeat(2) {
@@ -338,12 +338,13 @@ class PlaybackQueueTest {
                 reference.processInterleaved(expected)
                 gain.processInPlace(expected)
                 assertTrue(chain.update(rate, channels, preset, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings()))
-                chain.process(samples, gain)
+                chain.process(samples)
                 assertArrayEquals(expected, samples, 0.000001f)
             }
         }
         val clean = floatArrayOf(0.125f, -0.125f)
         val actual = clean.copyOf()
+        gain.configure(false, 0f)
         assertFalse(chain.update(48000, 2, null, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings()))
         chain.process(actual)
         assertArrayEquals(clean, actual, 0f)

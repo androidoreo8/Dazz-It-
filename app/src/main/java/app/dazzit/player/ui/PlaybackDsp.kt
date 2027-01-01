@@ -114,9 +114,6 @@ internal class PlaybackDsp(
         PcmEffects.globalImpulse = if (extras.impulseActive) impulses.find(settings.impulseName) else null
         PcmEffects.globalIso226Loudness = isoLoudness
         PcmEffects.globalLookaheadLimiter = limiter
-        // Start preparing the correction now, so it is ready when the song's sound arrives.
-        track?.format?.sampleRate?.takeIf { it in 8_000..768_000 && track.format.bitDepth > 1 }
-            ?.let { PcmEffects.globalImpulse?.kernel(it) }
         val baseComposed = DspChainComposer.composeEffectivePreset(st.eqEnabled, st.eqPreset, extras)
         val composed = composeOutputEq(baseComposed, easy, speaker, SoundDial.rate(track?.format?.sampleRate))
         corePlayer.setEq(composed)

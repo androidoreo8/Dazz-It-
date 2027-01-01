@@ -1050,6 +1050,13 @@ data class NativeOutputFacts(
     var isAaudio: Boolean,
 )
 
+data class PlaybackEq(
+    val left: PeqPreset,
+    val right: PeqPreset,
+    val leftTrimDb: Float,
+    val rightTrimDb: Float,
+)
+
 class RustPlaybackEngine private constructor() : AutoCloseable {
     companion object {
         fun newNative(weakDevice: Boolean, deviceId: Int?): RustPlaybackEngine = missingNativeCore()
@@ -1066,11 +1073,11 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     fun resume(): Unit = missingNativeCore()
     fun stop(): Unit = missingNativeCore()
     fun seekMs(positionMs: ULong): ULong = missingNativeCore()
-    fun setDspPeq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setDspPeq(preset: PlaybackEq?): Unit = missingNativeCore()
     fun setDspCrossfeed(level: UByte): Unit = missingNativeCore()
-    fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float): Unit = missingNativeCore()
-    fun setDspLimiter(enabled: Boolean, ceilingDb: Float): Unit = missingNativeCore()
-    fun setDspReplayGain(enabled: Boolean, gainDb: Float): Unit = missingNativeCore()
+    fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
+    fun setDspLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
+    fun setDspReplayGain(enabled: Boolean, gainDb: Float, glide: Boolean): Unit = missingNativeCore()
     fun setDspTubeAmp(enabled: Boolean, topology: UByte, drive: Float, biasAsymmetry: Float, transformerWarmth: Float, wetMix: Float): Unit = missingNativeCore()
     fun setDspR2rDac(enabled: Boolean, topology: UByte, ladderTexture: Float, nosRolloff: Float, analogWarmth: Float, wetMix: Float): Unit = missingNativeCore()
     fun setDspDynamics(compressorMode: UByte, softLimiter: Boolean, channelBalance: Float): Unit = missingNativeCore()
@@ -1126,18 +1133,32 @@ class RustCuePreviewEngine() : AutoCloseable {
     override fun close() = Unit
 }
 
-class RustDspChainHandle(sampleRate: UInt) : AutoCloseable {
+class RustDspImpulse(rate: UInt, channels: UByte, pcm: ByteArray, outputRate: UInt) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+    override fun close() = Unit
+}
+
+class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     init {
         missingNativeCore()
     }
 
-    fun setPeq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setPeq(preset: PlaybackEq?): Unit = missingNativeCore()
     fun setCrossfeed(level: UByte): Unit = missingNativeCore()
-    fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float): Unit = missingNativeCore()
-    fun setLimiter(enabled: Boolean, ceilingDb: Float): Unit = missingNativeCore()
-    fun setReplayGain(enabled: Boolean, gainDb: Float): Unit = missingNativeCore()
+    fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
+    fun setLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
+    fun setReplayGain(enabled: Boolean, gainDb: Float, glide: Boolean): Unit = missingNativeCore()
+    fun setTubeAmp(enabled: Boolean, topology: UByte, drive: Float, bias: Float, warmth: Float, wet: Float): Unit = missingNativeCore()
+    fun setR2rDac(enabled: Boolean, topology: UByte, texture: Float, rolloff: Float, warmth: Float, wet: Float): Unit = missingNativeCore()
+    fun setDynamics(mode: UByte, softLimiter: Boolean, balance: Float): Unit = missingNativeCore()
+    fun setImpulse(impulse: RustDspImpulse?): Unit = missingNativeCore()
     fun isActive(): Boolean = missingNativeCore()
-    fun processF32Bytes(pcm: ByteArray): ByteArray = missingNativeCore()
+    fun blockAddress(): ULong = missingNativeCore()
+    fun blockSamples(): UInt = missingNativeCore()
+    fun processBlock(count: UInt): Boolean = missingNativeCore()
+    fun drainBlock(): UInt = missingNativeCore()
     fun reset(): Unit = missingNativeCore()
     override fun close() = Unit
 }

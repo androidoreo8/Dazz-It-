@@ -17,7 +17,7 @@ use crate::dsp::convolver::{ImpulseWave, MAX_FILE_BYTES};
 use crate::dsp::crossfeed::CrossfeedLevel;
 use crate::dsp::limiter::LookaheadLimiterSettings;
 use crate::dsp::loudness::Iso226LoudnessSettings;
-use crate::dsp::peq::{changes_audio as peq_changes_audio, DualChannelPeqConfig};
+use crate::dsp::peq::DualChannelPeqConfig;
 use crate::dsp::r2r_dac::R2rDacSettings;
 use crate::dsp::texture::Settings as TextureSettings;
 use crate::dsp::tube_amp::TubeAmpSettings;
@@ -106,7 +106,7 @@ struct PendingBoundary {
     next_duration_ms: u64,
 }
 
-fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> {
+pub(crate) fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> {
     if !matches!(channels, 1 | 2 | 4)
         || bytes.is_empty()
         || bytes.len() > MAX_FILE_BYTES
@@ -131,7 +131,7 @@ fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> 
 
 #[derive(Clone)]
 struct DspConfig {
-    peq: Option<PeqPreset>,
+    peq: DualChannelPeqConfig,
     crossfeed: CrossfeedLevel,
     loudness: Iso226LoudnessSettings,
     limiter: LookaheadLimiterSettings,
@@ -151,7 +151,7 @@ struct DspConfig {
 impl Default for DspConfig {
     fn default() -> Self {
         Self {
-            peq: None,
+            peq: DualChannelPeqConfig::default(),
             crossfeed: CrossfeedLevel::Off,
             loudness: Iso226LoudnessSettings::default(),
             limiter: LookaheadLimiterSettings::default(),
@@ -172,7 +172,7 @@ impl Default for DspConfig {
 
 impl DspConfig {
     fn is_active(&self) -> bool {
-        let peq_active = self.peq.as_ref().is_some_and(peq_changes_audio);
+        let peq_active = self.peq.changes_audio();
         let loudness_active = self.loudness.enabled
             && self.loudness.reference_db.is_finite()
             && self.loudness.attenuation_db.is_finite()
@@ -198,13 +198,6 @@ impl DspConfig {
             || vol_active
     }
 
-    fn dual_peq_config(&self) -> DualChannelPeqConfig {
-        match &self.peq {
-            Some(preset) => DualChannelPeqConfig::from_mono(preset.clone()),
-            None => DualChannelPeqConfig::default(),
-        }
-    }
-
     // Executed at setup or on the producer, never from the sink's audio callback.
     fn apply_effects(&self, chain: &mut RustDspChain) {
         chain.set_tube_amp(self.tube);
@@ -218,7 +211,7 @@ impl DspConfig {
 
     fn apply_to(&self, chain: &mut RustDspChain) {
         self.apply_effects(chain);
-        chain.set_peq(&self.dual_peq_config());
+        chain.set_peq(&self.peq);
         chain.set_crossfeed(self.crossfeed);
         chain.set_loudness(self.loudness);
         chain.set_texture(self.texture);
@@ -234,7 +227,7 @@ impl DspConfig {
     fn configure_for_rate(&self, chain: &mut RustDspChain, sample_rate: u32) {
         chain.configure_sample_rate(
             sample_rate,
-            &self.dual_peq_config(),
+            &self.peq,
             self.crossfeed,
             self.loudness,
             self.texture,
@@ -533,7 +526,6 @@ struct ProducerContext {
     dsp: RustDspChain,
     applied_dsp_gen: u64,
     decode_buf: Vec<f32>,
-    stereo_scratch: Vec<f32>,
     pending_push_offset: usize,
     pending_push_len: usize,
     sink_base_frame: u64,
@@ -566,7 +558,7 @@ impl ProducerContext {
         let ring = sink.ring();
         let sr = track.format.sample_rate;
         let ch = usize::from(track.format.channels.max(1));
-        let mut dsp = RustDspChain::new(sr);
+        let mut dsp = RustDspChain::with_channels(sr, ch.min(2));
         dsp_config.configure_for_rate(&mut dsp, sr);
         let initial_seek_frames = ms_to_frames(
             track.session.position_ms().saturating_sub(track.start_ms),
@@ -592,7 +584,6 @@ impl ProducerContext {
             dsp,
             applied_dsp_gen: initial_dsp_gen,
             decode_buf: vec![0.0f32; block_frames * ch],
-            stereo_scratch: vec![0.0f32; block_frames * 2],
             pending_push_offset: 0,
             pending_push_len: 0,
             sink_base_frame,
@@ -833,6 +824,8 @@ impl ProducerContext {
                 self.applied_dsp_gen = self.shared.dsp_gen.load(Ordering::Acquire);
                 mb.dsp_config.clone()
             };
+            let ch = usize::from(new_track.format.channels.clamp(1, 2));
+            self.dsp = RustDspChain::with_channels(new_track.format.sample_rate, ch);
             cfg.configure_for_rate(&mut self.dsp, new_track.format.sample_rate);
         } else {
             let _ = self.sink.flush();
@@ -965,27 +958,8 @@ impl ProducerContext {
     }
 
     fn process_dsp_block(&mut self, frames: usize, ch: usize) {
-        if !self.dsp.is_active() {
-            return;
-        }
-        if ch == 2 {
-            self.dsp.process(&mut self.decode_buf[..frames * 2]);
-        } else if ch == 1 {
-            // Upmix mono -> stereo scratch, run stereo DSP chain, fold back to mono.
-            let needed = frames * 2;
-            if self.stereo_scratch.len() < needed {
-                self.stereo_scratch.resize(needed, 0.0);
-            }
-            for i in 0..frames {
-                let s = self.decode_buf[i];
-                self.stereo_scratch[i * 2] = s;
-                self.stereo_scratch[i * 2 + 1] = s;
-            }
-            self.dsp.process(&mut self.stereo_scratch[..needed]);
-            for i in 0..frames {
-                self.decode_buf[i] =
-                    0.5 * (self.stereo_scratch[i * 2] + self.stereo_scratch[i * 2 + 1]);
-            }
+        if matches!(ch, 1 | 2) {
+            self.dsp.process(&mut self.decode_buf[..frames * ch]);
         }
     }
 
@@ -994,39 +968,18 @@ impl ProducerContext {
             return 0;
         }
         let ch = usize::from(self.track.format.channels.max(1));
-        if ch == 2 {
-            let max_samples = self.block_frames * 2;
-            if self.decode_buf.len() < max_samples {
-                self.decode_buf.resize(max_samples, 0.0);
-            }
-            let n = self.dsp.drain_tail(&mut self.decode_buf[..max_samples]);
-            if n > 0 {
-                self.tap_telemetry(&self.decode_buf[..n], 2);
-                let frames = n / 2;
-                self.track_pushed_frames = self.track_pushed_frames.saturating_add(frames as u64);
-                self.queue_push(n);
-            }
-            n
-        } else if ch == 1 {
-            let max_samples = self.block_frames * 2;
-            if self.stereo_scratch.len() < max_samples {
-                self.stereo_scratch.resize(max_samples, 0.0);
-            }
-            let n = self.dsp.drain_tail(&mut self.stereo_scratch[..max_samples]);
-            if n > 0 {
-                let frames = n / 2;
-                for i in 0..frames {
-                    self.decode_buf[i] =
-                        0.5 * (self.stereo_scratch[i * 2] + self.stereo_scratch[i * 2 + 1]);
-                }
-                self.tap_telemetry(&self.decode_buf[..frames], 1);
-                self.track_pushed_frames = self.track_pushed_frames.saturating_add(frames as u64);
-                self.queue_push(frames);
-            }
-            n
-        } else {
-            0
+        if ch > 2 {
+            return 0;
         }
+        let n = self
+            .dsp
+            .drain_tail(&mut self.decode_buf[..self.block_frames * ch]);
+        if n > 0 {
+            self.tap_telemetry(&self.decode_buf[..n], ch);
+            self.track_pushed_frames = self.track_pushed_frames.saturating_add((n / ch) as u64);
+            self.queue_push(n);
+        }
+        n
     }
 
     fn queue_push(&mut self, sample_count: usize) {
@@ -1429,7 +1382,15 @@ impl PlaybackEngine {
     }
 
     pub fn set_dsp_peq(&self, preset: Option<PeqPreset>) {
-        self.shared.update_dsp(|cfg| cfg.peq = preset);
+        self.set_playback_eq(
+            preset
+                .map(DualChannelPeqConfig::from_mono)
+                .unwrap_or_default(),
+        );
+    }
+
+    pub fn set_playback_eq(&self, config: DualChannelPeqConfig) {
+        self.shared.update_dsp(|cfg| cfg.peq = config);
     }
 
     pub fn set_dsp_crossfeed(&self, level: CrossfeedLevel) {

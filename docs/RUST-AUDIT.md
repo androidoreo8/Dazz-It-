@@ -24,12 +24,30 @@ Reference: `core/dsp/PcmEffects.kt` and its processors. Native local AAudio alre
 
 Rust was stereo only. Mono now uses left EQ, single-channel dynamics, loudness and limiter;
 crossfeed, balance and IR are stereo only. Keep the whole Kotlin chain for >2 channels,
-rates below 8 kHz and missing native library. Rebuild for format changes; clear filter, delay and
+rates outside 8–768 kHz and missing native library. Rebuild for format changes; clear filter, delay and
 envelope history on seek. Active Rust processing zeros non-finite/subnormal inputs before recursive
 filters (Kotlin can poison subsequent audio). Flat/disabled skips even that pass.
 Sink volume, fades, mix effects, sample packing and dither are outside `PcmEffects`. Native volume
 has a 15 ms frame ramp; Kotlin uses its output glide. Kotlin integer dither uses float math and Rust
 uses double; both have TPDF and 1.62/−.68 noise shaping. Leave sink-specific processing in place.
+
+### Routing after the comparison
+
+`RustPcmEffects` sends changed controls and uses the existing JNA library to copy primitive floats
+to/from a single Rust-owned block (8192 frames) per output. UniFFI owns the handle, length checks,
+processing, reset and drain. No byte-array round trip or new PCM buffer per normal DSP call.
+The pointer is borrowed only on the owning thread; reads finish before close. A separate worker
+prepares the IR, and its history transfers once. Audio starts without correction while it loads.
+AAudio processes in Rust directly. MediaCodec (including streams, MixxIt! and processed USB),
+the Rust decoder/AudioTrack fallback, decimated DSD and peer receive use the adapter.
+Raw USB, granted direct PCM and encoded DSD skip it. Existing `setEq`, non-EQ activity and
+processed-output facts still feed `fidelity.rs`.
+
+`dsp/chain/kotlin_reference.rs` pins impulses, gain, dynamics, analog models, loudness and
+delays at 44.1/48/96/192 kHz (absolute tolerance 0.000002), plus exact bypass and split blocks.
+Pending: run CI with regenerated bindings; compare an identical local file and stream, verify
+mono/dual trims, live switches, seeks, IR endings and USB status. Profile JNA call overhead,
+allocations and underruns on both ARM widths; the reuse guarantee covers the PCM storage.
 
 ## The short answer
 
