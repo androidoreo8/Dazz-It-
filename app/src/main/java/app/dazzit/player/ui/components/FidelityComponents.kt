@@ -216,6 +216,7 @@ fun XmbPspGoWallpaper(
     val following by androidx.compose.runtime.rememberUpdatedState(LocalWavesFollowMusic.current)
     val weakChip = rememberWeakChip()
     val latestCovered by androidx.compose.runtime.rememberUpdatedState(covered)
+    val latestPlaying by androidx.compose.runtime.rememberUpdatedState(isPlaying)
     val animatedPageOffsetState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = pageIndex,
         animationSpec = if (animateWaves) {
@@ -229,7 +230,7 @@ fun XmbPspGoWallpaper(
         label = "xmbPagePhase",
     )
 
-    androidx.compose.runtime.LaunchedEffect(animateWaves, isPlaying, weakChip) {
+    androidx.compose.runtime.LaunchedEffect(animateWaves, weakChip) {
         if (!animateWaves) {
             waveState.splashSpeedFactor = 0f
             waveState.splashPulse = 0f
@@ -259,7 +260,7 @@ fun XmbPspGoWallpaper(
             waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
 
             beat.step(dt, following)
-            val baseSpeed = (if (isPlaying) 0.90f else 0.42f) * beat.flow
+            val baseSpeed = beat.pace(dt, latestPlaying, 0.42f, 0.90f)
             val splashBoostVelocity = 4.25f * waveState.splashSpeedFactor
             val impulse = waveState.directionalVelocity
             waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
@@ -474,7 +475,7 @@ fun XmbSilkWaveBackdrop(
             waited += seconds
             if (waited >= 0.032f) { // cap ambient backdrop at ~30 fps
                 beat.step(waited, following)
-                clockSec.doubleValue += waited * 0.5 * beat.flow
+                clockSec.doubleValue += waited * beat.pace(waited, following, 0.42f, 0.60f)
                 waited = 0f
             }
         }
@@ -616,8 +617,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
     val depths = scratch.depths
     val tint = spec.tint
     // A full chorus lifts the silk higher, and each beat sends one swell along it.
-    val storm = beat.storm
-    val rise = 0.88f + 0.42f * storm + 0.10f * beat.glow
+    val wind = beat.wind
+    val rise = 0.88f + 0.42f * beat.storm + 0.10f * beat.glow
     val swellPx = spec.span * (0.018f + 0.024f * beat.fullness)
     val glow = beat.glow
     // Hardware canvases draw shaded meshes from Android 10. Older phones get a few flat layers instead.
@@ -646,7 +647,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
         for (i in 0 until SILK_COLUMNS) {
             val x = startX + stepX * i
             val crest = h * ribbon.centerYFrac + XmbRibbonMath.crestOffset(ribbon, x, t, spec.span) * rise +
-                (if (storm > 0.01f) XmbRibbonMath.chop(ribbon, x, t, spec.span) * storm else 0f) -
+                (if (wind > 0.005f) XmbRibbonMath.chop(ribbon, x, t, spec.span) * wind else 0f) -
                 beat.swell(i / SILK_SAMPLES.toFloat() + index * 0.05f) * swellPx
             val depth = XmbRibbonMath.sheetDepth(ribbon, x, t, spec.span)
             crestYs[i] = crest

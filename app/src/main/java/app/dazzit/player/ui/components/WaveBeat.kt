@@ -30,8 +30,12 @@ internal class WaveBeat {
     var fullness = 0f
         private set
 
-    /** Weather: 0 is a still night, 1 a full sea. It builds while a song plays and settles when it stops. */
+    /** The sea itself: 0 is a still night, 1 a full swell. It is slow to build and slower to lie down. */
     var storm = 0f
+        private set
+
+    /** The wind on it: short ripples that come first when a song starts and go first when it stops. */
+    var wind = 0f
         private set
 
     /** Flow speed, where 1 is the calm drift. */
@@ -69,9 +73,20 @@ internal class WaveBeat {
         val sure = if (following && level > 0f) ((grid.onsetConfidence - 0.3f) / 0.3f).coerceIn(0f, 1f) else 0f
         fullness = fullness.toward(if (following) (level / 0.28f).coerceIn(0f, 1f) else 0f, dt, 1.4f)
         val tempo = (grid.currentBpm / 105f).coerceIn(0.7f, 1.6f)
-        storm = storm.toward(if (following) 0.4f + 0.6f * fullness else 0f, dt, 1.8f)
-        flow = flow.toward((1f + (tempo - 1f) * sure) * (1f + 0.45f * storm), dt, 1.5f)
+        val weather = if (following) 0.4f + 0.6f * fullness else 0f
+        wind = wind.toward(weather, dt, 1.5f)
+        storm = storm.toward(weather, dt, if (weather > storm) 2.6f else 4.5f)
+        flow = flow.toward(1f + (tempo - 1f) * sure, dt, 2f)
     }
+
+    /** Speed between [calm] and [full]. It changes as gradually as the sea, never at the press of a button. */
+    fun pace(seconds: Float, playing: Boolean, calm: Float, full: Float): Float {
+        val target = if (playing) 1f else 0f
+        pace = if (pace < 0f) target else pace.toward(target, seconds.coerceIn(0f, 0.1f), if (playing) 2f else 3.2f)
+        return (calm + (full - calm) * pace) * (1f + 0.45f * storm) * flow
+    }
+
+    private var pace = -1f
 
     /** Height of the swells crossing the screen at [x] (0 to 1). One sets off on every hit. */
     fun swell(x: Float): Float {

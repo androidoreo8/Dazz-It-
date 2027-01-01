@@ -24,12 +24,30 @@ class WaveBeatTest {
         assertTrue("$hits", hits in 22..26)
         assertTrue(beat.fullness > 0.5f)
         assertTrue(beat.storm in 0.6f..1f)
-        beat.play(12, 480, following = false)
+        beat.play(40, 480, following = false)
         assertEquals(0f, beat.glow, 0.01f)
         assertEquals(0f, beat.swell(0.5f), 0f)
         assertEquals(0f, beat.fullness, 0.01f)
         assertEquals(0f, beat.storm, 0.01f)
         assertEquals(1f, beat.flow, 0.05f)
+    }
+
+    @Test fun pausingCalmsTheWindFirstAndNothingJumps() {
+        val beat = WaveBeat()
+        fun frame(on: Boolean): Triple<Float, Float, Float> {
+            beat.step(0.032f, if (on) 0.25f else 0f, if (on) 0.3f else 0f, on)
+            return Triple(beat.storm, beat.wind, beat.pace(0.032f, on, 0.42f, 0.9f))
+        }
+        var last = frame(false)
+        for (i in 1..1500) {
+            val now = frame(i in 300..900)
+            assertEquals(last.first, now.first, 0.03f)
+            assertEquals(last.second, now.second, 0.03f)
+            assertEquals(last.third, now.third, 0.03f)
+            last = now
+            if (i == 900 + 60) assertTrue(now.second < 0.6f * now.first)
+        }
+        assertEquals(0.42f, last.third, 0.03f)
     }
 
     @Test fun aSteadyToneOnlySwellsWhenItStarts() {
