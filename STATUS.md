@@ -5,6 +5,14 @@
 - `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.
 - Open: CI for the joined code, and a check of the join by another model before any release.
 
+## P2 phone leftovers (`fix/p2-leftovers`, on `candidate/nightly-7`, no build yet)
+
+- The full player names the same song as the mini player when none is chosen.
+- The saved song shows as soon as the player starts (offline songs; streamed ones still wait for the settings). An early Play is kept and used once. The cause of the 12 second delay was found by reading only, not timed on a phone.
+- Settings sliders keep Android's Back gesture off their own bounds.
+- A soft shade sits behind the status bar on Home and in the player.
+- Nothing here is compiled, tested or seen on a device yet. Claude Sonnet 5.6.
+
 ## Next: 2.0.5-nightly.8 (owner requests, 2027-01-01, not started)
 
 Resume here.
