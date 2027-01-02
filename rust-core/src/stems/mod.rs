@@ -1,6 +1,7 @@
 //! Offline separation. Inference sees a single fixed window, never an entire song.
 mod cache;
 mod playback;
+pub(crate) mod precision;
 mod transform;
 
 use crate::api::{PlayerError, StemRequest};
@@ -14,6 +15,12 @@ type Result<T> = std::result::Result<T, PlayerError>;
 pub(crate) fn invalid() -> PlayerError {
     PlayerError::Decode {
         msg: "Incompatible song or stem data".into(),
+    }
+}
+
+pub(crate) fn commit_error(reason: &str, stem: &str, count: usize) -> PlayerError {
+    PlayerError::Decode {
+        msg: format!("{reason} stem={stem} count={count}"),
     }
 }
 
@@ -36,7 +43,7 @@ pub(crate) struct Preparation {
     ready: u64,
     input_tail: Vec<f32>,
     output_tail: Vec<f32>,
-    pending: bool,
+    pending: Option<transform::Analysis>,
 }
 
 impl Preparation {
@@ -64,6 +71,10 @@ impl Preparation {
             || request.padding > format.sample_rate * 2
             || start >= end
             || end > usable
+            || (request.fft != 0
+                && (request.model_rate != 44100
+                    || request.fft != transform::FFT as u32
+                    || request.window != transform::SAMPLES as u32))
             || request.window > request.model_rate * 20
             || request.overlap < request.model_rate / 100
             || request.overlap > request.window / 2
@@ -101,7 +112,7 @@ impl Preparation {
             ready,
             input_tail: Vec::new(),
             output_tail: Vec::new(),
-            pending: false,
+            pending: None,
         })
     }
 
@@ -127,7 +138,7 @@ impl Preparation {
 
     pub(crate) fn input(&mut self) -> Result<Vec<f32>> {
         let l = self.cache.layout;
-        if self.skip > 0 || self.pending || self.ready == l.total {
+        if self.skip > 0 || self.pending.is_some() || self.ready == l.total {
             return Err(invalid());
         }
         let window = (l.hop + l.overlap) as usize;
@@ -155,20 +166,21 @@ impl Preparation {
         pcm.resize(window * 2, 0.0);
         let r = &self.request;
         let input = convert(pcm, l.rate, r.model_rate, r.window as usize);
-        let tensor = transform::forward(input, r.fft as usize)?;
-        self.pending = true;
+        let (analysis, tensor) = transform::forward(input, r.fft as usize)?;
+        self.pending = Some(analysis);
         Ok(tensor)
     }
 
     pub(crate) fn commit(&mut self, output: Vec<f32>) -> Result<()> {
-        if !self.pending || output.iter().any(|x| !x.is_finite()) {
-            return Err(invalid());
-        }
         let l = self.cache.layout;
         let r = &self.request;
         let window = (l.hop + l.overlap) as usize;
+        let analysis = self
+            .pending
+            .take()
+            .ok_or_else(|| commit_error("state", "all", 0))?;
+        let parts = analysis.inverse(output)?;
         let mut joined = vec![0.0; window * 6];
-        let parts = transform::inverse(output, r.fft as usize, r.window as usize)?;
         for (i, part) in parts.into_iter().enumerate() {
             let native = convert(part, r.model_rate, l.rate, window);
             for (sample, value) in joined.as_chunks_mut::<3>().0.iter_mut().zip(native) {
@@ -185,7 +197,6 @@ impl Preparation {
         }
         self.output_tail = joined[l.hop as usize * 6..].to_vec();
         self.position = end;
-        self.pending = false;
         Ok(())
     }
 }

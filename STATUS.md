@@ -41,6 +41,15 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-0
 - The Odo's 393-byte descriptor dump shows that 3.0.0 targeted microphone clock 3. Speaker interface 2 links to terminal 5, clock 6, feature unit 7 and output 8. Playback previously declined hardware volume when it saw the microphone unit too. The probe and live volume path now use the speaker unit only.
 - Synchronous playback uses nominal timing. A partial underrun now fills its packet and only delivered source frames count. Tests cover both the Odo and the earlier single-clock DAC. Physical read-back, hardware volume and sound still need a retest.
 
+## Mixxit+ Basic and model import
+
+- 2027-01-02: Basic now verifies the download and converts one graph at a time to verified FP32. Existing Basic packs upgrade offline. Imports require FP32. Invalid output stops the split and logs a separate nonfinite stage. FP16 overflow is suspected. Y700 preparation and playback still need a device retest.
+- 2027-01-02: Basic installed on the Y700 but FLAC preparation failed before the first saved split. The cause is unconfirmed. Whole FLACs now use the open file's duration when available. ONNX uses fixed direct buffers and reports failures by stage, class and runtime code in Playback & Crash Log. All four Basic graphs ran with synthetic input on desktop Java ONNX Runtime 1.20.0. Retest preparation and playback on Android.
+- Added one Mixxit+ entry for eligible local songs. Basic downloads four verified ONNX graphs (78,856,560 bytes) at Best-Practice revision `486643021f18a4d057d282fff1d11b89a30e9887`. Deezer's MIT notice and conversion credits are in the app.
+- Import accepts one self-contained Spleeter graph with four named outputs (96 MiB maximum), or four stem-labeled graphs (48 MiB each). Both use private storage and share the vocal engine.
+- Rust applies 4096-point periodic Hann windows every 1024 samples at 44.1 kHz. A split uses 512 stereo frames and 1024 bins. All four estimates contribute to ratio masks, with the mean mask above the trained band. Preparation runs one graph at a time, waits for memory and cooling, and defaults to charging on slow devices.
+- Verified file hashes, tensor names, dimensions and metadata. A synthetic stereo split through desktop ONNX Runtime 1.20.0 and the reference calculation reconstructed at -156.9 dB residual. Original TensorFlow parity, Android memory, separation quality and device playback remain unchecked.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
