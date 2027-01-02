@@ -90,7 +90,7 @@ data class DazzitMotionConfig(
         return spring(
             dampingRatio = when {
                 deepPerformance -> 1f
-                flick -> 0.62f
+                flick -> 0.78f
                 else -> 0.80f
             },
             stiffness = higSpringStiffness(if (trailing) 0.37f else 0.31f, clampedSpeed),
