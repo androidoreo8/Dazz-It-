@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -52,15 +53,15 @@ fun LibraryCardArtworkLayer(
         }
     } else Color.Unspecified
 
-    val deepPerf = LocalDeepPerformanceMode.current
+    val skipBlur = LocalDeepPerformanceMode.current || rememberWeakChip()
     Box(modifier = modifier) {
         val artMod = when {
-            !deepPerf && gradientStyle == CardGradientStyle.BLUR && Build.VERSION.SDK_INT >= 31 -> {
+            !skipBlur && gradientStyle == CardGradientStyle.BLUR && Build.VERSION.SDK_INT >= 31 -> {
                 Modifier
                     .fillMaxSize()
                     .blur(12.dp)
             }
-            !deepPerf && gradientStyle == CardGradientStyle.FROSTED_GLASS && Build.VERSION.SDK_INT >= 31 -> {
+            !skipBlur && gradientStyle == CardGradientStyle.FROSTED_GLASS && Build.VERSION.SDK_INT >= 31 -> {
                 Modifier
                     .fillMaxSize()
                     .blur(6.dp)
@@ -101,7 +102,7 @@ fun LibraryCardArtworkLayer(
             }
 
             CardGradientStyle.BLUR -> {
-                val veilAlpha = if (!deepPerf && Build.VERSION.SDK_INT >= 31) 0.62f else 0.78f
+                val veilAlpha = if (!skipBlur && Build.VERSION.SDK_INT >= 31) 0.62f else 0.78f
                 val brush = remember(isHorizontalGradient, veilAlpha, surface) {
                     if (isHorizontalGradient) {
                         Brush.horizontalGradient(
@@ -208,16 +209,19 @@ fun LibraryCardArtworkLayer(
                         .fillMaxSize()
                         .background(brush),
                 )
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            0.0f to Color.White.copy(alpha = 0.28f),
-                            0.35f to Color.Transparent,
-                            start = Offset.Zero,
-                            end = Offset(size.width * 0.8f, size.height * 0.45f),
-                        ),
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val sheen = Brush.linearGradient(
+                                0.0f to Color.White.copy(alpha = 0.28f),
+                                0.35f to Color.Transparent,
+                                start = Offset.Zero,
+                                end = Offset(size.width * 0.8f, size.height * 0.45f),
+                            )
+                            onDrawBehind { drawRect(brush = sheen) }
+                        },
+                )
             }
 
             CardGradientStyle.ALBUM_COLOR -> {
