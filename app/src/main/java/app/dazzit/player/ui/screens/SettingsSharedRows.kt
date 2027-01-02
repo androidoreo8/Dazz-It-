@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -561,10 +562,7 @@ internal fun SettingsSubmenuGroupCard(
 ) {
     SettingsNavRow(icon = icon, title = title, value = valueBadge, onClick = onClick, tag = tag)
     if (!expanded) return
-    app.dazzit.player.ui.hig.HigSheet(
-        onDismissRequest = onClick,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    app.dazzit.player.ui.hig.HigSheet(onDismissRequest = onClick) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalGroupedRows provides false,
             app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
@@ -575,6 +573,7 @@ internal fun SettingsSubmenuGroupCard(
                     .fillMaxWidth()
                     .dapScroll(scroll)
                     .verticalScroll(scroll)
+                    .navigationBarsPadding()
                     .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding)
                     .padding(bottom = HigSpacing.x3),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),

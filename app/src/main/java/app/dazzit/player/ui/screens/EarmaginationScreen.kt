@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -407,25 +408,19 @@ fun EarmaginationScreen(
                             expanded = databaseMenuOpen,
                             onDismissRequest = { databaseMenuOpen = false },
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .heightIn(max = 300.dp)
-                                    .verticalScroll(rememberScrollState()),
-                            ) {
-                                reviewers.forEachIndexed { index, site ->
-                                    val isSelected = selectedDb?.let {
-                                        EarmaginationEngine.isSameDatabase(it, site)
-                                    } == true
-                                    HigMenuItem(
-                                        title = site.displayName,
-                                        onClick = {
-                                            databaseMenuOpen = false
-                                            applySelection { EarmaginationEngine.selectDatabase(state, site) }
-                                        },
-                                        checked = isSelected,
-                                        showDivider = index < reviewers.lastIndex,
-                                    )
-                                }
+                            reviewers.forEachIndexed { index, site ->
+                                val isSelected = selectedDb?.let {
+                                    EarmaginationEngine.isSameDatabase(it, site)
+                                } == true
+                                HigMenuItem(
+                                    title = site.displayName,
+                                    onClick = {
+                                        databaseMenuOpen = false
+                                        applySelection { EarmaginationEngine.selectDatabase(state, site) }
+                                    },
+                                    checked = isSelected,
+                                    showDivider = index < reviewers.lastIndex,
+                                )
                             }
                         }
                     }
@@ -990,6 +985,7 @@ private fun EarmaginationModelPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = HigSpacing.x2 + HigSpacing.half)
                 .padding(bottom = HigSpacing.x2)
                 .testTag("earmagination_model_picker"),

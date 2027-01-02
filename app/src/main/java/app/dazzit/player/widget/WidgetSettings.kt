@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -189,11 +189,10 @@ private fun PresetRow(preset: WidgetPreset, onOpen: (() -> Unit)?, onDelete: () 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WidgetSheet(editing: Editing, settings: UserSettings, onClose: () -> Unit) {
     val context = LocalContext.current
-    HigSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    HigSheet(onDismissRequest = onClose) {
         Row(
             Modifier.fillMaxWidth().padding(start = HigSpacing.x2, end = HigSpacing.x2, bottom = HigSpacing.x1),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -220,22 +219,30 @@ private fun WidgetSheet(editing: Editing, settings: UserSettings, onClose: () ->
             is Editing.New -> {
                 var config by remember(editing) { mutableStateOf(editing.config) }
                 val size = editing.kind.usualSize
-                WidgetStage(editing.kind, config, size, widgetPreviewHeight(size), Modifier.padding(horizontal = HigSpacing.x2))
-                HigButton(
-                    "Add to home screen",
-                    {
-                        pin(context, editing.kind, config)
-                        onClose()
-                    },
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
-                        .testTag("widget_add"),
-                )
-                WidgetEditor(
-                    editing.kind, config, settings, { config = it.clamped() },
-                    Modifier.weight(1f, fill = false).navigationBarsPadding(),
-                )
+                BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                    val available = if (constraints.hasBoundedHeight) maxHeight else null
+                    val previewH = widgetPreviewHeight(size, available)
+                    Column(Modifier.fillMaxWidth()) {
+                        if (previewH >= 40.dp) {
+                            WidgetStage(editing.kind, config, size, previewH, Modifier.padding(horizontal = HigSpacing.x2))
+                        }
+                        HigButton(
+                            "Add to home screen",
+                            {
+                                pin(context, editing.kind, config)
+                                onClose()
+                            },
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
+                                .testTag("widget_add"),
+                        )
+                        WidgetEditor(
+                            editing.kind, config, settings, { config = it.clamped() },
+                            Modifier.weight(1f, fill = false).navigationBarsPadding(),
+                        )
+                    }
+                }
             }
         }
     }

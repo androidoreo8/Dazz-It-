@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -117,10 +118,15 @@ class WidgetConfigActivity : ComponentActivity() {
 
 /** Keeps the preview in sight without crowding out the options on a small screen. */
 @Composable
-internal fun widgetPreviewHeight(size: WidgetSizeDp): Dp {
+internal fun widgetPreviewHeight(size: WidgetSizeDp, availableHeight: Dp? = null): Dp {
     val screenH = LocalConfiguration.current.screenHeightDp
     val ratio = if (isShortScreenHeight(screenH.dp)) 0.26f else 0.38f
-    return (size.height.dp + 24.dp).coerceAtMost((screenH * ratio).dp.coerceAtLeast(88.dp))
+    val base = (size.height.dp + 24.dp).coerceAtMost((screenH * ratio).dp.coerceAtLeast(88.dp))
+    return if (availableHeight != null) {
+        base.coerceAtMost((availableHeight * 0.4f).coerceAtLeast(0.dp))
+    } else {
+        base
+    }
 }
 
 /** Preview and options of a widget that is on the home screen. Changes show there a moment later. */
@@ -151,8 +157,14 @@ internal fun PlacedWidgetEditor(
     val last by rememberUpdatedState(text)
     DisposableEffect(id) { onDispose { commit(context, last) } }
 
-    Column(modifier) {
-        WidgetStage(kind, config, size, widgetPreviewHeight(size), Modifier.padding(horizontal = HigSpacing.x2))
-        WidgetEditor(kind, config, settings, { text = WidgetConfigs.encode(it) }, Modifier.weight(1f))
+    BoxWithConstraints(modifier) {
+        val available = if (constraints.hasBoundedHeight) maxHeight else null
+        val previewH = widgetPreviewHeight(size, available)
+        Column(Modifier.fillMaxWidth()) {
+            if (previewH >= 40.dp) {
+                WidgetStage(kind, config, size, previewH, Modifier.padding(horizontal = HigSpacing.x2))
+            }
+            WidgetEditor(kind, config, settings, { text = WidgetConfigs.encode(it) }, Modifier.weight(1f, fill = false))
+        }
     }
 }

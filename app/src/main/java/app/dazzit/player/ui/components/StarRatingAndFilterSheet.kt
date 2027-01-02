@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,10 +97,7 @@ fun LibraryFilterAndSavedViewsSheet(
         }
     }
 
-    HigSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    HigSheet(onDismissRequest = onDismissRequest) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = inset, vertical = HigSpacing.x1),

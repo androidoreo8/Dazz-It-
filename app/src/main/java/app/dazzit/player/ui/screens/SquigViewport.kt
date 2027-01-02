@@ -3,7 +3,9 @@ package app.dazzit.player.ui.screens
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -71,7 +73,11 @@ internal fun ViewportOptions(view: SquigViewport) {
     val level = db.toFloatOrNull()?.takeIf { it in -120f..160f }
     app.dazzit.player.ui.hig.HigSheet(onDismissRequest = { show = false }) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Zoom & align", style = MaterialTheme.typography.titleMedium)

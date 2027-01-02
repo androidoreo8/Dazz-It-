@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +58,7 @@ internal fun StartPlaceSheet(uiState: DazzitUiState, onPick: (StartPlace) -> Uni
         onDismiss()
     }
 
-    HigSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    HigSheet(onDismissRequest = onDismiss) {
         BackHandler(enabled = category != null) { category = null }
         val open = category
         LazyColumn(

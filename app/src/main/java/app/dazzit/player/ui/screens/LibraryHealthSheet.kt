@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.dazzit.player.dap.dapScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,7 +72,7 @@ internal fun LibraryHealthSheet(vm: DazzitViewModel, actions: @Composable () -> 
         else if (state.needsStoragePermission) askForStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         if (sender != null || state.needsStoragePermission) session.permissionShown()
     }
-    HigSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    HigSheet(onDismissRequest = onDismiss) {
         LibraryHealthList(state, session, online = !player.localOnly, actions = actions)
     }
 }

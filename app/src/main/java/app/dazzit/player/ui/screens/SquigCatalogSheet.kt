@@ -109,8 +109,8 @@ internal fun SquigCatalogSheet(
         }
     }
 
-    HigSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).imePadding().padding(horizontal = 20.dp)) {
+    HigSheet(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(picker.title, style = MaterialTheme.typography.titleLarge)
@@ -154,7 +154,7 @@ internal fun SquigCatalogSheet(
             val note = error ?: catalog.progress ?: catalog.notice
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall,
                 color = if (error == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), state = listState) {
                 if (more) item {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SquigSiteOrigin.entries.forEach { option ->

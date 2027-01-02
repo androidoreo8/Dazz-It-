@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -256,7 +256,7 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
     }
 
     val screenHeight = LocalConfiguration.current.screenHeightDp
-    val previewHeight = (screenHeight * if (screenHeight < 520) 0.21f else 0.34f).coerceIn(48f, 420f).dp
+    val basePreviewHeight = (screenHeight * if (screenHeight < 520) 0.21f else 0.34f).coerceIn(48f, 420f).dp
     val busy = exportState == ExportState.SHARING || exportState == ExportState.SAVING
     val usableLines = remember(request) { request.lines.indices.filter { LyricPosterLogic.isSelectable(request.lines[it]) } }
     val listState = rememberLazyListState(
@@ -265,167 +265,176 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
         },
     )
 
-    HigSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
+    HigSheet(onDismissRequest = onDismiss) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.94f)
-                .padding(horizontal = HigSpacing.x2)
                 .testTag("lyric_poster_sheet"),
-            verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
         ) {
-            Box(Modifier.fillMaxWidth().height(previewHeight), contentAlignment = Alignment.Center) {
-                val card = preview
-                if (card != null) {
-                    val image = card.background
-                    val elapsed = remember(card) { mutableIntStateOf(0) }
-                    LaunchedEffect(card, animate, busy) {
-                        if (video && animate && !busy) {
-                            val length = LyricPosterLogic.totalMs(segments).coerceAtLeast(1L)
-                            val start = withFrameMillis { it }
-                            while (true) withFrameMillis { elapsed.intValue = ((it - start) % length).toInt() }
-                        }
-                    }
-                    androidx.compose.foundation.Canvas(
-                        Modifier.fillMaxHeight().aspectRatio(image.width.toFloat() / image.height),
-                        contentDescription = "Lyrics preview",
-                    ) {
-                        val canvas = drawContext.canvas.nativeCanvas
-                        canvas.save()
-                        canvas.scale(size.width / image.width, size.height / image.height)
-                        canvas.drawBitmap(image, 0f, 0f, null)
-                        card.drawAt(canvas, if (animate) elapsed.intValue.toLong() else (segments.firstOrNull()?.durationMs ?: 1L) - 1)
-                        canvas.restore()
-                    }
-                } else {
-                    Text(if (previewFailed) "Try fewer lines" else "Loading…", style = HigType.footnote, color = colors.secondaryLabel)
-                }
+            val reservedControlsHeight = if (busy) 128.dp else 132.dp
+            val previewHeight = if (constraints.hasBoundedHeight) {
+                basePreviewHeight.coerceAtMost((maxHeight - reservedControlsHeight).coerceAtLeast(0.dp))
+            } else {
+                basePreviewHeight
             }
-            if (busy) {
-                val label = if (exportState == ExportState.SAVING) "Saving" else "Preparing"
-                if (video) {
-                    Text("$label ${(progress.floatValue * 100).toInt()}%", style = HigType.callout, color = colors.label)
-                    HigProgressBar(progress.floatValue, Modifier.fillMaxWidth())
-                    HigButton(text = "Cancel", onClick = cancelExport, style = HigButtonStyle.Gray,
-                        modifier = Modifier.testTag("lyric_poster_cancel"))
-                } else Text("$label…", style = HigType.callout, color = colors.label)
-                return@Column
-            }
-            HigSegmentedControl(
-                options = listOf("Lines ${selected.size} of ${LyricPosterLogic.MAX_LINES}", "Image", "Video"),
-                selectedIndex = tab,
-                onSelect = { tab = it; if (it != 0) video = it == 2 },
-            )
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (tab == 0) {
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
-                        items(usableLines, key = { it }) { index ->
-                            val chosen = index in selected
-                            Column(Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = HigSpacing.x6)
-                                        .semantics { this.selected = chosen }
-                                        .higPressable(onClick = {
-                                            val next = LyricPosterLogic.toggle(selected, index)
-                                            if (next != selected) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                selected = next
-                                            }
-                                        }, pressedScale = 0.99f)
-                                        .padding(horizontal = HigSpacing.half, vertical = HigSpacing.x1),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-                                ) {
-                                    Text(
-                                        text = request.lines[index],
-                                        style = HigType.callout,
-                                        color = if (chosen) colors.label else colors.secondaryLabel,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    HigCheckmark(visible = chosen)
-                                }
-                                HorizontalDivider(thickness = higHairline(), color = colors.separator)
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-                    ) {
-                        HigSegmentedControl(
-                            options = PosterStyle.entries.map { it.label },
-                            selectedIndex = style.ordinal,
-                            onSelect = { style = PosterStyle.entries[it] },
-                        )
-                        if (!video) HigSegmentedControl(
-                            options = PosterShape.entries.map { it.label },
-                            selectedIndex = shape.ordinal,
-                            onSelect = { shape = PosterShape.entries[it] },
-                        )
-                        HigSegmentedControl(
-                            options = PosterAlign.entries.map { it.label },
-                            selectedIndex = align.ordinal,
-                            onSelect = { align = PosterAlign.entries[it] },
-                        )
-                        HigToggleRow("Show Dazz It!", showMark, { showMark = it })
-                        if (video) {
-                            HigToggleRow("Include audio", sound && canUseAudio, { sound = it },
-                                enabled = canUseAudio,
-                                subtitle = when {
-                                    !timed -> "Audio needs timed lyrics."
-                                    chosenAudio != null -> "Using your chosen recording."
-                                    localSource != null && localSource != request.track.uri -> "Using the copy in your library."
-                                    localSource != null -> "Only the chosen lines are included."
-                                    else -> "Online songs need a copy of the file."
-                                })
-                            if (timed && localSource == null) {
-                                HigButton(
-                                    text = if (chosenAudio == null) "Choose audio" else "Change audio",
-                                    onClick = { pickAudio.launch(arrayOf("audio/*", "application/octet-stream")) },
-                                    style = HigButtonStyle.Tinted,
-                                )
-                            }
-                            if (exportState == ExportState.FAILED && sound) {
-                                Text("Export failed. Check the file or turn off audio.", style = HigType.footnote,
-                                    color = colors.secondaryLabel)
-                            }
-                        }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = HigSpacing.x1),
-                horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = HigSpacing.x2),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
-                val enabled = preview != null && !busy && selected.isNotEmpty()
-                HigButton(
-                    text = when (exportState) {
-                        ExportState.SAVING -> "Saving…"
-                        ExportState.SAVED -> "Saved"
-                        ExportState.FAILED -> "Try again"
-                        ExportState.NEEDS_STORAGE -> "Allow storage"
-                        else -> "Save"
-                    },
-                    onClick = { save() },
-                    enabled = enabled,
-                    style = HigButtonStyle.Tinted,
-                    modifier = Modifier.weight(1f).testTag("lyric_poster_save"),
+                if (previewHeight > 0.dp) {
+                    Box(Modifier.fillMaxWidth().height(previewHeight), contentAlignment = Alignment.Center) {
+                        val card = preview
+                        if (card != null) {
+                            val image = card.background
+                            val elapsed = remember(card) { mutableIntStateOf(0) }
+                            LaunchedEffect(card, animate, busy) {
+                                if (video && animate && !busy) {
+                                    val length = LyricPosterLogic.totalMs(segments).coerceAtLeast(1L)
+                                    val start = withFrameMillis { it }
+                                    while (true) withFrameMillis { elapsed.intValue = ((it - start) % length).toInt() }
+                                }
+                            }
+                            androidx.compose.foundation.Canvas(
+                                Modifier.fillMaxHeight().aspectRatio(image.width.toFloat() / image.height),
+                                contentDescription = "Lyrics preview",
+                            ) {
+                                val canvas = drawContext.canvas.nativeCanvas
+                                canvas.save()
+                                canvas.scale(size.width / image.width, size.height / image.height)
+                                canvas.drawBitmap(image, 0f, 0f, null)
+                                card.drawAt(canvas, if (animate) elapsed.intValue.toLong() else (segments.firstOrNull()?.durationMs ?: 1L) - 1)
+                                canvas.restore()
+                            }
+                        } else {
+                            Text(if (previewFailed) "Try fewer lines" else "Loading…", style = HigType.footnote, color = colors.secondaryLabel)
+                        }
+                    }
+                }
+                if (busy) {
+                    val label = if (exportState == ExportState.SAVING) "Saving" else "Preparing"
+                    if (video) {
+                        Text("$label ${(progress.floatValue * 100).toInt()}%", style = HigType.callout, color = colors.label)
+                        HigProgressBar(progress.floatValue, Modifier.fillMaxWidth())
+                        HigButton(text = "Cancel", onClick = cancelExport, style = HigButtonStyle.Gray,
+                            modifier = Modifier.testTag("lyric_poster_cancel"))
+                    } else Text("$label…", style = HigType.callout, color = colors.label)
+                    return@Column
+                }
+                HigSegmentedControl(
+                    options = listOf("Lines ${selected.size} of ${LyricPosterLogic.MAX_LINES}", "Image", "Video"),
+                    selectedIndex = tab,
+                    onSelect = { tab = it; if (it != 0) video = it == 2 },
                 )
-                HigButton(
-                    text = if (video) "Share video" else "Share image",
-                    onClick = { export(save = false) },
-                    enabled = enabled,
-                    style = HigButtonStyle.Filled,
-                    modifier = Modifier.weight(1f).testTag("lyric_poster_share"),
-                )
+                Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    if (tab == 0) {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+                            items(usableLines, key = { it }) { index ->
+                                val chosen = index in selected
+                                Column(Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = HigSpacing.x6)
+                                            .semantics { this.selected = chosen }
+                                            .higPressable(onClick = {
+                                                val next = LyricPosterLogic.toggle(selected, index)
+                                                if (next != selected) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selected = next
+                                                }
+                                            }, pressedScale = 0.99f)
+                                            .padding(horizontal = HigSpacing.half, vertical = HigSpacing.x1),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                                    ) {
+                                        Text(
+                                            text = request.lines[index],
+                                            style = HigType.callout,
+                                            color = if (chosen) colors.label else colors.secondaryLabel,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        HigCheckmark(visible = chosen)
+                                    }
+                                    HorizontalDivider(thickness = higHairline(), color = colors.separator)
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                        ) {
+                            HigSegmentedControl(
+                                options = PosterStyle.entries.map { it.label },
+                                selectedIndex = style.ordinal,
+                                onSelect = { style = PosterStyle.entries[it] },
+                            )
+                            if (!video) HigSegmentedControl(
+                                options = PosterShape.entries.map { it.label },
+                                selectedIndex = shape.ordinal,
+                                onSelect = { shape = PosterShape.entries[it] },
+                            )
+                            HigSegmentedControl(
+                                options = PosterAlign.entries.map { it.label },
+                                selectedIndex = align.ordinal,
+                                onSelect = { align = PosterAlign.entries[it] },
+                            )
+                            HigToggleRow("Show Dazz It!", showMark, { showMark = it })
+                            if (video) {
+                                HigToggleRow("Include audio", sound && canUseAudio, { sound = it },
+                                    enabled = canUseAudio,
+                                    subtitle = when {
+                                        !timed -> "Audio needs timed lyrics."
+                                        chosenAudio != null -> "Using your chosen recording."
+                                        localSource != null && localSource != request.track.uri -> "Using the copy in your library."
+                                        localSource != null -> "Only the chosen lines are included."
+                                        else -> "Online songs need a copy of the file."
+                                    })
+                                if (timed && localSource == null) {
+                                    HigButton(
+                                        text = if (chosenAudio == null) "Choose audio" else "Change audio",
+                                        onClick = { pickAudio.launch(arrayOf("audio/*", "application/octet-stream")) },
+                                        style = HigButtonStyle.Tinted,
+                                    )
+                                }
+                                if (exportState == ExportState.FAILED && sound) {
+                                    Text("Export failed. Check the file or turn off audio.", style = HigType.footnote,
+                                        color = colors.secondaryLabel)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = HigSpacing.x1),
+                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                ) {
+                    val enabled = preview != null && !busy && selected.isNotEmpty()
+                    HigButton(
+                        text = when (exportState) {
+                            ExportState.SAVING -> "Saving…"
+                            ExportState.SAVED -> "Saved"
+                            ExportState.FAILED -> "Try again"
+                            ExportState.NEEDS_STORAGE -> "Allow storage"
+                            else -> "Save"
+                        },
+                        onClick = { save() },
+                        enabled = enabled,
+                        style = HigButtonStyle.Tinted,
+                        modifier = Modifier.weight(1f).testTag("lyric_poster_save"),
+                    )
+                    HigButton(
+                        text = if (video) "Share video" else "Share image",
+                        onClick = { export(save = false) },
+                        enabled = enabled,
+                        style = HigButtonStyle.Filled,
+                        modifier = Modifier.weight(1f).testTag("lyric_poster_share"),
+                    )
+                }
             }
         }
     }

@@ -390,7 +390,12 @@ internal fun DazzWazzitLeaderboardTab(
                 onDismissRequest = { showCloudflareDialog = false },
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("Global Leaderboard Server", style = MaterialTheme.typography.titleMedium)

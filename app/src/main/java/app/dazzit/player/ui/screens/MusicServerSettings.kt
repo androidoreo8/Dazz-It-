@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +62,7 @@ internal fun MusicServerSettings(vm: DazzitViewModel, settings: UserSettings, pl
         if (selected == kind) {
             var editing by remember { mutableStateOf(false) }
             val close = { selected = null }
-            HigSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            HigSheet(onDismissRequest = close) {
                 if (server == null || editing) {
                     ServerSignIn(vm, kind, server, onSaved = { editing = false }, onDismiss = close)
                 } else {
