@@ -16,7 +16,7 @@ import androidx.compose.ui.text.input.ImeAction
 import app.dazzit.player.ui.wheel.WheelText
 
 @Composable
-internal fun TvKeyboard(field: WheelText, close: () -> Unit) {
+internal fun TvKeyboard(field: WheelText, title: String, close: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val requester = remember { FocusRequester() }
     var value by remember { mutableStateOf(field.text) }
@@ -30,6 +30,7 @@ internal fun TvKeyboard(field: WheelText, close: () -> Unit) {
     Row(Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value, { value = it.take(160) }, Modifier.weight(1f).focusRequester(requester),
+            label = { Text(tvLabel(title)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),

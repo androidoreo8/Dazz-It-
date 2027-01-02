@@ -12,10 +12,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.AlbumDetailRoute
 import app.dazzit.player.ArtistDetailRoute
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
@@ -34,6 +36,7 @@ internal enum class TvScreen(val title: String) {
     THEME("Theme"), SOURCES("Sources"), SOUND("Sound"), OUTPUT("Output"), UPDATES("Updates"),
     MUSIC_LOGIN("Music sign-in"), PLAYLIST_LOGIN("Playlist sign-in"),
     DEVICES("My devices"), WIDDIT("Widdit"),
+    ONLINE("Search online"),
 }
 
 internal fun WheelShellState.open(screen: TvScreen) =
@@ -107,55 +110,82 @@ private fun TvContent(
         customAccent = settings.customAccent,
         motionConfig = DazzitMotionConfig(settings.animationsEnabled, settings.animationSpeed),
     ) {
+        // Never accept native DSD implicitly on an unattended TV.
+        LaunchedEffect(ui.nativePrompt) { if (ui.nativePrompt) vm.confirmNative(false) }
         TvSafeArea {
-                val input = field
-                if (input != null) TvKeyboard(input) { edit(null) }
-                else if (ui.nativePrompt) {
-                    // Never accept native DSD implicitly on an unattended TV.
-                    LaunchedEffect(vm) { vm.confirmNative(false) }
+            if (field != null) TvKeyboard(field, state.stack.last().title) { edit(null) }
+            else TvNavigation(state) { page ->
+                if (page.kind == WheelKind.ROOT) {
+                    when (page.arg) {
+                        TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, state)
+                        TvScreen.DEVICES.name -> return@TvNavigation TvDevices(vm, page, state)
+                        TvScreen.WIDDIT.name -> return@TvNavigation TvWiddit(vm, page, state, edit)
+                        TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
+                            return@TvNavigation TvSignIn(page, state, vm)
+                    }
                 }
-                else TvNavigation(state) { page ->
-                    if (page.kind == WheelKind.ROOT) {
-                        when (page.arg) {
-                            TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, state)
-                            TvScreen.DEVICES.name -> return@TvNavigation TvDevices(vm, page, state)
-                            TvScreen.WIDDIT.name -> return@TvNavigation TvWiddit(vm, page, state, edit)
-                            TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
-                                return@TvNavigation TvSignIn(page, state, vm)
-                        }
+                val rows = if (page.kind != WheelKind.ROOT) browserRows(page, ui, vm, host)
+                else when (page.arg) {
+                    TvScreen.LIBRARY.name -> listOf(
+                        LibraryCategory.SONGS, LibraryCategory.ALBUMS, LibraryCategory.ARTISTS,
+                        LibraryCategory.PLAYLISTS, LibraryCategory.FOLDERS, LibraryCategory.LIKED,
+                        LibraryCategory.SAVED,
+                    ).map { category ->
+                        val name = if (category == LibraryCategory.SONGS) "Songs" else category.label
+                        tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
                     }
-                    val rows = if (page.kind != WheelKind.ROOT) wheelRows(page, ui, vm, host)
-                    else when (page.arg) {
-                        TvScreen.LIBRARY.name -> listOf(
-                            LibraryCategory.SONGS, LibraryCategory.ALBUMS, LibraryCategory.ARTISTS,
-                            LibraryCategory.PLAYLISTS, LibraryCategory.FOLDERS, LibraryCategory.LIKED,
-                            LibraryCategory.SAVED,
-                        ).map { category ->
-                            val name = if (category == LibraryCategory.SONGS) "Songs" else category.label
-                            tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
-                        }
-                        TvScreen.RECAP.name -> recapRows(ui, state)
-                        TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
-                        "" -> tvHomeRows(state, edit)
-                        else -> tvSettingsRows(page, state, ui, vm, performance)
-                    }
-                    val options = rows?.takeIf { it.isNotEmpty() }
-                        ?: listOf(tvRow("Back", if (rows == null) "Loading" else "Nothing here yet") { state.pop() })
-                    TvList(page, options) { row ->
-                        val track = row.track ?: ui.activeTrack
-                        Column(Modifier.fillMaxWidth(.4f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TvHeading(page.title)
-                            if (track != null) {
-                                StitchTrackArtwork(track.uri, null, Modifier.size(248.dp),
-                                    maxDimPx = if (LocalDeepPerformanceMode.current) 320 else 512,
-                                    coverUrl = track.coverUrl)
-                                TvHeading(track.title)
-                            }
+                    TvScreen.RECAP.name -> recapRows(ui, state)
+                    TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
+                    TvScreen.ONLINE.name -> onlineRows(ui, vm, host)
+                    "" -> tvHomeRows(state, edit)
+                    else -> tvSettingsRows(page, state, ui, vm, performance)
+                }
+                val options = rows?.takeIf { it.isNotEmpty() }
+                    ?: listOf(tvRow("Back", if (rows == null) "Loading" else "Nothing here yet") { state.pop() })
+                TvList(page, options) { row ->
+                    val track = row.track ?: ui.activeTrack
+                    Column(Modifier.fillMaxWidth(.4f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TvHeading(page.title)
+                        if (track != null) {
+                            StitchTrackArtwork(track.uri, null, Modifier.size(248.dp),
+                                maxDimPx = if (LocalDeepPerformanceMode.current) 320 else 512,
+                                coverUrl = track.coverUrl)
+                            TvHeading(track.title)
                         }
                     }
                 }
+            }
         }
     }
+}
+
+@Composable
+private fun browserRows(
+    page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost,
+): List<WheelRow>? {
+    val rows = wheelRows(page, ui, vm, host) ?: return null
+    if (page.kind != WheelKind.SEARCH || ui.localOnly) return rows
+    val query = host.state.searchQuery.trim()
+    if (query.isEmpty()) return rows
+    return remember(rows, query) {
+        rows.toMutableList().apply {
+            add(1, tvRow(TvScreen.ONLINE.title) {
+                vm.submitExploreQuery(query)
+                host.state.open(TvScreen.ONLINE)
+            })
+        }
+    }
+}
+
+@Composable
+private fun onlineRows(ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
+    val search by vm.exploreSearchState.collectAsStateWithLifecycle()
+    if (search.isSearching) return null
+    if (ui.localOnly || search.remoteResults.isEmpty()) return emptyList()
+    val group = remember(search.remoteResults) {
+        WheelPage(WheelKind.GROUP, TvScreen.ONLINE.title, tracks = search.remoteResults)
+    }
+    return wheelRows(group, ui, vm, host)
 }
 
 @Composable
