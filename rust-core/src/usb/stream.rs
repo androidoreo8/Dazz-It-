@@ -703,7 +703,7 @@ mod tests {
                     1.0
                 };
                 for (b, x) in wire.chunks_exact(width).zip(&original) {
-                    let expected = (x * gain * 2147483648.0) as i32;
+                    let expected = (f64::from(x * gain) * 2_147_483_648.0).round() as i32;
                     if processed && bits == 16 {
                         let value = i16::from_le_bytes(b.try_into().unwrap());
                         assert!(
