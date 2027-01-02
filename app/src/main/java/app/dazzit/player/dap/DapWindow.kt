@@ -50,7 +50,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import app.dazzit.player.MainActivity
+import app.dazzit.player.PlayerActivity
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -246,7 +246,7 @@ internal fun BindDapWindow(
     menu: Boolean = LocalDapMenu.current,
     popup: Boolean = false,
 ): Modifier {
-    val activity = LocalActivity.current as? MainActivity ?: return Modifier
+    val activity = LocalActivity.current as? PlayerActivity ?: return Modifier
     val view = LocalView.current
     val input = LocalInputModeManager.current
     val focus = LocalFocusManager.current
@@ -335,7 +335,7 @@ internal fun BindDapWindow(
 @Composable
 internal fun DapPlace(page: Any?, restore: Boolean) {
     if (!usingDapKeys()) return
-    val activity = LocalActivity.current as? MainActivity ?: return
+    val activity = LocalActivity.current as? PlayerActivity ?: return
     val view = LocalView.current
     val places = remember(view) { mutableMapOf<Any?, Rect>() }
     val last = remember(view) { arrayOfNulls<Rect>(1) }
@@ -354,11 +354,11 @@ internal fun DapPlace(page: Any?, restore: Boolean) {
 
 @Composable
 internal fun usingDapKeys(): Boolean =
-    (LocalActivity.current as? MainActivity)?.dapKeys?.value == true
+    (LocalActivity.current as? PlayerActivity)?.dapKeys?.value == true
 
 @Composable
 internal fun dapControlsEnabled(): Boolean =
-    (LocalActivity.current as? MainActivity)?.dapControls?.enabled() == true
+    (LocalActivity.current as? PlayerActivity)?.dapControls?.enabled() == true
 
 /** Keeps wheel focus inside a dialog, sheet, popover, or in-window context menu instead of wrapping weirdly. */
 internal fun Modifier.dapFocusBoundary(): Modifier = composed {
@@ -374,7 +374,7 @@ internal fun Modifier.dapFocusBoundary(): Modifier = composed {
 
 /** Use before the control's focus target. Never attach two focus stops to one button. */
 internal fun Modifier.dapTarget(handle: (Action) -> Boolean): Modifier = composed {
-    val activity = LocalActivity.current as? MainActivity ?: return@composed this
+    val activity = LocalActivity.current as? PlayerActivity ?: return@composed this
     val view = LocalView.current
     val latest by rememberUpdatedState(handle)
     val callback = remember { { action: Action -> latest(action) } }

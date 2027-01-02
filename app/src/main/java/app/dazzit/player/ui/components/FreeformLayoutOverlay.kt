@@ -39,7 +39,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -55,9 +57,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.core.DeckLayoutMode
@@ -82,6 +89,26 @@ val LocalFreeformStyleKey = compositionLocalOf { "DEFAULT" }
 val LocalFreeformEditMode = compositionLocalOf { false }
 val LocalFreeformSnapCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
 val LocalFreeformHistoryAnimating = compositionLocalOf { false }
+private val LocalModuleSlots = compositionLocalOf<MutableMap<FreeformModuleId, IntRect>?> { null }
+
+/** Reuse each deck's measured gaps and heights. Landscape artwork stays in its own column. */
+internal fun moduleShift(
+    id: FreeformModuleId,
+    slots: Map<FreeformModuleId, IntRect>,
+    order: List<FreeformModuleId>,
+): Int {
+    val here = slots[id] ?: return 0
+    val column = slots.filterValues { it.left < here.right && it.right > here.left && it.height > 0 }
+    val native = column.entries.sortedBy { it.value.top }
+    val target = order.filter { it in column }
+    val index = target.indexOf(id)
+    if (index < 0 || index >= native.size) return 0
+    var top = native[index].value.top
+    for (i in 0 until index) {
+        top += column.getValue(target[i]).height - native[i].value.height
+    }
+    return top - here.top
+}
 
 /**
  * Wraps any music Player UI deck so it shares the same intuitive Edit Layout host:
@@ -160,7 +187,9 @@ fun FreeformDeckEditHost(
             snap.layoutMode != storeState.layoutMode
     } ?: false
 
+    val slots = remember(styleKey) { mutableStateMapOf<FreeformModuleId, IntRect>() }
     CompositionLocalProvider(
+        LocalModuleSlots provides slots,
         LocalFreeformStyleKey provides styleKey,
         LocalFreeformEditMode provides editMode,
         LocalFreeformSnapCallback provides { snapCenterX = it },
@@ -346,7 +375,21 @@ fun FreeformEditableModule(
     val editMode = LocalFreeformEditMode.current
     val onSnapCenterChanged = LocalFreeformSnapCallback.current
     val states by FreeformLayoutPrefs.states.collectAsState()
-    val state = FreeformLayoutPrefs.stateFor(states, styleKey).modules[id] ?: FreeformModuleState()
+    val store = FreeformLayoutPrefs.stateFor(states, styleKey)
+    val state = store.modules[id] ?: FreeformModuleState()
+    if (state.hidden && !editMode) return
+    val slots = LocalModuleSlots.current
+    val order = store.moduleOrder
+    val placement = if (slots != null && order != FreeformModuleId.entries) {
+        DisposableEffect(slots, id) { onDispose { slots.remove(id) } }
+        // Measure outside the translated layer so reordering cannot feed back into the next placement.
+        Modifier.onPlaced { slots[id] = IntRect(it.positionInRoot().round(), it.size) }
+            .layout { measurable, constraints ->
+                val child = measurable.measure(constraints)
+                layout(child.width, child.height) { child.place(0, 0) }
+            }
+            .graphicsLayer { translationY = moduleShift(id, slots, order).toFloat() }
+    } else Modifier
 
     FreeformEditableModule(
         styleKey = styleKey,
@@ -354,8 +397,8 @@ fun FreeformEditableModule(
         state = state,
         editMode = editMode,
         onSnapCenterChanged = onSnapCenterChanged,
-        allowReorder = allowReorder,
-        modifier = modifier,
+        allowReorder = allowReorder || store.layoutMode == DeckLayoutMode.STACK,
+        modifier = modifier.then(placement),
         content = content,
     )
 }

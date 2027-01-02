@@ -1,26 +1,51 @@
 package app.dazzit.player
 
 import android.os.Build
+import android.view.KeyEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.dazzit.player.dap.BindDapWindow
+import app.dazzit.player.dap.DapControls
+import app.dazzit.player.dap.DapWindow
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.components.AppUiShellHost
 import app.dazzit.player.ui.components.ProvidePlayerSurroundings
+import app.dazzit.player.ui.components.StatusBarScrim
+import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 
+/** Focus and held keys belong to one window. Each player decides which actions it permits. */
+abstract class PlayerActivity : ComponentActivity() {
+    internal val wheelLayout = mutableStateOf(false)
+    internal val dapControls by lazy {
+        DapControls(this).also { controls -> controls.wheelLayout = { wheelLayout.value } }
+    }
+    internal val dapKeys = mutableStateOf(false)
+    internal val dapWindows = mutableMapOf<View, DapWindow>()
+    internal var mainDapWindow: DapWindow? = null
+
+    internal abstract fun routeDap(surface: DapWindow, event: KeyEvent): Boolean
+}
+
 /** Both windows use the same saved theme, icon contrast, motion and player inputs. */
 @Composable
-internal fun ComponentActivity.PlayerWindow(
+internal fun PlayerActivity.PlayerWindow(
     state: DazzitUiState,
     vm: DazzitViewModel,
-    content: @Composable (DazzitMotionConfig) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (DazzitMotionConfig, @Composable () -> Unit) -> Unit,
 ) {
+    BindDapWindow()
     val settings = state.settings
     LaunchedEffect(settings.hideStatusBar, settings.darkTheme) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -42,6 +67,13 @@ internal fun ComponentActivity.PlayerWindow(
         onUiSoundTick = vm::playUiNavigationTick,
         onPlayerUiSfx = vm::playPlayerUiSfx,
     ) {
-        ProvidePlayerSurroundings(state, vm) { content(motion) }
+        ProvidePlayerSurroundings(state, vm) {
+            ProvideDazzitAdaptive {
+                AppUiShellHost(activeShell = settings.appUiShell, modifier = modifier) {
+                    // Both hosts draw the scrim above artwork and below window overlays.
+                    content(motion) { StatusBarScrim(settings.darkTheme) }
+                }
+            }
+        }
     }
 }

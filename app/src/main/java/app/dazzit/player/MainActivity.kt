@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import app.dazzit.player.hardware.PlaybackOwner
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -76,7 +75,6 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.components.AppUiShellHost
 import app.dazzit.player.ui.components.CustomVolumeHudBus
 import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LibraryCategory
@@ -89,7 +87,6 @@ import app.dazzit.player.ui.components.extractPaintDropletPaletteFromBitmap
 import app.dazzit.player.ui.components.rememberXmbWaveState
 import app.dazzit.player.ui.screens.LocalPlayerExtraActions
 import app.dazzit.player.ui.screens.PlayerExtraActions
-import app.dazzit.player.dap.DapControls
 import app.dazzit.player.dap.DapWindow
 import app.dazzit.player.dap.DapRadialQuickMenuBus
 import app.dazzit.player.dap.dapPrefs
@@ -111,7 +108,6 @@ import app.dazzit.player.ui.wheel.WheelTextDialog
 import app.dazzit.player.ui.wheel.rememberWheelLayoutOn
 import app.dazzit.player.dap.dapPlayback
 import app.dazzit.player.dap.DapApps
-import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -119,22 +115,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-class MainActivity : ComponentActivity() {
+class MainActivity : PlayerActivity() {
 
-    internal val dapControls by lazy {
-        DapControls(this).also { controls -> controls.wheelLayout = { wheelLayout.value } }
-    }
     private val wheelState = WheelShellState()
-    private val wheelLayout = mutableStateOf(false)
     private var wheelOnList = false
     private var wheelPlayerOpen = false
     private var wheelMoved = false
     private val wheelText = mutableStateOf<WheelText?>(null)
     private var wheelModal: ((DapAction) -> Boolean)? = null
     private val wheelBurst = WheelAccel()
-    internal val dapKeys = mutableStateOf(false)
-    internal val dapWindows = mutableMapOf<android.view.View, DapWindow>()
-    internal var mainDapWindow: DapWindow? = null
     internal val dapPocketLocked = mutableStateOf(false)
     private val dapPlayerHome = mutableStateOf(false)
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
@@ -267,7 +256,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
+    internal override fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
         volumeKeys.releaseVolumeEdge(event)
         val power = AppPowerPolicy.state.value
         if (!power.screenInteractive || power.lockscreenVisible) {
@@ -489,7 +478,6 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) intent?.let(::handleHome)
         val firstState = player.uiState.value
         setContent {
-            app.dazzit.player.dap.BindDapWindow()
             val vm = player
             // The position moves many times a second. Only the open player and the mini player follow it.
             val originalState by vm.screenState.collectAsStateWithLifecycle(firstState)
@@ -813,7 +801,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            PlayerWindow(uiState, vm) { motion ->
+            PlayerWindow(uiState, vm) { motion, statusBarScrim ->
                 app.dazzit.player.ui.screens.TrackRecoverySheets(vm)
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
@@ -993,8 +981,6 @@ class MainActivity : ComponentActivity() {
                     refreshWindowMode()
                 }
 
-                ProvideDazzitAdaptive {
-                AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
                 app.dazzit.player.share.DazzMeHub.Host(vm)
                 app.dazzit.player.ui.screens.MyDevices.Host(vm)
@@ -1449,7 +1435,7 @@ class MainActivity : ComponentActivity() {
                     if (contentShown &&
                         (isPlayerExpanded || isNowPlayingRoute || activeTopTab == PrimaryNavTab.HOME)
                     ) {
-                        app.dazzit.player.ui.components.StatusBarScrim(uiState.settings.darkTheme)
+                        statusBarScrim()
                     }
 
                     MainActivityOverlays(
@@ -1480,8 +1466,6 @@ class MainActivity : ComponentActivity() {
                     if (!contentShown) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                     })
-                }
-                }
                 }
                 }
             }

@@ -530,18 +530,26 @@ fun StitchPrimaryNavRail(
 /** Holding the Player tab pulls a song from the library. */
 @Composable
 internal fun openDazzDraw(source: DrawSource = DrawSource.Tab): DrawTrigger? {
+    val unlock = app.dazzit.player.ui.hig.LocalUnlockFirst.current
+    if (unlock != null) return remember(unlock, source) { DrawTrigger(null, source, unlock) }
     val draw = LocalDazzDraw.current ?: return null
     return remember(draw, source) { DrawTrigger(draw, source) }
 }
 
-internal class DrawTrigger(private val draw: DazzDraw, private val source: DrawSource) : () -> Unit {
+internal class DrawTrigger(
+    private val draw: DazzDraw?,
+    private val source: DrawSource,
+    private val unlock: (() -> Unit)? = null,
+) : () -> Unit {
     var center = Offset.Zero
         set(value) {
             field = value
-            if (draw.open && draw.source == source) draw.origin = value
+            if (draw?.open == true && draw.source == source) draw.origin = value
         }
 
-    override fun invoke() = draw.show(center, source)
+    override fun invoke() {
+        if (unlock != null) unlock() else draw?.show(center, source)
+    }
 }
 
 internal fun Modifier.drawOrigin(hold: DrawTrigger?): Modifier =
