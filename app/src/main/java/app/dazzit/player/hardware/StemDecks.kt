@@ -23,7 +23,7 @@ internal class StemDecks private constructor(private val context: Context, priva
 
     companion object {
         fun open(context: Context, remote: Boolean): StemDecks? {
-            val model = approvedStemModels.firstOrNull() ?: return null
+            val model = StemPacks.state.value.model ?: return null
             return if (remote) null else StemDecks(context.applicationContext, model)
         }
     }
@@ -97,16 +97,19 @@ internal class StemDecks private constructor(private val context: Context, priva
         StemLibrary.hearingMix = null
     }
 
-    fun requiresPcm(id: String) = StemLibrary.lookup(context, id)?.let(StemLibrary::active) != null
+    private fun active(key: String) =
+        if (StemPacks.state.value.model == model) StemLibrary.active(key) else null
+
+    fun requiresPcm(id: String) = StemLibrary.lookup(context, id)?.let(::active) != null
 
     fun beginBlock(): Boolean {
-        block = current?.let { StemLibrary.active(it.key) }
+        block = current?.let { active(it.key) }
         originalQuiet = null
         mixed = false
         return block != null
     }
 
-    val afterMix get() = block != null || incoming?.let { StemLibrary.active(it.key) } != null
+    val afterMix get() = block != null || incoming?.let { active(it.key) } != null
 
     fun process(samples: FloatArray, ptsUs: Long, rate: Int, channels: Int, automix: Boolean) {
         val slot = current ?: return
@@ -117,7 +120,7 @@ internal class StemDecks private constructor(private val context: Context, priva
 
     fun second(next: GaplessTrackCandidate, pcm: FloatArray, ptsUs: Long, rate: Int, channels: Int) {
         val slot = incoming?.takeIf { it.song.id == next.trackId } ?: return
-        slot.apply(pcm, ptsUs, rate, channels, StemLibrary.active(slot.key))
+        slot.apply(pcm, ptsUs, rate, channels, active(slot.key))
     }
 
     fun close() {

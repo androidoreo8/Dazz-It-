@@ -315,6 +315,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
     ) resolveArtworkVideo(_uiState.value.activeTrack)
     app.dazzit.player.hardware.JapaneseDictionary.setOnline(!local)
     app.dazzit.player.data.VocalStemPackStore.setOnline(!local)
+    app.dazzit.player.core.stems.StemPacks.setOnline(!local)
     if (scrobbleDelegate.isInitialized()) {
         runCatching { scrobbleManager.updateConfig(if (local) ScrobbleConfig() else settings.scrobbleConfig) }
     }
