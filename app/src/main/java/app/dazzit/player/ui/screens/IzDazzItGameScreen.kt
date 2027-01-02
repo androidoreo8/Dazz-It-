@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -56,15 +58,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -94,6 +102,7 @@ import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 internal fun IzDazzItGameScreen(
@@ -376,6 +385,15 @@ internal fun IzDazzItGameScreen(
         }
     }
 
+    // Suggestions grow above the answer and push it down, so follow it while typing.
+    val answer = remember { BringIntoViewRequester() }
+    var answering by remember { mutableStateOf(false) }
+    val below = with(LocalDensity.current) { (if (isLandscape) 56.dp else 128.dp).toPx() }
+    LaunchedEffect(answering, below) {
+        if (answering) snapshotFlow { gameScroll.maxValue to gameScroll.viewportSize }
+            .collectLatest { answer.bringIntoView(Rect(0f, 0f, 1f, below)) }
+    }
+
     @Composable
     fun guessControlsBlock() {
         Column(verticalArrangement = Arrangement.spacedBy(if (isTiny || isLandscape) 6.dp else 10.dp)) {
@@ -462,7 +480,8 @@ internal fun IzDazzItGameScreen(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { handleSubmitGuess() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(answer)
+                    .onFocusChanged { answering = it.isFocused },
             )
 
             Row(

@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 /** Shared landing coordinates keep the revealed sleeve in place as its controls appear. */
 internal class DrawLanding(width: Dp, height: Dp) {
     val wide = width > height
-    val coverHeight = if (wide) height else (height - 254.dp).coerceIn(height * .34f, height * .62f)
+    val coverHeight = if (wide) height else (height - 284.dp).coerceIn(height * .34f, height * .62f)
     val side = minOf(coverHeight, width * (if (wide) .42f else .82f), 420.dp) * .92f
     val offsetX = if (wide) width * -.28f else 0.dp
     val offsetY = (coverHeight - height) * .5f

@@ -87,7 +87,7 @@ internal fun DrawAura(color: Color, level: Int, hit: Float, chime: Float, full: 
             val charge = ms.range(start, hit).ease()
             if (charge == 0f) return@onDrawBehind
             val after = ms.range(hit, hit + 900f)
-            drawRect(halo, alpha = (.28f + .5f * charge) * (1f - .6f * after))
+            drawCircle(halo, size.minDimension * .78f, middle, alpha = (.28f + .5f * charge) * (1f - .6f * after))
             val beams = (.2f + .14f * level) * charge * (1f - .45f * after)
             rotate(ms * .011f + 70f * charge * charge) { drawPath(wide, beam, alpha = beams) }
             if (level > 0) rotate(-ms * .017f) { drawPath(thin, beam, alpha = beams) }
@@ -122,8 +122,10 @@ internal fun DrawBurst(color: Color, level: Int, hit: Float, full: Boolean, time
         val since = time() - hit
         if (since < 0f) return@Canvas
         val reach = size.maxDimension * .62f
-        drawRect(Color.White, alpha = (if (full) .5f + .12f * level else .16f) * (1f - since.range(0f, 90f)))
-        drawRect(color, alpha = (if (full) .42f else .2f) * (1f - since.range(30f, 420f)))
+        // Wider than the padded page, so the flash has no edges.
+        val corner = Offset(-size.width, -size.height)
+        drawRect(Color.White, corner, size * 3f, alpha = (if (full) .5f + .12f * level else .16f) * (1f - since.range(0f, 90f)))
+        drawRect(color, corner, size * 3f, alpha = (if (full) .42f else .2f) * (1f - since.range(30f, 420f)))
         repeat(1 + level) { i -> ring(if (i % 2 == 0) color else bright, since.range(i * 85f, i * 85f + 680f), reach, 7.dp.toPx()) }
         val t = since / 1000f
         val life = (t / (.75f + .28f * level)).coerceAtMost(1f)
