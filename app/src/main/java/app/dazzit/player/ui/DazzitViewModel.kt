@@ -1830,7 +1830,10 @@ class DazzitViewModel internal constructor(
         listening.flush()
         val st = _uiState.value
         if (st.widditPlayback.onlineGuest) {
-            if (st.stopAfterTrackId != null && st.stopAfterTrackId == st.activeTrack?.id) widditController.leaveOrEndRoom()
+            if (st.stopAfterTrackId != null && st.stopAfterTrackId == st.activeTrack?.id) {
+                widditController.leaveOrEndRoom()
+                return
+            }
             return markQueueStopped()
         }
         val activeId = st.activeTrack?.id

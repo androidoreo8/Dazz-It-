@@ -35,6 +35,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun roomResumeDeckLoad(
+    track: LibraryTrack,
+    room: app.dazzit.player.integrations.widdit.WidditRoom?,
+    fallbackPositionMs: Long,
+    nowEpochMs: Long = System.currentTimeMillis(),
+): DeckLoad {
+    val livePositionMs = room?.let {
+        app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
+            it.positionMs, it.playbackEpochMs, it.playing, it.trackDurationMs, nowEpochMs,
+        )
+    } ?: fallbackPositionMs
+    return DeckLoad(track, true, startPositionMs = livePositionMs, roomSync = true)
+}
+
 internal fun DazzitViewModel.pauseLocallyForFocus() {
     val state = _uiState.value
     if (state.widditPlayback.onlineGuest) state.activeTrack?.let { pauseMain(it, state) }
@@ -104,6 +118,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, 
         return
     }
     if (state.isPlaying) {
+        if (state.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         pauseMain(track, state)
         if (!fromRoom) publishGuestCommand()
         return
@@ -152,6 +167,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, 
     if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone &&
         restoredCheckpointPendingStartMs == null && localEngine.tryResume(track.id)
     ) {
+        if (state.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
         corePlayer.updatePlaybackState(resumedState)
         _uiState.update {
@@ -167,8 +183,11 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, 
         if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
             restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
         }
-        if (fromRoom) choose(track, history = false, switching = false, bypassMechanicalGate = true,
-            deckLoad = DeckLoad(track, true, startPositionMs = state.positionMs))
+        if (fromRoom) {
+            if (state.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
+            choose(track, history = false, switching = false, bypassMechanicalGate = true,
+                deckLoad = roomResumeDeckLoad(track, widditController.state.value.room, state.positionMs))
+        }
         else selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
     }
 }

@@ -69,6 +69,7 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
     }
     if (match == null) {
         if (cur.widditPlayback.onlineGuest) {
+            widditPersonalQueue?.markTouched()
             stopAndReset()
             setTransientStatus(if (room.trackId.isBlank()) null else "This song is unavailable here.")
         }
@@ -87,6 +88,7 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
     }
     if (match.id != cur.activeTrack?.id || cur.playbackState == PlaybackState.Stopped && room.playing ||
         pendingDeckLoad != null || streamJob?.isActive == true) {
+        if (cur.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         // A failed remote stream must never leave the previous song audible.
         if (cur.widditPlayback.onlineGuest && cur.isPlaying && match.id != cur.activeTrack?.id) {
             cur.activeTrack?.let { pauseMain(it, cur) }
@@ -98,9 +100,11 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
         return
     }
     if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos)) {
+        if (cur.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         seekToImpl(targetPos, fromRoom = true)
     }
     if (room.playing != cur.isPlaying) {
+        if (cur.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         togglePlayPauseImpl(bypassMechanicalGate = true, fromRoom = true)
     }
 }

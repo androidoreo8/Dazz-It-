@@ -113,10 +113,12 @@ internal fun DazzitViewModel.startPreparedTrack(
     val shouldGatePlayback = keepPaused || requestPlay
     val allocatedGateToken = if (requestPlay) nextMechanicalGateToken++ else 0L
 
+    val trackDurationMs = if (track.durationMs > 0L) track.durationMs else room?.trackDurationMs?.coerceAtLeast(0L) ?: 0L
+
     _uiState.update {
         it.copy(
             activeTrack = track,
-            durationMs = track.durationMs,
+            durationMs = trackDurationMs,
             positionMs = 0L,
             outputFacts = observedFacts,
             outputStatus = corePlayer.currentStatus(),
@@ -131,7 +133,7 @@ internal fun DazzitViewModel.startPreparedTrack(
         val initialPlaybackState = when {
             shouldGatePlayback -> PlaybackState.Paused(0L)
             advancing -> PlaybackState.Buffering
-            else -> PlaybackState.Playing(0L, track.durationMs)
+            else -> PlaybackState.Playing(0L, trackDurationMs)
         }
         val playing = initialPlaybackState is PlaybackState.Playing
         corePlayer.updatePlaybackState(initialPlaybackState)
@@ -142,13 +144,13 @@ internal fun DazzitViewModel.startPreparedTrack(
             )
         }
         if (playing) {
-            scrobbleManager.onTrackSelected(track, track.durationMs)
+            scrobbleManager.onTrackSelected(track, trackDurationMs)
         }
         discordClient.onPlaybackChanged(
             track = track,
             playing = playing,
             posMs = 0L,
-            durMs = track.durationMs,
+            durMs = trackDurationMs,
         )
         syncMediaSession(force = true)
         val current = _uiState.value

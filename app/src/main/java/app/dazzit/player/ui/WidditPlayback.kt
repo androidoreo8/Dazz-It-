@@ -154,6 +154,13 @@ internal class WidditPersonalQueue(state: DazzitUiState, vm: DazzitViewModel? = 
     private val previous = state.activeTrack?.takeUnless { it.id.startsWith("peer:") }
     private val position = state.positionMs
     private val duration = state.durationMs
+    private var touched = false
+
+    fun markTouched() { touched = true }
+
+    internal fun shouldRestorePlayback(state: DazzitUiState): Boolean =
+        state.widditPlayback == WidditPlayback.OFFLINE_GUEST ||
+            (state.widditPlayback.onlineGuest && (touched || state.activeTrack?.id != previous?.id))
 
     fun restoreHistory(vm: DazzitViewModel) {
         vm.playHistory.clear()
@@ -175,8 +182,8 @@ internal class WidditPersonalQueue(state: DazzitUiState, vm: DazzitViewModel? = 
 
     fun restore(state: DazzitUiState): DazzitUiState {
         val tail = state.playableTracks(next)
-        // An offline receiver has no playable source once disconnected.
-        val personal = if (state.widditPlayback == WidditPlayback.OFFLINE_GUEST) {
+        // Restore the guest's song paused once a room has touched playback or disconnected.
+        val personal = if (shouldRestorePlayback(state)) {
             val track = previous?.takeIf { state.allowsPlayback(it) }
             state.copy(activeTrack = track, positionMs = if (track == null) 0L else position,
                 durationMs = if (track == null) 0L else duration, isPlaying = false,
@@ -203,7 +210,10 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
     if (before.widditPlayback.followsHost || policy.followsHost) transportRevision++
     if (policy.onlineGuest && !before.widditPlayback.onlineGuest) {
         if (recapPreviewSession != null || streamJob?.isActive == true || pendingDeckLoad != null ||
-            renegotiationJob?.isActive == true || awaitingPermission) stopAndReset()
+            renegotiationJob?.isActive == true || awaitingPermission) {
+            stopAndReset()
+            widditPersonalQueue?.markTouched()
+        }
         radioJob?.cancel()
         cancelMechanicalGate()
         waitingAdvance?.cancel()
@@ -212,16 +222,18 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
         smartDjVoice.stopSpeaking()
         localEngine.setDuckGain(1.0f)
     }
-    if (!policy.joined && before.widditPlayback.onlineGuest && pendingDeckLoad?.roomSync == true) {
+    val restore = widditPersonalQueue.takeIf { !policy.joined }
+    val restorePlayback = restore?.shouldRestorePlayback(before) == true
+    if (!policy.joined && before.widditPlayback.onlineGuest && (pendingDeckLoad?.roomSync == true || restorePlayback)) {
         stopAndReset()
     }
     val revoked = before.widditPlayback == WidditPlayback.GUEST_CONTROL && policy == WidditPlayback.GUEST
     if (revoked && guestSelection != null && (pendingDeckLoad != null || guestStartPending || streamJob?.isActive == true)) {
         stopAndReset()
+        widditPersonalQueue?.markTouched()
     }
     guestSelection = null
     guestStartPending = false
-    val restore = widditPersonalQueue.takeIf { !policy.joined }
     _uiState.update { restore?.restore(it) ?: it.copy(widditPlayback = policy, widditNext = next) }
     if (revoked && room != null) applyWidditRoomSync(room)
     if (!policy.onlineHost) {
@@ -234,10 +246,11 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
     }
     if (!policy.joined) {
         restore?.restoreHistory(this)
-        if (before.widditPlayback == WidditPlayback.OFFLINE_GUEST) {
+        if (restorePlayback) {
             val current = _uiState.value
             restoredCheckpointPendingStartMs = current.positionMs.takeIf { current.activeTrack != null }
             corePlayer.updatePlaybackState(current.playbackState)
+            persistPlaybackCheckpoint(force = true)
         }
         widditPersonalQueue = null
         widditPlays.reset()
