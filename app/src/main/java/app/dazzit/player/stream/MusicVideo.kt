@@ -4,6 +4,12 @@ import app.dazzit.player.hardware.followsSong
 import app.dazzit.player.hardware.plainVideoTitle
 import app.dazzit.player.hardware.sameVersion
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.net.openTrackHttp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.net.URL
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.IOException
@@ -113,20 +119,29 @@ internal fun pictureHeight(shortSide: Int, constrained: Boolean, metered: Boolea
 internal class MusicVideoSession(
     val trackId: String,
     private val allowed: () -> Boolean,
-    private val openConnection: StreamConnection = ::connect,
+    private val openConnection: StreamConnection? = null,
     private val answer: (String, Boolean, StreamConnection) -> String = { id, fresh, open ->
         InnerTubeMedia.pictureAnswer(id, open, fresh)
     },
 ) {
+    private val resolution = Mutex()
     private var attempts = 0
     private var selected: String? = null
     @Volatile private var current: PictureFormats? = null
     @Volatile private var done = false
 
-    private val guarded: StreamConnection = { url ->
-        if (!allowed()) throw IOException("Video unavailable")
-        openConnection(url).apply { useCaches = false; instanceFollowRedirects = false }
+    private fun connection(signal: Job? = null): StreamConnection = { url ->
+        signal?.ensureActive()
+        if (done || !allowed()) throw IOException("Video unavailable")
+        val http = openConnection?.invoke(url) ?: if (signal == null) connect(url) else openTrackHttp(URL(url), signal)
+        http.apply {
+            connectTimeout = 4_500
+            readTimeout = 7_000
+            useCaches = false
+            instanceFollowRedirects = false
+        }
     }
+    private val guarded = connection()
 
     @Synchronized private fun claim(): Boolean {
         if (done || attempts >= 2) return false
@@ -134,8 +149,11 @@ internal class MusicVideoSession(
         return true
     }
 
-    suspend fun resolve(track: LibraryTrack, awaitProbe: suspend () -> Boolean): MusicVideoSession? {
-        if (done || !awaitProbe()) return null
+    suspend fun resolve(track: LibraryTrack, awaitProbe: suspend () -> Boolean): MusicVideoSession? =
+        resolution.withLock { resolveOnce(track, awaitProbe) }
+
+    private suspend fun resolveOnce(track: LibraryTrack, awaitProbe: suspend () -> Boolean): MusicVideoSession? {
+        if (done || track.id != trackId || !awaitProbe()) return null
         if (current != null) return this
         val own = track.videoId?.takeIf {
             videoIdPattern.matches(it) && track.musicVideoType != ART_TRACK &&
@@ -152,6 +170,7 @@ internal class MusicVideoSession(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
+            kotlin.coroutines.coroutineContext.ensureActive()
             return finish()
         }
         val id = chooseMusicVideo(track, results)?.videoId
@@ -163,6 +182,7 @@ internal class MusicVideoSession(
     private suspend fun lookup(id: String, awaitProbe: suspend () -> Boolean): PictureFormats? {
         if (!awaitProbe() || !claim()) return null
         val formats = InnerTubeMedia.pictureUrl(id, awaitProbe) { video, _ -> answer(video, false, guarded) }
+        kotlin.coroutines.coroutineContext.ensureActive()
         if (formats == null && allowed()) done = true
         return formats
     }
@@ -182,19 +202,24 @@ internal class MusicVideoSession(
     fun format(maxHeight: Int): PictureFormat? =
         current?.choices?.filter { it.height <= maxHeight }?.maxByOrNull { it.height }
 
-    private fun renew(tag: Int): PictureFormat {
+    private fun renew(tag: Int, open: StreamConnection): PictureFormat {
         val id = selected ?: throw ExpiredStreamLink()
         if (!claim()) throw ExpiredStreamLink()
-        val formats = pictureFormats(id, answer(id, true, guarded)) ?: throw ExpiredStreamLink()
+        val formats = pictureFormats(id, answer(id, true, open)) ?: throw ExpiredStreamLink()
         current = formats
         return formats.choices.firstOrNull { it.itag == tag } ?: throw ExpiredStreamLink()
     }
 
-    fun read(tag: Int, start: Long, count: Int, active: () -> Boolean): Pair<Long, ByteArray> {
+    fun read(
+        tag: Int, start: Long, count: Int, signal: Job? = null, active: () -> Boolean,
+    ): Pair<Long, ByteArray> {
+        val open = connection(signal)
         fun fetch(format: PictureFormat): Pair<Long, ByteArray> {
             if (!active() || !allowed() || done) throw IOException()
             if (format.expires <= System.currentTimeMillis()) throw ExpiredStreamLink()
-            return mediaRange(format.url, start, count, guarded, "video/mp4") ?: throw IOException()
+            val result = mediaRange(format.url, start, count, open, "video/mp4") ?: throw IOException()
+            if (!active() || !allowed() || done) throw IOException()
+            return result
         }
         try {
             val format = current?.choices?.firstOrNull { it.itag == tag } ?: throw IOException()
@@ -204,10 +229,12 @@ internal class MusicVideoSession(
                 if (e !is ExpiredStreamLink && (e !is YouTubeAccessDenied || e.statusCode != 403)) throw e
             }
             if (!active() || !allowed()) throw IOException()
-            return fetch(renew(tag))
+            return fetch(renew(tag, open))
         } catch (_: LinkageError) {
+            finish()
             throw IOException("Video unavailable")
         } catch (_: Exception) {
+            if (active() && signal?.isActive != false && allowed()) finish()
             // Platform error reports may print the message and its cause.
             throw IOException("Video unavailable")
         }

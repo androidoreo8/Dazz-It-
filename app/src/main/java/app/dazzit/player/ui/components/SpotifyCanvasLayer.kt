@@ -406,6 +406,7 @@ private class CanvasDecoder(
     private val onError: (ClipFailure) -> Unit,
 ) {
     private val released = AtomicBoolean(false)
+    private val reads = kotlinx.coroutines.Job()
     private val main = Handler(Looper.getMainLooper())
     private val surface = Surface(surfaceTexture)
     private val worker = canvasWorker
@@ -503,7 +504,7 @@ private class CanvasDecoder(
                 mp.isLooping = true
                 if (picture != null) {
                     val height = pictureHeight(shortSide, constrained, ArtworkVideo.network(context) != VideoNetwork.WIFI)
-                    val data = PictureSource(picture, height) { !released.get() }
+                    val data = PictureSource(picture, height, reads) { fail(ClipFailure.DECODE) }
                     source = data
                     if (!released.get()) mp.setDataSource(data)
                 } else if (url.startsWith("content:", true) || url.startsWith("file:", true)) {
@@ -534,6 +535,8 @@ private class CanvasDecoder(
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
+        // A pending range or renewal may be holding up the worker or a binder thread.
+        reads.cancel()
         worker.post {
             worker.removeCallbacks(keepUp)
             runCatching { player?.release() }

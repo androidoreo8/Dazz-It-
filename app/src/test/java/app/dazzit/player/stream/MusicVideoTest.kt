@@ -97,6 +97,21 @@ class MusicVideoTest {
         }
     }
 
+    @Test fun sampleCanCrossARangeAndEndAtEof() {
+        val end = 256 * 1024 + 4L
+        val window = PictureWindow { start, count ->
+            end to ByteArray(minOf(count.toLong(), end - start).toInt()) { (start + it).toByte() }
+        }
+        val buffer = ByteArray(12)
+        assertEquals(1, window.read(0, buffer, 0, 1))
+        assertEquals(8, window.read(end - 8, buffer, 1, 10))
+        assertArrayEquals(byteArrayOf(0, -4, -3, -2, -1, 0, 1, 2, 3, 0, 0, 0), buffer)
+        assertEquals(-1, window.read(end, buffer, 0, 1))
+        assertThrows(IOException::class.java) { window.read(0, buffer, 1, buffer.size) }
+        val short = PictureWindow { _, _ -> 10L to ByteArray(9) }
+        assertThrows(IOException::class.java) { short.read(0, buffer, 0, 1) }
+    }
+
     @Test fun oneRangeIsReusedAndSeekingDoesNotReadTheWholeVideo() {
         var requests = 0
         val window = PictureWindow { start, count ->

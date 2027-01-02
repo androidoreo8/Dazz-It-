@@ -14,29 +14,41 @@ internal class PictureWindow(private val fetch: (Long, Int) -> Pair<Long, ByteAr
         private set
 
     fun read(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (offset < 0 || size < 0 || size > buffer.size - offset) throw IOException("Invalid video read")
         if (size == 0) return 0
         if (position < 0 || (length >= 0 && position >= length)) return -1
-        if (start < 0 || position !in start until start + bytes.size) {
-            val (total, data) = fetch(position, 256 * 1024)
-            if (data.isEmpty() || (length >= 0 && length != total)) throw IOException("Video changed")
-            length = total
-            bytes = data
-            start = position
+        // The MP4 extractor can ask for a sample spanning two windows. A short
+        // read here can be mistaken for EOF even though the next byte exists.
+        var copied = 0
+        while (copied < size && (length < 0 || position + copied < length)) {
+            val cursor = position + copied
+            if (start < 0 || cursor !in start until start + bytes.size) {
+                val limit = 256 * 1024
+                val (total, data) = fetch(cursor, limit)
+                if (total <= cursor || (length >= 0 && length != total) ||
+                    data.size.toLong() != minOf(limit.toLong(), total - cursor)
+                ) throw IOException("Invalid video range")
+                length = total
+                bytes = data
+                start = cursor
+            }
+            val from = (cursor - start).toInt()
+            val count = minOf(bytes.size - from, size - copied)
+            bytes.copyInto(buffer, offset + copied, from, from + count)
+            copied += count
         }
-        val from = (position - start).toInt()
-        val count = minOf(bytes.size - from, size)
-        bytes.copyInto(buffer, offset, from, from + count)
-        return count
+        return copied
     }
 }
 
 internal class PictureSource(
-    session: MusicVideoSession, maxHeight: Int, active: () -> Boolean,
+    session: MusicVideoSession, maxHeight: Int, private val signal: kotlinx.coroutines.Job,
+    private val onReadFailure: () -> Unit,
 ) : MediaDataSource() {
     @Volatile private var closed = false
     private val format = session.format(maxHeight) ?: throw IOException("No suitable video")
     private val window = PictureWindow { position, count ->
-        session.read(format.itag, position, count) { !closed && active() }
+        session.read(format.itag, position, count, signal) { !closed && signal.isActive }
     }
 
     init {
@@ -53,14 +65,18 @@ internal class PictureSource(
     @Synchronized override fun getSize() = window.length
 
     @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (closed) return -1
+        if (closed || !signal.isActive) return -1
         return try {
             window.read(position, buffer, offset, size)
         } catch (failure: IOException) {
-            closed = true
+            if (!closed && signal.isActive) onReadFailure()
+            close()
             throw failure
         }
     }
 
-    override fun close() { closed = true }
+    override fun close() {
+        closed = true
+        signal.cancel()
+    }
 }
