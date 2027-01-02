@@ -6,10 +6,15 @@ import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class MusicVideoTest {
     private val song = LibraryTrack("a", "Home", "Artist", "", LocalCodec.FLAC,
         AudioFormat(48000, 16, 2), 180_000L, 500)
