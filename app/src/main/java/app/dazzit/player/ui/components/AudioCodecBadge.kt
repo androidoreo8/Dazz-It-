@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import uniffi.dazzit_core.MqaSource
+import uniffi.dazzit_core.inspectMusic
 import java.util.Locale
 
 /**
@@ -84,8 +90,6 @@ data class AudioCodecBadgeSpec(
     val contentDescription: String,
 )
 
-private val MQA_TOKEN_REGEX = Regex("""(^|[^a-z0-9])mqa($|[^a-z0-9])""", RegexOption.IGNORE_CASE)
-
 private fun formatKhzLabel(sampleRate: Int): String? = when {
     sampleRate <= 0 -> null
     sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz"
@@ -95,16 +99,10 @@ private fun formatKhzLabel(sampleRate: Int): String? = when {
 /**
  * Resolves the authentic source codec badge for [track], or null if no track is active.
  */
-fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
+fun resolveAudioCodecBadge(track: LibraryTrack?, mqa: MqaSource? = null): AudioCodecBadgeSpec? {
     if (track == null) return null
     val fmt = track.format
     val codec = track.codec
-    val mqaHintSource = listOf(
-        track.title,
-        track.album,
-        track.uri?.lastPathSegment.orEmpty(),
-        track.uri?.toString().orEmpty(),
-    ).joinToString(" ")
 
     // 1. Native DSD / DSF / DFF
     if (codec.isDsd() || (fmt.bitDepth == 1 && fmt.sampleRate >= 2_822_400)) {
@@ -122,14 +120,14 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
         )
     }
 
-    // 2. MQA studio-encoded container indicator
-    if (codec.isLossless() && MQA_TOKEN_REGEX.containsMatchIn(mqaHintSource)) {
-        val khz = if (fmt.sampleRate >= 1000) formatKhzLabel(fmt.sampleRate) else null
+    // 2. Source tags only. Never substitute the original rate for the file or output rate.
+    if (mqa != null && track.canReadMqaTags()) {
+        val rate = mqa.originalSampleRate?.let { formatKhzLabel(it.toInt()) }
         return AudioCodecBadgeSpec(
             kind = AudioCodecBadgeKind.MQA,
             primaryLabel = "MQA",
-            secondaryLabel = khz,
-            contentDescription = "Master Quality Authenticated MQA audio",
+            secondaryLabel = rate?.let { "Original $it" },
+            contentDescription = rate?.let { "MQA tag, original $it" } ?: "MQA tag",
         )
     }
 
@@ -409,6 +407,28 @@ private fun DazzerScoreBar(
     }
 }
 
+private fun LibraryTrack.canReadMqaTags() =
+    codec == LocalCodec.FLAC && videoId.isNullOrBlank() && !isReferenceTone && !ServerLinks.isServerTrack(id)
+
+/** Only the displayed song needs a tag read, including songs indexed before MQA support. */
+@Composable
+private fun rememberMqaSource(track: LibraryTrack?): MqaSource? {
+    if (track == null || !track.canReadMqaTags()) return null
+    val uri = track.uri ?: return null
+    if (uri.scheme != "content" && uri.scheme != "file") return null
+    val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+    // Clear the old result immediately on a track change, even if the next read fails.
+    var source by remember(track.id, uri) { mutableStateOf<MqaSource?>(null) }
+    LaunchedEffect(track.id, uri) {
+        source = withContext(Dispatchers.IO) {
+            runCatching {
+                resolver.openFileDescriptor(uri, "r")?.use { inspectMusic(it.fd)?.mqa }
+            }.getOrNull()
+        }
+    }
+    return source
+}
+
 /**
  * Renders [FidelityStatusPill] stacked cleanly above the optional authentic [AudioCodecLogoBadge].
  */
@@ -425,9 +445,8 @@ fun FidelityStatusWithCodecBadge(
     val context = androidx.compose.ui.platform.LocalContext.current
     remember(context) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(context) }
     val motion = LocalDazzitMotion.current
-    val spec = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps, track?.title, track?.uri) {
-        resolveAudioCodecBadge(track)
-    }
+    val mqa = if (showCodecBadge) rememberMqaSource(track) else null
+    val spec = remember(track, mqa) { resolveAudioCodecBadge(track, mqa) }
     Column(
         modifier = modifier,
         horizontalAlignment = horizontalAlignment,
@@ -550,7 +569,7 @@ fun AudioCodecLogoBadge(
     when (spec.kind) {
         AudioCodecBadgeKind.HI_RES_GOLD -> HiResGoldBadge(spec = spec, modifier = baseMod.then(clickMod))
         AudioCodecBadgeKind.DSD -> DsdEmblemBadge(spec = spec, modifier = baseMod.then(clickMod))
-        AudioCodecBadgeKind.MQA -> MqaStudioBadge(spec = spec, modifier = baseMod.then(clickMod))
+        AudioCodecBadgeKind.MQA -> MqaSourceBadge(spec = spec, modifier = baseMod.then(clickMod))
         AudioCodecBadgeKind.FLAC,
         AudioCodecBadgeKind.ALAC,
         AudioCodecBadgeKind.WAV,
@@ -756,7 +775,7 @@ private fun DsdEmblemBadge(
 }
 
 @Composable
-private fun MqaStudioBadge(
+private fun MqaSourceBadge(
     spec: AudioCodecBadgeSpec,
     modifier: Modifier = Modifier,
 ) {
@@ -775,27 +794,21 @@ private fun MqaStudioBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(studioBlue),
-        )
         Text(
-            text = "MQA",
+            text = spec.primaryLabel,
             color = studioWhite,
             fontSize = 10.5.sp,
             lineHeight = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.4.sp,
         )
-        CodecDetailText(
-            detail = spec.secondaryLabel,
-            textColor = detailInk,
-            dotColor = studioBlue,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+        spec.secondaryLabel?.let { detail ->
+            Text(
+                text = detail,
+                color = detailInk,
+                style = MonoSmStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+            )
+        }
     }
 }
 

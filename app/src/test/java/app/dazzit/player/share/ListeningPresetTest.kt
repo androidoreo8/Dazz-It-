@@ -19,6 +19,9 @@ class ListeningPresetTest {
         assertEquals(snapshot, ListeningPreset.capture(settings.copy(
             activeThemePackName = "Private", impulseName = "content://private",
             previousThemeSnapshotJson = "private",
+            trackArtworkVideoEnabled = true, preferMusicVideo = true,
+            artworkVideoOnMobileData = true, artworkVideoOnMeteredWifi = true,
+            playerDockActionIds = listOf("video"),
         ), true, eq.copy(name = "Other")))
         assertEquals(snapshot, ListeningPreset.parse(snapshot.encode()))
         assertTrue(snapshot.encode().length <= 1024)

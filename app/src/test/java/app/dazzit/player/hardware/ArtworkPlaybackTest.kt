@@ -62,6 +62,36 @@ class ArtworkPlaybackTest {
         check(cancelled.isCancelled)
     }
 
+    @Test fun fullVideoComesBeforeACachedClipAndIsNeverRetriedAfterDecoderFailure() = runBlocking {
+        val playback = ArtworkPlayback("A", fullFirst = true)
+        val visits = mutableListOf<ClipStep>()
+        val resolve: suspend (ClipStep) -> ArtworkClip? = {
+            visits.add(it)
+            when (it) {
+                ClipStep.FULL -> ArtworkClip(ClipSource.STREAM, "")
+                ClipStep.RESOLVED -> ArtworkClip(ClipSource.CACHE, "file:///clip")
+                else -> null
+            }
+        }
+        for (source in listOf(ClipSource.STREAM, ClipSource.CACHE)) {
+            val attempt = checkNotNull(playback.next(resolve))
+            check(attempt.clip.source == source)
+            check(playback.retire(attempt, ClipFailure.DECODE))
+        }
+        check(playback.next(resolve) == null)
+        check(visits == listOf(ClipStep.FULL, ClipStep.LOCAL, ClipStep.RESOLVED, ClipStep.PREVIEW))
+    }
+
+    @Test fun shortModeKeepsTheFullVideoAsALastResort() = runBlocking {
+        val visits = mutableListOf<ClipStep>()
+        val attempt = ArtworkPlayback("A").next {
+            visits.add(it)
+            if (it == ClipStep.FULL) ArtworkClip(ClipSource.STREAM, "") else null
+        }
+        check(attempt?.clip?.source == ClipSource.STREAM)
+        check(visits == listOf(ClipStep.LOCAL, ClipStep.RESOLVED, ClipStep.FULL))
+    }
+
     @Test fun failedLocalThenCacheThenPreviewThenCover() = runBlocking {
         val playback = ArtworkPlayback("A")
         val visits = mutableListOf<ClipStep>()
@@ -81,7 +111,7 @@ class ArtworkPlaybackTest {
             check(!playback.retire(attempt, reason))
         }
         repeat(3) { check(playback.next(resolve) == null) }
-        check(visits == ClipStep.entries)
+        check(visits == listOf(ClipStep.LOCAL, ClipStep.RESOLVED, ClipStep.PREVIEW))
     }
 
     @Test fun missingOrRepeatedCandidateAndBlockedNetworkStopAtCover() = runBlocking {

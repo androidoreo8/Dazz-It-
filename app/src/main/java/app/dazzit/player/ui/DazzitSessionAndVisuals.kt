@@ -277,6 +277,7 @@ internal fun DazzitViewModel.updateDiscordConfig(settings: UserSettings) {
 }
 
 internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
+    val before = _uiState.value.settings
     val wasLocal = _uiState.value.localOnly
     val local = settings.homeFeedMode == HomeFeedMode.LOCAL
     _uiState.update {
@@ -285,6 +286,12 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
         } else it.copy(settings = settings)
     }
     onlineScope.setEnabled(!local)
+    // Restoring settings can change the source or withdraw permission during a song.
+    if ((!local || wasLocal) && (wasLocal != local || before.trackArtworkVideoEnabled != settings.trackArtworkVideoEnabled ||
+            before.preferMusicVideo != settings.preferMusicVideo ||
+            before.artworkVideoOnMobileData != settings.artworkVideoOnMobileData ||
+            before.artworkVideoOnMeteredWifi != settings.artworkVideoOnMeteredWifi)
+    ) resolveArtworkVideo(_uiState.value.activeTrack)
     app.dazzit.player.hardware.JapaneseDictionary.setOnline(!local)
     app.dazzit.player.data.VocalStemPackStore.setOnline(!local)
     if (scrobbleDelegate.isInitialized()) {

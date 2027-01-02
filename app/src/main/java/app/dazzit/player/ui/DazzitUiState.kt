@@ -66,6 +66,7 @@ data class LibraryTrack(
     val streamUnavailable: Boolean = false,
     val genres: List<String> = emptyList(),
     val releaseDate: String = "",
+    val musicVideoType: String = "",
 )
 
 data class AppUpdateState(

@@ -823,7 +823,7 @@ private fun LyricEffectPreview(settings: UserSettings, replay: Int) {
 @Composable
 internal fun ArtworkVideoSettings(
     settings: UserSettings,
-    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit,
+    onSetArtworkVideo: (Boolean, Boolean) -> Unit,
     onSetArtworkVideoNetworks: (Boolean, Boolean) -> Unit,
 ) {
     SettingsSwitchRow(
@@ -831,9 +831,15 @@ internal fun ArtworkVideoSettings(
         title = "Track Artwork Video",
         checked = settings.trackArtworkVideoEnabled,
         tag = "settings_track_artwork_video",
-        onToggle = onSetTrackArtworkVideoEnabled,
+        onToggle = { onSetArtworkVideo(it, settings.preferMusicVideo) },
     )
     if (settings.trackArtworkVideoEnabled) {
+        HigSegmentedControl(
+            options = listOf("Short clip", "Music video"),
+            selectedIndex = if (settings.preferMusicVideo) 1 else 0,
+            onSelect = { onSetArtworkVideo(true, it == 1) },
+            modifier = Modifier.padding(horizontal = HigSpacing.x2).testTag("settings_artwork_video_mode"),
+        )
         SettingsSwitchRow(
             icon = Icons.Outlined.SignalCellularAlt,
             title = "Video on mobile data",

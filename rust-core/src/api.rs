@@ -1754,6 +1754,12 @@ pub fn evaluate_module_redirect_guard(req: ModuleRedirectRequest) -> ModuleRedir
     crate::module_sandbox::evaluate_redirect(&req)
 }
 
+/// FLAC tags describing the source. This says nothing about decoding or output.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct MqaSource {
+    pub original_sample_rate: Option<u32>,
+}
+
 #[derive(uniffi::Record)]
 pub struct TrackTags {
     pub lyrics: String,
@@ -1763,6 +1769,7 @@ pub struct TrackTags {
     pub seconds: u64,
     pub sample_rate: u32,
     pub bits: u8,
+    pub mqa: Option<MqaSource>,
 }
 
 /// Caller keeps the freshly opened document descriptor alive until return.

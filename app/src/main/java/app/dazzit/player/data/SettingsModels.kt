@@ -802,6 +802,7 @@ data class UserSettings(
     val canvasOnNowPlayingPoster: Boolean = false,
     val canvasOnHomeHero: Boolean = false,
     val trackArtworkVideoEnabled: Boolean = false,
+    val preferMusicVideo: Boolean = false,
     val artworkVideoOnMobileData: Boolean = false,
     val artworkVideoOnMeteredWifi: Boolean = false,
     val playAlongsideOtherApps: Boolean = false,

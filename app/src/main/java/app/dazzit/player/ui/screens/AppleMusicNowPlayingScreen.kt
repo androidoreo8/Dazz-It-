@@ -315,7 +315,7 @@ fun AppleMusicNowPlayingScreen(
                 openedFromButton = true
                 onOpenLyrics()
             }
-            "dac_it", "mixxit", "sound_profile", "lyrics_style", "quick_add", "metadata_editor" -> tool(id)
+            "dac_it", "mixxit", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor" -> tool(id)
             else -> onShortcut(id)
         }
     }
@@ -1127,7 +1127,7 @@ private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>, 
             )
             if (track.artist.isNotBlank()) item("Go to artist", Icons.Outlined.Person) { actions.onOpenArtist(track.artist) }
             if (track.album.isNotBlank()) item("Go to album", Icons.Outlined.Album) { actions.onOpenAlbum(track.album, track.artist) }
-            for (id in listOf("dac_it", "mixxit", "sound_profile", "lyrics_style", "quick_add", "metadata_editor")) {
+            for (id in listOf("dac_it", "mixxit", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor")) {
                 val action = requireNotNull(app.dazzit.player.data.PlayerDockAction.byId(id)).toXmbDockAction()
                 item(action.label, action.icon) { tool(id) }
             }

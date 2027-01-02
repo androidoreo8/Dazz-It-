@@ -634,6 +634,7 @@ enum class PlayerDockAction(
     PREDAZZ("predazz", "PreDazz"),
     SPEED_PITCH("speed_pitch", "Speed & Pitch"),
     SETTINGS("settings", "Settings"),
+    VIDEO("video", "Video"),
     ;
 
     companion object {

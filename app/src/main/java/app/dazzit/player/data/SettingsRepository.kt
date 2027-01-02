@@ -262,6 +262,8 @@ class SettingsRepository(private val context: Context) {
         val CANVAS_ON_NOW_PLAYING_POSTER = booleanPreferencesKey("canvas_on_now_playing_poster")
         val CANVAS_ON_HOME_HERO = booleanPreferencesKey("canvas_on_home_hero")
         val TRACK_ARTWORK_VIDEO_ENABLED = booleanPreferencesKey("track_artwork_video_enabled")
+        // Additive key. The original on/off flag remains readable by older installations.
+        val PREFER_MUSIC_VIDEO = booleanPreferencesKey("prefer_music_video")
         val ARTWORK_VIDEO_ON_MOBILE_DATA = booleanPreferencesKey("artwork_video_on_mobile_data")
         val ARTWORK_VIDEO_ON_METERED_WIFI = booleanPreferencesKey("artwork_video_on_metered_wifi")
         val PLAY_ALONGSIDE_OTHER_APPS = booleanPreferencesKey("play_alongside_other_apps")
@@ -329,6 +331,10 @@ class SettingsRepository(private val context: Context) {
         var restored = false
         val saved = store.edit { prefs ->
             restored = Keys.restore(prefs, values, eq)
+            // An old backup with video on meant clips, even over a newer full-video preference.
+            if (!eq && Keys.TRACK_ARTWORK_VIDEO_ENABLED.name in values && Keys.PREFER_MUSIC_VIDEO.name !in values) {
+                prefs.remove(Keys.PREFER_MUSIC_VIDEO)
+            }
         }
         if (!eq && Keys.STARTUP_PAGE_MODE.name in values) {
             check(bootPrefs.edit().putString(Keys.STARTUP_PAGE_MODE.name, saved[Keys.STARTUP_PAGE_MODE]).commit())
@@ -592,6 +598,7 @@ class SettingsRepository(private val context: Context) {
             canvasOnNowPlayingPoster = prefs[Keys.CANVAS_ON_NOW_PLAYING_POSTER] ?: false,
             canvasOnHomeHero = prefs[Keys.CANVAS_ON_HOME_HERO] ?: false,
             trackArtworkVideoEnabled = prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] ?: false,
+            preferMusicVideo = prefs[Keys.PREFER_MUSIC_VIDEO] ?: false,
             artworkVideoOnMobileData = prefs[Keys.ARTWORK_VIDEO_ON_MOBILE_DATA] ?: false,
             artworkVideoOnMeteredWifi = prefs[Keys.ARTWORK_VIDEO_ON_METERED_WIFI] ?: false,
             playAlongsideOtherApps = prefs[Keys.PLAY_ALONGSIDE_OTHER_APPS] ?: false,
@@ -1526,8 +1533,11 @@ class SettingsRepository(private val context: Context) {
         save(Keys.CANVAS_ON_HOME_HERO, enabled)
     }
 
-    suspend fun setTrackArtworkVideoEnabled(enabled: Boolean) {
-        save(Keys.TRACK_ARTWORK_VIDEO_ENABLED, enabled)
+    suspend fun setArtworkVideo(enabled: Boolean, preferMusicVideo: Boolean) {
+        store.edit { prefs ->
+            prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] = enabled
+            prefs[Keys.PREFER_MUSIC_VIDEO] = preferMusicVideo
+        }
     }
 
     suspend fun setArtworkVideoNetworks(mobileData: Boolean, meteredWifi: Boolean) {
