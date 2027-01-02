@@ -27,7 +27,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -205,14 +208,19 @@ internal fun TvPlayerSurface(
     }
 
     val tvView = LocalView.current
+    val inputMode = LocalInputModeManager.current
+    val windowInfo = LocalWindowInfo.current
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(requester) {
         resumed = true
         onPauseOrDispose { resumed = false }
     }
-    LaunchedEffect(requester, resumed, hasFocus) {
+    LaunchedEffect(requester, resumed, hasFocus, windowInfo.isWindowFocused) {
         if (resumed && !hasFocus) {
-            // Re-request focus after layout/deck changes so remote control never gets stranded.
+            // TV remotes need keyboard focus even on TV boxes that start in touch mode.
+            runCatching { inputMode.requestInputMode(InputMode.Keyboard) }
+            tvView.isFocusable = true
+            tvView.isFocusableInTouchMode = true
             repeat(4) {
                 withFrameNanos { }
                 if (hasFocus) return@LaunchedEffect

@@ -116,6 +116,7 @@ class TvPlayerTest {
             val activity = controller.get()
             val view = ComposeView(activity)
             activity.setContentView(view)
+            view.dispatchWindowFocusChanged(true)
             test(activity, view)
         } finally {
             controller.pause().stop().destroy()
