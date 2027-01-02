@@ -34,9 +34,9 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.BlurOn
 import app.dazzit.player.ui.screens.SettingsGroup
 import app.dazzit.player.ui.screens.SettingsSwitchRow
+import app.dazzit.player.ui.screens.settingsRowSurface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
@@ -222,67 +222,66 @@ fun GitHubUpdaterSettingsCard(
     onSelectChannel: (app.dazzit.player.core.UpdateChannel) -> Unit = {},
 ) {
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdateAlt,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "App Updates",
-                    modifier = Modifier.weight(1f),
-                    style = HigType.headline,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                MorphingPill(
-                    label = "v$currentVersion",
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdateAlt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
             Text(
-                text = "Update Channel",
+                text = "App Updates",
+                modifier = Modifier.weight(1f),
+                style = HigType.headline,
+                fontWeight = FontWeight.SemiBold,
+            )
+            MorphingPill(
+                label = "v$currentVersion",
+                containerColor = app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Update Channel",
+            style = HigType.footnote,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = app.dazzit.player.core.UpdateChannel.entries.map { it.label },
+            selectedIndex = app.dazzit.player.core.UpdateChannel.entries.indexOf(selectedChannel).coerceAtLeast(0),
+            onSelect = { idx ->
+                app.dazzit.player.core.UpdateChannel.entries.getOrNull(idx)?.let(onSelectChannel)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("updater_channel_segmented"),
+        )
+        if (!statusMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = statusMessage,
                 style = HigType.footnote,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(6.dp))
-            app.dazzit.player.ui.hig.HigSegmentedControl(
-                options = app.dazzit.player.core.UpdateChannel.entries.map { it.label },
-                selectedIndex = app.dazzit.player.core.UpdateChannel.entries.indexOf(selectedChannel).coerceAtLeast(0),
-                onSelect = { idx ->
-                    app.dazzit.player.core.UpdateChannel.entries.getOrNull(idx)?.let(onSelectChannel)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("updater_channel_segmented"),
-            )
-            if (!statusMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = statusMessage,
-                    style = HigType.footnote,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            HigButton(
-                text = if (isChecking) "Checking…" else "Check Updates",
-                onClick = onCheckNow,
-                enabled = !isChecking,
-                modifier = Modifier.testTag("updater_check_now_button"),
-            )
         }
+        Spacer(Modifier.height(8.dp))
+        HigButton(
+            text = if (isChecking) "Checking…" else "Check Updates",
+            onClick = onCheckNow,
+            enabled = !isChecking,
+            modifier = Modifier.testTag("updater_check_now_button"),
+        )
     }
 }
 
@@ -416,68 +415,67 @@ fun SelectableBackupSettingsCard(
     onImportBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Backup & Restore",
-                style = HigType.headline,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "Backups exclude sign-in details and audio files.",
-                style = HigType.footnote,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            BackupSection.entries.forEach { section ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    app.dazzit.player.ui.hig.HigCheckbox(
-                        checked = section in selectedSections,
-                        enabled = enabled,
-                        onCheckedChange = { onToggleSection(section, it) },
-                        modifier = Modifier.semantics { contentDescription = section.label }.testTag("backup_cb_${section.name.lowercase()}"),
-                    )
-                    Text(
-                        text = section.label,
-                        style = HigType.callout,
-                    )
-                }
-            }
-            if (!statusMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Backup & Restore",
+            style = HigType.headline,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "Backups exclude sign-in details and audio files.",
+            style = HigType.footnote,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        BackupSection.entries.forEach { section ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                app.dazzit.player.ui.hig.HigCheckbox(
+                    checked = section in selectedSections,
+                    enabled = enabled,
+                    onCheckedChange = { onToggleSection(section, it) },
+                    modifier = Modifier.semantics { contentDescription = section.label }.testTag("backup_cb_${section.name.lowercase()}"),
+                )
                 Text(
-                    text = statusMessage,
-                    style = HigType.footnote,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = section.label,
+                    style = HigType.callout,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1)) {
-                HigButton(
-                    text = "Export",
-                    leadingIcon = Icons.Rounded.FileUpload,
-                    style = HigButtonStyle.Filled,
-                    onClick = onExportBackup,
-                    enabled = enabled && selectedSections.isNotEmpty(),
-                    modifier = Modifier.testTag("backup_export_button"),
-                )
-                HigButton(
-                    text = "Import",
-                    leadingIcon = Icons.Rounded.FileDownload,
-                    style = HigButtonStyle.Tinted,
-                    onClick = onImportBackup,
-                    enabled = enabled && selectedSections.isNotEmpty(),
-                    modifier = Modifier.testTag("backup_import_button"),
-                )
-            }
+        }
+        if (!statusMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = statusMessage,
+                style = HigType.footnote,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1)) {
+            HigButton(
+                text = "Export",
+                leadingIcon = Icons.Rounded.FileUpload,
+                style = HigButtonStyle.Filled,
+                onClick = onExportBackup,
+                enabled = enabled && selectedSections.isNotEmpty(),
+                modifier = Modifier.testTag("backup_export_button"),
+            )
+            HigButton(
+                text = "Import",
+                leadingIcon = Icons.Rounded.FileDownload,
+                style = HigButtonStyle.Tinted,
+                onClick = onImportBackup,
+                enabled = enabled && selectedSections.isNotEmpty(),
+                modifier = Modifier.testTag("backup_import_button"),
+            )
         }
     }
 }

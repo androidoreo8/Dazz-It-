@@ -23,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,15 +72,14 @@ fun ReplayGainCard(
     val settings = uiState.settings
     val rgModes = listOf("OFF" to "Off", "TRACK" to "Track", "ALBUM" to "Album", "AUTO" to "Auto")
 
-    OutlinedCard(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_gapless_replaygain_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Text("ReplayGain", style = MaterialTheme.typography.titleSmall)
             Text(
                 text = if (settings.replayGainMode == "OFF") {
@@ -162,7 +160,6 @@ fun ReplayGainCard(
                     )
                 }
             }
-        }
     }
 }
 
@@ -205,15 +202,14 @@ fun AudiophileNetworkServersCard(
     var shareStatus by remember { mutableStateOf<String?>(null) }
     var shareItems by remember { mutableStateOf<List<NetworkShareEntry>>(emptyList()) }
 
-    OutlinedCard(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .searchTarget("settings_network_servers_card").testTag("settings_network_servers_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -425,6 +421,5 @@ fun AudiophileNetworkServersCard(
                     }
                 }
             }
-        }
     }
 }
