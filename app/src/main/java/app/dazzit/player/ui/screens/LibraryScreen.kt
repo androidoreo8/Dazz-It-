@@ -1344,7 +1344,6 @@ fun LibraryScreen(
                         }
                     }
                 }
-            }
                 }
                 // Sibling above the stage hazeSource so the top header, chips, and drill-down chrome stay sharp.
                 TopProgressiveBlurScrim(
@@ -1354,6 +1353,7 @@ fun LibraryScreen(
                     bandHeight = if (adaptive.isShortWindow) 20.dp else 36.dp,
                     visible = true,
                 )
+            }
 
             }
 
