@@ -1,14 +1,17 @@
 @import url("../fonts/fonts.css");
 @import url("decks.css");
 
-.standalone { margin:0; min-height:100dvh; background:#060608; display:grid; place-items:center }
-[data-dazz-standalone] { width:min(100vw,430px,55dvh); height:min(100dvh,880px,232vw); overflow:hidden }
+.standalone { margin:0; min-height:100vh; min-height:100dvh; background:#060608; display:grid; place-items:center }
+[data-dazz-standalone] { width:min(100vw,430px,55vh); width:min(100vw,430px,55dvh); height:min(100vh,880px,232vw); height:min(100dvh,880px,232vw); overflow:hidden }
 .dd-host {
   --dd-a:#69d6df;
   --dd-b:#3977a8;
   --mono:"Geist Mono",monospace;
+  --glass:#1c2530;
   --glass:color-mix(in srgb,var(--dd-b) 24%,#15171a);
+  --light:#5a6168;
   --light:color-mix(in srgb,var(--glass) 72%,white);
+  --tint:#1a2b33;
   --tint:color-mix(in srgb,var(--dd-a) 18%,#0b0e14);
   position:relative; width:100%; height:100%; overflow:clip;
   background:#07090e; color:#f4f2ec; font:500 16px/1.25 Inter,sans-serif;
@@ -34,7 +37,7 @@
 .dd-frame { contain:layout paint; position:absolute; left:50%; top:50%; transform-origin:center; overflow:clip; background:linear-gradient(156deg,#080d13 4%,var(--tint) 91%) }
 .dd-main,.dd-sheet,.dd-main [data-page],.dd-frame canvas,.dd-backdrop,.dd-bleed { position:absolute; inset:0 }
 .dd-frame canvas { pointer-events:none; width:100%; height:100% }
-.dd-backdrop { opacity:0; background:color-mix(in srgb,var(--dd-b) 23%,#18191c) }
+.dd-backdrop { opacity:0; background:#1f2830; background:color-mix(in srgb,var(--dd-b) 23%,#18191c) }
 .dd-backdrop::after { content:""; position:absolute; inset:0; background:linear-gradient(transparent 40%,#0a0b144a) }
 .dd-backdrop img { filter:blur(76px) saturate(.68); opacity:.44; transform:scale(1.35) }
 .dd-expanded .dd-backdrop { opacity:1 }
@@ -83,7 +86,7 @@
   border-radius:50%; background:#ffffff1d; width:58px; height:58px; box-shadow:inset 0 0 0 1px #ffffff16;
 }
 .dd-controls [data-act=home] { margin-right:auto; color:#c3c6ce }
-.dd-controls [data-act=shuffle] svg { width:26px; height:26px; color:var(--glass); padding:2px; background:color-mix(in srgb,var(--dd-a),white); border-radius:3px }
+.dd-controls [data-act=shuffle] svg { width:26px; height:26px; color:var(--glass); padding:2px; background:#b4eaef; background:color-mix(in srgb,var(--dd-a),white); border-radius:3px }
 .dd-transport button { background:var(--dd-a); color:#05070b; width:64px; height:64px }
 .dd-transport svg { width:26px; height:26px }
 .dd-lines,.dd-host [data-act=restore],.dd-dazzle { display:none }
@@ -114,7 +117,7 @@
 .dd-pill button { flex:none; width:var(--dd-hit); height:100%; min-height:var(--dd-hit) }
 .dd-pill [data-act=player] { flex:1; gap:10px; min-width:0; font-size:14px }
 .dd-pill small { font:400 11px var(--mono) }
-.dd-pill [data-act=toggle] { width:max(48px,var(--dd-hit)); height:max(48px,var(--dd-hit)); border-radius:50%; background:color-mix(in srgb,var(--dd-a) 22%,var(--glass)); box-shadow:inset 0 0 0 1px #ffffff55; color:var(--dd-a) }
+.dd-pill [data-act=toggle] { width:max(48px,var(--dd-hit)); height:max(48px,var(--dd-hit)); border-radius:50%; background:#2a4552; background:color-mix(in srgb,var(--dd-a) 22%,var(--glass)); box-shadow:inset 0 0 0 1px #ffffff55; color:var(--dd-a) }
 .dd-ring { flex:none; width:50px; height:50px; border-radius:50%; padding:2px; background:conic-gradient(var(--dd-a) var(--progress,0deg),#ffffff20 0) }
 .dd-ring img { border-radius:50% }
 .dd-hero { height:63%; position:relative }
@@ -269,6 +272,11 @@
 .dd-dial [data-act=prev] { left:15% }
 .dd-dial [data-act=next] { left:85% }
 .dd-dial svg { width:19px }
+@supports not (container-type: inline-size) {
+  .dd-dap .dd-frame { max-height:60% }
+  .dd-hardware { top:60%; left:0; right:0; bottom:0; padding:4% }
+  .dd-dial { width:min(52%,170px) }
+}
 @media (prefers-reduced-motion:reduce) {
   .dd-host button:active { scale:1 }
 }

@@ -5,11 +5,14 @@
 (function () {
   "use strict";
 
-  var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  var reducedMotion = Boolean(motionQuery && motionQuery.matches);
   var canvases = Array.prototype.slice.call(document.querySelectorAll("canvas[data-wave]"));
   if (canvases.length === 0) {
     return;
   }
+
+  var controllers = [];
 
   var colorState = {
     c1: [251, 182, 90],
@@ -211,9 +214,30 @@
     });
 
     start();
+    controllers.push({ start: start, stop: stop, drawStatic: function () { draw(2200); } });
   }
 
   for (var i = 0; i < canvases.length; i += 1) {
     setupWave(canvases[i]);
+  }
+
+  function onMotionChange() {
+    reducedMotion = Boolean(motionQuery && motionQuery.matches);
+    for (var j = 0; j < controllers.length; j += 1) {
+      if (reducedMotion) {
+        controllers[j].stop();
+        controllers[j].drawStatic();
+      } else {
+        controllers[j].start();
+      }
+    }
+  }
+
+  if (motionQuery) {
+    if (typeof motionQuery.addEventListener === "function") {
+      motionQuery.addEventListener("change", onMotionChange);
+    } else if (typeof motionQuery.addListener === "function") {
+      motionQuery.addListener(onMotionChange);
+    }
   }
 })();

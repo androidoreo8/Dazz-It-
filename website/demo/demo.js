@@ -427,7 +427,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     all('[data-title]').forEach(el=>el.textContent=title)
     all('[data-artist]').forEach(el=>el.textContent=artist)
     all('[data-album]').forEach(el=>el.textContent=album)
-    $('[data-byline]').textContent=artist+' — '+album
+    $('[data-byline]').textContent=artist+', '+album
     all('.dd-hero > img,.dd-avatar img,.dd-mini img,.dd-poster img,.dd-grooves img,.dd-flange img,.dd-window img,.dd-backdrop img,.dd-bleed img').forEach(img=>img.src=cover)
     $('.dd-lead small').textContent=(index+1)+' of 6'
     if (inWheelMenu()) wheelMenu()
@@ -855,7 +855,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       volume:['Volume',()=>range('Volume','volume',volume,0,100)],
       output:['System output',()=>'<p>Browser mixer</p>'+range('Volume','volume',volume,0,100)],
       pipeline:['Signal path',()=>'<p>Synth → Equalizer → Volume → Browser mixer</p>'],
-      info:[s.title,()=>art(index)+'<p>'+s.artist+' — '+s.album+'</p><p>'+s.bpm+' BPM　'+time(s.duration)+'</p>'],
+      info:[s.title,()=>art(index)+'<p>'+s.artist+', '+s.album+'</p><p>'+s.bpm+' BPM, '+time(s.duration)+'</p>'],
       share:['Share',()=>'<p>'+s.title+' by '+s.artist+'</p><input readonly aria-label="Track link">'+item('copy','Copy link','playlist')]
     }
     const [title,body]=panels[kind]

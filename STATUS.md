@@ -2,6 +2,9 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+- 2027-01-02 Gemini Helium: Added [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md) for the static website (tokens, rules, inconsistencies, and ranked suggestions; docs only, no site or app edits).
+- 2027-01-02 Gemini Helium: Applied approved website fixes on `feature/website-fixes` (WebP lightbox with PNG fallback keeping existing full-color RGB WebPs, ARIA tabpanel/arrow/Home/End keys, lightbox focus trap/Escape/inert, live reduced-motion listeners in `site.js`/`wave.js`, CSS fallbacks for backdrop-filter/color-mix/dvh/container queries, token/weight/glass cleanup, removed 01-05 prefixes and em-dashes, updated `docs/WEB-DESIGN.md`). Verified locally with Playwright Chromium and `node --check`; not published.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
