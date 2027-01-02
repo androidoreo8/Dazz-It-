@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.dazzit_core.MqaSource
 
 class PolishDownloadsSyncAndRedesignTest {
 
@@ -67,7 +68,31 @@ class PolishDownloadsSyncAndRedesignTest {
     }
 
     @Test
-    fun audioCodecBadgesResolveHiResDsdMqaAndFlacTiers() {
+    fun mqaBadgeUsesSourceTagsAndKeepsTheFileRateSeparate() {
+        val song = LibraryTrack(
+            id = "song", title = "Song", artist = "A", album = "B",
+            codec = LocalCodec.FLAC, format = AudioFormat(48_000, 24, 2),
+            durationMs = 210_000L, bitrateKbps = 1_200,
+        )
+        val source = MqaSource(originalSampleRate = 352_800u)
+        val badge = requireNotNull(resolveAudioCodecBadge(song, source))
+        assertEquals(AudioCodecBadgeKind.MQA, badge.kind)
+        assertEquals("Original 352.8 kHz", badge.secondaryLabel)
+        assertEquals("MQA tag, original 352.8 kHz", badge.contentDescription)
+        assertEquals(48_000, song.format.sampleRate)
+
+        val unknown = requireNotNull(resolveAudioCodecBadge(song, MqaSource(null)))
+        assertEquals("MQA", unknown.primaryLabel)
+        assertEquals(null, unknown.secondaryLabel)
+        val named = song.copy(title = "Studio Track (MQA)", album = "MQA")
+        assertEquals(AudioCodecBadgeKind.HI_RES_GOLD, resolveAudioCodecBadge(named)?.kind)
+        assertEquals(AudioCodecBadgeKind.MP3, resolveAudioCodecBadge(song.copy(codec = LocalCodec.MP3), source)?.kind)
+        val online = song.copy(videoId = "video")
+        assertEquals(AudioCodecBadgeKind.HI_RES_GOLD, resolveAudioCodecBadge(online, source)?.kind)
+    }
+
+    @Test
+    fun audioCodecBadgesResolveHiResDsdAndFlacTiers() {
         val dsdTrack = LibraryTrack(
             id = "dsd", title = "DSD Master", artist = "A", album = "B",
             codec = LocalCodec.DSF, format = AudioFormat(5_644_800, 1, 2),
@@ -77,13 +102,6 @@ class PolishDownloadsSyncAndRedesignTest {
         assertNotNull(dsdBadge)
         assertEquals(AudioCodecBadgeKind.DSD, dsdBadge!!.kind)
         assertEquals("128", dsdBadge.secondaryLabel)
-
-        val mqaTrack = LibraryTrack(
-            id = "mqa", title = "Studio Track (MQA)", artist = "A", album = "B",
-            codec = LocalCodec.FLAC, format = AudioFormat(96_000, 24, 2),
-            durationMs = 210_000L, bitrateKbps = 2_800,
-        )
-        assertEquals(AudioCodecBadgeKind.MQA, resolveAudioCodecBadge(mqaTrack)?.kind)
 
         val hiResTrack = LibraryTrack(
             id = "hires", title = "Hi-Res FLAC", artist = "A", album = "B",

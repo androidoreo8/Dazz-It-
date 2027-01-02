@@ -2,6 +2,8 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- MQA by GPT-6.3 Astra. The shared codec badge checks local FLAC tags when shown and lists the original rate if known. Existing libraries need no rescan. Names alone no longer trigger the label. Playback and fidelity are unchanged. Rust and Android tests added. Binding generation, builds, tests and phone checks pending.
+
 - Online Dazz Off by GPT-6.3 Astra is merged and hidden. Five shared song-title clues, invite codes, rough skill matching, timed server scoring and reconnect use the existing Widdit sign-in. The button needs a build address and the Firebase config. Server tests, app tests and both phone builds passed in run 53241148526. Nothing is deployed. [Owner setup and phone checks](docs/DAZZ-OFF-SETUP.md).
 
 - Published `v2.5.0-beta.2` (build 209, commit `b4a3686b`) on 2027-01-02. Release run 53266105801 passed every gate and attached both APKs and the add-on. Next: Video mode on `feature/video-mode-2`, MQA tags on `feature/mqa-tags` (checks green, run 53265023577), then Android TV. Any further release needs new approval.
