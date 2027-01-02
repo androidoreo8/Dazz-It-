@@ -27,6 +27,28 @@ fun computeWrappedScrollFraction(
 }
 
 /**
+ * Computes how many alphabet rail letters fit in [trackHeightDp] without crowding or overlapping
+ * pills at the current [fontScale]. Drops to 1 or 0 when the rail is too short to hold two pills.
+ */
+fun computeMaxVisibleRailLetters(
+    trackHeightDp: Float,
+    fontScale: Float = 1f,
+    verticalInsetDp: Float = 6f,
+): Int {
+    val usable = (trackHeightDp - verticalInsetDp * 2f).coerceAtLeast(0f)
+    val scale = fontScale.coerceAtLeast(1f)
+    val shortRail = trackHeightDp < 260f
+    val stepDp = (if (shortRail) 16f else 13.2f) * scale
+    val minPillDp = (if (shortRail) 14f else 13f) * scale
+    val raw = (usable / stepDp).toInt()
+    return when {
+        raw >= 2 -> raw.coerceAtMost(26)
+        usable >= minPillDp -> 1
+        else -> 0
+    }
+}
+
+/**
  * Samples up to [maxVisible] distinct letters while strictly prioritizing English `'A'..'Z'` letters
  * so non-English characters (`'#'`, CJK, Hangul, Kana, etc.) can never replace or push away
  * `'A'` or any English letter.

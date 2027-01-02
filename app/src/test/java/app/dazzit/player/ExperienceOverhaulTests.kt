@@ -57,6 +57,7 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.ScrollChromeCollapseState
 import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
 import app.dazzit.player.ui.components.buildCategoryItems
+import app.dazzit.player.ui.components.computeMaxVisibleRailLetters
 import app.dazzit.player.ui.components.computeScrubTargetIndex
 import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
@@ -754,6 +755,20 @@ class ExperienceOverhaulTests {
 
         assertTrue(sampleAlphabetLetters(emptyList(), maxVisible = 10).isEmpty())
         assertEquals(listOf('A'), sampleAlphabetLetters(mixed, maxVisible = 1))
+
+        assertEquals(26, computeMaxVisibleRailLetters(trackHeightDp = 420f, fontScale = 1f))
+        assertEquals(14, computeMaxVisibleRailLetters(trackHeightDp = 240f, fontScale = 1f))
+        assertEquals(10, computeMaxVisibleRailLetters(trackHeightDp = 180f, fontScale = 1f))
+        assertEquals(6, computeMaxVisibleRailLetters(trackHeightDp = 120f, fontScale = 1f))
+        assertEquals(10, computeMaxVisibleRailLetters(trackHeightDp = 240f, fontScale = 1.3f))
+        assertEquals(8, computeMaxVisibleRailLetters(trackHeightDp = 180f, fontScale = 1.3f))
+        assertEquals(14, computeMaxVisibleRailLetters(trackHeightDp = 260f, fontScale = 1.3f))
+        assertEquals(1, computeMaxVisibleRailLetters(trackHeightDp = 36f, fontScale = 1f))
+        assertEquals(0, computeMaxVisibleRailLetters(trackHeightDp = 20f, fontScale = 1f))
+        val landscapeLetters = sampleAlphabetLetters(mixed, computeMaxVisibleRailLetters(trackHeightDp = 120f, fontScale = 1f))
+        assertEquals('A', landscapeLetters.first())
+        assertEquals('Z', landscapeLetters.last())
+        assertEquals(6, landscapeLetters.size)
 
         assertEquals(0, computeScrubTargetIndex(xPx = -20f, widthPx = 200f, itemCount = 50))
         assertEquals(0, computeScrubTargetIndex(xPx = 0f, widthPx = 200f, itemCount = 50))
