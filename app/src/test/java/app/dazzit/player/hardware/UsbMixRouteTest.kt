@@ -37,6 +37,19 @@ class UsbMixRouteTest {
     private val cd = AudioFormat(44_100, 16, 2)
 
     @Test
+    fun clockReportDistinguishesRefusalFromSuccess() {
+        val alt = FakeDac(192000, 24).activeAltSetting.copy(
+            interfaceNumber = 2, altSetting = 2, subslotBytes = 3,
+            sync = UsbSyncType.SYNCHRONOUS, maxPacketSize = 294,
+        )
+        assertEquals(
+            "USB PCM requested=192000 readback=384000 clock=7 interface=2 alt=2 slot=3 " +
+                "sync=SYNCHRONOUS maxPacket=294 ready=false",
+            usbClockReport(192000, 384000, 7, alt, false),
+        )
+    }
+
+    @Test
     fun completionsMustReachTheCurrentTrackAndPassProcessedAudio() {
         val frames = UsbFrameDelivery()
         frames.accepted("a", 4, false)

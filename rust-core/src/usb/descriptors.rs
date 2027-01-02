@@ -173,7 +173,8 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
                             terminals[d[3] as usize] = d[7];
                         }
                         AC_CLOCK_SOURCE if len >= 8 && d[5] & 1 != 0 => {
-                            if clocks[d[3] as usize].replace(d[5] & 3 == 3).is_some() {
+                            let prior = clocks[d[3] as usize].replace(d[5] & 3 == 3);
+                            if prior.is_some() {
                                 return Err(err("duplicate USB clock source"));
                             }
                         }

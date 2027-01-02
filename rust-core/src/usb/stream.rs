@@ -297,9 +297,10 @@ impl PcmFrameSource for SharedPcmRingConsumer {
                 out.push(s);
             }
         }
-        if to_read == 0 && !guard.eof && !guard.stopped {
-            // Keep ISO pipeline synchronized with silence on temporary underrun until EOF/stop.
-            out.resize(out.len() + frames * ch, 0);
+        if to_read < frames && !guard.eof {
+            // A synchronous endpoint consumes a full microframe even when
+            // we run short partway through it. Count only real PCM above.
+            out.resize(out.len() + (frames - to_read) * ch, 0);
             return frames;
         }
         to_read
@@ -515,6 +516,7 @@ mod tests {
         max_inflight_seen: usize,
         slots: usize,
         packet_lengths: Vec<u32>,
+        capture: Option<Vec<u8>>,
         bytes: u64,
         errors_every: Option<usize>,
         submits: usize,
@@ -531,6 +533,7 @@ mod tests {
                 max_inflight_seen: 0,
                 slots,
                 packet_lengths: vec![],
+                capture: None,
                 bytes: 0,
                 errors_every: None,
                 submits: 0,
@@ -553,6 +556,9 @@ mod tests {
             }
             self.busy[slot] = true;
             self.packet_lengths.extend_from_slice(lengths);
+            if let Some(capture) = &mut self.capture {
+                capture.extend_from_slice(data);
+            }
             self.bytes += data.len() as u64;
             let errs = match self.errors_every {
                 Some(n) if self.submits.is_multiple_of(n) => 1,
@@ -594,6 +600,132 @@ mod tests {
             packets_per_urb: 8,
             max_packet: 776,
         }
+    }
+
+    #[test]
+    fn partial_starvation_keeps_the_clock_but_counts_only_source_frames() {
+        let ring = SharedPcmRingBuffer::new(2, 192000, 64);
+        ring.push_interleaved(&[7; 32]);
+        let mut src = SharedPcmRingConsumer::new(ring.clone());
+        let mut data = Vec::new();
+        assert_eq!(src.read_interleaved_frames(24, 2, &mut data), 24);
+        assert_eq!(&data[..32], &[7; 32]);
+        assert_eq!(&data[32..], &[0; 16]);
+        src.submitted(0);
+        src.completed(0, 0).unwrap();
+        assert_eq!(ring.completed_frames(), 16);
+    }
+
+    #[test]
+    fn synchronous_composite_dac_receives_exact_packets_and_signed_stereo() {
+        use crate::api::{AudioFormat, MixUsbConverter, StemPlayback, UsbSyncType};
+        use crate::dsp::gain::ReplayGainProcessor;
+        use crate::usb::{descriptors, format};
+        use std::fs;
+
+        let info = descriptors::parse_hex(include_str!("fixtures/sync_composite.hex")).unwrap();
+        assert_eq!(info.clock_source_id, Some(7));
+        assert_eq!(info.alt_settings.len(), 3);
+        let root = std::env::temp_dir().join(format!("usb-unity-{}", std::process::id()));
+        let key = "b".repeat(64);
+        let dir = root.join(&key);
+        fs::create_dir_all(&dir).unwrap();
+        for (rate, bits, max_packet) in [
+            (44100, 16, 196),
+            (48000, 24, 294),
+            (96000, 24, 294),
+            (192000, 24, 294),
+            (384000, 32, 392),
+        ] {
+            let alt = format::select_pcm_alt(&info, bits, 2).unwrap();
+            assert_eq!(alt.interface_number, 2);
+            assert_eq!(alt.alt_setting, bits / 8 - 1);
+            assert_eq!(alt.subslot_bytes, bits / 8);
+            assert_eq!(alt.endpoint_address, 4);
+            assert_eq!(alt.sync, UsbSyncType::Synchronous);
+            assert_eq!(alt.feedback_endpoint, None);
+            assert_eq!(u32::from(alt.max_packet_size), max_packet);
+            let mut p = params(rate, alt.subslot_bytes, 48);
+            p.max_packet = max_packet;
+            let output = AudioFormat {
+                sample_rate: rate,
+                bit_depth: bits.into(),
+                channels: 2,
+            };
+            let frames = rate / 10;
+            let index = serde_json::json!({
+                "rate": rate, "channels": 2, "start": 0, "total": frames,
+                "hop": frames, "overlap": 0
+            });
+            fs::write(dir.join("index"), index.to_string()).unwrap();
+            let stems =
+                StemPlayback::new(root.to_string_lossy().into_owned(), key.clone()).unwrap();
+            let original: Vec<f32> = (0..frames)
+                .flat_map(|i| {
+                    let x = (i % 1024) as f32 / 1024.0 - 0.5;
+                    [x, -0.5 * x]
+                })
+                .collect();
+            let bytes = |x: &[f32]| x.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
+            for processed in [false, true] {
+                let pcm = bytes(&original);
+                assert!(stems.mix(pcm, 0, rate, 2, vec![1.0; 4]).is_none());
+                let words: Vec<i32> = if processed {
+                    let mut gain = ReplayGainProcessor::new(rate, 2);
+                    gain.configure(true, -0.125, false);
+                    let mut samples = original.clone();
+                    gain.process_in_place(&mut samples);
+                    let input = AudioFormat {
+                        bit_depth: 32,
+                        ..output
+                    };
+                    let converter = MixUsbConverter::new(input, output);
+                    let data = converter.convert(bytes(&samples), false);
+                    assert!(converter.convert(vec![], true).is_empty());
+                    data.chunks_exact(4)
+                        .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+                        .collect()
+                } else {
+                    original.iter().map(|x| (x * 2147483648.0) as i32).collect()
+                };
+                let ring = SharedPcmRingBuffer::new(2, rate, frames as usize);
+                assert_eq!(ring.push_interleaved(&words), words.len());
+                ring.mark_eof();
+                let mut consumer = SharedPcmRingConsumer::new(ring.clone());
+                let mut dac = Mock::new(48);
+                dac.capture = Some(vec![]);
+                let stats = run_stream(&mut dac, &p, &mut consumer).unwrap();
+                assert_eq!(stats.frames_sent, u64::from(frames));
+                assert_eq!(ring.underruns(), 0);
+                assert_eq!(dac.packet_lengths.len(), 800);
+                for (i, &length) in dac.packet_lengths.iter().enumerate() {
+                    let n = i as u32;
+                    let count = (n + 1) * rate / 8000 - n * rate / 8000;
+                    assert_eq!(length, count * u32::from(bits) / 4);
+                }
+                let wire = dac.capture.unwrap();
+                let width = usize::from(alt.subslot_bytes);
+                assert_eq!(wire.len(), original.len() * width);
+                let gain = if processed {
+                    10f64.powf(-0.125 / 20.0) as f32
+                } else {
+                    1.0
+                };
+                for (b, x) in wire.chunks_exact(width).zip(&original) {
+                    let expected = (x * gain * 2147483648.0) as i32;
+                    if processed && bits == 16 {
+                        let value = i16::from_le_bytes(b.try_into().unwrap());
+                        assert!(
+                            i32::from(value).abs_diff((expected as f64 / 65536.0).round() as i32)
+                                <= 1
+                        );
+                    } else {
+                        assert_eq!(b, &expected.to_le_bytes()[4 - width..]);
+                    }
+                }
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

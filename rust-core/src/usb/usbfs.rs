@@ -862,7 +862,7 @@ pub(crate) fn start_alt(
             let cushion_frames = if dsd {
                 params.rate as usize / 10
             } else {
-                (params.rate as usize / 40).max(512)
+                (params.rate as usize * (params.slots + 12)).div_ceil(1000)
             };
             ring_for_thread.wait_for_cushion(cushion_frames, Duration::from_millis(180));
             let mut consumer = SharedPcmRingConsumer::new(Arc::clone(&ring_for_thread));
