@@ -287,7 +287,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
     }
     onlineScope.setEnabled(!local)
     // Restoring settings can change the source or withdraw permission during a song.
-    if (!local && (wasLocal || before.trackArtworkVideoEnabled != settings.trackArtworkVideoEnabled ||
+    if ((!local || wasLocal) && (wasLocal != local || before.trackArtworkVideoEnabled != settings.trackArtworkVideoEnabled ||
             before.preferMusicVideo != settings.preferMusicVideo ||
             before.artworkVideoOnMobileData != settings.artworkVideoOnMobileData ||
             before.artworkVideoOnMeteredWifi != settings.artworkVideoOnMeteredWifi)

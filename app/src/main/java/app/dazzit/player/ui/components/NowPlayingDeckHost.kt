@@ -75,6 +75,7 @@ fun NowPlayingDeckHost(
             uiState.artworkVideo?.takeIf { it.trackId == uiState.activeTrack?.id && uiState.settings.trackArtworkVideoEnabled },
             uiState.isPlaying && !uiState.showLyrics,
             songClock,
+            artworkEnabled = uiState.settings.trackArtworkVideoEnabled,
         ),
     ) {
     ArtworkFullscreenHost(

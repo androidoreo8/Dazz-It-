@@ -151,10 +151,19 @@ internal fun ArtworkFullscreenHost(
     val open = expanded && eligible
     val showVideo = eligible && state.settings.trackArtworkVideoEnabled && (open || !state.showLyrics) &&
         LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current && !state.settings.deepPerformanceMode
-    DisposableEffect(vm, showVideo) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(vm, showVideo, lifecycle) {
         val host = Any()
-        if (showVideo) vm.artworkHosts.update { it + host }
-        onDispose { if (showVideo) vm.artworkHosts.update { it - host } }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                vm.artworkHosts.update { it + host }
+            } else vm.artworkHosts.update { it - host }
+        }
+        if (showVideo) lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vm.artworkHosts.update { it - host }
+        }
     }
     LaunchedEffect(eligible) { if (!eligible) expanded = false }
     var awake by remember { mutableStateOf(true) }

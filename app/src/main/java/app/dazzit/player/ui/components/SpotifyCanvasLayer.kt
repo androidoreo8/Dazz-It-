@@ -81,6 +81,7 @@ data class PlayingArtworkVideo(
     val isPlaying: Boolean = false,
     val song: SongClock? = null,
     val fit: Boolean = false,
+    val artworkEnabled: Boolean = false,
 )
 
 val LocalArtworkVideo = androidx.compose.runtime.compositionLocalOf { PlayingArtworkVideo() }
@@ -134,6 +135,9 @@ fun SpotifyCanvasBackdrop(
     forceFit: Boolean = false,
 ) {
     if (LocalDeckUnderArtwork.current) return
+    // Do not open an ambient stream while artwork is resolving or permission
+    // is denied. The artwork resolver owns the short-clip fallback in this mode.
+    if (attempt == null && LocalArtworkVideo.current.artworkEnabled) return
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
@@ -159,7 +163,7 @@ internal enum class CanvasPhase {
 }
 
 @Composable
-private fun rememberScreenInteractive(): Boolean {
+private fun rememberScreenInteractive(onHidden: () -> Unit): Boolean {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val power = remember(appContext) { appContext.getSystemService(PowerManager::class.java) }
@@ -168,7 +172,10 @@ private fun rememberScreenInteractive(): Boolean {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> interactive = false
+                    Intent.ACTION_SCREEN_OFF -> {
+                        interactive = false
+                        onHidden()
+                    }
                     Intent.ACTION_SCREEN_ON -> interactive = true
                 }
             }
@@ -189,13 +196,14 @@ private fun rememberScreenInteractive(): Boolean {
 }
 
 @Composable
-private fun rememberLifecycleStarted(lifecycle: Lifecycle): Boolean {
+private fun rememberLifecycleStarted(lifecycle: Lifecycle, onHidden: () -> Unit): Boolean {
     var started by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ ->
             started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (!started) onHidden()
         }
         lifecycle.addObserver(observer)
         started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -220,9 +228,19 @@ private fun CanvasVideo(
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
-    val screenInteractive = rememberScreenInteractive()
+    val decoderRef = remember { AtomicReference<CanvasDecoder?>(null) }
+    var generation by remember { mutableIntStateOf(0) }
+    // The frame clock can stop before Compose disposes effects. Tear down on
+    // the event itself and reopen even if stop and start coalesce into one frame.
+    fun hide() {
+        decoderRef.getAndSet(null)?.let {
+            it.release()
+            generation++
+        }
+    }
+    val screenInteractive = rememberScreenInteractive(::hide)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lifecycleStarted = rememberLifecycleStarted(lifecycle)
+    val lifecycleStarted = rememberLifecycleStarted(lifecycle, ::hide)
     // Seeking pauses the song for a moment. Hold the picture instead of opening the clip again.
     var held by remember { mutableStateOf(isPlaying) }
     LaunchedEffect(isPlaying, screenInteractive, lifecycleStarted) {
@@ -246,7 +264,6 @@ private fun CanvasVideo(
     var texture by remember { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
-    val decoderRef = remember { AtomicReference<CanvasDecoder?>(null) }
     // Artwork wins over an ambient Canvas. During transitions only the front
     // surface can own the decoder, and the previous surface resumes on return.
     val slot = remember { CanvasSlot(attempt != null) }
@@ -271,14 +288,14 @@ private fun CanvasVideo(
     }
 
     LaunchedEffect(fit, circle, texture) { texture?.let(::transform) }
-    LaunchedEffect(surfaceTexture, shouldRun, phase, isPlaying) {
+    LaunchedEffect(surfaceTexture, shouldRun, phase, isPlaying, generation) {
         if (!shouldRun || !isPlaying || phase == CanvasPhase.VISIBLE) return@LaunchedEffect
         delay(if (phase == CanvasPhase.PREPARING) 12_000L else 6_000L)
         decoderRef.getAndSet(null)?.release()
         attempt?.fail(if (phase == CanvasPhase.PREPARING) ClipFailure.PREPARE else ClipFailure.NO_FRAME)
     }
 
-    DisposableEffect(validUrl, surfaceTexture, shouldRun) {
+    DisposableEffect(validUrl, surfaceTexture, shouldRun, generation) {
         val st = surfaceTexture
         phase = CanvasPhase.PREPARING
         videoWidth = 0
@@ -423,9 +440,9 @@ private class CanvasDecoder(
     private val keepUp = object : Runnable {
         override fun run() {
             val mp = player ?: return
-            if (released.get()) return
-            if (wanted) runCatching { advance(mp) }.onFailure { fail(ClipFailure.DECODE) }
-            worker.postDelayed(this, FOLLOW_STEP_MS)
+            if (released.get() || !wanted) return
+            runCatching { advance(mp) }.onFailure { fail(ClipFailure.DECODE) }
+                .onSuccess { worker.postDelayed(this, FOLLOW_STEP_MS) }
         }
     }
 
@@ -477,7 +494,11 @@ private class CanvasDecoder(
             follow.reset()
             val mp = player
             if (!released.get() && ready && mp != null) runCatching {
-                if (on) advance(mp) else if (mp.isPlaying) mp.pause()
+                worker.removeCallbacks(keepUp)
+                if (!on) {
+                    if (mp.isPlaying) mp.pause()
+                } else if (song != null && mp.duration > 45_000) keepUp.run()
+                else mp.start()
             }.onFailure { fail(ClipFailure.DECODE) }
         }
     }

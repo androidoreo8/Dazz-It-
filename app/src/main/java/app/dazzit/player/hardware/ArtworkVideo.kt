@@ -97,7 +97,6 @@ object ArtworkVideo {
             saved.setLastModified(System.currentTimeMillis())
             return@withContext cached(ClipSource.CACHE)
         }
-        val canvasUrl = resolveCanvas()
         val allowed = awaitProbe()
         if (!allowed) return@withContext null
         // Reaching find with download allowed means Track Artwork Video was explicitly enabled.
@@ -113,6 +112,8 @@ object ArtworkVideo {
         val stillAllowed = {
             screenInteractive(context) && runCatching { mayDownload() }.getOrDefault(false)
         }
+        val canvasUrl = resolveCanvas()
+        if (!awaitProbe() || !stillAllowed()) return@withContext null
         val clip = canvasUrl ?: applePreview(track)
         if (clip != null) {
             // Never hold the shared cache lock while waiting for playback to resume.
@@ -171,7 +172,7 @@ object ArtworkVideo {
         }
         if (runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) return
         try {
-            blocked.await()
+            if (mayDownload()) blocked.await()
         } finally {
             runCatching { manager.unregisterNetworkCallback(watcher) }
         }
