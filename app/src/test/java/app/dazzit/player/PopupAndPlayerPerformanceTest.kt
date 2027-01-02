@@ -264,20 +264,35 @@ class PopupAndPlayerPerformanceTest {
         for (transparency in listOf(0f, 0.2f, 0.5f, 0.8f)) {
             for (finish in SurfaceFinish.entries) {
                 for ((dark, colors) in listOf(true to darkColors, false to lightColors)) {
-                    val tint = menuTintForFinish(finish, dark, transparency, colors)
+                    val untonedTint = menuTintForFinish(finish, dark, transparency, colors, hasTonedBackdrop = false)
                     assertTrue(
-                        "$finish dark=$dark t=$transparency alpha=${tint.alpha}",
-                        tint.alpha >= MIN_MENU_TINT_ALPHA,
+                        "$finish dark=$dark t=$transparency alpha=${untonedTint.alpha}",
+                        untonedTint.alpha >= MIN_MENU_TINT_ALPHA,
                     )
                     if (!finish.isOpaquePhysical) {
                         val label = if (dark) Color.White else Color.Black
                         for (rawScene in listOf(Color.White, Color.Black)) {
-                            val behind = tint.compositeOver(rawScene)
+                            val behind = untonedTint.compositeOver(rawScene)
                             assertTrue(
                                 "$finish dark=$dark t=$transparency on $rawScene",
                                 contrast(label, behind) >= 4.5f,
                             )
                         }
+                    }
+                    if (finish.usesBlur) {
+                        val tonedTint = menuTintForFinish(finish, dark, transparency, colors, hasTonedBackdrop = true)
+                        assertEquals(
+                            popupTintForFinish(finish, dark, transparency, colors),
+                            tonedTint,
+                        )
+                        val label = if (dark) Color.White else Color.Black
+                        // tonePixels caps worst-case brightness at POPUP_MAX_LIGHT (0.36) in dark mode
+                        // and mirrors it (0.64) in light mode.
+                        val tonedBright = if (dark) Color(0.36f, 0.36f, 0.36f) else Color(0.64f, 0.64f, 0.64f)
+                        assertTrue(
+                            "toned $finish dark=$dark t=$transparency",
+                            contrast(label, tonedTint.compositeOver(tonedBright)) >= 4.5f,
+                        )
                     }
                 }
             }

@@ -23,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VerticalAlignTop
@@ -314,31 +316,151 @@ internal fun LyricDisplayButton(
     val vm = LocalAudioTools.current ?: return
     val state by vm.uiState.collectAsState()
     val settings = state.settings
+    val target = settings.lyricLanguage
+    val translation = LocalLyricTranslation.current
+    val localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL
     val active = settings.translateLyrics || romanized
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(HigSpacing.minTouch)
-        .higPressable(onClick = { onOpenChange(true) }, role = androidx.compose.ui.semantics.Role.Button)
-        .testTag("lyrics_romanize_toggle"), contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.Translate, "Lyrics language and style", Modifier.size(20.dp),
-            tint = if (active) colors.primary else colors.onSurface)
+    var choosing by remember { mutableStateOf(false) }
+    var pendingDictionary by rememberSaveable { mutableStateOf(false) }
+    val dismiss = {
+        choosing = false
+        onOpenChange(false)
     }
-    if (open) HigSheet(onDismissRequest = { onOpenChange(false) }) {
-        val gutter = Modifier.padding(horizontal = HigSpacing.x2)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = HigSpacing.x2),
-            verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-            Text("Lyrics", gutter, style = HigType.title2)
-            // The rows bring their own side space, which lines them up with the headings.
-            LyricLanguageSettings(before = {
-                RomanizationSwitchRow(
-                    "Romanized lyrics", romanized, "lyrics_romanized",
-                    localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL,
-                ) { onRomanize() }
-            })
-            Text("Style", gutter, style = HigType.headline)
-            Column(gutter, verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle, active = !settings.lyricsAnimationStyle.ownsLayout)
+    Box {
+        Box(
+            Modifier.size(HigSpacing.minTouch)
+                .higPressable(onClick = { choosing = false; onOpenChange(!open) }, role = androidx.compose.ui.semantics.Role.Button)
+                .testTag("lyrics_romanize_toggle"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Translate, "Lyrics language and style", Modifier.size(20.dp),
+                tint = if (active) colors.primary else colors.onSurface,
+            )
+        }
+        HigPopoverMenu(expanded = open, onDismissRequest = dismiss, alignEnd = false) {
+            if (choosing) {
+                val languages = remember {
+                    TranslateLanguage.getAllLanguages().map { it to Locale.forLanguageTag(it).displayLanguage }
+                        .sortedBy { it.second }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = HigSpacing.minTouch)
+                        .higPressable(onClick = { choosing = false }, role = androidx.compose.ui.semantics.Role.Button)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.size(18.dp), tint = colors.onSurface)
+                    Text("Translate to", style = HigType.headline, color = colors.onSurface)
+                }
+                Box(Modifier.fillMaxWidth().height(higHairline()).background(colors.outlineVariant.copy(alpha = 0.4f)))
+                languages.forEach { (code, name) ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = HigSpacing.minTouch)
+                            .higPressable(onClick = {
+                                vm.setLyricTranslation(settings.translateLyrics, code)
+                                choosing = false
+                            }, role = androidx.compose.ui.semantics.Role.Button)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(name, Modifier.weight(1f), style = HigType.body, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        HigCheckmark(visible = code == target)
+                    }
+                }
+            } else {
+                LyricPopoverToggleRow("Romanized lyrics", romanized, "lyrics_romanized") { enabled ->
+                    pendingDictionary = enabled
+                    onRomanize()
+                }
+                LyricPopoverToggleRow("Translated lyrics", settings.translateLyrics, "lyrics_translated") { enabled ->
+                    vm.setLyricTranslation(enabled, target)
+                }
+                if (settings.translateLyrics) {
+                    LyricPopoverToggleRow("Translation on top", settings.translationOnTop, "lyrics_translation_on_top") { enabled ->
+                        vm.setTranslationOnTop(enabled)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = HigSpacing.minTouch)
+                        .higPressable(onClick = { choosing = true }, role = androidx.compose.ui.semantics.Role.Button)
+                        .testTag("lyrics_translate_to")
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Translate to", Modifier.weight(1f), style = HigType.body, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Locale.forLanguageTag(target).displayLanguage, style = HigType.subheadline, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                }
+                if (settings.autoRomanizeLyrics) {
+                    JapaneseDictionaryNote(localOnly = localOnly)
+                }
+                if (settings.translateLyrics) {
+                    translation.status?.let { message ->
+                        Text(message, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = HigType.caption1, color = colors.onSurfaceVariant)
+                        if (message.contains("retry")) {
+                            HigButton("Retry", { translation.retry++ }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = HigButtonStyle.Gray)
+                        }
+                    }
+                    Text(
+                        "Automatic translations by Google may contain errors.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = HigType.caption1,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(higHairline()).background(colors.outlineVariant.copy(alpha = 0.4f)))
+                Text("Style", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = HigType.caption1, color = colors.onSurfaceVariant)
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle, active = !settings.lyricsAnimationStyle.ownsLayout)
+                }
             }
         }
+    }
+    if (pendingDictionary) {
+        val dictState by JapaneseDictionary.state.collectAsState()
+        if (dictState != JapaneseDictionary.State.Checking) {
+            if (!JapaneseDictionary.needsDownload(dictState)) {
+                LaunchedEffect(Unit) { pendingDictionary = false }
+            } else {
+                HigSimpleAlertDialog(
+                    title = if (localOnly) "Japanese readings" else "Download Japanese readings?",
+                    message = if (localOnly) "Leave Local mode to download the 13 MB kanji dictionary."
+                        else "Kanji needs a 13 MB dictionary. Korean, Chinese and kana already work offline.",
+                    confirmLabel = if (localOnly) "OK" else "Download",
+                    onConfirm = {
+                        pendingDictionary = false
+                        if (!localOnly) JapaneseDictionary.request(userAsked = true)
+                    },
+                    onDismissRequest = { pendingDictionary = false },
+                    dismissLabel = if (localOnly) null else "Cancel",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricPopoverToggleRow(
+    title: String,
+    checked: Boolean,
+    tag: String,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = HigSpacing.minTouch)
+            .higPressable(onClick = { onToggle(!checked) }, role = androidx.compose.ui.semantics.Role.Switch)
+            .testTag(tag)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, Modifier.weight(1f), style = HigType.body, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        HigSwitch(checked = checked, onCheckedChange = onToggle)
     }
 }
 

@@ -114,12 +114,29 @@ internal fun PopupGlass(
             wood = resolveWoodPalette(woodConfig, palette.primary.toArgb().toLong() and 0xFFFFFFFFL),
         )
     }
+    val host = if (usesSnapshot) LocalPopupHost.current else null
+    val configuration = LocalConfiguration.current
+    val shrink = popupCaptureShrink(weakChip)
+    val blurPx = with(LocalDensity.current) { popupBlurRadiusDp(finish).toPx() / shrink }
     val optics = usesSnapshot && !policy.skipBlur && !weakChip
     val lens = if (optics && finish == SurfaceFinish.LIQUID && Build.VERSION.SDK_INT >= 33) {
         remember { createLiquidLensShader() }
     } else null
+    val saturation = popupSaturation(finish, lens != null)
+    val backdrop by produceState<PopupBackdrop?>(
+        null, usesSnapshot, host, configuration, shrink, blurPx, dark, saturation,
+    ) {
+        value = if (usesSnapshot && host != null) {
+            runCatching { capture(host, shrink, blurPx, dark, saturation) }.getOrNull()
+        } else {
+            null
+        }
+    }
     val tint = if (menu) {
-        menuTintForFinish(finish, dark, policy.cardTransparency, finishColors)
+        menuTintForFinish(
+            finish, dark, policy.cardTransparency, finishColors,
+            hasTonedBackdrop = usesSnapshot && backdrop != null,
+        )
     } else {
         popupTintForFinish(finish, dark, policy.cardTransparency, finishColors)
     }
@@ -143,14 +160,6 @@ internal fun PopupGlass(
     } else Modifier
     Box(modifier.clip(shape).then(tracking).then(rim)) {
         if (usesSnapshot) {
-            val host = LocalPopupHost.current
-            val configuration = LocalConfiguration.current
-            val shrink = popupCaptureShrink(weakChip)
-            val blurPx = with(LocalDensity.current) { popupBlurRadiusDp(finish).toPx() / shrink }
-            val saturation = popupSaturation(finish, lens != null)
-            val backdrop by produceState<PopupBackdrop?>(null, host, configuration, shrink, blurPx, dark, saturation) {
-                value = host?.let { runCatching { capture(it, shrink, blurPx, dark, saturation) }.getOrNull() }
-            }
             val base = glassSceneColor()
             val quality = if (weakChip) FilterQuality.Low else FilterQuality.Medium
             val layer = Modifier.matchParentSize()
@@ -231,15 +240,20 @@ private fun popupCover(dark: Boolean, transparency: Float): Float {
 
 internal const val MIN_MENU_TINT_ALPHA = 220f / 255f
 
-/** Keeps popover menus readable over bright artwork across all shells and finishes. */
+/**
+ * Keeps popover menus readable over bright artwork across all shells and finishes.
+ * When [hasTonedBackdrop] is true, [tonePixels] already clamps bright artwork so the
+ * user's chosen glass tint and transparency shine through with safe contrast.
+ */
 internal fun menuTintForFinish(
     finish: SurfaceFinish,
     dark: Boolean,
     transparency: Float,
     colors: FinishColors,
+    hasTonedBackdrop: Boolean = false,
 ): Color {
     val base = popupTintForFinish(finish, dark, transparency, colors)
-    return if (finish.isSolid || finish.isOpaquePhysical) base
+    return if (hasTonedBackdrop || finish.isSolid || finish.isOpaquePhysical) base
     else base.copy(alpha = base.alpha.coerceAtLeast(MIN_MENU_TINT_ALPHA))
 }
 
