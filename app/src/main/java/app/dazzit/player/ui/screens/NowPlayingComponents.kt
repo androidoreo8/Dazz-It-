@@ -290,13 +290,13 @@ internal fun Modifier.observePlayerInteraction(interaction: PlayerInteraction): 
 @Composable
 internal fun rememberPlayerVisibility(
     interaction: PlayerInteraction,
-    trackId: String?,
+    @Suppress("UNUSED_PARAMETER") trackId: String?,
     lyrics: Boolean,
     canFade: Boolean,
     seconds: Int,
 ): Boolean {
     val running = !usingDapKeys() && canFade && seconds > 0 && !interaction.touching
-    val visible = remember(trackId, lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
+    val visible = remember(lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
     if (running) LaunchedEffect(visible) {
         delay(seconds * 1000L)
         visible.value = false

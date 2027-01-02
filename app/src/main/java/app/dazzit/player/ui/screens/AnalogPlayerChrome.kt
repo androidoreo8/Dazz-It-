@@ -273,7 +273,7 @@ internal fun AnalogNowPlayingShell(
         }
     }
 
-    LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
+    LaunchedEffect(uiState.showLyrics) {
         interactionEpoch++
     }
 
