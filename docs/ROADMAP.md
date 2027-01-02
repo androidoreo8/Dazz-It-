@@ -33,7 +33,7 @@ A new site with a touchable copy of the app inside the page. The page is built a
 
 ## 3. Android TV
 
-The first version is built for remote control use. It needs a test on the TV, then goes out as a beta before any stable release. Mixxit+ joins the TV version if it fits in the TV's memory. If splitting songs there is too slow, a phone or tablet could split them for it.
+The first version is built for remote control use. It needs a test on the TV, then goes out as a beta before any stable release. The TV gets the full Mixxit+, not a lite version. If splitting a song on the TV is slow, a phone or tablet can help by splitting it, with the same features on the TV.
 
 ## 4. Hardware proof
 
@@ -55,7 +55,8 @@ Approved or already started, in this order.
    - Builds on Mixxit+, so that must be solid first. It only needs the vocals, not all four parts.
    - Phones and tablets come first. Each song is timed once.
    - Share the finished timings with the TV through device sync, so the TV does not have to split songs.
-   - The TV times songs itself only if a real test shows it can cope.
+   - The TV can also time songs itself, with a real test deciding how well it copes.
+   - Karaoke mode follows, on phones, tablets and TV: full Mixxit+ lowers the vocals while the timed lyrics play. Details to be decided by the owner.
 2. Sending song files between your own devices, including over USB
 3. Dazz Draw pulls from a friend's device, only when both agree
 4. Converting PCM to DSD while playing. The setting and the core exist, but the output is not connected
