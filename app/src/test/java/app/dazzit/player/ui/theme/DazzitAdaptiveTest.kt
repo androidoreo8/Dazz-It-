@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.theme
 
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.components.shouldFadeXmbSilkBehindDock
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,6 +107,18 @@ class DazzitAdaptiveTest {
         assertTrue(scaled.isShortWindow)
         assertTrue(scaled.navBarMinHeight >= 44.dp)
         assertTrue(scaled.transportButtonSize >= 44.dp)
+    }
+
+    @Test
+    fun compactPortraitSilkFadesAboveThePlayerDock() {
+        val surfansBase = DazzitAdaptiveMetrics(384.dp, 512.dp, classifyScreenSize(384.dp, 512.dp))
+        assertTrue(shouldFadeXmbSilkBehindDock(surfansBase))
+        assertTrue(shouldFadeXmbSilkBehindDock(surfansBase.scaledBy(UiSizeMode.LARGE.scale)))
+        assertTrue(shouldFadeXmbSilkBehindDock(surfansBase.scaledBy(UiSizeMode.LARGER.scale)))
+        listOf(360.dp to 640.dp, 390.dp to 844.dp, 427.dp to 320.dp, 600.dp to 960.dp, 1024.dp to 768.dp).forEach { (w, h) ->
+            val metrics = DazzitAdaptiveMetrics(w, h, classifyScreenSize(w, h))
+            assertFalse("($w x $h) should keep the full silk wave", shouldFadeXmbSilkBehindDock(metrics))
+        }
     }
 
     @Test

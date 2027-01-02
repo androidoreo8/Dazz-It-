@@ -131,6 +131,7 @@ import app.dazzit.player.ui.components.DixxitMixerSheet
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
+import app.dazzit.player.ui.components.shouldFadeXmbSilkBehindDock
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -351,6 +352,7 @@ fun XmbNowPlayingScreen(
                 XmbSilkWaveBackdrop(
                     modifier = Modifier.fillMaxSize(),
                     alpha = 0.28f,
+                    fadeAboveDock = shouldFadeXmbSilkBehindDock(adaptive),
                 )
             }
             if (showBleedArtwork && !uiState.showLyrics) {

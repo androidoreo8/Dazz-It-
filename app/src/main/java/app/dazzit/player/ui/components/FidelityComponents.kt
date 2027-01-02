@@ -22,17 +22,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Brush
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.ui.hig.higSnappySpring
+import app.dazzit.player.ui.theme.DazzitAdaptiveMetrics
 
 /**
  * Read-only fidelity pill driven strictly by [OutputStatus] from [FidelityEngine].
@@ -393,6 +396,14 @@ internal fun WaveStrengthRow(value: Float, onChange: (Float) -> Unit) {
     )
 }
 
+// Where the compact player silk clears out above the action dock labels.
+private const val COMPACT_WAVE_FADE_START = 0.42f
+private const val COMPACT_WAVE_FADE_END = 0.52f
+
+/** Compact portrait DAP windows place the action dock labels over the lower silk band. */
+internal fun shouldFadeXmbSilkBehindDock(adaptive: DazzitAdaptiveMetrics): Boolean =
+    !adaptive.isLandscape && adaptive.widthDp <= 430.dp && adaptive.heightDp <= 560.dp
+
 /**
  * The silk band as a backdrop for headers and cards: about 30 fps, resting while the open player covers it,
  * and a still picture under [LocalDeepPerformanceMode] or reduced motion.
@@ -404,6 +415,7 @@ fun XmbSilkWaveBackdrop(
     phaseOffset: Float = 0f,
     showRoyalBlueBackdrop: Boolean = false,
     paused: Boolean = false,
+    fadeAboveDock: Boolean = false,
 ) {
     val perfMode = LocalDeepPerformanceMode.current
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
@@ -429,9 +441,27 @@ fun XmbSilkWaveBackdrop(
 
     val opacityMul = silkOpacity(alpha) * strength
     val scratch = remember { XmbSilkScratch() }
+    val dockFade = if (fadeAboveDock) {
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val mask = Brush.verticalGradient(
+                    0f to Color.Black,
+                    COMPACT_WAVE_FADE_START to Color.Black,
+                    COMPACT_WAVE_FADE_END to Color.Transparent,
+                    1f to Color.Transparent,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(mask, blendMode = BlendMode.DstIn)
+                }
+            }
+    } else {
+        Modifier
+    }
 
     Box(
-        modifier = modifier.drawWithCache {
+        modifier = modifier.then(dockFade).drawWithCache {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) {
