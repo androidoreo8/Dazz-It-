@@ -2181,6 +2181,18 @@ impl StemPreparation {
         }
         self.job.lock().unwrap().commit(bytes_to_f32_le(&output))
     }
+
+    /// Stream one Spleeter stem estimate (0=vocals, 1=drums, 2=bass, 3=other).
+    /// Returns true once all four stems are received and the window is committed.
+    pub fn commit_stem(&self, stem: u8, output: Vec<u8>) -> Result<bool, PlayerError> {
+        if !output.len().is_multiple_of(4) {
+            return Err(crate::stems::commit_error("length", "all", output.len()));
+        }
+        self.job
+            .lock()
+            .unwrap()
+            .commit_stem(stem, bytes_to_f32_le(&output))
+    }
 }
 
 #[derive(uniffi::Object)]

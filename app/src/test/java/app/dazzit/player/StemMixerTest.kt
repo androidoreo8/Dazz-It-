@@ -209,4 +209,24 @@ class StemMixerTest {
         assertTrue(OnnxRuntimePack.keepEngine(true, true))
         assertFalse(OnnxRuntimePack.keepEngine(false, false))
     }
+
+    @Test fun deviceGateAllowsTargetTvAndRefusesUnsafeConditions() {
+        val targetTv = StemDeviceFacts(
+            lowRamDevice = false,
+            memoryClassMb = 192,
+            totalRamMb = 2400L,
+            availableRamMb = 950L,
+            thresholdMb = 200L,
+            freeStorageBytes = 500L shl 20,
+            neededStorageBytes = 100L shl 20,
+        )
+        assertNull(stemRefusal(targetTv))
+        assertNotNull(stemRefusal(targetTv.copy(lowRamDevice = true)))
+        assertNotNull(stemRefusal(targetTv.copy(memoryClassMb = 96)))
+        assertNotNull(stemRefusal(targetTv.copy(totalRamMb = 1500L)))
+        assertNotNull(stemRefusal(targetTv.copy(availableRamMb = 500L)))
+        assertNotNull(stemRefusal(targetTv.copy(freeStorageBytes = 50L shl 20)))
+        val storageFailure = stemFailure("reserve", PlayerException.Io("storage"))
+        assertEquals("Not enough free storage to prepare this song.", storageFailure.message)
+    }
 }

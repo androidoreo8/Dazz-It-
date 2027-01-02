@@ -29,6 +29,7 @@ class StemPreparation(inputFd: Int, request: StemRequest) : AutoCloseable {
     fun aligned(): Boolean = missingNativeCore()
     fun input(): ByteArray = missingNativeCore()
     fun commit(output: ByteArray): Unit = missingNativeCore()
+    fun commitStem(stem: UByte, output: ByteArray): Boolean = missingNativeCore()
     override fun close() = Unit
 }
 

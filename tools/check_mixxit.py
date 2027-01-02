@@ -195,20 +195,12 @@ def infer(folder, inputs, check_fp16=True):
         assert (name, hashlib.sha256(raw).hexdigest()) in pins, f"fp16 pin mismatch: {name}"
         promoted = promote(raw)
         assert (name, hashlib.sha256(promoted).hexdigest()) in pins, f"fp32 pin mismatch: {name}"
+        info = inspect_graph(promoted)
+        print(f"graph({name}): nodes={info['node_count']} init_mb={info['init_bytes']/1e6:.2f} tail={[n['op'] for n in info['tail'][-5:]]}")
         if name == "vocals":
-            info = inspect_graph(promoted)
-            print(f"graph({name}): nodes={info['node_count']} init_mb={info['init_bytes']/1e6:.2f} ops={info['ops']}")
-            print("  tail nodes:")
+            print(f"  ops={info['ops']}")
             for n in info["tail"]:
                 print(f"    {n['op']:18s} attrs={n['attrs']} out={n['out']}")
-        if check_fp16:
-            try:
-                s16 = ort.InferenceSession(raw, opts, providers=["CPUExecutionProvider"])
-                y16 = s16.run(["y"], {"x": inputs[1].astype(np.float16)})[0]
-                neg_stats(f"{name}/fp16-raw", y16.astype(np.float32), inputs[1])
-                del s16
-            except Exception as exc:
-                print(f"  [{name}/fp16-raw] skipped: {type(exc).__name__}: {exc}")
         del raw
         session = ort.InferenceSession(promoted, opts, providers=["CPUExecutionProvider"])
         if name == "vocals":
@@ -217,6 +209,16 @@ def infer(folder, inputs, check_fp16=True):
         del promoted
         assert session.get_modelmeta().custom_metadata_map["comment"] == name
         pair = [session.run(["y"], {"x": mag})[0] for mag in inputs]
+        # Probe silence, tiny values and loud spikes on every graph to verify sign.
+        for label, probe in [
+            ("zero", np.zeros_like(inputs[1])),
+            ("tiny", np.full_like(inputs[1], 1e-6)),
+            ("spike", np.full_like(inputs[1], 100.0)),
+        ]:
+            yp = session.run(["y"], {"x": probe})[0]
+            neg = int((yp < 0).sum())
+            if neg or not np.isfinite(yp).all():
+                print(f"  [{name}/{label}] neg={neg} min={float(np.nanmin(yp)):.6e} finite={bool(np.isfinite(yp).all())}")
         del session
         gc.collect()
         neg_stats(f"{name}/fp32-ref", pair[0], inputs[0])

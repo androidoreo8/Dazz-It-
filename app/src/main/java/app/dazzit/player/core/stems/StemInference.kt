@@ -6,6 +6,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
+import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.core.LocalOnnxRuntime
 import java.io.File
 import java.nio.ByteBuffer
@@ -43,27 +44,38 @@ private fun OrtSession.layout() = requireNotNull(
 )
 
 internal fun inspectStem(context: Context, file: File) =
-    LocalOnnxRuntime.withSession(context, file, selfContained = true) { _, session ->
+    LocalOnnxRuntime.withSession(context, file, selfContained = true, lowMemory = true) { _, session ->
         session.layout()
     }.getOrThrow()
 
 // Only one U-Net is resident at a time. Rust owns the spectrum, masks and overlap.
+// Pass [onlyStems] (for example setOf("vocals")) for an internal vocals-only pass such as lyric sync.
 internal suspend fun StemModel.infer(
-    context: Context, root: File, input: ByteArray, awaitPower: suspend () -> Unit, stage: (String) -> Unit,
-): ByteArray {
+    context: Context,
+    root: File,
+    input: ByteArray,
+    awaitPower: suspend () -> Unit,
+    stage: (String) -> Unit,
+    onlyStems: Set<String>? = null,
+    onStem: suspend (index: Int, bytes: ByteArray) -> Unit,
+) {
     stage("input tensor")
     require(input.size == STEM_BYTES)
     val task = currentCoroutineContext()
+    val lowMemory = AppPowerPolicy.state.value.weakChipset
     fun buffer() = ByteBuffer.allocateDirect(STEM_BYTES).order(ByteOrder.LITTLE_ENDIAN)
     val data = buffer().apply { put(input); rewind() }
-    // Give ORT concrete output shapes and storage. Reuse one buffer across the four
-    // Basic sessions, avoiding a fresh native tensor and heap copy for every graph.
+    // Give ORT concrete output shapes and storage. Reuse one buffer per output across
+    // graphs so peak Java heap stays at ~4 MB per stem instead of holding all four (16 MB).
     val buffers = List(if (graphs.size == 1) stemNames.size else 1) { buffer() }
-    val output = ByteArray(STEM_BYTES * 4)
-    for (graph in graphs) {
+    val stemBytes = ByteArray(STEM_BYTES)
+    val selected = if (onlyStems == null) graphs else graphs.filter { it.name == "all" || it.name in onlyStems }
+    for (graph in selected) {
         awaitPower()
         stage("session ${graph.name}")
-        LocalOnnxRuntime.withSession(context, graph.file(root), selfContained = true) { env, session ->
+        LocalOnnxRuntime.withSession(
+            context, graph.file(root), selfContained = true, lowMemory = lowMemory,
+        ) { env, session ->
             stage("layout ${graph.name}")
             check(session.layout() == graph.name)
             task.ensureActive()
@@ -77,17 +89,20 @@ internal suspend fun StemModel.infer(
                     }
                     stage("run ${graph.name}")
                     session.run(mapOf("x" to tensor), pinned).use { task.ensureActive() }
-                    stage("output ${graph.name}")
-                    buffers.forEachIndexed { i, bytes ->
-                        val index = if (graph.name == "all") i else stemNames.indexOf(graph.name)
-                        bytes.duplicate().get(output, index * STEM_BYTES, STEM_BYTES)
-                    }
                 } finally {
                     // OrtSession.Result doesn't own pinned tensors.
                     pinned.values.forEach { it.close() }
                 }
             }
         }.getOrThrow()
+        // Close the ONNX session before handing bytes to Rust so peak memory never overlaps.
+        stage("output ${graph.name}")
+        buffers.forEachIndexed { i, bytes ->
+            val stemName = if (graph.name == "all") stemNames[i] else graph.name
+            if (onlyStems != null && stemName !in onlyStems) return@forEachIndexed
+            val index = stemNames.indexOf(stemName)
+            bytes.duplicate().apply { rewind() }.get(stemBytes, 0, STEM_BYTES)
+            onStem(index, stemBytes)
+        }
     }
-    return output
 }

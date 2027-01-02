@@ -62,7 +62,56 @@ private val commitDetail = Regex("(nonfinite|length|state|range) stem=(all|vocal
 
 internal data class StemFailure(val log: String, val message: String)
 
+internal const val MIN_PREP_MEMORY_CLASS_MB = 128
+internal const val MIN_PREP_TOTAL_RAM_MB = 1800L
+internal const val MIN_PREP_AVAIL_MB = 384L
+internal const val MIN_PREP_PAUSE_AVAIL_MB = 280L
+
+internal data class StemDeviceFacts(
+    val lowRamDevice: Boolean,
+    val memoryClassMb: Int,
+    val totalRamMb: Long,
+    val availableRamMb: Long,
+    val thresholdMb: Long,
+    val freeStorageBytes: Long,
+    val neededStorageBytes: Long,
+)
+
+internal fun stemRefusal(facts: StemDeviceFacts): String? = when {
+    facts.lowRamDevice -> "This device does not have enough memory for Mixxit+."
+    facts.memoryClassMb in 1 until MIN_PREP_MEMORY_CLASS_MB ->
+        "This device does not have enough memory for Mixxit+."
+    facts.totalRamMb in 1 until MIN_PREP_TOTAL_RAM_MB ->
+        "This device does not have enough memory for Mixxit+."
+    facts.availableRamMb > 0L && facts.availableRamMb < facts.thresholdMb + MIN_PREP_AVAIL_MB ->
+        "Close other apps to free memory for Mixxit+."
+    facts.neededStorageBytes > 0L && facts.freeStorageBytes < facts.neededStorageBytes ->
+        "Not enough free storage to prepare this song."
+    else -> null
+}
+
+internal fun stemDeviceFacts(context: Context, neededStorageBytes: Long = 0L): StemDeviceFacts {
+    val am = context.getSystemService(ActivityManager::class.java)
+    val memory = ActivityManager.MemoryInfo()
+    am?.getMemoryInfo(memory)
+    return StemDeviceFacts(
+        lowRamDevice = am?.isLowRamDevice == true,
+        memoryClassMb = am?.memoryClass ?: 0,
+        totalRamMb = memory.totalMem shr 20,
+        availableRamMb = memory.availMem shr 20,
+        thresholdMb = memory.threshold shr 20,
+        freeStorageBytes = stemRoot(context).usableSpace,
+        neededStorageBytes = neededStorageBytes,
+    )
+}
+
 internal fun stemFailure(stage: String, error: Throwable): StemFailure {
+    if (error is PlayerException.Io && error.msg == "storage") {
+        return StemFailure(
+            "stage=$stage error=storage",
+            "Not enough free storage to prepare this song.",
+        )
+    }
     val detail = (error as? PlayerException.Decode)?.msg?.takeIf { stage == "commit" && commitDetail.matches(it) }
     val nonfinite = detail?.startsWith("nonfinite ") == true
     val log = buildString {
@@ -95,7 +144,7 @@ internal class StemWork(
         return stemPause(
             policy.playing, hot, power?.isPowerSaveMode == true, policy.weakChipset,
             context.getSystemService(BatteryManager::class.java)?.isCharging == true, anyTime(),
-            memory.lowMemory || (memory.totalMem > 0 && memory.availMem < memory.threshold + (320L shl 20)),
+            memory.lowMemory || (memory.totalMem > 0 && memory.availMem < memory.threshold + (MIN_PREP_PAUSE_AVAIL_MB shl 20)),
         )
     }
 
@@ -106,6 +155,11 @@ internal class StemWork(
     fun start(song: StemSong) {
         val model = StemPacks.state.value.model ?: return
         if (job?.isCompleted == false || !stemLocal(song.id, song.uri)) return
+        val refusal = stemRefusal(stemDeviceFacts(context))
+        if (refusal != null) {
+            mutable.value = StemProgress(song.id, error = refusal, running = false)
+            return
+        }
         mutable.value = StemProgress(song.id)
         job = scope.launch(QuietWork) {
             var stage = "power"
@@ -143,10 +197,12 @@ internal class StemWork(
                         stage = "align"
                         if (!prep.aligned()) continue
                         stage = "input"
-                        val output = model.infer(context, root, prep.input(), ::awaitPower) { stage = it }
-                        awaitPower()
-                        stage = "commit"
-                        prep.commit(output)
+                        val input = prep.input()
+                        model.infer(context, root, input, ::awaitPower, { stage = it }) { index, bytes ->
+                            awaitPower()
+                            stage = "commit"
+                            prep.commitStem(index.toUByte(), bytes)
+                        }
                     }
                     stage = "close"
                 }
