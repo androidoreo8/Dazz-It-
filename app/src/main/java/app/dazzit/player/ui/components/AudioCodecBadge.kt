@@ -495,7 +495,9 @@ fun FidelityStatusWithCodecBadge(
                     androidx.compose.material3.Surface(
                         shape = CircleShape,
                         color = Color(0xFF0E131B).copy(alpha = 0.78f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, badgeAccent.copy(alpha = 0.65f)),
+                        border = androidx.compose.foundation.BorderStroke(
+                            app.dazzit.player.ui.hig.higHairline(), badgeAccent.copy(alpha = 0.65f),
+                        ),
                         modifier = Modifier
                             .then(if (isCircle) Modifier.size(30.dp) else Modifier)
                             .clickable { showDazzerBreakdown = true }
@@ -504,8 +506,8 @@ fun FidelityStatusWithCodecBadge(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.padding(
-                                horizontal = if (isCircle) 0.dp else 9.dp,
-                                vertical = if (isCircle) 0.dp else 3.dp,
+                                horizontal = if (isCircle) 0.dp else app.dazzit.player.ui.hig.HigSpacing.x1,
+                                vertical = if (isCircle) 0.dp else app.dazzit.player.ui.hig.HigSpacing.half,
                             ),
                         ) {
                             Text(
@@ -515,8 +517,7 @@ fun FidelityStatusWithCodecBadge(
                                     else -> "${dazzerResult.grade} ${dazzerResult.score}"
                                 },
                                 color = badgeAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = CompactPillTextStyle,
                                 maxLines = 1,
                             )
                         }
@@ -530,19 +531,15 @@ fun FidelityStatusWithCodecBadge(
                     }
                 }
                 if (showPlays && playCount != null) {
-                    androidx.compose.material3.Surface(
-                        shape = CircleShape,
+                    CompactStatusPill(
                         color = Color(0xFF0E131B).copy(alpha = 0.78f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        borderColor = Color.White.copy(alpha = 0.28f),
                         modifier = Modifier.testTag("library_play_count_pill"),
                     ) {
                         Text(
                             text = "▶ $playCount",
                             color = Color.White.copy(alpha = 0.92f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
                 }

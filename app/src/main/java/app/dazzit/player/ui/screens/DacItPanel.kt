@@ -3,6 +3,9 @@ package app.dazzit.player.ui.screens
 import app.dazzit.player.ui.dacLabel
 
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.components.FloatingStatusPill
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
 import app.dazzit.player.ui.components.formatDurationMs
@@ -117,9 +120,8 @@ internal fun DacItPanel(
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             state.reconnectStatus?.let { label ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f))
-                    TextButton({ command(0) }) { Text("Cancel") }
+                FloatingStatusPill(text = label, icon = Icons.Outlined.Refresh) {
+                    HigButton("Cancel", { command(0) }, style = HigButtonStyle.Plain)
                 }
                 if (!busy) return@Column
             }

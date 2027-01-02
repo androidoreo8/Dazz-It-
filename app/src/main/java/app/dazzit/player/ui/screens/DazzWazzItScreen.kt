@@ -98,6 +98,8 @@ import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.dazzit.player.ui.components.CompactPillIconSize
+import app.dazzit.player.ui.components.CompactStatusPill
 import app.dazzit.player.core.LeaderboardMetric
 import app.dazzit.player.core.RecapLeaderboardCode
 import app.dazzit.player.core.RecapLeaderboardEntry
@@ -1290,7 +1292,6 @@ private fun RecapPreviewAudioPill(
     onToggleMute: () -> Unit,
     onReplayPreview: () -> Unit,
 ) {
-    val hairline = higHairline()
     val isMuted = state is RecapStoryAudioState.Muted
     val isFinished = state is RecapStoryAudioState.Finished
     val isUnavailable = state is RecapStoryAudioState.Unavailable
@@ -1341,24 +1342,18 @@ private fun RecapPreviewAudioPill(
                 .testTag("dazz_wazz_it_preview_audio"),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(chipBg.copy(alpha = 0.88f))
-                    .border(hairline, hairlineColor, CircleShape)
-                    .padding(horizontal = HigSpacing.x1 + HigSpacing.half, vertical = HigSpacing.half + 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HigSpacing.half),
+            CompactStatusPill(
+                color = chipBg.copy(alpha = 0.88f),
+                borderColor = hairlineColor,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(CompactPillIconSize),
                 )
                 Text(
                     text = label,
-                    style = HigType.caption1.copy(fontWeight = FontWeight.Medium),
                     color = if (isUnavailable) secondaryInk else primaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -3,19 +3,10 @@ package app.dazzit.player.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -23,19 +14,16 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
  * Shared deep Performance Mode flag. When true, wave animations freeze statically,
@@ -85,9 +73,9 @@ fun MorphingPill(
     leadingContent: (@Composable () -> Unit)? = null,
     testTag: String? = null,
 ) {
-    val perfMode = LocalDeepPerformanceMode.current
-    val pillMotion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
-    val animatedContainer by if (perfMode) {
+    val pillMotion = LocalDazzitMotion.current
+    val animate = pillMotion.enabled && !LocalDeepPerformanceMode.current
+    val animatedContainer by if (!animate) {
         androidx.compose.runtime.rememberUpdatedState(containerColor)
     } else {
         animateColorAsState(
@@ -96,7 +84,7 @@ fun MorphingPill(
             label = "morph_pill_bg",
         )
     }
-    val animatedContent by if (perfMode) {
+    val animatedContent by if (!animate) {
         androidx.compose.runtime.rememberUpdatedState(contentColor)
     } else {
         animateColorAsState(
@@ -105,60 +93,30 @@ fun MorphingPill(
             label = "morph_pill_fg",
         )
     }
-    val sizeModifier = if (perfMode) {
-        Modifier
-    } else {
-        Modifier.animateContentSize(
-            animationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-        )
-    }
+    val sizeModifier = if (animate) {
+        Modifier.animateContentSize(animationSpec = pillMotion.smoothSpringSpec())
+    } else Modifier
 
-    Surface(
+    CompactStatusPill(
+        color = animatedContainer,
+        borderColor = borderColor,
         modifier = modifier
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .then(sizeModifier),
-        shape = RoundedCornerShape(999.dp),
-        color = animatedContainer,
-        border = BorderStroke(1.dp, borderColor),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            leadingContent?.invoke()
-            if (perfMode) {
-                Text(
-                    text = label,
-                    color = animatedContent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    letterSpacing = 0.2.sp,
-                )
-            } else {
-                AnimatedContent(
-                    targetState = label,
-                    transitionSpec = {
-                        fadeIn(animationSpec = pillMotion.microSpringSpec()) togetherWith
-                            fadeOut(animationSpec = pillMotion.microSpringSpec())
-                    },
-                    label = "morph_pill_text",
-                ) { text ->
-                    Text(
-                        text = text,
-                        color = animatedContent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        letterSpacing = 0.2.sp,
-                    )
-                }
+        leadingContent?.invoke()
+        if (!animate) {
+            Text(label, color = animatedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            AnimatedContent(
+                targetState = label,
+                transitionSpec = {
+                    fadeIn(animationSpec = pillMotion.microSpringSpec()) togetherWith
+                        fadeOut(animationSpec = pillMotion.microSpringSpec())
+                },
+                label = "morph_pill_text",
+            ) { text ->
+                Text(text, color = animatedContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -175,7 +133,7 @@ fun PidazzingStatusPill(
     modifier: Modifier = Modifier,
 ) {
     if (status.phase == QualityUpgradePhase.IDLE || status.label.isBlank()) return
-    val perfMode = LocalDeepPerformanceMode.current
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val (bg, fg) = when (status.phase) {
         QualityUpgradePhase.PIDAZZING ->
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f) to
@@ -200,16 +158,16 @@ fun PidazzingStatusPill(
         leadingContent = {
             when (status.phase) {
                 QualityUpgradePhase.PIDAZZING -> {
-                    if (perfMode) {
+                    if (!animate) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "Upgrading quality",
                             tint = fg,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(CompactPillIconSize),
                         )
                     } else {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(10.dp),
+                            modifier = Modifier.size(CompactPillIconSize),
                             strokeWidth = 1.6.dp,
                             color = fg,
                         )
@@ -220,7 +178,7 @@ fun PidazzingStatusPill(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "Quality upgraded",
                         tint = fg,
-                        modifier = Modifier.size(11.dp),
+                        modifier = Modifier.size(CompactPillIconSize),
                     )
                 }
                 QualityUpgradePhase.CACHED_FOR_NEXT_PLAY,
@@ -229,7 +187,7 @@ fun PidazzingStatusPill(
                         imageVector = Icons.Rounded.Info,
                         contentDescription = status.label,
                         tint = fg,
-                        modifier = Modifier.size(11.dp),
+                        modifier = Modifier.size(CompactPillIconSize),
                     )
                 }
                 QualityUpgradePhase.IDLE -> Unit

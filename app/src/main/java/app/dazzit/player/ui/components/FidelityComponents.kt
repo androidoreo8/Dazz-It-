@@ -2,15 +2,10 @@ package app.dazzit.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.PauseCircle
@@ -20,11 +15,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -40,7 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
 import app.dazzit.player.core.OutputStatus
-import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.hig.higSnappySpring
 
 /**
  * Read-only fidelity pill driven strictly by [OutputStatus] from [FidelityEngine].
@@ -57,7 +51,6 @@ fun FidelityStatusPill(
         OutputStatus.LOSSY -> "LOSSY"
         OutputStatus.IDLE -> "IDLE"
     }
-    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val tint by animateColorAsState(
         targetValue = when (status) {
             OutputStatus.BIT_PERFECT -> MaterialTheme.colorScheme.primary
@@ -65,7 +58,7 @@ fun FidelityStatusPill(
             OutputStatus.LOSSY -> MaterialTheme.colorScheme.tertiary
             OutputStatus.IDLE -> MaterialTheme.colorScheme.outline
         },
-        animationSpec = motion.tweenSpec(280),
+        animationSpec = higSnappySpring(),
         label = "fidelityTint",
     )
     val bg by animateColorAsState(
@@ -75,7 +68,7 @@ fun FidelityStatusPill(
             OutputStatus.LOSSY -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
             OutputStatus.IDLE -> MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        animationSpec = motion.tweenSpec(280),
+        animationSpec = higSnappySpring(),
         label = "fidelityBg",
     )
     val icon = when (status) {
@@ -85,16 +78,11 @@ fun FidelityStatusPill(
         OutputStatus.IDLE -> Icons.Outlined.PauseCircle
     }
 
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-            .testTag("fidelity_status_pill"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    CompactStatusPill(
+        color = bg,
+        borderColor = tint.copy(alpha = 0.5f),
+        modifier = modifier.testTag("fidelity_status_pill"),
+        interaction = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
     ) {
         Box(
             modifier = Modifier
@@ -106,11 +94,10 @@ fun FidelityStatusPill(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(CompactPillIconSize),
         )
         Text(
             text = label,
-            style = MonoSmStyle,
             color = tint,
         )
     }
@@ -123,29 +110,19 @@ fun RenegotiationStatusPill(
 ) {
     val target = (playbackState as? app.dazzit.player.core.PlaybackState.RenegotiatingHardware)?.targetFormat
         ?: return
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
-                RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-            .testTag("renegotiation_status_pill"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    CompactStatusPill(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+        borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+        modifier = modifier.testTag("renegotiation_status_pill"),
     ) {
         Icon(
             imageVector = Icons.Outlined.Tune,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(CompactPillIconSize),
         )
         Text(
             text = "LOCK ${target.sampleRate / 1000}k/${target.bitDepth}b",
-            style = MonoSmStyle,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }

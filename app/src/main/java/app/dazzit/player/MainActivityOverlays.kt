@@ -1,58 +1,26 @@
 package app.dazzit.player
 
-import app.dazzit.player.ui.hig.cardVeil
+import app.dazzit.player.ui.components.FloatingStatusPill
+import app.dazzit.player.ui.components.TopStatusPill
 import app.dazzit.player.ui.openStreamInYouTube
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.ui.hig.HigSimpleAlertDialog
-import app.dazzit.player.ui.hig.HigSpacing
-import app.dazzit.player.ui.hig.HigType
-import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.higPressable
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -63,7 +31,6 @@ import app.dazzit.player.ui.components.OutputCastWidditSheet
 import app.dazzit.player.ui.components.PaintDropletFlightOverlay
 import app.dazzit.player.ui.components.PaintDropletTransitionState
 import app.dazzit.player.ui.components.PrimaryNavTab
-import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.dap.DapControls
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.BoxScope
@@ -76,7 +43,8 @@ internal fun BoxScope.MainActivityOverlays(
     sharedTransitionScope: SharedTransitionScope,
     uiState: DazzitUiState,
     vm: DazzitViewModel,
-    motion: DazzitMotionConfig,
+    notificationVisible: Boolean,
+    speakerStatus: String?,
     dapControls: DapControls,
     dapKeys: MutableState<Boolean>,
     isPlayerExpanded: Boolean,
@@ -124,43 +92,19 @@ internal fun BoxScope.MainActivityOverlays(
         pillLower.contains("unverified") ||
         pillLower.contains("permission")
     val issueAction = pillAction(displayPillText, isIssuePill)
-    val animatePill = motion.enabled && !uiState.settings.deepPerformanceMode
-    AnimatedVisibility(
-        visible = app.dazzit.player.ui.components.statusPillVisible(uiState.transientStatus, pillPin),
-        enter = if (!animatePill) {
-            EnterTransition.None
-        } else {
-            slideInVertically(motion.smoothSpringSpec()) { -it / 2 } +
-                scaleIn(initialScale = 0.97f, animationSpec = motion.smoothSpringSpec()) +
-                fadeIn(motion.smoothSpringSpec())
-        },
-        exit = if (!animatePill) {
-            ExitTransition.None
-        } else {
-            slideOutVertically(motion.smoothSpringSpec()) { -it / 2 } +
-                scaleOut(targetScale = 0.97f, animationSpec = motion.smoothSpringSpec()) +
-                fadeOut(motion.smoothSpringSpec())
-        },
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .statusBarsPadding()
-            .padding(top = 12.dp, start = 20.dp, end = 20.dp),
+    TopStatusPill(
+        notificationVisible = notificationVisible,
+        speakerStatus = speakerStatus,
+        onStop = { vm.cast.stop() },
+        modifier = Modifier.align(Alignment.TopCenter),
     ) {
-        val pillShape = RoundedCornerShape(HigSpacing.minTouch / 2)
-        Surface(
+        FloatingStatusPill(
+            text = displayPillText,
+            iconDescription = "Notification",
+            issue = isIssuePill,
+            expanded = pillExpanded,
+            singleLine = true,
             modifier = Modifier
-                .widthIn(max = 420.dp)
-                .then(if (animatePill) Modifier.animateContentSize(animationSpec = motion.smoothSpringSpec(), alignment = Alignment.TopCenter) else Modifier)
-                .clip(pillShape)
-                .border(
-                    width = higHairline(),
-                    color = if (isIssuePill) {
-                        MaterialTheme.colorScheme.error.copy(alpha = 0.72f)
-                    } else {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-                    },
-                    shape = pillShape,
-                )
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
                     stateDescription = if (pillExpanded) "Expanded" else "Collapsed"
@@ -170,136 +114,49 @@ internal fun BoxScope.MainActivityOverlays(
                     else app.dazzit.player.ui.components.StatusPillPin.expand(uiState.statusEvent)
                 })
                 .testTag("top_notification_pill"),
-            shape = pillShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.94f),
-            shadowElevation = 6.dp,
-        ) {
-            if (pillExpanded) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (isIssuePill) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.primary,
-                                )
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = "Notification",
-                                tint = if (isIssuePill) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(16.dp),
-                            )
+            expandedActions = {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Dismiss",
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                    onClick = {
+                        if (pillPin != null && vm.statusPillPin.value === pillPin) {
+                            vm.statusPillPin.value = null
+                            vm.clearTransientStatus(pillPin.event)
                         }
-                        Text(
-                            text = displayPillText,
-                            style = HigType.body,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        app.dazzit.player.ui.hig.HigButton(
-                            text = "Dismiss",
-                            style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
-                            size = app.dazzit.player.ui.hig.HigButtonSize.Small,
-                            onClick = {
-                                if (pillPin != null && vm.statusPillPin.value === pillPin) {
-                                    vm.statusPillPin.value = null
-                                    vm.clearTransientStatus(pillPin.event)
-                                }
-                            },
-                        )
-                        // User-initiated official-player fallback for a refused stream.
-                        // Shown only after a failure offered it; never auto-launches. Once the
-                        // status moves on, the pinned button stays visible but disabled.
-                        val offer = pillPin?.offer
-                        if (offer != null) {
-                            Spacer(Modifier.width(6.dp))
-                            app.dazzit.player.ui.hig.HigButton(
-                                text = "Open in YouTube",
-                                style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
-                                size = app.dazzit.player.ui.hig.HigButtonSize.Small,
-                                enabled = pillPin?.offerEnabled(uiState.statusEvent) == true,
-                                onClick = { vm.openStreamInYouTube(offer) },
-                            )
-                        }
-                        if (issueAction != null) {
-                            Spacer(Modifier.width(6.dp))
-                            app.dazzit.player.ui.hig.HigButton(
-                                text = issueAction.label,
-                                style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
-                                size = app.dazzit.player.ui.hig.HigButtonSize.Small,
-                                // Navigates only; the pinned message stays until the user dismisses it.
-                                onClick = {
-                                    val category = issueAction.category
-                                    if (category != null) openSettingsPage(category)
-                                    else navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                },
-                            )
-                        }
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = HigSpacing.minTouch)
-                        .padding(horizontal = HigSpacing.x1, vertical = HigSpacing.half),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (isIssuePill) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.primary,
-                            )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.NotificationsActive,
-                            contentDescription = "Notification",
-                            tint = if (isIssuePill) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = displayPillText,
-                        style = HigType.footnote,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(end = 6.dp),
+                    },
+                )
+                // User-initiated official-player fallback for a refused stream.
+                // Shown only after a failure offered it; never auto-launches. Once the
+                // status moves on, the pinned button stays visible but disabled.
+                val offer = pillPin?.offer
+                if (offer != null) {
+                    Spacer(Modifier.width(6.dp))
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Open in YouTube",
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                        enabled = pillPin?.offerEnabled(uiState.statusEvent) == true,
+                        onClick = { vm.openStreamInYouTube(offer) },
                     )
                 }
-            }
-        }
+                if (issueAction != null) {
+                    Spacer(Modifier.width(6.dp))
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = issueAction.label,
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                        size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                        // Navigates only; the pinned message stays until the user dismisses it.
+                        onClick = {
+                            val category = issueAction.category
+                            if (category != null) openSettingsPage(category)
+                            else navigateTopLevel(PrimaryNavTab.SETTINGS)
+                        },
+                    )
+                }
+            },
+        )
     }
-    // The status message uses the same spot, so the banner steps aside for it (pinned included).
-    if (!app.dazzit.player.ui.components.statusPillVisible(uiState.transientStatus, pillPin)) app.dazzit.player.ui.components.CastBanner(
-        vm = vm,
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    )
     app.dazzit.player.ui.components.VolumeHudHost()
     app.dazzit.player.dap.DapRadialQuickMenuOverlay(
         navigationMode = dapControls::isNavMode,

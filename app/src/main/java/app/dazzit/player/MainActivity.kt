@@ -118,7 +118,9 @@ import app.dazzit.player.ui.wheel.rememberWheelLayoutOn
 import app.dazzit.player.dap.dapPlayback
 import app.dazzit.player.dap.DapApps
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -875,8 +877,13 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent.createChooser(shareIntent, "Share Dazz Wazzit!"))
             }
 
+            val speakerStatus by remember(vm) {
+                vm.cast.state.map { it.speakerStatus }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(vm.cast.state.value.speakerStatus)
+
             // An expanded (pinned) status pill never times out; collapsing restarts this timer.
             val statusPillPin = vm.statusPillPin.value
+            val notificationVisible = app.dazzit.player.ui.components.statusPillVisible(uiState.transientStatus, statusPillPin)
             val statusEvent = uiState.statusEvent
             LaunchedEffect(statusEvent, uiState.settings.hudFadeSeconds, statusPillPin) {
                 if (app.dazzit.player.ui.components.statusPillAutoDismissAllowed(
@@ -1366,6 +1373,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                     val showFloatingEarmaginationPill = uiState.earmagination.enabled &&
+                        !notificationVisible && speakerStatus == null &&
                         !isPlayerExpanded &&
                         !isNowPlayingRoute &&
                         contentShown &&
@@ -1562,7 +1570,8 @@ class MainActivity : ComponentActivity() {
                         sharedTransitionScope = this@SharedTransitionLayout,
                         uiState = uiState,
                         vm = vm,
-                        motion = motion,
+                        notificationVisible = notificationVisible,
+                        speakerStatus = speakerStatus,
                         dapControls = dapControls,
                         dapKeys = dapKeys,
                         isPlayerExpanded = isPlayerExpanded,

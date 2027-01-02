@@ -68,7 +68,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.allowsGradualIntro
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitFadeCurve
@@ -438,20 +437,7 @@ fun DixxitMixerSheet(
                 }
             }
 
-            if (savedBanner != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = savedBanner!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            savedBanner?.let { FloatingStatusPill(text = it, icon = Icons.Outlined.Save) }
 
             // Dual draggable waveform timeline
             Surface(
@@ -496,10 +482,11 @@ fun DixxitMixerSheet(
                         },
                     )
 
-                    // Millisecond readouts
-                    Row(
+                    // Wrap complete readouts on narrow screens or with larger type.
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         TimingPill(
                             label = "Mix Start",
@@ -1065,17 +1052,14 @@ private fun TimingPill(
     value: String,
     accent: Color,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
-            color = accent,
-        )
+    CompactStatusPill(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        borderColor = accent.copy(alpha = 0.5f),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text = value, color = accent, style = CompactPillTextStyle.copy(fontFeatureSettings = "tnum"))
+        }
     }
 }
 
