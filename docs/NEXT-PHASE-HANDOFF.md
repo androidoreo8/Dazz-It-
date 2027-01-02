@@ -8,7 +8,7 @@ The owner approved all of it on 2027-01-02, before Android TV. Check the code an
 |---|---|---|
 | Dazz Draw / mixtape | This phone, Online and Mixed pulls, Mixtape library view | Opt-in peer pulls. Never paid pulls or fake scarcity |
 | Dazz Me | QR codes, named presets, Draw and Listening Pressing cards, same-songs challenges, lyric posters, selective backup | Sending song files (device sync stage 2), opt-in peer pulls, online Dazz Off lobby |
-| Dazz Off online | Offline rules and scoring tests | Servers, matchmaking and verified scoring. Needs the owner to set up Cloudflare and Google sign-in |
+| Dazz Off online | Server, matchmaking, scoring and app screens, hidden | The owner sets up Cloudflare and sign-in ([steps](DAZZ-OFF-SETUP.md)), then a two-phone check |
 | Mixxit+ (Stem Mixer) | Mixing, cache, levels per song and slow-device rules, hidden | A separation model that is good, clearly licensed and phone-sized |
 | Rolling cover drum | In, verified on the A04 | Nothing |
 | Star rating | Quarter stars, hold on play, filter and backup | Shuffle of rated songs only, undecided |
