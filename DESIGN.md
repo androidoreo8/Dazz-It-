@@ -3,7 +3,6 @@
 > Single source of truth for all Jetpack Compose UI work in Dazz It!. Read this file **before** creating or modifying any screen, sheet, dialog, tab, or component.
 
 For credit and provenance of product and design references, see [Inspirations](docs/INSPIRATIONS.md).
-For the static website (`website/`), see [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md).
 
 ## Review checklist for both shells
 

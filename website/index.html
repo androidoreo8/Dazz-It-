@@ -4,20 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'none';">
-  <title>Dazz It!, local-first Android music player</title>
+  <title>Dazz It! — Local-first Android music player</title>
   <meta name="description" content="A local-first Android music player with tactile decks, honest sound badges, synced lyrics, and a Rust audio core. No ads, no tracking.">
   <meta name="theme-color" content="#070709">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Dazz It!, local-first Android music player">
+  <meta property="og:title" content="Dazz It! — Local-first Android music player">
   <meta property="og:description" content="Tactile decks, honest sound badges, synced lyrics, and a Rust audio core for Android 8+. No ads, no tracking.">
   <meta property="og:image" content="assets/img/deck.png">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="192x192" href="assets/img/icon-192.png">
   <link rel="stylesheet" href="assets/style.css">
-  <link rel="stylesheet" href="demo/demo.css">
-  <link rel="preload" as="image" href="demo/covers/blue.svg">
-  <link rel="preload" as="image" href="demo/covers/dune.svg">
   <script src="assets/wave.js" defer></script>
   <script type="module" src="assets/site.js"></script>
 </head>
@@ -56,8 +53,7 @@
           <canvas class="wave-canvas" data-wave="hero"></canvas>
         </div>
 
-        <div class="container showcase-layout">
-        <div class="showcase-grid">
+        <div class="container showcase-grid">
           <div class="showcase-narrative">
             <div class="hero-block">
               <h1 class="hero-title" id="hero-title">Music played honestly.</h1>
@@ -88,36 +84,36 @@
 
             <div class="story-chapters" id="story">
               <div class="chapter-bar" role="tablist" aria-label="App walkthrough chapters">
-                <button class="chapter-tab" id="tab-player" type="button" role="tab" aria-selected="true" aria-controls="chapter-player" tabindex="0" data-chapter-tab data-screen="player">Decks</button>
-                <button class="chapter-tab" id="tab-lyrics" type="button" role="tab" aria-selected="false" aria-controls="chapter-lyrics" tabindex="-1" data-chapter-tab data-screen="lyrics">Lyrics</button>
-                <button class="chapter-tab" id="tab-library" type="button" role="tab" aria-selected="false" aria-controls="chapter-library" tabindex="-1" data-chapter-tab data-screen="library">Library</button>
-                <button class="chapter-tab" id="tab-draw" type="button" role="tab" aria-selected="false" aria-controls="chapter-draw" tabindex="-1" data-chapter-tab data-screen="draw">Draw</button>
-                <button class="chapter-tab" id="tab-settings" type="button" role="tab" aria-selected="false" aria-controls="chapter-settings" tabindex="-1" data-chapter-tab data-screen="settings">Controls</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="true" aria-controls="chapter-player" data-chapter-tab data-screen="player" data-deck="cd">Decks</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-lyrics" data-chapter-tab data-screen="lyrics">Lyrics</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-library" data-chapter-tab data-screen="library">Library</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-draw" data-chapter-tab data-screen="draw">Draw</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-settings" data-chapter-tab data-screen="settings">Controls</button>
               </div>
 
-              <article class="story-chapter is-active" id="chapter-player" role="tabpanel" aria-labelledby="tab-player" data-chapter data-screen="player">
+              <article class="story-chapter is-active" id="chapter-player" data-chapter data-screen="player" data-deck="cd">
+                <p class="story-index">01</p>
                 <h2 class="chapter-title">Decks you can actually touch</h2>
                 <p class="chapter-lead">Switch straight from clean rolling artwork to hardware-inspired players built for your hands.</p>
                 <div class="deck-switcher" role="group" aria-label="Switch live deck">
-                  <button class="deck-btn" type="button" data-deck="cd" aria-pressed="true">CD Tray</button>
-                  <button class="deck-btn" type="button" data-deck="vinyl" aria-pressed="false">Full Platter</button>
-                  <button class="deck-btn" type="button" data-deck="edge" aria-pressed="false">Edge Deck</button>
-                  <button class="deck-btn" type="button" data-deck="cassette" aria-pressed="false">Classic Cassette</button>
-                  <button class="deck-btn" type="button" data-deck="portable" aria-pressed="false">Portable Cassette</button>
-                  <button class="deck-btn" type="button" data-deck="default" aria-pressed="false">Default</button>
+                  <button class="deck-btn" type="button" data-deck="cd" aria-pressed="true">CD</button>
+                  <button class="deck-btn" type="button" data-deck="vinyl" aria-pressed="false">Vinyl</button>
+                  <button class="deck-btn" type="button" data-deck="cassette" aria-pressed="false">Cassette</button>
                   <button class="deck-btn" type="button" data-deck="reel" aria-pressed="false">Open Reel</button>
                   <button class="deck-btn" type="button" data-deck="dazzle" aria-pressed="false">Dazzle</button>
                 </div>
-                <p class="plain-deck-list">Swipe Play right for the next track or left for the previous one. Find more controls in Settings.</p>
+                <p class="plain-deck-list">Ten built-in styles: Default with rolling covers, Wheel style, Dazzle, Flowing covers, Classic Cassette, Portable cassette, Open Reel, Vinyl Full Platter, Edge Deck, CD Player and CD Tray.</p>
               </article>
 
-              <article class="story-chapter" id="chapter-lyrics" role="tabpanel" aria-labelledby="tab-lyrics" data-chapter data-screen="lyrics">
+              <article class="story-chapter" id="chapter-lyrics" data-chapter data-screen="lyrics">
+                <p class="story-index">02</p>
                 <h2 class="chapter-title">Words timed to every beat</h2>
                 <p class="chapter-lead">Follow synced lyrics word by word over softly drifting waves and blurred artwork.</p>
                 <p class="chapter-detail">Share up to six lines as a picture or synced video. Optional translation uses Google ML Kit, stays off by default, and may send diagnostics to Google.</p>
               </article>
 
-              <article class="story-chapter" id="chapter-library" role="tabpanel" aria-labelledby="tab-library" data-chapter data-screen="library">
+              <article class="story-chapter" id="chapter-library" data-chapter data-screen="library">
+                <p class="story-index">03</p>
                 <h2 class="chapter-title">Local lossless and YouTube together</h2>
                 <p class="chapter-lead">Play local 16 to 24 bit FLAC, WAV, and ALAC files decoded in Rust, alongside YouTube inside the app.</p>
                 <div class="feature-ledger">
@@ -136,7 +132,8 @@
                 </div>
               </article>
 
-              <article class="story-chapter" id="chapter-draw" role="tabpanel" aria-labelledby="tab-draw" data-chapter data-screen="draw">
+              <article class="story-chapter" id="chapter-draw" data-chapter data-screen="draw">
+                <p class="story-index">04</p>
                 <h2 class="chapter-title">Dazz Draw and quarter-star ratings</h2>
                 <p class="chapter-lead">Hold the Player tab to pull 1 or 10 songs from your local library, online feeds, or both at once.</p>
                 <div class="feature-ledger">
@@ -155,7 +152,8 @@
                 </div>
               </article>
 
-              <article class="story-chapter" id="chapter-settings" role="tabpanel" aria-labelledby="tab-settings" data-chapter data-screen="settings">
+              <article class="story-chapter" id="chapter-settings" data-chapter data-screen="settings">
+                <p class="story-index">05</p>
                 <h2 class="chapter-title">Quiet controls, tuned for handhelds</h2>
                 <p class="chapter-lead">Grouped settings for phones, tablets, and compact music players, with physical button controls and optional UI sounds.</p>
                 <p class="chapter-detail">Change player layouts, transitions, gestures, and audio routing without hunting through hidden submenus.</p>
@@ -164,11 +162,6 @@
           </div>
 
           <aside class="showcase-stage" aria-label="Live app preview">
-            <div class="device-switch" role="group" aria-label="Demo device" hidden>
-              <span>Demo</span>
-              <button type="button" data-device-mode="phone" aria-pressed="true">Phone</button>
-              <button type="button" data-device-mode="wheel" aria-pressed="false">Wheel player</button>
-            </div>
             <div class="device-halo" id="device-halo">
               <div class="device-frame">
                 <div class="device-screen">
@@ -188,19 +181,6 @@
             </div>
           </aside>
         </div>
-
-        <section class="wheel-gallery" aria-labelledby="wheel-title">
-          <h2 id="wheel-title">Made for small music players too</h2>
-          <p>Use the wheel, buttons or touch at 480×640.</p>
-          <div class="wheel-shots" tabindex="0" role="region" aria-label="Small music player screenshots">
-            <img src="assets/surfans/surfans-home.webp" width="480" height="592" loading="lazy" alt="Home menu with Now Playing highlighted above Music and Albums">
-            <img src="assets/surfans/surfans-albums.webp" width="480" height="592" loading="lazy" alt="Albums with cover thumbnails, titles and artist names">
-            <img src="assets/surfans/surfans-songs.webp" width="480" height="592" loading="lazy" alt="Music list with the selected song in cyan and the playing track below">
-            <img src="assets/surfans/surfans-player.webp" width="480" height="592" loading="lazy" alt="Now Playing with a waveform, playback controls and Like selected">
-            <img src="assets/surfans/surfans-theme.webp" width="480" height="592" loading="lazy" alt="Theme and Status with dark surfaces, cover colours and accent choices">
-          </div>
-        </section>
-        </div>
       </section>
 
       <!-- 4. Interactive Honest Sound Lab -->
@@ -216,6 +196,7 @@
             <div class="sound-readout" aria-live="polite">
               <div class="sound-verdict-wrap">
                 <span class="fidelity-pill" id="fidelity-pill" data-status="direct">
+                  <span class="fidelity-dot" aria-hidden="true"></span>
                   <span id="fidelity-pill-label">Bit-Perfect</span>
                 </span>
                 <p class="sound-reason" id="fidelity-reason">Nothing touches the sound on a verified direct USB path.</p>
@@ -325,7 +306,7 @@
 
           <div class="gallery-spread" data-reveal>
             <div class="gallery-col">
-              <button class="shot-card" type="button" data-gallery-index="0" data-full="assets/img/deck.webp" data-full-fallback="assets/img/deck.png" data-title="CD Player deck" data-device="Legion Y700, v3.0.0">
+              <button class="shot-card" type="button" data-gallery-index="0" data-full="assets/img/deck.png" data-title="CD Player deck" data-device="Legion Y700, v3.0.0">
                 <div class="shot-frame">
                   <picture>
                     <source srcset="assets/img/deck.webp" type="image/webp">
@@ -340,7 +321,7 @@
             </div>
 
             <div class="gallery-col">
-              <button class="shot-card" type="button" data-gallery-index="1" data-full="assets/img/library.webp" data-full-fallback="assets/img/library.png" data-title="Card Deck library" data-device="Legion Y700, v3.0.0">
+              <button class="shot-card" type="button" data-gallery-index="1" data-full="assets/img/library.png" data-title="Card Deck library" data-device="Legion Y700, v3.0.0">
                 <div class="shot-frame">
                   <picture>
                     <source srcset="assets/img/library.webp" type="image/webp">
@@ -353,7 +334,7 @@
                 </div>
               </button>
 
-              <button class="shot-card" type="button" data-gallery-index="2" data-full="assets/img/settings.webp" data-full-fallback="assets/img/settings.png" data-title="Player settings" data-device="Legion Y700, v3.0.0">
+              <button class="shot-card" type="button" data-gallery-index="2" data-full="assets/img/settings.png" data-title="Player settings" data-device="Legion Y700, v3.0.0">
                 <div class="shot-frame">
                   <picture>
                     <source srcset="assets/img/settings.webp" type="image/webp">
@@ -368,7 +349,7 @@
             </div>
 
             <div class="gallery-col">
-              <button class="shot-card" type="button" data-gallery-index="3" data-full="assets/img/lyrics.webp" data-full-fallback="assets/img/lyrics.png" data-title="Synced lyrics" data-device="Galaxy A04, v3.0.0">
+              <button class="shot-card" type="button" data-gallery-index="3" data-full="assets/img/lyrics.png" data-title="Synced lyrics" data-device="Galaxy A04, v3.0.0">
                 <div class="shot-frame">
                   <picture>
                     <source srcset="assets/img/lyrics.webp" type="image/webp">
@@ -381,7 +362,7 @@
                 </div>
               </button>
 
-              <button class="shot-card" type="button" data-gallery-index="4" data-full="assets/img/home.webp" data-full-fallback="assets/img/home.png" data-title="Home and Dazz Wazzit!" data-device="Legion Y700, v3.0.0">
+              <button class="shot-card" type="button" data-gallery-index="4" data-full="assets/img/home.png" data-title="Home and Dazz Wazzit!" data-device="Legion Y700, v3.0.0">
                 <div class="shot-frame">
                   <picture>
                     <source srcset="assets/img/home.webp" type="image/webp">
@@ -664,14 +645,11 @@
   </div>
 
   <!-- Lightbox modal for real screenshots -->
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" aria-hidden="true" inert>
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" aria-hidden="true">
     <div class="lightbox-backdrop"></div>
     <button class="lightbox-btn lightbox-close" id="lightbox-close" type="button" aria-label="Close full view">Close</button>
     <div class="lightbox-stage" id="lightbox-stage">
-      <picture>
-        <source id="lightbox-source" srcset="assets/img/deck.webp" type="image/webp">
-        <img class="lightbox-image" id="lightbox-image" src="assets/img/deck.png" alt="">
-      </picture>
+      <img class="lightbox-image" id="lightbox-image" src="assets/img/deck.png" alt="">
     </div>
     <div class="lightbox-toolbar">
       <button class="lightbox-btn" id="lightbox-prev" type="button" aria-label="Previous screenshot">Prev</button>

@@ -26,8 +26,6 @@ internal class WheelPage(
     val tracks: List<LibraryTrack> = emptyList(),
     val queueIndex: Int = -1,
     val playlistId: String = "",
-    val albumArtist: String = "",
-    val previewLimit: Int? = null,
 ) {
     var index by mutableIntStateOf(0)
     var key: String? = null
@@ -93,7 +91,6 @@ internal class WheelHost(
     val switchMode: () -> Unit,
     val leave: () -> Unit,
     val typeText: (WheelText) -> Unit,
-    val wheelControls: Boolean = true,
 )
 
 /** Null whenever the ordinary screens are in charge. */
