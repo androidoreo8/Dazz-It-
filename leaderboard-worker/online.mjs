@@ -71,8 +71,7 @@ export async function online(request, env) {
     } catch {
       return reply(401);
     }
-    const limiter = entering ? env.MATCH_ENTRY : env.MATCH_RATE;
-    if (!(await limiter.limit({ key: uid })).success) return reply(429);
+    if (!uid) return reply(429);
     if (msg.action === "find") return await find(env, uid);
     if (msg.action === "create") msg.code = randomCode();
     if (entering) msg.band = null; // Private invites cannot enter the random pool.
@@ -99,25 +98,28 @@ export class MatchRoom extends DurableObject {
           ).bind(msg.band, msg.code).run();
           if (!insert.meta.changes) {
             await storage.deleteAll();
+            await storage.deleteAlarm();
             return reply(409);
           }
         }
         return reply(200, snapshot(fresh, uid, now));
       }
       if (!game) return reply(410);
+      const ended = game.state === "closed" || game.state === "finished";
       if (!advance(game, now)) {
         await this.remove(game);
         return reply(410);
       }
-      if (msg.action === "join" && game.band !== null) {
-        if (game.state !== "waiting") return reply(410);
-        // Recover a lost find response without matching the player to themselves.
-        if (msg.band === game.band && uid === game.players[0].uid) {
-          return reply(200, snapshot(game, uid, now));
-        }
+      if (msg.action === "join" && game.band === msg.band) {
+        if (game.band !== null && game.state !== "waiting") return reply(410);
+        // Recover a lost find or private join response and renew the same seat.
+        const retry = game.band !== null
+          ? uid === game.players[0].uid
+          : game.state === "active" && uid === game.players[1].uid;
+        if (retry) Object.assign(msg, { action: "status", room: game.room });
       }
       if (!apply(game, uid, msg, now)) return reply(409);
-      await this.save(game);
+      if (!ended) await this.save(game);
       return reply(200, snapshot(game, uid, now));
     });
   }
@@ -136,29 +138,41 @@ export class MatchRoom extends DurableObject {
   }
 
   async remove(game) {
-    if (game.band !== null && !game.unlisted) await unlist(this.env, game.band, game.code);
+    if (game.band !== null && !game.unlisted) {
+      // A stale slot is also pruned by find(). Never retain expired rooms during a D1 outage.
+      try { await unlist(this.env, game.band, game.code); } catch {}
+    }
     await this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAlarm();
   }
 
   async save(game) {
     const storage = this.ctx.storage;
-    await storage.setAlarm(wakeAt(game));
+    const wake = wakeAt(game);
+    if (await storage.getAlarm() !== wake) await storage.setAlarm(wake);
     await storage.put("game", game);
     if (game.band === null || game.state === "waiting") return;
-    if (!game.unlisted) {
-      await unlist(this.env, game.band, game.code);
-      game.unlisted = true;
-      await storage.put("game", game);
+    if (game.unlisted && (game.state !== "finished" || game.rated)) return;
+    try {
+      if (!game.unlisted) {
+        await unlist(this.env, game.band, game.code);
+        game.unlisted = true;
+      }
+      if (game.state === "finished" && !game.rated) {
+        // A retry is harmless. Older rooms cannot replace a newer skill estimate.
+        const sql = `INSERT INTO match_skill (player, score, finished) VALUES (?, ?, ?)
+          ON CONFLICT(player) DO UPDATE SET score = excluded.score, finished = excluded.finished
+          WHERE excluded.finished > match_skill.finished`;
+        await this.env.DB.batch(game.players.map(p =>
+          this.env.DB.prepare(sql).bind(p.uid, p.score, game.deadline - 60_000)));
+        game.rated = true;
+      }
+    } catch {
+      // The move is already committed. Retry bookkeeping without hiding a seat or result.
+      const retry = Date.now() + 10_000;
+      if (game.state !== "closed" && retry < wake) await storage.setAlarm(retry);
+      return;
     }
-    if (game.state === "finished" && !game.rated) {
-      // A retry is harmless. Older rooms cannot replace a newer skill estimate.
-      const sql = `INSERT INTO match_skill (player, score, finished) VALUES (?, ?, ?)
-        ON CONFLICT(player) DO UPDATE SET score = excluded.score, finished = excluded.finished
-        WHERE excluded.finished > match_skill.finished`;
-      await this.env.DB.batch(game.players.map(p =>
-        this.env.DB.prepare(sql).bind(p.uid, p.score, game.deadline - 60_000)));
-      game.rated = true;
-      await storage.put("game", game);
-    }
+    await storage.put("game", game);
   }
 }

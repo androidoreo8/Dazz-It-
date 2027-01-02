@@ -50,14 +50,17 @@ internal class OnlineMatch(val entry: MatchEntry, private val code: String) {
     private val account = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
 
     fun pick(shown: MatchView, index: Int) {
-        if (shown != view || pending || reconnecting) return
-        val answer = shown.answer(index) ?: return
+        val current = view ?: return
+        // A poll can update the countdown between pointer down and release.
+        if (shown.nonce != current.nonce || pending || reconnecting) return
+        val answer = current.answer(index) ?: return
         queued = answer
         wake.trySend(Unit)
     }
 
     suspend fun play(lifecycle: Lifecycle, rotating: () -> Boolean) {
         var lastContact = SystemClock.elapsedRealtime()
+        var retryJoin = entry == MatchEntry.Join
         try {
             if (account == null) throw MatchProblem("Sign in through Widdit first.")
             var command = view?.status() ?: enterMatch(entry, code)
@@ -68,6 +71,13 @@ internal class OnlineMatch(val entry: MatchEntry, private val code: String) {
                 val next = try {
                     request(command, previous)
                 } catch (_: IOException) {
+                    // The server can return the same guest seat if the first reply was lost.
+                    if (previous == null && retryJoin) {
+                        retryJoin = false
+                        reconnecting = true
+                        delay(1_000)
+                        continue
+                    }
                     if (previous == null || SystemClock.elapsedRealtime() - lastContact >= 20_000) {
                         throw MatchProblem("Connection lost.")
                     }
