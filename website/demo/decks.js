@@ -67,7 +67,7 @@ export function dazzle({button,art,playKey,slider,icon}) {
     <div class="dd-thin" data-drag="timeline" ${slider('Track position')}><i></i>
       <small data-time></small><small>SYNTH</small><small data-remaining></small>
     </div>
-    <div class="dd-skip">${button('prev','Previous track','prev')}${playKey()}${button('next','Next track','next')}</div>
+    <div class="dd-skip">${button('prev','Previous track','rewind')}${playKey()}${button('next','Next track','forward')}</div>
     <label>${icon('quiet')}<input type="range" data-volume aria-label="Volume" min="0" max="100">${icon('loud')}</label>
     <div class="dd-bottom">${button('collapse','Minimize player','down')}${button('expand','Full screen','expand')}${button('lyrics','Lyrics','lyrics')}${button('output','Output','output')}${button('queue','Queue','queue')}</div>
   </div>`

@@ -122,6 +122,7 @@
 .dd-host[data-screen=home] canvas { z-index:1 }
 .dd-dap[data-screen=home] .dd-main { display:none }
 .dd-dap .dd-bleed { height:61%; opacity:.7 }
+.dd-dap .dd-bleed img { object-position:top }
 .dd-dap .dd-backdrop { background:#0d0f12 }
 .dd-dap .dd-backdrop img { opacity:.06 }
 .dd-dap[data-screen=home] canvas { z-index:auto }

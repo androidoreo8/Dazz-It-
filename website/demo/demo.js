@@ -153,6 +153,7 @@ const paths = {
   play:'M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z',
   pause:'M6 4h4v16H6zM14 4h4v16h-4z',
   next:'M4 5l11 7-11 7zM17 5h2v14h-2z',prev:'M20 5 9 12l11 7zM5 5h2v14H5z',
+  rewind:'M12 5 2 12l10 7zM22 5l-10 7 10 7z',forward:'M2 5l10 7-10 7zM12 5l10 7-10 7z',
   down:'M6 9l6 6 6-6', right:'M9 6l6 6-6 6', left:'M15 6l-6 6 6 6',
   shuffle:'M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m6-8q1-1 3-1h3m-3-3 3 3-3 3',
   lyrics:'M3 4h18v13H11l-5 4v-4H3zm4 5h10M7 13h6',
@@ -165,7 +166,7 @@ const paths = {
   eject:'M4 14l8-10 8 10zM4 18h16',stop:'M6 6h12v12H6z',
 }
 function icon(name) {
-  const filled = ['play','pause','prev','next','stop'].includes(name)
+  const filled = ['play','pause','prev','next','rewind','forward','stop'].includes(name)
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="${filled?'currentColor':'none'}" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="${filled?1:1.8}" d="${paths[name==='studio'?'settings':name]}"/></svg>`
 }
 function button(action,label,symbol,content='',extra='') {
@@ -237,6 +238,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   }
   const panel=spring(+full(screen)), pile=spring(0,17,.8), pickup=spring(0,15)
   const wobble=spring(0,21,.78), slide=spring(0,16), flick=spring(0)
+  // Park angle, travel to the lead-in groove and sweep to the run-out.
+  const armAngles={vinyl:[-8.48,10.06,24.79],edge:[-90,9,21]}
   const sleeve=spring(0,18)
   const fades=machines.map(m=>spring(+(m.dataset.mode===deck),20))
   function advance(s,dt) {
@@ -471,6 +474,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     if (line!==lastLine || n!==lastWord) {
       if (line!==lastLine) {
         lineButtons[lastLine]?.removeAttribute('aria-current')
+        lineWords[lastLine]?.[lastWord]?.classList.remove('dd-now')
         lineButtons[line].setAttribute('aria-current','true')
         lastLine=line
         centerLyrics()
@@ -593,8 +597,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     }
     if (deck==='vinyl' || deck==='edge') {
       const index=+(deck==='edge')
-      const angle=index ? (pickup.x<1?-96-13*pickup.x:-109-(pickup.x-1)*25)
-        : (pickup.x<1?-8.48-pickup.x*10.06:-18.54-(pickup.x-1)*24.79)
+      const [park,lead,sweep]=armAngles[deck]
+      const angle=park-(pickup.x<1?pickup.x*lead:lead+(pickup.x-1)*sweep)
       arms[index].style.transform=`rotate(${angle}deg)`
       records[index].style.transform=`rotate(${spin+wobble.x}deg)`
     }
@@ -1004,6 +1008,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       turn:0,t:e.timeStamp,locked:false,spin,arm:pickup.x}
     d.angle=rotary(e,d)
     if (kind==='dial') d.steps=0
+    if (kind==='arm') d.angles=armAngles[deck]
     if (kind==='dock') {d.spring=dock;d.start=dock.x;dock.held=true}
     if (kind==='sheet' || kind==='cards') {
       d.spring=kind==='sheet'?panel:pile
@@ -1055,9 +1060,10 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
         spool=spool.map(v=>v+delta*57.3)
         break
       case 'arm': {
-        const start=d.arm<1?d.arm*10.06:10.06+(d.arm-1)*24.79
-        const angle=clamp(start-d.turn,0,34.85)
-        pickup.x=angle<10.06?angle/10.06:1+(angle-10.06)/24.79
+        const [,lead,sweep]=d.angles
+        const start=d.arm<1?d.arm*lead:lead+(d.arm-1)*sweep
+        const angle=clamp(start-d.turn,0,lead+sweep)
+        pickup.x=angle<lead?angle/lead:1+(angle-lead)/sweep
         if (pickup.x>=1) seek(pickup.x-1,false)
         break
       }

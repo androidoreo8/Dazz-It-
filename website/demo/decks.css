@@ -41,12 +41,14 @@
 .dd-poster { aspect-ratio:1; width:100%; border-radius:9px; overflow:clip; box-shadow:0 10px 30px #10121a2b }
 .dd-track { gap:10px; font-size:20px }
 .dd-track small { font-size:17px }
-.dd-track button { width:var(--dd-hit); height:var(--dd-hit) }
+.dd-dazzle .dd-track button { width:var(--dd-hit); height:var(--dd-hit) }
 .dd-track svg { width:19px }
 .dd-thin { height:var(--dd-hit); display:flex; align-items:end; justify-content:space-between; font-size:13px; color:white }
 .dd-thin i { position:absolute; top:8px; height:5px; border-radius:4px; width:100%; background:linear-gradient(90deg,#fff var(--progress),#ffffff44 0) }
 .dd-thin small:nth-child(3) { padding:1px 5px; background:#fff2; border-radius:4px }
-.dd-skip,.dd-bottom { justify-content:space-between }
+.dd-skip,.dd-bottom { justify-content:space-evenly }
+.dd-bottom { position:relative; padding-inline:36px }
+.dd-bottom button:first-child { position:absolute; left:-8px }
 .dd-skip button,.dd-bottom button { width:68px; height:var(--dd-hit) }
 .dd-skip svg { width:34px; height:34px }
 .dd-skip [data-act=toggle] svg { width:48px; height:48px }
@@ -64,13 +66,17 @@
 .dd-turntable button { width:100%; height:100%; padding:2.6%; background:linear-gradient(140deg,#ffffff1c,#060b1038); box-shadow:inset 1px 1px 1px #fff3,1px 1px 1px #10141a55,0 12px 26px #08101a38 }
 .dd-grooves {
   width:100%; height:100%; position:relative; display:grid; place-items:center;
-  background:repeating-radial-gradient(#0000 0 1px,#fff1 1.8px,#090c1055 2.4px,#0000 3.4px),radial-gradient(#050609 0 36%,#202328 36.5%,#0d0f12 38% 62%,#191b1e 65%,#0f1113 68%,#1c2025);
+  background:
+    radial-gradient(closest-side,#111318 34%,#282c32 35%,#101217 36%,transparent 41% 96%,#353d46 99%,#14171b),
+    repeating-radial-gradient(closest-side,transparent 0 1px,#fff2 1.6px,#0006 2.5px,transparent 3.2px),
+    repeating-radial-gradient(closest-side,#ffffff2e 0 1px,transparent 1.4px 35px),
+    radial-gradient(closest-side,#191c20,#0e1114 65%,#24282c);
   box-shadow:inset 0 0 0 1px #fff2,inset 1px -2px 4px #0006;
 }
 .dd-grooves img { width:33%; height:auto; border-radius:50%; box-shadow:0 0 0 3px #111216,0 0 0 4px #ffffff20 }
 .dd-grooves::after,.dd-turntable button::after { position:absolute; content:""; pointer-events:none }
 .dd-grooves::after { width:5%; aspect-ratio:1; background:radial-gradient(#767c82 10%,#191c22 35% 50%,#a3acb3 64%,#15181a 68%) }
-.dd-turntable button::after { inset:2.6%; border-radius:50%; background:repeating-conic-gradient(from -42deg,#ffdfa327,#fff1 7deg,#fff0 20deg 53deg,#d3f1fb24 75deg,#fff0 92deg 149deg,#ffffff12 171deg,#ffdfa327 180deg); mask-image:radial-gradient(transparent 24%,black 60%) }
+.dd-turntable button::after { inset:2.6%; border-radius:50%; background:repeating-conic-gradient(from -42deg,#ffdfa337,#fff1 7deg,#fff0 20deg 53deg,#d3f1fb38 75deg,#fff0 92deg 149deg,#ffffff12 171deg,#ffdfa337 180deg); mask-image:radial-gradient(transparent 24%,black 60%) }
 .dd-pivot,.dd-arm { position:absolute; top:106%; left:23%; translate:-50% -50% }
 .dd-pivot { border-radius:50%; width:13%; aspect-ratio:1; background:radial-gradient(#0a0c0e 24%,#333943 30%,#292f37 62%,#686d75 65%,#191a1e 70%); box-shadow:0 3px 4px #0007 }
 .dd-arm { width:61%; translate:0 -50%; transform-origin:left center; filter:drop-shadow(2px 4px 2px #0009); color:#bdc8cc }
@@ -82,9 +88,10 @@
 [data-mode=edge] .dd-turntable { position:absolute; inset:0; width:auto; aspect-ratio:auto; transform:none }
 [data-mode=edge] .dd-turntable button { position:absolute; width:132.6%; height:auto; aspect-ratio:1; left:-51.7%; top:-61px; padding:0; box-shadow:0 3px 9px #0005 }
 [data-mode=edge] .dd-grooves img { width:38.2% }
+[data-mode=edge] .dd-grooves::after { width:2% }
 [data-mode=edge] .dd-pivot,[data-mode=edge] .dd-arm { left:89%; top:min(85%,435px) }
 [data-mode=edge] .dd-pivot { width:11%; aspect-ratio:.5; border-radius:23px; background:#15191d }
-[data-mode=edge] .dd-arm { width:89%; color:#e2e9ee; filter:drop-shadow(3px 6px 3px #0007) }
+[data-mode=edge] .dd-arm { width:98%; color:#e2e9ee; filter:drop-shadow(3px 6px 3px #0007) }
 [data-mode=edge] .dd-arm svg { stroke-width:5.6px }
 [data-mode=edge] .dd-arm .dd-head { background:radial-gradient(circle at 80% 45%,white 5%,transparent 7%),radial-gradient(circle at 36% 50%,white 4%,transparent 6%),linear-gradient(#25292c,#0e1116); border:none; border-radius:7px }
 [data-mode=edge] .dd-arm .dd-bearing,[data-mode=edge] .dd-arm .dd-weight { background:radial-gradient(circle at 40% 50%,#444a50 9%,transparent 12%),linear-gradient(#a8b0b9,#eef3f5,#97a2ac); border:none; box-shadow:none }
@@ -98,6 +105,8 @@
 .dd-face > i:nth-last-child(-n+2) { top:auto; bottom:-5px }
 .dd-window { position:absolute; inset:0 0 17%; overflow:clip; border:9px solid #212429; border-top-width:15px; border-bottom-width:6px; border-radius:4px; background:#13161c; transition:transform .28s ease-out,opacity .28s }
 .dd-window > img { opacity:.68 }
+[data-mode=cassette] .dd-window { border-top-color:transparent; background-clip:padding-box }
+[data-mode=cassette] .dd-face { background:linear-gradient(#ab7534 0 0) center 7px / 85% 2px no-repeat,linear-gradient(#212429 83%,transparent 83%) }
 .dd-window::after { content:""; position:absolute; inset:0; box-shadow:inset 0 3px 7px #0006; background:linear-gradient(120deg,#ffffff1a,transparent 42%,#0002); pointer-events:none }
 .dd-window .dd-wheel { width:45%; aspect-ratio:1; left:22%; top:50%; translate:-50% -50% }
 .dd-window .dd-wheel+.dd-wheel { left:78% }
@@ -120,7 +129,8 @@
 [data-mode=portable] .dd-window>img { opacity:.52 }
 [data-mode=portable] .dd-wheel { width:22%; left:28% }
 [data-mode=portable] .dd-wheel+.dd-wheel { left:72% }
-[data-mode=portable] .dd-flange { inset:15%; border:11px solid #d1d4d6; outline:2px solid #ffffff99; box-shadow:inset 0 0 0 2px #aaa,0 0 0 4px #222a,0 2px 6px #090c0f }
+[data-mode=portable] .dd-flange { inset:15%; border:3px solid #d1d4d6; background:repeating-conic-gradient(#f6f7f8 0 9deg,transparent 10deg 60deg) center / 56% 56% no-repeat,radial-gradient(closest-side,#0d1014 45%,transparent 48%),repeating-conic-gradient(#eee,#73777c 66deg,#fff 120deg); outline:2px solid #ffffff99; box-shadow:inset 0 0 0 2px #aaa,0 0 0 4px #222a,0 2px 6px #090c0f }
+[data-mode=portable] .dd-flange::before { inset:31% }
 [data-mode=portable] .dd-face small { position:absolute; bottom:-6%; font-size:8px }
 .dd-machine > button { position:absolute; top:5%; right:2%; font:7px var(--mono); background:#10181c88; padding:6px 4px; border-radius:5px; gap:4px }
 .dd-machine > button svg { width:10px; height:10px }
