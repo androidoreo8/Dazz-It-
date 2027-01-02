@@ -56,16 +56,17 @@ fn check_estimates(values: &[f32], stride: usize, stems: &[&str], magnitude: boo
         return Err(commit_error("length", "all", values.len() * 4));
     }
     let mut range_error = None;
+    // The network may dip below zero. Masks square every estimate, so only its size matters.
     for (name, part) in stems.iter().zip(values.chunks_exact(stride)) {
         if part
             .iter()
-            .any(|v| !v.is_finite() || magnitude && !(0.0..=1e10).contains(v))
+            .any(|v| !v.is_finite() || magnitude && v.abs() > 1e10)
         {
             let count = part.iter().filter(|v| !v.is_finite()).count();
             if count != 0 {
                 return Err(commit_error("nonfinite", name, count));
             }
-            let count = part.iter().filter(|&v| !(0.0..=1e10).contains(v)).count();
+            let count = part.iter().filter(|v| v.abs() > 1e10).count();
             range_error = Some(commit_error("range", name, count));
         }
     }
@@ -160,5 +161,19 @@ fn stereo_round_trip_with_four_ratio_masks_including_edges() {
             sum += part[i];
         }
         assert!((x - sum).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_estimates;
+
+    #[test]
+    fn small_negative_magnitudes_are_valid_but_broken_ones_are_not() {
+        let check = |v: f32| check_estimates(&[1.0, v], 1, &["vocals", "other"], true);
+        assert!(check(-0.25).is_ok());
+        for bad in [-2e10, 2e10, f32::NAN, f32::INFINITY] {
+            assert!(check(bad).is_err());
+        }
     }
 }
