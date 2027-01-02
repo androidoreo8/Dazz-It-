@@ -84,6 +84,20 @@ data class DazzitMotionConfig(
     val clampedSpeed: Float
         get() = speed.coerceIn(0.4f, 2.0f)
 
+    /** Directly manipulated controls only. The trailing control has a slightly longer response. */
+    fun swipeReturnSpec(flick: Boolean, deepPerformance: Boolean, trailing: Boolean = false): FiniteAnimationSpec<Float> {
+        if (!enabled) return snap()
+        return spring(
+            dampingRatio = when {
+                deepPerformance -> 1f
+                flick -> 0.62f
+                else -> 0.80f
+            },
+            stiffness = higSpringStiffness(if (trailing) 0.37f else 0.31f, clampedSpeed),
+            visibilityThreshold = 0.1f,
+        )
+    }
+
     fun duration(baseMs: Int): Int {
         if (!enabled || baseMs <= 0) return 0
         return (baseMs / clampedSpeed).roundToInt().coerceAtLeast(16)
