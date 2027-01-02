@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
@@ -37,6 +38,7 @@ import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.wheel.*
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -105,6 +107,8 @@ internal fun TvList(
     val scope = rememberCoroutineScope()
     var hold by remember { mutableStateOf<Job?>(null) }
     var pressed by remember { mutableStateOf<String?>(null) }
+    var pressedAt by remember { mutableLongStateOf(0L) }
+    val holdTimeout = ViewConfiguration.getLongPressTimeout().toLong()
     fun cancelPress() {
         hold?.cancel()
         pressed = null
@@ -157,17 +161,25 @@ internal fun TvList(
                             if (down && key.repeatCount == 0) {
                                 cancelPress()
                                 pressed = keys[at]
+                                pressedAt = SystemClock.uptimeMillis()
                                 row.menu?.let { menu ->
-                                    hold = scope.launch {
-                                        delay(ViewConfiguration.getLongPressTimeout().toLong())
-                                        pressed = null
-                                        menu()
+                                    // Start timing on key-down, independent of the next Compose frame.
+                                    hold = scope.launch(Dispatchers.Main.immediate) {
+                                        delay(holdTimeout)
+                                        if (pressed == keys[at] && page.key == keys[at]) {
+                                            pressed = null
+                                            menu()
+                                        }
                                     }
                                 }
                             } else if (key.action == KeyEvent.ACTION_UP) {
-                                val click = !key.isCanceled && pressed == keys[at]
+                                val released = !key.isCanceled && pressed == keys[at]
+                                // Input may beat the timeout callback on a busy TV. Commit only once.
+                                val held = SystemClock.uptimeMillis() - pressedAt >= holdTimeout
                                 cancelPress()
-                                if (click) row.open()
+                                if (released) {
+                                    if (held && row.menu != null) row.menu.invoke() else row.open()
+                                }
                             }
                         }
                         else -> return@onPreviewKeyEvent false

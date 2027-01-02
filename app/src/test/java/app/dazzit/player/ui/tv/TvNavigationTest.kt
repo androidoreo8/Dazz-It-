@@ -160,8 +160,9 @@ class TvNavigationTest {
         repeat(12) { key(view, KeyEvent.KEYCODE_DPAD_DOWN) }
         focused(view, long)
         key(view, KeyEvent.KEYCODE_DPAD_CENTER, hold = true)
-        focused(view, "Play next")
         assertEquals(0, plays)
+        assertEquals(WheelKind.ACTIONS, state.stack.last().kind)
+        focused(view, "Play next")
         songs.value = listOf(100) + songs.value
         activity.onBackPressedDispatcher.onBackPressed()
         focused(view, long)
