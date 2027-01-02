@@ -96,13 +96,14 @@ fun HigSlider(
     val dial = remember { SliderAdjustment() }
     var dialStart by remember { mutableStateOf(value) }
     var dialValue by remember { mutableStateOf(value) }
-    var rotaryFocused by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf(false) }
     fun finishDial() {
         adjusting = false
         onFinished?.invoke()
     }
-    if (adjusting && !app.dazzit.player.dap.usingDapKeys()) {
+    val dapKeys = app.dazzit.player.dap.usingDapKeys()
+    if (adjusting && !dapKeys) {
         androidx.compose.runtime.LaunchedEffect(dial) {
             if (dial.active) dial.handle(Action.BACK, {}, ::finishDial)
         }
@@ -147,7 +148,8 @@ fun HigSlider(
                 if (!enabled || direction == 0) return@onKeyEvent false
                 if (event.type == KeyEventType.KeyDown) {
                     val step = (range.endInclusive - range.start) / if (stops > 0) stops + 1 else 100
-                    commit(currentValue + direction * step)
+                    val scale = if (stops <= 0 && event.nativeKeyEvent.repeatCount > 0) 5f else 1f
+                    commit(currentValue + direction * step * scale)
                 } else if (event.type == KeyEventType.KeyUp) {
                     onFinished?.invoke()
                 }
@@ -175,7 +177,7 @@ fun HigSlider(
                 handled
             }
             .onFocusChanged {
-                rotaryFocused = rotary && it.isFocused
+                focused = it.isFocused
                 if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, ::finishDial)
             }
             .focusable(enabled)
@@ -224,6 +226,13 @@ fun HigSlider(
             },
     ) {
         if (adjusting) drawRoundRect(tint.copy(alpha = 0.22f), cornerRadius = CornerRadius(10.dp.toPx()))
+        else if (!rotary && focused && !dapKeys) {
+            drawRoundRect(
+                tint,
+                cornerRadius = CornerRadius(10.dp.toPx()),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+            )
+        }
         if (rotary) {
             val radius = size.minDimension * .44f
             val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
@@ -231,7 +240,7 @@ fun HigSlider(
             )
             val origin = center - Offset(radius, radius)
             val bounds = Size(radius * 2, radius * 2)
-            if (rotaryFocused) {
+            if (focused) {
                 drawCircle(tint, radius * .84f, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             }
             drawCircle(trackColor, radius * .84f)
