@@ -1,5 +1,7 @@
 # Status
 
+The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
