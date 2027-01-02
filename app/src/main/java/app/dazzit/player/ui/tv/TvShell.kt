@@ -33,6 +33,7 @@ internal enum class TvScreen(val title: String) {
     RECAP("Dazz Wazzit!"), RECENT("Recently played"),
     THEME("Theme"), SOURCES("Sources"), SOUND("Sound"), OUTPUT("Output"), UPDATES("Updates"),
     MUSIC_LOGIN("Music sign-in"), PLAYLIST_LOGIN("Playlist sign-in"),
+    DEVICES("My devices"), WIDDIT("Widdit"),
 }
 
 internal fun WheelShellState.open(screen: TvScreen) =
@@ -118,6 +119,8 @@ private fun TvContent(
                     if (page.kind == WheelKind.ROOT) {
                         when (page.arg) {
                             TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, state)
+                            TvScreen.DEVICES.name -> return@TvNavigation TvDevices(vm, page, state)
+                            TvScreen.WIDDIT.name -> return@TvNavigation TvWiddit(vm, page, state, edit)
                             TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
                                 return@TvNavigation TvSignIn(page, state, vm)
                         }

@@ -57,7 +57,8 @@ internal fun tvSettingsRows(
         TvScreen.UPDATES.name -> updateRows(ui)
         else -> listOf(
             state.link(TvScreen.THEME), state.link(TvScreen.SOURCES), state.link(TvScreen.OUTPUT),
-            state.link(TvScreen.SOUND), state.link(TvScreen.UPDATES),
+            state.link(TvScreen.SOUND), state.link(TvScreen.DEVICES), state.link(TvScreen.WIDDIT),
+            state.link(TvScreen.UPDATES),
             toggle("Performance mode", LocalDeepPerformanceMode.current, performance),
         )
     }
@@ -98,10 +99,13 @@ private fun sourceRows(ui: DazzitUiState, vm: DazzitViewModel, state: WheelShell
                     state.pop()
                 })
             } else if (web) add(state.link(TvScreen.MUSIC_LOGIN))
-            if (vm.spotify.isSignedIn) {
+            add(toggle("Unofficial playlist sync", ui.settings.spotifyUnofficialEnabled) {
+                vm.setSpotifyUnofficialEnabled(it)
+            })
+            if (ui.settings.spotifyUnofficialEnabled && vm.spotify.isSignedIn) {
                 add(tvRow("Sync playlists") { vm.syncSpotifyAccount() })
                 add(tvRow("Sign out of playlists") { vm.signOutSpotify(); state.pop() })
-            } else if (web) add(state.link(TvScreen.PLAYLIST_LOGIN))
+            } else if (web && ui.settings.spotifyUnofficialEnabled) add(state.link(TvScreen.PLAYLIST_LOGIN))
             if (!web) add(tvRow("Sign-in unavailable", "System web component missing") { state.pop() })
         }
     }
