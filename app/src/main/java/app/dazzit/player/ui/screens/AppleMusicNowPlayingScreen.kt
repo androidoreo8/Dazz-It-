@@ -1,6 +1,8 @@
 package app.dazzit.player.ui.screens
 
 import kotlin.math.roundToInt
+import androidx.compose.ui.focus.focusRequester
+import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.layout.layout
@@ -774,8 +776,12 @@ fun AppleMusicNowPlayingScreen(
                     glyph = 62.dp,
                     ink = ink,
                     tag = "apple_music_play_pause_btn",
-                    modifier = Modifier.weight(1f, fill = false).rateSongOnHold(),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .rateSongOnHold()
+                        .then(LocalPlayFocusRequester.current?.let { androidx.compose.ui.Modifier.focusRequester(it) } ?: Modifier),
                     onClick = onTogglePlay,
+                    focusableForDap = true,
                 )
                 DazzleTransportButton(Icons.Rounded.FastForward, "Next", 46.dp, ink, "apple_music_next_btn", Modifier.weight(1f, fill = false), onNext)
             }
@@ -1148,12 +1154,15 @@ private fun DazzleTransportButton(
     tag: String,
     modifier: Modifier,
     onClick: () -> Unit,
+    focusableForDap: Boolean = false,
 ) {
+    val locked = LocalTransportLocked.current
     Box(
         modifier = modifier
             .size(72.dp)
             .roomTransport()
-            .higPressable(onClick = onClick, enabled = !LocalTransportLocked.current, role = Role.Button, pressedScale = 0.86f)
+            .then(if (focusableForDap && !locked) Modifier.dapButton(onClick) else Modifier)
+            .higPressable(onClick = onClick, enabled = !locked, role = Role.Button, pressedScale = 0.86f)
             .semantics { contentDescription = label }
             .testTag(tag),
         contentAlignment = Alignment.Center,

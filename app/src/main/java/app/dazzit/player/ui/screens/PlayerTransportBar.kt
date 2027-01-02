@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import app.dazzit.player.ui.components.rateSongOnHold
 import app.dazzit.player.ui.components.roomTransport
 import app.dazzit.player.ui.transportLocked
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -71,6 +73,9 @@ import app.dazzit.player.ui.components.litByVideo
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlin.math.abs
+
+/** Optional focus requester targeting the player's Play button when opened by wheel or keys. */
+internal val LocalPlayFocusRequester = androidx.compose.runtime.staticCompositionLocalOf<FocusRequester?> { null }
 
 /** The round plate under every small player button. It takes its light from a playing clip. */
 internal fun Modifier.playerButtonPlate(ink: Color): Modifier = this
@@ -337,6 +342,7 @@ internal fun PlayerTransportBar(
             }
             var playDragX by remember { mutableFloatStateOf(0f) }
             var playDragY by remember { mutableFloatStateOf(0f) }
+            val playFocus = LocalPlayFocusRequester.current
             Box(
                 modifier = Modifier
                     .size(layout.primary)
@@ -345,6 +351,7 @@ internal fun PlayerTransportBar(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
                     .rateSongOnHold(enabled = !gameplay)
+                    .then(playFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
                     .actsAsButton { latestOnTogglePlayPause() }
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestOnTogglePlayPause() })

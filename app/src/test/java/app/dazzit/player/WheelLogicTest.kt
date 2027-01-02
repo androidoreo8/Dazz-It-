@@ -82,6 +82,28 @@ class WheelLogicTest {
         assertEquals(Action.SYSTEM, resolveAction(Button.PLAY, Action.MODE, false, true, false, true))
     }
 
+    @Test fun initialPlayerFocusStartsOnPlayOnlyForKeys() {
+        var playCalls = 0
+        var fallbackCalls = 0
+        assertEquals(
+            PlayerStartFocus.NONE,
+            requestInitialPlayerFocus(false, { playCalls++; true }, { fallbackCalls++; true }),
+        )
+        assertEquals(0, playCalls)
+        assertEquals(0, fallbackCalls)
+        assertEquals(
+            PlayerStartFocus.PLAY,
+            requestInitialPlayerFocus(true, { playCalls++; true }, { fallbackCalls++; true }),
+        )
+        assertEquals(1, playCalls)
+        assertEquals(0, fallbackCalls)
+        assertEquals(
+            PlayerStartFocus.FALLBACK,
+            requestInitialPlayerFocus(true, { false }, { fallbackCalls++; true }),
+        )
+        assertEquals(1, fallbackCalls)
+    }
+
     @Test fun grabbedSliderTakesBigStepsFromSongKeys() {
         val slider = SliderAdjustment()
         var value = 0

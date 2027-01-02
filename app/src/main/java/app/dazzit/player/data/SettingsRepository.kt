@@ -241,6 +241,7 @@ class SettingsRepository(private val context: Context) {
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val PLAYER_DOCK_ACTIONS_JSON = stringPreferencesKey("player_dock_actions_json")
         val PLAYER_DOCK_BUTTON_SCALE = floatPreferencesKey("player_dock_button_scale")
+        val UI_SIZE_MODE = stringPreferencesKey("ui_size_mode")
         val STARTUP_VOLUME_ENABLED = booleanPreferencesKey("startup_volume_enabled")
         val STARTUP_VOLUME_PERCENT = intPreferencesKey("startup_volume_percent")
         val QUEUE_AUTO_CONTINUE_ENABLED = booleanPreferencesKey("queue_auto_continue_enabled")
@@ -618,6 +619,7 @@ class SettingsRepository(private val context: Context) {
                 cache.decode(prefs, Keys.PLAYER_DOCK_ACTIONS_JSON) { PlayerDockAction.DEFAULT_IDS },
             ),
             playerDockButtonScale = (prefs[Keys.PLAYER_DOCK_BUTTON_SCALE] ?: 1.0f).coerceIn(0.75f, 1.40f),
+            uiSizeMode = app.dazzit.player.ui.theme.UiSizeMode.fromStoredName(prefs[Keys.UI_SIZE_MODE]),
             startupVolumeEnabled = device[Keys.STARTUP_VOLUME_ENABLED] == true &&
                 device[Keys.STARTUP_VOLUME_PERCENT]?.let { it in 0..100 } == true,
             startupVolumePercent = device[Keys.STARTUP_VOLUME_PERCENT]?.takeIf { it in 0..100 } ?: 10,
@@ -1432,6 +1434,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPlayerDockButtonScale(scale: Float) {
         dockScale.save(scale.coerceIn(0.75f, 1.40f))
+    }
+
+    suspend fun setUiSizeMode(mode: app.dazzit.player.ui.theme.UiSizeMode) {
+        save(Keys.UI_SIZE_MODE, mode.name)
     }
 
     suspend fun setStartupVolume(enabled: Boolean?, percent: Int?) {

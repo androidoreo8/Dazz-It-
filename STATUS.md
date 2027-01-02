@@ -6,6 +6,13 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-0
 
 - Save lyrics keeps the source, timing and sync offset. Replacing your lyrics still needs confirmation. Reject lyrics skips that match for this song, tries another and offers Undo without deleting files or tags. Device checks pending.
 
+## Small music player size, Play start focus and Pause key, unreleased
+
+- Added a Size setting (`Normal`, `Large`, `Larger`) persisted in DataStore (`ui_size_mode`, included in backups), defaulting to `Large` on small portrait player windows (~480x640) and `Normal` elsewhere. A central density provider scales the wheel shell and player decks (including lock screen) without doubling system font scale and caps width so transport buttons stay on screen.
+- When opening the player by wheel or buttons, focus now starts on the Play button (with a delayed fallback for decks without one). Touch entry requests no focus. Wheel lists continue restoring the last used row.
+- Fixed `KEYCODE_MEDIA_PAUSE` (127) and `KEYCODE_MEDIA_PLAY` (126) being collapsed into `Button.PLAY` in `DapControls`, which turned Pause into row select or a toggle. Dedicated Pause now only pauses and Play only plays in foreground and lock screen windows as well as `PlaybackService`.
+- Unverified on hardware: real 480x640 device appearance, physical wheel/button navigation, row counts at device DPI/fontScale, lockscreen Play focus, and backup import/export UI.
+
 ## Lock screen player follow-up, unreleased
 
 - Both windows share player settings, shell, cover tint, glass, song clock, status bar and DAP focus. The locked window keeps its unlock guard through dismissal. Fullscreen artwork and video playback can run while locked. Files, library tools, Draw and private menus require unlock.

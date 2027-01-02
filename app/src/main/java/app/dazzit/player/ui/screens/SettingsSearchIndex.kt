@@ -37,6 +37,7 @@ object SettingsSearchEngine {
     val index: List<IndexedSetting> = (listOf(
         // PLAYER UI
         IndexedSetting("player_ui_studio", "Player UI Studio", "Switch player decks, edit layout & preview styles", SettingsCategory.PLAYER_UI, listOf("studio", "deck", "style", "theme", "player", "preview", "customize", "edit layout", "freeform", "stack"), SettingsSearchAction.OPEN_PLAYER_UI_STUDIO),
+        IndexedSetting("ui_size", "Size", "Normal, Large or Larger for wheel lists and the player", SettingsCategory.PLAYER_UI, listOf("size", "scale", "text size", "bigger", "large", "larger", "small screen", "dap", "wheel", "density", "zoom")),
         IndexedSetting("startup_page", "Start page", "Open to Home, Library or a playlist, folder, album or artist", SettingsCategory.PLAYER_UI, listOf("startup page", "startup", "default page", "open app", "launch", "home page", "opening page")),
         IndexedSetting("open_transition", "Miniplayer Open Transition", "Paint droplet or behind miniplayer transition", SettingsCategory.PLAYER_UI, listOf("miniplayer", "transition", "droplet", "paint", "morph", "open")),
         IndexedSetting("mixxit", "MixxIt!", "Live automix, BPM & Camelot key transitions, loudness match, silence skip", SettingsCategory.AUDIO_DAC, listOf("automix", "dixxit", "mix", "crossfade", "fade", "bpm", "key", "camelot", "harmonic", "loudness", "silence", "bass swap", "echo drop", "filter ride"), SettingsSearchAction.OPEN_MIXXIT),

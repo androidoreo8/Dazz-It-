@@ -960,6 +960,11 @@ fun SettingsScreen(
                                                     tag = "settings_queue_tap",
                                                 )
                                             }
+                                            val sizeVm = playerModel()
+                                            UiSizeSettingsRow(
+                                                selected = settings.uiSizeMode,
+                                                onSelect = sizeVm::setUiSizeMode,
+                                            )
                                             DapSettingsRow()
                                             SettingsSubmenuGroupCard(
                                                 groupRows = true,

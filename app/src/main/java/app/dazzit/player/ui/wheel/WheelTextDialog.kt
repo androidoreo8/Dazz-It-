@@ -20,6 +20,8 @@ import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigOverlayDialog
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.theme.LocalUiSizeMode
+import app.dazzit.player.ui.theme.ProvideDazzitUiScale
 import app.dazzit.player.ui.theme.contrastingInk
 
 /** The letter picker for any text field. [bind] hands it every key while it is open. */
@@ -39,7 +41,9 @@ internal fun WheelTextDialog(field: WheelText, bind: (((Action) -> Boolean)?) ->
         val next = picker.press()
         if (next == null) finish() else change(next)
     }
+    val uiSizeMode = LocalUiSizeMode.current
     HigOverlayDialog(onDismissRequest = close) {
+        ProvideDazzitUiScale(uiSizeMode) {
         DisposableEffect(field) {
             bind { action ->
                 when (action) {
@@ -94,6 +98,7 @@ internal fun WheelTextDialog(field: WheelText, bind: (((Action) -> Boolean)?) ->
                 style = HigType.caption1, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+        }
         }
     }
 }

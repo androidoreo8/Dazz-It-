@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.PerformanceTelemetry
@@ -162,6 +163,70 @@ fun classifyScreenSize(widthDp: Dp, heightDp: Dp): DazzitScreenClass {
         widthDp >= 600.dp -> DazzitScreenClass.MEDIUM
         else -> DazzitScreenClass.COMPACT_PORTRAIT
     }
+}
+
+enum class UiSizeMode(val label: String, val scale: Float) {
+    NORMAL("Normal", 1.0f),
+    LARGE("Large", 1.20f),
+    LARGER("Larger", 1.35f),
+    ;
+
+    companion object {
+        fun fromStoredName(raw: String?): UiSizeMode? = entries.firstOrNull { it.name == raw }
+    }
+}
+
+internal const val MIN_UI_LOGICAL_WIDTH_DP = 244f
+
+/** Small portrait player windows (about 480x640) default to Large; everything else stays Normal. */
+fun defaultUiSizeMode(widthDp: Int, heightDp: Int): UiSizeMode =
+    if (heightDp >= widthDp && widthDp <= 480 && heightDp <= 640) UiSizeMode.LARGE else UiSizeMode.NORMAL
+
+fun resolveUiSizeMode(stored: UiSizeMode?, widthDp: Int, heightDp: Int): UiSizeMode =
+    stored ?: defaultUiSizeMode(widthDp, heightDp)
+
+/** Cap scaling on very narrow screens so transport buttons never push off-screen; never shrink below 1x. */
+fun effectiveUiScale(mode: UiSizeMode, widthDp: Float): Float {
+    if (mode == UiSizeMode.NORMAL) return 1f
+    val maxScale = (widthDp / MIN_UI_LOGICAL_WIDTH_DP).coerceAtLeast(1f)
+    return mode.scale.coerceIn(1f, maxScale)
+}
+
+/** Scales dp and sp together while keeping system fontScale unmultiplied so text never doubles. */
+fun scaledDensity(base: Density, scale: Float): Density =
+    if (scale == 1f) base else Density(density = base.density * scale, fontScale = base.fontScale)
+
+fun DazzitAdaptiveMetrics.scaledBy(scale: Float): DazzitAdaptiveMetrics {
+    if (scale <= 1f) return this
+    val w = widthDp / scale
+    val h = heightDp / scale
+    val bars = verticalBars / scale
+    return DazzitAdaptiveMetrics(w, h, classifyScreenSize(w, h), bars)
+}
+
+val LocalUiSizeMode = staticCompositionLocalOf<UiSizeMode?> { null }
+
+/** Central scale provider for the wheel shell and player decks. Leaves Normal at 1x untouched. */
+@Composable
+fun ProvideDazzitUiScale(
+    mode: UiSizeMode? = LocalUiSizeMode.current,
+    content: @Composable () -> Unit,
+) {
+    val outer = LocalDazzitAdaptive.current
+    val resolved = resolveUiSizeMode(mode, outer.widthDp.value.roundToInt(), outer.heightDp.value.roundToInt())
+    val scale = effectiveUiScale(resolved, outer.widthDp.value)
+    if (scale == 1f) {
+        content()
+        return
+    }
+    val baseDensity = LocalDensity.current
+    val density = remember(baseDensity, scale) { scaledDensity(baseDensity, scale) }
+    val adaptive = remember(outer, scale) { outer.scaledBy(scale) }
+    CompositionLocalProvider(
+        LocalDensity provides density,
+        LocalDazzitAdaptive provides adaptive,
+        content = content,
+    )
 }
 
 val LocalDazzitAdaptive = staticCompositionLocalOf { DazzitAdaptiveMetrics() }

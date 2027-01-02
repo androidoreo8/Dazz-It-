@@ -2527,6 +2527,11 @@ class DazzitViewModel internal constructor(
 
     fun setPlayerDockButtonScale(scale: Float) = setPlayerDockButtonScaleImpl(scale)
 
+    fun setUiSizeMode(mode: app.dazzit.player.ui.theme.UiSizeMode) {
+        _uiState.update { st -> st.copy(settings = st.settings.copy(uiSizeMode = mode)) }
+        viewModelScope.launch { settingsStore.setUiSizeMode(mode) }
+    }
+
     fun setPlayerDockActionIds(ids: List<String>) = setPlayerDockActionIdsImpl(ids)
 
     fun setQueueAutoContinueEnabled(enabled: Boolean) = setQueueAutoContinueEnabledImpl(enabled)

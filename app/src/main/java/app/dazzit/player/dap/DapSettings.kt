@@ -93,6 +93,19 @@ internal fun DapSettings(close: () -> Unit) {
                 context.dapPrefs().edit().putString(WHEEL_LAYOUT, choice.name).apply()
             })
             Text("A one-list layout for small wheel players.", style = MaterialTheme.typography.bodySmall)
+            val sizeVm = app.dazzit.player.ui.screens.playerModel()
+            val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
+            val uiSize = app.dazzit.player.ui.theme.resolveUiSizeMode(
+                app.dazzit.player.ui.theme.LocalUiSizeMode.current,
+                adaptive.widthDp.value.toInt(),
+                adaptive.heightDp.value.toInt(),
+            )
+            Text("Size")
+            app.dazzit.player.ui.hig.HigSegmentedControl(
+                options = app.dazzit.player.ui.theme.UiSizeMode.entries.map { it.label },
+                selectedIndex = uiSize.ordinal,
+                onSelect = { sizeVm.setUiSizeMode(app.dazzit.player.ui.theme.UiSizeMode.entries[it]) },
+            )
             var help by remember { mutableStateOf(false) }
             app.dazzit.player.ui.hig.HigNavigationRow("Wheel buttons", { help = !help })
             if (help) WHEEL_HELP.forEach { (key, what) ->

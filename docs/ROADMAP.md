@@ -23,6 +23,9 @@ Planned as 3.0.1. Everything here is approved.
 | Preset rooms and PC pairing | Built, needs a device check |
 | Signed leaderboard scores | Built, server update comes first |
 | Widdit guests playing the host's own files | Finding the song works. Hearing it still needs a check |
+| Small music player size setting (Normal, Large, Larger), default Large on ~480x640 | Built, needs CI and device check |
+| Wheel starts on Play in the player and restores the last row in lists | Built, needs CI and device check |
+| Dedicated Pause and Play media keys stay one-way | Built, needs CI and device check |
 
 ## 2. Website
 
@@ -55,9 +58,7 @@ Approved or already started, in this order.
 5. The rest of the approved move of audio work into Rust, listed in [RUST-AUDIT.md](RUST-AUDIT.md)
 6. Equalizer page redesign, parked for now. The page feels overwhelming and unintuitive today. Make it inviting and exciting: simple first, with the advanced controls one step away. Keep every existing EQ feature and saved preset.
 7. Small music players (480x640 screens with a wheel and buttons), parked for now:
-   - Bigger text, icons and touch areas, sized so a list still shows about five rows. A size setting with Normal, Large and Larger, set to Large on these screens
    - A simpler player: large play, previous and next, a thicker seek bar, and the small action row moved behind one button
-   - The wheel starts on Play in the player, and on the last used row in lists
    - One clear highlight everywhere. Today lists use a filled bar and other screens use a thin outline
    - Settings in the same wheel lists as the rest, so nobody lands on a touch layout
    - Faster scrolling when the wheel turns quickly, and a jump by letter in long lists

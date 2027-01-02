@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,7 @@ import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.components.AppUiShellHost
 import app.dazzit.player.ui.components.ProvidePlayerSurroundings
 import app.dazzit.player.ui.components.StatusBarScrim
+import app.dazzit.player.ui.theme.LocalUiSizeMode
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
@@ -69,9 +71,11 @@ internal fun PlayerActivity.PlayerWindow(
     ) {
         ProvidePlayerSurroundings(state, vm) {
             ProvideDazzitAdaptive {
-                AppUiShellHost(activeShell = settings.appUiShell, modifier = modifier) {
-                    // Both hosts draw the scrim above artwork and below window overlays.
-                    content(motion) { StatusBarScrim(settings.darkTheme) }
+                CompositionLocalProvider(LocalUiSizeMode provides settings.uiSizeMode) {
+                    AppUiShellHost(activeShell = settings.appUiShell, modifier = modifier) {
+                        // Both hosts draw the scrim above artwork and below window overlays.
+                        content(motion) { StatusBarScrim(settings.darkTheme) }
+                    }
                 }
             }
         }

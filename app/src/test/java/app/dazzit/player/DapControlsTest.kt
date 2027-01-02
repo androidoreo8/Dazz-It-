@@ -165,6 +165,41 @@ class DapControlsTest {
         assertTrue(send(KeyEvent.ACTION_UP))
     }
 
+    @Test fun dedicatedPauseAndPlayKeysAreOneWayAndNotButtonPlay() {
+        assertNull(buttonFor(KeyEvent.KEYCODE_MEDIA_PAUSE))
+        assertNull(buttonFor(KeyEvent.KEYCODE_MEDIA_PLAY))
+        assertEquals(Button.PLAY, buttonFor(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+        assertEquals(DedicatedMediaKey.PAUSE_ONLY, dedicatedMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE))
+        assertEquals(DedicatedMediaKey.PLAY_ONLY, dedicatedMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY))
+        assertNull(dedicatedMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+
+        var plays = 0
+        var pauses = 0
+        fun send(code: Int, action: Int, repeat: Int = 0, meta: Int = 0, flags: Int = 0) =
+            routeDedicatedMediaKey(
+                KeyEvent(100L, 100L, action, code, repeat, meta, 0, 0, flags),
+                onPlayOnly = { plays++ },
+                onPauseOnly = { pauses++ },
+            )
+        // Pause key pauses once on DOWN, swallows UP/repeats/canceled/modifiers, never plays.
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_DOWN, repeat = 1))
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_UP))
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_DOWN, flags = KeyEvent.FLAG_CANCELED))
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.ACTION_DOWN, meta = KeyEvent.META_SHIFT_ON))
+        assertEquals(1, pauses)
+        assertEquals(0, plays)
+
+        // Play key plays once on DOWN, swallows UP/repeats, never pauses.
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.ACTION_UP))
+        assertEquals(1, plays)
+        assertEquals(1, pauses)
+
+        // Play/pause toggle key is untouched.
+        assertFalse(send(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.ACTION_DOWN))
+    }
+
     @Test fun wheelLayoutHandlesBackAndDpadWheel() {
         val ctx = RuntimeEnvironment.getApplication()
         ctx.dapPrefs().edit().clear().commit()

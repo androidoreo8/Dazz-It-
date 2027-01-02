@@ -78,6 +78,7 @@ fun NowPlayingDeckHost(
             artworkEnabled = uiState.settings.trackArtworkVideoEnabled,
         ),
     ) {
+    app.dazzit.player.ui.theme.ProvideDazzitUiScale {
     ArtworkFullscreenHost(
         uiState, vm, onLoadLrcFile, onMinimize, onSheetDragDelta, onSheetDragEnd, onSheetDragCancel,
     ) {
@@ -432,6 +433,7 @@ fun NowPlayingDeckHost(
             },
         )
         }
+    }
     }
     }
     }

@@ -32,6 +32,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "seekbar_volume_dist" -> display(id)
         "open_transition" -> SettingsDestination(0, "miniplayer_transition")
         "gestures" -> SettingsDestination(1, id)
+        "ui_size" -> row(1, "settings_ui_size")
         "controls_fade", "text_fade", "hud_fade" -> row(1, "settings_$id", "autofade")
         "ghost_fade" -> row(1, "settings_ghost_fade_toggle", "autofade")
         "hint_highlights" -> row(1, "settings_hint_highlights_toggle", "autofade")

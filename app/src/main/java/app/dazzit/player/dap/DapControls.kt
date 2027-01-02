@@ -15,12 +15,36 @@ private fun Action.directionCode(): Int? = when (this) {
     else -> null
 }
 
+internal enum class DedicatedMediaKey { PLAY_ONLY, PAUSE_ONLY }
+
+internal fun dedicatedMediaKey(code: Int): DedicatedMediaKey? = when (code) {
+    KEYCODE_MEDIA_PLAY -> DedicatedMediaKey.PLAY_ONLY
+    KEYCODE_MEDIA_PAUSE -> DedicatedMediaKey.PAUSE_ONLY
+    else -> null
+}
+
+/** Handles dedicated Play/Pause keys strictly one-way (Play never pauses, Pause never resumes). */
+internal fun routeDedicatedMediaKey(
+    event: KeyEvent,
+    onPlayOnly: () -> Unit,
+    onPauseOnly: () -> Unit,
+): Boolean {
+    val key = dedicatedMediaKey(event.keyCode) ?: return false
+    if (event.action == ACTION_DOWN && event.repeatCount == 0 && event.hasNoModifiers() && !event.isCanceled) {
+        when (key) {
+            DedicatedMediaKey.PLAY_ONLY -> onPlayOnly()
+            DedicatedMediaKey.PAUSE_ONLY -> onPauseOnly()
+        }
+    }
+    return true
+}
+
 internal fun buttonFor(code: Int): Button? = when (code) {
     KEYCODE_VOLUME_UP, KEYCODE_DPAD_UP -> Button.UP
     KEYCODE_VOLUME_DOWN, KEYCODE_DPAD_DOWN -> Button.DOWN
     KEYCODE_CAMERA, KEYCODE_DPAD_CENTER, KEYCODE_BUTTON_SELECT, KEYCODE_BUTTON_A,
     KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER -> Button.CENTER
-    KEYCODE_MEDIA_PLAY_PAUSE, KEYCODE_MEDIA_PLAY, KEYCODE_MEDIA_PAUSE, KEYCODE_HEADSETHOOK -> Button.PLAY
+    KEYCODE_MEDIA_PLAY_PAUSE, KEYCODE_HEADSETHOOK -> Button.PLAY
     KEYCODE_MEDIA_PREVIOUS, KEYCODE_MEDIA_REWIND, KEYCODE_MEDIA_SKIP_BACKWARD,
     KEYCODE_MEDIA_STEP_BACKWARD, KEYCODE_BUTTON_L1, KEYCODE_DPAD_LEFT -> Button.PREVIOUS
     KEYCODE_MEDIA_NEXT, KEYCODE_MEDIA_FAST_FORWARD, KEYCODE_MEDIA_SKIP_FORWARD,

@@ -960,6 +960,44 @@ internal fun StartupPageRow(
 }
 
 @Composable
+internal fun UiSizeSettingsRow(
+    selected: app.dazzit.player.ui.theme.UiSizeMode?,
+    onSelect: (app.dazzit.player.ui.theme.UiSizeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val adaptive = LocalDazzitAdaptive.current
+    val resolved = app.dazzit.player.ui.theme.resolveUiSizeMode(
+        selected,
+        adaptive.widthDp.value.roundToInt(),
+        adaptive.heightDp.value.roundToInt(),
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .searchTarget("settings_ui_size")
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("settings_ui_size"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Size",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = app.dazzit.player.ui.theme.UiSizeMode.entries.map { it.label },
+            selectedIndex = resolved.ordinal,
+            onSelect = { onSelect(app.dazzit.player.ui.theme.UiSizeMode.entries[it]) },
+        )
+        Text(
+            text = "Scales text, icons and rows in wheel lists and the player.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 internal fun DapSettingsRow() {
     val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     SettingsNavRow(Icons.Outlined.Tune, "DAP controls", "Buttons & Home", { open.value = true }, "settings_dap")

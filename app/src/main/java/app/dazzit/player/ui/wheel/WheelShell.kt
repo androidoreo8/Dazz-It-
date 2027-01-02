@@ -53,6 +53,7 @@ import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.NavigationGlass
+import app.dazzit.player.ui.theme.ProvideDazzitUiScale
 import app.dazzit.player.ui.theme.contrastingInk
 import kotlinx.coroutines.delay
 
@@ -91,23 +92,25 @@ internal fun WheelShell(ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost)
     BackHandler(enabled = state.stack.size > 1) { state.pop() }
     val page = state.stack.last()
     val look = rememberWheelLook()
-    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            key(page) { WheelPageView(page, ui, vm, host, look, Modifier.weight(1f)) }
-            MiniLine(ui, look, host.openPlayer)
-        }
-        state.letter?.let { letter ->
-            LaunchedEffect(letter) {
-                delay(700L)
-                state.letter = null
+    ProvideDazzitUiScale {
+        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                key(page) { WheelPageView(page, ui, vm, host, look, Modifier.weight(1f)) }
+                MiniLine(ui, look, host.openPlayer)
             }
-            val accent = MaterialTheme.colorScheme.primary
-            Box(
-                Modifier.align(Alignment.Center).size(112.dp).background(accent, look.shape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(letter.toString(), style = look.type(HigType.largeTitle).copy(fontSize = 64.sp, lineHeight = 72.sp),
-                    color = contrastingInk(accent))
+            state.letter?.let { letter ->
+                LaunchedEffect(letter) {
+                    delay(700L)
+                    state.letter = null
+                }
+                val accent = MaterialTheme.colorScheme.primary
+                Box(
+                    Modifier.align(Alignment.Center).size(112.dp).background(accent, look.shape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(letter.toString(), style = look.type(HigType.largeTitle).copy(fontSize = 64.sp, lineHeight = 72.sp),
+                        color = contrastingInk(accent))
+                }
             }
         }
     }
