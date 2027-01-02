@@ -18,10 +18,13 @@ import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.wheel.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** TV-only destinations use ROOT pages. The wheel owns all library pages and commands. */
 internal enum class TvScreen(val title: String) {
     LIBRARY("Library"), PLAYER("Now Playing"), SETTINGS("Settings"),
+    RECAP("Dazz Wazzit!"), RECENT("Recently played"),
 }
 
 internal fun WheelShellState.open(screen: TvScreen) =
@@ -40,6 +43,7 @@ internal fun WheelShellState.link(screen: TvScreen) = tvRow(screen.title) { open
 @Composable
 internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
     val state = remember { WheelShellState() }
+    var field by remember { mutableStateOf<WheelText?>(null) }
     val host = remember(state) {
         WheelHost(
             state = state,
@@ -54,10 +58,15 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                 }
             },
             openOutput = {}, openApps = null, switchMode = {}, leave = {},
-            typeText = {}, wheelControls = false,
+            typeText = { field = it }, wheelControls = false,
         )
     }
-    LaunchedEffect(sessionOpen) { if (sessionOpen > 0) state.showPlayer() }
+    LaunchedEffect(sessionOpen) {
+        if (sessionOpen > 0) {
+            field = null
+            state.showPlayer()
+        }
+    }
     val settings = ui.settings
     DazzitTheme(
         darkTheme = settings.darkTheme, xmbColorTheme = settings.xmbColorTheme,
@@ -66,7 +75,9 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Box(Modifier.padding(horizontal = maxWidth * .05f, vertical = maxHeight * .05f)) {
-                TvNavigation(state) { page ->
+                val input = field
+                if (input != null) TvKeyboard(input) { field = null }
+                else TvNavigation(state) { page ->
                     val rows = if (page.kind != WheelKind.ROOT) wheelRows(page, ui, vm, host)
                     else when (page.arg) {
                         TvScreen.LIBRARY.name -> listOf(
@@ -81,10 +92,23 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             tvRow("Queue") { state.push(WheelPage(WheelKind.QUEUE, "Queue")) },
                         )
                         TvScreen.SETTINGS.name -> listOf(tvRow("Equalizer") { vm.toggleEqEnabled(!ui.eqEnabled) })
-                        else -> listOf(state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY), state.link(TvScreen.SETTINGS))
+                        TvScreen.RECAP.name -> recapRows(ui, state)
+                        TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
+                        else -> listOf(
+                            state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY),
+                            tvRow("Search") {
+                                state.push(WheelPage(WheelKind.SEARCH, "Search"))
+                                field = WheelText(state.searchQuery, set = { state.searchQuery = it })
+                            },
+                            state.link(TvScreen.RECAP), state.link(TvScreen.RECENT),
+                            tvRow("Playlists") {
+                                state.push(WheelPage(WheelKind.CATEGORY, "Playlists", LibraryCategory.PLAYLISTS))
+                            },
+                            state.link(TvScreen.SETTINGS),
+                        )
                     }
                     val options = rows?.takeIf { it.isNotEmpty() }
-                        ?: listOf(tvRow(if (rows == null) "Loading" else "Back") { state.pop() })
+                        ?: listOf(tvRow("Back", if (rows == null) "Loading" else "Nothing here yet") { state.pop() })
                     TvList(page, options) { row ->
                         val track = row.track ?: ui.activeTrack
                         Column(Modifier.fillMaxWidth(.4f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -100,6 +124,39 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
             }
         }
     }
+}
+
+private fun recapRows(ui: DazzitUiState, state: WheelShellState) = with(ui.dazzWazzItSummary) {
+    buildList {
+        add(tvRow(formattedDuration, "$totalPlays plays, $activeDaysCount days") { state.pop() })
+        add(tvRow("$uniqueTracksCount songs", "$uniqueArtistsCount artists") { state.pop() })
+        topArtists.take(5).forEach { artist ->
+            add(tvRow(artist.artist, "${artist.plays} plays") {
+                state.push(WheelPage(WheelKind.GROUP, artist.artist, LibraryCategory.ARTISTS, artist.artist))
+            })
+        }
+        topTracks.take(5).forEach { song ->
+            add(tvRow(song.title, song.artist) {
+                state.searchQuery = song.title
+                state.push(WheelPage(WheelKind.SEARCH, "Search"))
+            })
+        }
+    }
+}
+
+@Composable
+private fun recentRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
+    val log = ui.listeningStatsData.playLog
+    val group by produceState<WheelPage?>(null, log, ui.queue, ui.savedTracks, ui.linkedTracks) {
+        value = withContext(Dispatchers.Default) {
+            val tracks = (ui.linkedTracks.asSequence() + ui.savedTracks + ui.queue).associateBy { it.id }
+            val recent = log.sortedByDescending { it.startedAtMs }.distinctBy { it.id }
+                .mapNotNull { tracks[it.id] }.take(50)
+            WheelPage(WheelKind.GROUP, page.title, tracks = recent)
+        }
+    }
+    val ready = group ?: return null
+    return if (ready.tracks.isEmpty()) emptyList() else wheelRows(ready, ui, vm, host)
 }
 
 @Composable

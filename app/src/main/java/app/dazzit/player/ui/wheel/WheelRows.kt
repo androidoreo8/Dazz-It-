@@ -56,6 +56,7 @@ internal fun wheelRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, 
             remember(items, ui.activeTrack?.id) { items?.let { build.category(page.category, it) } }
         }
         WheelKind.GROUP -> {
+            if (page.tracks.isNotEmpty()) return remember(page, ui.activeTrack?.id) { build.tracks(page.tracks) }
             val items = libraryItems(page, page.category, "", ui)
             remember(items, ui.activeTrack?.id) {
                 items?.let { list ->
