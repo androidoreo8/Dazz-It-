@@ -115,27 +115,31 @@ object ArtworkVideo {
         val canvasUrl = runCatching { resolveCanvas() }.onFailure { ensureActive() }.getOrNull()
         if (!awaitProbe() || !stillAllowed()) return@withContext null
         val clip = canvasUrl ?: applePreview(track)
-        if (clip != null) {
-            // Never hold the shared cache lock while waiting for playback to resume.
-            while (true) {
-                if (!awaitProbe()) return@withContext null
-                val attempted = downloads.withLock {
-                    if (!isPlaying()) return@withLock false
-                    if (downloadLocked(context, clip, saved, stillAllowed) != null) {
-                        return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
-                    }
-                    true
-                }
-                if (attempted) break
+        if (clip != null && saveClip(context, clip, saved, awaitProbe, isPlaying, stillAllowed)) {
+            return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+        }
+        if (canvasUrl != null) alternatePreview(context, track, awaitProbe, mayDownload, isPlaying) else null
+    }
+
+    // Never hold the shared cache lock while waiting for playback to resume.
+    private suspend fun saveClip(
+        context: Context, url: String, saved: File, awaitProbe: suspend () -> Boolean,
+        isPlaying: () -> Boolean, stillAllowed: () -> Boolean,
+    ): Boolean {
+        while (awaitProbe()) {
+            downloads.withLock {
+                if (saved.length() > 0L) return true
+                if (isPlaying()) return downloadLocked(context, url, saved, stillAllowed) != null
             }
         }
-        if (canvasUrl != null) alternatePreview(context, track, awaitProbe, mayDownload) else null
+        return false
     }
 
     // A decoder failure must never initiate another unofficial lookup or overwrite
     // a clip that might just be unsupported on this device.
     internal suspend fun alternatePreview(
         context: Context, track: LibraryTrack, awaitProbe: suspend () -> Boolean, mayDownload: () -> Boolean,
+        isPlaying: () -> Boolean,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
         val saved = File(store(context), songKey(track) + ".preview.mp4")
         fun preview() = ArtworkClip(ClipSource.PREVIEW, Uri.fromFile(saved).toString(), saved.lastModified(), saved.length())
@@ -144,11 +148,8 @@ object ArtworkVideo {
                 LowEndChipsetProfile.detect(context).isWeakChipset, explicitOptIn = true)
         ) return@withContext null
         val url = applePreview(track) ?: return@withContext null
-        if (!awaitProbe()) return@withContext null
-        downloads.withLock {
-            if (saved.length() > 0L) return@withLock preview()
-            downloadLocked(context, url, saved) { screenInteractive(context) && mayDownload() }?.let { preview() }
-        }
+        val ready = saveClip(context, url, saved, awaitProbe, isPlaying) { screenInteractive(context) && mayDownload() }
+        if (ready) preview() else null
     }
 
     internal suspend fun discardMalformed(context: Context, track: LibraryTrack, clip: ArtworkClip) =

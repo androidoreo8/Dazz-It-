@@ -411,6 +411,8 @@ private class CanvasSlot(val artwork: Boolean)
 private val canvasSlots = androidx.compose.runtime.mutableStateListOf<CanvasSlot>()
 // A single queue also serializes asynchronous release before the next open.
 private val canvasWorker by lazy { Handler(HandlerThread("ArtworkDecoder").apply { start() }.looper) }
+// Worker-only. Different windows may commit their Compose effects in either order.
+private var activeDecoder: CanvasDecoder? = null
 
 private class CanvasDecoder(
     private val context: Context,
@@ -552,6 +554,8 @@ private class CanvasDecoder(
         worker.post {
             if (released.get()) return@post
             runCatching {
+                activeDecoder?.closeOnWorker()
+                activeDecoder = this@CanvasDecoder
                 val mp = MediaPlayer()
                 player = mp
                 mp.setSurface(surface)
@@ -597,13 +601,21 @@ private class CanvasDecoder(
         if (!released.compareAndSet(false, true)) return
         // A pending range or renewal may be holding up the worker or a binder thread.
         reads.cancel()
-        worker.post {
-            worker.removeCallbacks(keepUp)
-            runCatching { player?.release() }
-            player = null
-            surface.release()
-            source?.close()
-            source = null
-        }
+        worker.post { closeOnWorker() }
+    }
+
+    private var closed = false
+    private fun closeOnWorker() {
+        if (closed) return
+        closed = true
+        released.set(true)
+        reads.cancel()
+        worker.removeCallbacks(keepUp)
+        runCatching { player?.release() }
+        player = null
+        surface.release()
+        source?.close()
+        source = null
+        if (activeDecoder === this) activeDecoder = null
     }
 }

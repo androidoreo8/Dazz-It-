@@ -94,7 +94,9 @@ internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?, explicitS
                                         session.resolve(track.copy(durationMs = duration), awaitProbe)
                                             ?.let { ArtworkClip(ClipSource.STREAM, "", picture = it) }
                                     }
-                                    step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(context, track, awaitProbe, ::mayDownloadArtworkVideo)
+                                    step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(
+                                        context, track, awaitProbe, ::mayDownloadArtworkVideo,
+                                    ) { _uiState.value.isPlaying }
                                     else -> ArtworkVideo.find(context, track, awaitProbe, ::mayDownloadArtworkVideo,
                                         isPlaying = { _uiState.value.isPlaying }) {
                                         canvas?.join()
