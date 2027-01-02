@@ -3,6 +3,7 @@
 ## Online Widdit song sharing for 2.5.0, unreleased
 - 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
 - Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. The new build is not yet tested on the devices.
+- 2027-01-02: Unified settings and sub-page card surfaces onto `settingsRowSurface()` (`secondaryGroupedBackground` / nested `tertiaryGroupedBackground`, `ContinuousRoundedShape(HigRadius.group)`, no border), keeping popup glass and selected/error accents intact; pending CI and device checks.
 
 ## Privacy and safety fixes for 2.5.0, unreleased
 
