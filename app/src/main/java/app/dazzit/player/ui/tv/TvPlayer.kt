@@ -1,34 +1,51 @@
 package app.dazzit.player.ui.tv
 
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.dazzit.player.core.SmartLyricSyncCatalog
-import app.dazzit.player.hardware.LyricsResolver
-import app.dazzit.player.hardware.SongClock
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.*
-import app.dazzit.player.ui.hig.HigType
-import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.wheel.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** Remotes can send these to the focused activity instead of the system media session. */
 internal fun DazzitViewModel.handleTvMediaKey(event: KeyEvent): Boolean {
@@ -55,12 +72,37 @@ internal fun tvSeek(position: Long, duration: Long, forward: Boolean, repeats: I
     return (position + if (forward) step else -step).coerceIn(0L, duration.coerceAtLeast(0L))
 }
 
+internal data class TvPlayerControl(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val active: Boolean = false,
+)
+
+internal fun tvPlayerControls(
+    isPlaying: Boolean,
+    showLyrics: Boolean,
+    isLiked: Boolean,
+    fullScreen: Boolean,
+): List<TvPlayerControl> = listOf(
+    TvPlayerControl("previous", "Prev", Icons.Rounded.SkipPrevious),
+    TvPlayerControl("play", if (isPlaying) "Pause" else "Play", if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, isPlaying),
+    TvPlayerControl("next", "Next", Icons.Rounded.SkipNext),
+    TvPlayerControl("queue", "Queue", Icons.AutoMirrored.Rounded.QueueMusic),
+    TvPlayerControl("lyrics", "Lyrics", Icons.Rounded.Lyrics, showLyrics),
+    TvPlayerControl("like", if (isLiked) "Liked" else "Like", if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, isLiked),
+    TvPlayerControl("style", "Style", Icons.Rounded.Style),
+    TvPlayerControl("fullscreen", if (fullScreen) "Exit" else "Full",
+        if (fullScreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, fullScreen),
+)
+
 @Composable
 internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, host: WheelHost) {
     val state = host.state
     val track = ui.activeTrack
     if (track == null) {
-        val choices = tvStartRows(ui, vm, host) + state.link(TvScreen.LIBRARY) + state.link(TvScreen.RECENT)
+        val choices = tvStartRows(ui, vm, host) + state.link(TvScreen.PLAYER_STYLE) +
+            state.link(TvScreen.LIBRARY) + state.link(TvScreen.RECENT)
         TvList(page, choices) { row ->
             TvStartPanel(row, Modifier.fillMaxWidth(.45f).fillMaxHeight(), heading = page.title)
         }
@@ -75,97 +117,381 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, h
         if (vm.uiState.value.activeTrack?.id == track.id) vm.seekTo(at)
         target = null
     }
-    val settings = ui.settings
-    val canAnimate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current && !systemMotionOff()
+    val shownUi = if (target != null) ui.copy(positionMs = target!!) else ui
+    TvPlayerSurface(
+        ui = shownUi,
+        positionMs = target ?: position.value,
+        onTogglePlayPause = { vm.togglePlayPause(true) },
+        onPrevious = { vm.skipPrevious(true) },
+        onNext = { vm.skipNext(true) },
+        onSeekPreview = { forward, repeats ->
+            if (ui.durationMs > 0L) {
+                target = tvSeek(target ?: position.value, ui.durationMs, forward, repeats)
+            }
+        },
+        onOpenQueue = { state.push(WheelPage(WheelKind.QUEUE, "Queue")) },
+        onToggleLyrics = vm::toggleLyrics,
+        onToggleLike = { vm.tapLikeTrack(track) },
+        onOpenStylePicker = { state.open(TvScreen.PLAYER_STYLE) },
+        onOpenSongMenu = { state.push(WheelPage(WheelKind.ACTIONS, track.title, tracks = listOf(track))) },
+        deck = {
+            NowPlayingDeckHost(
+                uiState = shownUi,
+                vm = vm,
+                onOpenAudioFile = {},
+                onLoadLrcFile = {},
+                onMinimize = { state.pop() },
+                onNavigateHome = { state.toRoot() },
+                onNavigateLibrary = { state.open(TvScreen.LIBRARY) },
+                onNavigateEq = { state.open(TvScreen.SOUND) },
+                onNavigateProbe = { state.open(TvScreen.OUTPUT) },
+                onNavigateSettings = { state.open(TvScreen.SETTINGS) },
+                onViewLocalMetadata = { _, _ -> },
+            )
+        },
+    )
+}
+
+@Composable
+internal fun TvPlayerSurface(
+    ui: DazzitUiState,
+    positionMs: Long,
+    onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeekPreview: (forward: Boolean, repeats: Int) -> Unit,
+    onOpenQueue: () -> Unit,
+    onToggleLyrics: () -> Unit,
+    onToggleLike: () -> Unit,
+    onOpenStylePicker: () -> Unit,
+    onOpenSongMenu: () -> Unit,
+    deck: @Composable () -> Unit,
+) {
+    val track = ui.activeTrack ?: return
+    val isLiked = track.id in ui.settings.likedTrackIds
+    var controlsOpen by remember { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
-    BackHandler(enabled = fullScreen) { fullScreen = false }
-    if (fullScreen) {
-        val requester = remember { FocusRequester() }
-        val colors = rememberHigColors()
-        RestoreTvFocus(requester)
-        Column(
-            Modifier.fillMaxSize()
-                .focusRequester(requester)
-                .onPreviewKeyEvent { event ->
-                    val key = event.nativeKeyEvent
-                    when (key.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
-                            if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) fullScreen = false
-                            true
+    var controlIndex by remember { mutableIntStateOf(1) } // Land on Play/Pause.
+    var hasFocus by remember { mutableStateOf(false) }
+    val requester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    var hold by remember { mutableStateOf<Job?>(null) }
+    var pressed by remember { mutableStateOf(false) }
+    var pressedAt by remember { mutableLongStateOf(0L) }
+    val holdTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+    val controls = remember(ui.isPlaying, ui.showLyrics, isLiked, fullScreen) {
+        tvPlayerControls(ui.isPlaying, ui.showLyrics, isLiked, fullScreen)
+    }
+    fun cancelPress() {
+        hold?.cancel()
+        pressed = false
+    }
+    fun activateControl(id: String) {
+        when (id) {
+            "previous" -> onPrevious()
+            "play" -> onTogglePlayPause()
+            "next" -> onNext()
+            "queue" -> onOpenQueue()
+            "lyrics" -> onToggleLyrics()
+            "like" -> onToggleLike()
+            "style" -> onOpenStylePicker()
+            "fullscreen" -> {
+                fullScreen = !fullScreen
+                if (fullScreen) controlsOpen = false
+            }
+        }
+    }
+
+    RestoreTvFocus(requester)
+    BackHandler(enabled = controlsOpen || fullScreen) {
+        if (controlsOpen) controlsOpen = false else fullScreen = false
+    }
+
+    val colors = rememberHigColors()
+    val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current && !systemMotionOff()
+    val panelShape = ContinuousRoundedShape(HigRadius.sheet)
+    val frameShape = ContinuousRoundedShape(HigRadius.group)
+    val showFrameFocus = hasFocus && !controlsOpen
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (showFrameFocus && fullScreen) Modifier.border(2.dp, colors.accent.copy(alpha = 0.72f), frameShape)
+                else Modifier,
+            )
+            .focusRequester(requester)
+            .onFocusChanged {
+                hasFocus = it.hasFocus
+                if (!it.hasFocus) cancelPress()
+            }
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                val down = key.action == KeyEvent.ACTION_DOWN
+                val up = key.action == KeyEvent.ACTION_UP
+                when (key.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> if (down) {
+                        cancelPress()
+                        if (!controlsOpen) {
+                            controlsOpen = true
+                            fullScreen = false
+                            controlIndex = 1
                         }
-                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (key.action == KeyEvent.ACTION_DOWN && ui.durationMs > 0) {
-                                target = tvSeek(target ?: position.value, ui.durationMs,
-                                    key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT, key.repeatCount)
-                            }
-                            true
-                        }
-                        else -> false
                     }
-                }.focusable(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                    KeyEvent.KEYCODE_DPAD_UP -> if (down) {
+                        cancelPress()
+                        if (controlsOpen) controlsOpen = false
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
+                        cancelPress()
+                        val right = key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                        if (controlsOpen) {
+                            val step = if (right) 1 else -1
+                            controlIndex = (controlIndex + step).coerceIn(controls.indices)
+                        } else {
+                            onSeekPreview(right, key.repeatCount)
+                        }
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                        val allowsHold = !controlsOpen || controls[controlIndex].id == "play"
+                        if (down && key.repeatCount == 0) {
+                            cancelPress()
+                            pressed = true
+                            pressedAt = SystemClock.uptimeMillis()
+                            if (allowsHold) {
+                                hold = scope.launch(Dispatchers.Main.immediate) {
+                                    delay(holdTimeout)
+                                    if (pressed) {
+                                        pressed = false
+                                        onOpenSongMenu()
+                                    }
+                                }
+                            }
+                        } else if (up) {
+                            val released = !key.isCanceled && pressed
+                            val held = allowsHold && SystemClock.uptimeMillis() - pressedAt >= holdTimeout
+                            cancelPress()
+                            if (released) {
+                                when {
+                                    held -> onOpenSongMenu()
+                                    controlsOpen -> activateControl(controls[controlIndex].id)
+                                    else -> onTogglePlayPause()
+                                }
+                            }
+                        }
+                    }
+                    else -> return@onPreviewKeyEvent false
+                }
+                true
+            }
+            .focusable()
+            .semantics {
+                selected = !controlsOpen
+                contentDescription = "${track.title} by ${track.artist}"
+            }
+            .testTag("tv_player_surface"),
+    ) {
+        // Real phone player deck sits above the compact strip so nothing overlaps the deck.
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(frameShape)
+                    .focusProperties {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    },
+            ) {
+                CompositionLocalProvider(LocalTelevisionPlayer provides true) {
+                    deck()
+                }
+                Spacer(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                )
+            }
+
+            // Compact bottom status bar (always visible unless Full screen is active).
+            AnimatedVisibility(
+                visible = !fullScreen && !controlsOpen,
+                enter = if (animate) fadeIn(motion.microSpringSpec()) + slideInVertically(motion.smoothSpringSpec()) { it / 2 } else fadeIn(snap()),
+                exit = if (animate) fadeOut(motion.microSpringSpec()) + slideOutVertically(motion.smoothSpringSpec()) { it / 2 } else fadeOut(snap()),
+            ) {
+                TvTrackStrip(
+                    track = track,
+                    positionMs = positionMs,
+                    durationMs = ui.durationMs,
+                    focused = showFrameFocus,
+                    modifier = Modifier.testTag("tv_player_strip"),
+                )
+            }
+        }
+
+        // Remote-only 8-button glass control row revealed with Down.
+        AnimatedVisibility(
+            visible = controlsOpen,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            enter = if (animate) fadeIn(motion.microSpringSpec()) + slideInVertically(motion.smoothSpringSpec()) { it } else fadeIn(snap()),
+            exit = if (animate) fadeOut(motion.microSpringSpec()) + slideOutVertically(motion.smoothSpringSpec()) { it } else fadeOut(snap()),
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (ui.showLyrics) TvLyrics(ui, target ?: position.value)
-                else Box(Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)) {
-                    TvCover(track, Modifier.fillMaxSize(), 640)
-                    if (canAnimate && settings.trackArtworkVideoEnabled) TvVideo(ui, vm)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .higMaterial(HigMaterial.Regular, panelShape)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .testTag("tv_player_controls"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = tvLabel(track.title),
+                            style = HigType.title2,
+                            color = colors.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = tvLabel(track.artist),
+                            style = HigType.title3,
+                            color = colors.secondaryLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = "${formatDurationMs(positionMs)}  ${formatDurationMs(ui.durationMs)}",
+                        style = HigType.title3,
+                        color = colors.label,
+                        maxLines = 1,
+                    )
+                }
+                TvProgress(positionMs, ui.durationMs)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    controls.forEachIndexed { idx, control ->
+                        TvControlChip(
+                            control = control,
+                            focused = idx == controlIndex,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
-            Text(tvLabel(track.title), style = HigType.title1, color = colors.label,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tvLabel(track.artist), style = HigType.title2, color = colors.secondaryLabel,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TvProgress(target ?: position.value, ui.durationMs)
-        }
-        return
-    }
-    val rows = buildList {
-        add(WheelRow("transport", if (ui.isPlaying) "Pause" else "Play", "Left and right to seek",
-            menu = { state.push(WheelPage(WheelKind.ACTIONS, track.title, tracks = listOf(track))) },
-            open = { vm.togglePlayPause(true) }))
-        add(tvRow("Previous") { vm.skipPrevious(true) })
-        add(tvRow("Next") { vm.skipNext(true) })
-        add(tvRow("Queue") { state.push(WheelPage(WheelKind.QUEUE, "Queue")) })
-        add(WheelRow("lyrics", if (ui.showLyrics) "Show cover" else "Lyrics") { vm.toggleLyrics() })
-        add(WheelRow("fullscreen", "Full screen", "Back or OK to exit") { fullScreen = true })
-        if (canAnimate) {
-            val enabled = settings.trackArtworkVideoEnabled
-            val preferVideo = settings.preferMusicVideo
-            val mode = when {
-                !enabled -> "Off"
-                preferVideo -> "Music video"
-                else -> "Canvas"
-            }
-            add(tvRow("Video mode", mode) {
-                if (ui.showLyrics) vm.toggleLyrics()
-                vm.setArtworkVideo(!enabled || !preferVideo, enabled && !preferVideo)
-            })
         }
     }
-    TvList(page, rows, horizontal = { row, right, repeats ->
-        if (row.key == "transport" && ui.durationMs > 0) {
-            target = tvSeek(target ?: position.value, ui.durationMs, right, repeats)
+}
+
+@Composable
+private fun TvTrackStrip(
+    track: LibraryTrack,
+    positionMs: Long,
+    durationMs: Long,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberHigColors()
+    val shape = ContinuousRoundedShape(HigRadius.sheet)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .higMaterial(HigMaterial.Thin, shape)
+            .then(if (focused) Modifier.border(2.5.dp, colors.accent, shape) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = tvLabel(track.title),
+                style = HigType.title2,
+                color = colors.label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = tvLabel(track.artist),
+                style = HigType.title3,
+                color = colors.secondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "OK play  Down controls",
+                style = HigType.footnote,
+                color = colors.accent,
+                maxLines = 1,
+            )
         }
-    }) {
-        val colors = rememberHigColors()
-        Column(Modifier.fillMaxWidth(.48f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (ui.showLyrics) TvLyrics(ui, target ?: position.value)
-                else Box(Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)) {
-                    TvCover(track, Modifier.fillMaxSize(), 640)
-                    if (canAnimate && settings.trackArtworkVideoEnabled) TvVideo(ui, vm)
-                }
+        TvProgress(positionMs, durationMs)
+    }
+}
+
+@Composable
+private fun TvControlChip(
+    control: TvPlayerControl,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberHigColors()
+    val shape = ContinuousRoundedShape(HigRadius.control)
+    Column(
+        modifier = modifier
+            .heightIn(min = 60.dp)
+            .clip(shape)
+            .background(
+                when {
+                    focused -> colors.accent.copy(alpha = 0.24f)
+                    control.active -> colors.accent.copy(alpha = 0.12f)
+                    else -> colors.secondaryGroupedBackground.copy(alpha = 0.45f)
+                },
+            )
+            .then(if (focused) Modifier.border(3.dp, colors.accent, shape) else Modifier)
+            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) {
+                selected = focused
+                contentDescription = control.label
             }
-            Text(tvLabel(track.title), style = HigType.title1, color = colors.label,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tvLabel(track.artist), style = HigType.title2, color = colors.secondaryLabel,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TvProgress(target ?: position.value, ui.durationMs)
-        }
+            .testTag("tv_control_${control.id}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(
+            imageVector = control.icon,
+            contentDescription = null,
+            tint = if (focused || control.active) colors.accent else colors.label,
+            modifier = Modifier.size(24.dp),
+        )
+        Text(
+            text = control.label,
+            style = HigType.caption1,
+            color = if (focused) colors.label else colors.secondaryLabel,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -174,60 +500,11 @@ private fun TvProgress(position: Long, duration: Long) {
     val colors = rememberHigColors()
     val fraction = (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(formatDurationMs(position), style = HigType.title2, color = colors.label)
-        Box(Modifier.weight(1f).height(10.dp).background(colors.secondaryLabel.copy(alpha = .32f))) {
+        Text(formatDurationMs(position), style = HigType.headline, color = colors.label, maxLines = 1)
+        Box(Modifier.weight(1f).height(6.dp).clip(ContinuousRoundedShape(HigRadius.control))
+            .background(colors.secondaryLabel.copy(alpha = .32f))) {
             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colors.accent))
         }
-        Text(formatDurationMs(duration), style = HigType.title2, color = colors.label)
+        Text(formatDurationMs(duration), style = HigType.headline, color = colors.label, maxLines = 1)
     }
-}
-
-@Composable
-private fun TvLyrics(ui: DazzitUiState, position: Long) {
-    val lyrics = ui.activeLyrics
-    if (lyrics == null || lyrics.lines.isEmpty()) {
-        TvHeading(if (ui.isLoadingLyrics) "Loading lyrics" else "No lyrics")
-        return
-    }
-    val time = (position + ui.settings.lyricsOffsetMs + ui.activeTrackLyricsOffsetMs).coerceAtLeast(0)
-    val intro = remember(ui.durationMs) { SmartLyricSyncCatalog.vocalIntroGuardMs(ui.durationMs) }
-    val index = if (lyrics.isSynced) LyricsResolver.activeLineIndex(lyrics, time)
-        else unsyncedLyricIndex(time, intro, ui.durationMs, lyrics.lines.size)
-    val colors = rememberHigColors()
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        for (i in index - 1..index + 1) {
-            val line = lyrics.lines.getOrNull(i) ?: continue
-            Text(tvLabel(line.text), color = if (i == index) colors.accent else colors.secondaryLabel,
-                style = if (i == index) HigType.title1 else HigType.title2,
-                maxLines = if (i == index) 3 else 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun TvVideo(ui: DazzitUiState, vm: DazzitViewModel) {
-    LifecycleStartEffect(vm) {
-        val host = Any()
-        vm.artworkHosts.update { it + host }
-        onStopOrDispose { vm.artworkHosts.update { it - host } }
-    }
-    val clock = remember(vm) {
-        SongClock(
-            position = { vm.uiState.value.positionMs },
-            durationMs = { vm.uiState.value.durationMs },
-            speed = { vm.uiState.value.dspExtras().tuning432.playbackRatio.toFloat() },
-        )
-    }
-    val attempt = ui.artworkVideo?.takeIf { it.trackId == ui.activeTrack?.id } ?: return
-    if (ui.isPlaying && attempt.clip.picture != null) {
-        val view = LocalView.current
-        LifecycleStartEffect(view) {
-            val previous = view.keepScreenOn
-            view.keepScreenOn = true
-            onStopOrDispose { view.keepScreenOn = previous }
-        }
-    }
-    CompositionLocalProvider(LocalArtworkVideo provides PlayingArtworkVideo(
-        attempt, ui.isPlaying, clock, artworkEnabled = true,
-    )) { ArtworkVideoLayer() }
 }

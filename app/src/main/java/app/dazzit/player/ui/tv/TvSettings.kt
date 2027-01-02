@@ -67,9 +67,9 @@ internal fun tvSettingsRows(
         )
         TvScreen.UPDATES.name -> updateRows(ui)
         else -> listOf(
-            state.link(TvScreen.THEME), state.link(TvScreen.SOURCES), state.link(TvScreen.OUTPUT),
-            state.link(TvScreen.SOUND), state.link(TvScreen.DEVICES), state.link(TvScreen.WIDDIT),
-            state.link(TvScreen.UPDATES),
+            state.link(TvScreen.PLAYER_STYLE), state.link(TvScreen.THEME), state.link(TvScreen.SOURCES),
+            state.link(TvScreen.OUTPUT), state.link(TvScreen.SOUND), state.link(TvScreen.DEVICES),
+            state.link(TvScreen.WIDDIT), state.link(TvScreen.UPDATES),
             toggle("Performance mode", LocalDeepPerformanceMode.current, performance),
         )
     }

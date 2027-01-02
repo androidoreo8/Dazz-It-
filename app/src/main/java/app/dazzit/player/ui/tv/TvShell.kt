@@ -23,17 +23,19 @@ import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.buildAllTracksLookup
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.ProvidePlayerSurroundings
 import app.dazzit.player.ui.components.rememberWeakChip
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
+import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
 import app.dazzit.player.ui.wheel.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** TV-only destinations use ROOT pages. The wheel owns all library pages and commands. */
 internal enum class TvScreen(val title: String) {
-    LIBRARY("Library"), PLAYER("Now Playing"), SETTINGS("Settings"),
+    LIBRARY("Library"), PLAYER("Now Playing"), PLAYER_STYLE("Player style"), SETTINGS("Settings"),
     RECAP("Recap"), RECENT("Recently played"),
     THEME("Theme"), SOURCES("Sources"), SOUND("Sound"), OUTPUT("Output"), UPDATES("Updates"),
     MUSIC_LOGIN("Music sign-in"), PLAYLIST_LOGIN("Playlist sign-in"),
@@ -111,72 +113,83 @@ private fun TvContent(
         darkTheme = settings.darkTheme, xmbColorTheme = settings.xmbColorTheme,
         customAccent = settings.customAccent,
         motionConfig = DazzitMotionConfig(settings.animationsEnabled, settings.animationSpeed),
+        onUiSoundTick = vm::playUiNavigationTick,
+        onPlayerUiSfx = vm::playPlayerUiSfx,
     ) {
+        val deep = LocalDeepPerformanceMode.current
+        val offline = LocalTvOffline.current
         // Never accept native DSD implicitly on an unattended TV.
         LaunchedEffect(ui.nativePrompt) { if (ui.nativePrompt) vm.confirmNative(false) }
         val home = remember(ui.localOnly) { TvHomeState() }
-        TvSafeArea {
-            if (field != null) {
-                val title = if (state.stack.last().arg == TvScreen.WIDDIT.name) "Room code" else "Search"
-                TvKeyboard(field, title) { edit(null) }
-            } else TvNavigation(state) { page ->
-                if (page.kind == WheelKind.ROOT) {
-                    when (page.arg) {
-                        "" -> return@TvNavigation TvHome(ui, vm, page, host, home)
-                        TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, host)
-                        TvScreen.DEVICES.name -> return@TvNavigation TvDevices(vm, page, state)
-                        TvScreen.WIDDIT.name -> return@TvNavigation TvWiddit(vm, page, state, edit)
-                        TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
-                            return@TvNavigation TvSignIn(page, state, vm)
-                    }
-                }
-                val rows = if (page.kind != WheelKind.ROOT) browserRows(page, ui, vm, host)
-                else when (page.arg) {
-                    TvScreen.LIBRARY.name -> listOf(
-                        LibraryCategory.SONGS, LibraryCategory.ALBUMS, LibraryCategory.ARTISTS,
-                        LibraryCategory.PLAYLISTS, LibraryCategory.FOLDERS, LibraryCategory.LIKED,
-                        LibraryCategory.SAVED,
-                    ).map { category ->
-                        val name = if (category == LibraryCategory.SONGS) "Songs" else category.label
-                        tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
-                    }
-                    TvScreen.RECAP.name -> recapRows(ui, state)
-                    TvScreen.RECENT.name -> recentRows(home, ui, vm, host)
-                    TvScreen.ONLINE.name -> onlineRows(ui, vm, host)
-                    else -> tvSettingsRows(page, state, ui, vm, performance)
-                }
-                if (rows == null) {
-                    // A temporary loading row must not replace the saved selection on Back.
-                    val loading = remember { WheelPage(WheelKind.ROOT, page.title) }
-                    TvList(loading, listOf(tvRow("Back", "Loading") { state.pop() })) { TvHeading(page.title) }
-                    return@TvNavigation
-                }
-                val options = rows.ifEmpty {
-                    buildList {
-                        if (page.kind == WheelKind.CATEGORY && ui.queue.isEmpty()) add(state.link(TvScreen.SOURCES))
-                        add(tvRow("Back", "Nothing here yet") { state.pop() })
-                    }
-                }
-                TvList(page, options, horizontal = { row, right, _ ->
-                    if (page.arg == TvScreen.SOUND.name) {
-                        val step = if (right) 1f else -1f
-                        val current = vm.uiState.value.settings
-                        when (row.key) {
-                            "Bass" -> vm.setBassDb(current.bassDb + step)
-                            "Treble" -> vm.setTrebleDb(current.trebleDb + step)
-                        }
-                    }
-                }) { row ->
-                    val track = row.track ?: ui.activeTrack
-                    Column(Modifier.fillMaxWidth(.4f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterVertically)) {
-                        TvHeading(page.title)
-                        if (track != null) {
-                            TvCover(track, Modifier.size(248.dp), 512)
-                            TvHeading(track.title)
-                        } else if (row.icon != null) {
-                            androidx.compose.material3.Icon(row.icon, null, Modifier.size(96.dp),
-                                tint = MaterialTheme.colorScheme.primary)
+        ProvidePlayerSurroundings(ui, vm) {
+            CompositionLocalProvider(LocalDeepPerformanceMode provides deep, LocalTvOffline provides offline) {
+                TvSafeArea {
+                    ProvideDazzitAdaptive {
+                        if (field != null) {
+                            val title = if (state.stack.last().arg == TvScreen.WIDDIT.name) "Room code" else "Search"
+                            TvKeyboard(field, title) { edit(null) }
+                        } else TvNavigation(state) { page ->
+                            if (page.kind == WheelKind.ROOT) {
+                                when (page.arg) {
+                                    "" -> return@TvNavigation TvHome(ui, vm, page, host, home)
+                                    TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, host)
+                                    TvScreen.PLAYER_STYLE.name -> return@TvNavigation TvPlayerPicker(ui, vm, page, state)
+                                    TvScreen.DEVICES.name -> return@TvNavigation TvDevices(vm, page, state)
+                                    TvScreen.WIDDIT.name -> return@TvNavigation TvWiddit(vm, page, state, edit)
+                                    TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
+                                        return@TvNavigation TvSignIn(page, state, vm)
+                                }
+                            }
+                            val rows = if (page.kind != WheelKind.ROOT) browserRows(page, ui, vm, host)
+                            else when (page.arg) {
+                                TvScreen.LIBRARY.name -> listOf(
+                                    LibraryCategory.SONGS, LibraryCategory.ALBUMS, LibraryCategory.ARTISTS,
+                                    LibraryCategory.PLAYLISTS, LibraryCategory.FOLDERS, LibraryCategory.LIKED,
+                                    LibraryCategory.SAVED,
+                                ).map { category ->
+                                    val name = if (category == LibraryCategory.SONGS) "Songs" else category.label
+                                    tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
+                                }
+                                TvScreen.RECAP.name -> recapRows(ui, state)
+                                TvScreen.RECENT.name -> recentRows(home, ui, vm, host)
+                                TvScreen.ONLINE.name -> onlineRows(ui, vm, host)
+                                else -> tvSettingsRows(page, state, ui, vm, performance)
+                            }
+                            if (rows == null) {
+                                // A temporary loading row must not replace the saved selection on Back.
+                                val loading = remember { WheelPage(WheelKind.ROOT, page.title) }
+                                TvList(loading, listOf(tvRow("Back", "Loading") { state.pop() })) { TvHeading(page.title) }
+                                return@TvNavigation
+                            }
+                            val options = rows.ifEmpty {
+                                buildList {
+                                    if (page.kind == WheelKind.CATEGORY && ui.queue.isEmpty()) add(state.link(TvScreen.SOURCES))
+                                    add(tvRow("Back", "Nothing here yet") { state.pop() })
+                                }
+                            }
+                            TvList(page, options, horizontal = { row, right, _ ->
+                                if (page.arg == TvScreen.SOUND.name) {
+                                    val step = if (right) 1f else -1f
+                                    val current = vm.uiState.value.settings
+                                    when (row.key) {
+                                        "Bass" -> vm.setBassDb(current.bassDb + step)
+                                        "Treble" -> vm.setTrebleDb(current.trebleDb + step)
+                                    }
+                                }
+                            }) { row ->
+                                val track = row.track ?: ui.activeTrack
+                                Column(Modifier.fillMaxWidth(.4f).fillMaxHeight(),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterVertically)) {
+                                    TvHeading(page.title)
+                                    if (track != null) {
+                                        TvCover(track, Modifier.size(248.dp), 512)
+                                        TvHeading(track.title)
+                                    } else if (row.icon != null) {
+                                        androidx.compose.material3.Icon(row.icon, null, Modifier.size(96.dp),
+                                            tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
