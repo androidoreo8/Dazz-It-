@@ -18,6 +18,7 @@ import app.dazzit.player.ArtistDetailRoute
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.localOnly
+import app.dazzit.player.ui.buildAllTracksLookup
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.rememberWeakChip
@@ -89,7 +90,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
     val preferences = remember(context) { context.getSharedPreferences("tv_display", Context.MODE_PRIVATE) }
     var simple by remember { mutableStateOf(preferences.getBoolean("simple", lowPower)) }
     val deep = simple || settings.deepPerformanceMode || LocalDeepPerformanceMode.current
-    CompositionLocalProvider(LocalDeepPerformanceMode provides deep) {
+    CompositionLocalProvider(LocalDeepPerformanceMode provides deep, LocalTvOffline provides ui.localOnly) {
         TvContent(ui, vm, state, host, field, { field = it }) { enabled ->
             simple = enabled
             preferences.edit().putBoolean("simple", enabled).apply()
@@ -111,10 +112,12 @@ private fun TvContent(
     ) {
         // Never accept native DSD implicitly on an unattended TV.
         LaunchedEffect(ui.nativePrompt) { if (ui.nativePrompt) vm.confirmNative(false) }
-        val home = remember { TvHomeState() }
+        val home = remember(ui.localOnly) { TvHomeState() }
         TvSafeArea {
-            if (field != null) TvKeyboard(field, state.stack.last().title) { edit(null) }
-            else TvNavigation(state) { page ->
+            if (field != null) {
+                val title = if (state.stack.last().arg == TvScreen.WIDDIT.name) "Room code" else "Search"
+                TvKeyboard(field, title) { edit(null) }
+            } else TvNavigation(state) { page ->
                 if (page.kind == WheelKind.ROOT) {
                     when (page.arg) {
                         "" -> return@TvNavigation TvHome(ui, vm, page, host, home)
@@ -136,7 +139,7 @@ private fun TvContent(
                         tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
                     }
                     TvScreen.RECAP.name -> recapRows(ui, state)
-                    TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
+                    TvScreen.RECENT.name -> recentRows(home, ui, vm, host)
                     TvScreen.ONLINE.name -> onlineRows(ui, vm, host)
                     else -> tvSettingsRows(page, state, ui, vm, performance)
                 }
@@ -252,15 +255,22 @@ private fun recapRows(ui: DazzitUiState, state: WheelShellState) = with(ui.dazzW
 }
 
 @Composable
-internal fun recentRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
+internal fun recentRows(home: TvHomeState, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
     val log = ui.listeningStatsData.playLog
-    val group by produceState<WheelPage?>(null, log, ui.queue, ui.savedTracks, ui.linkedTracks) {
+    if (log.isEmpty()) return emptyList()
+    // Keep a bounded snapshot so Back can restore this shelf before the next lookup finishes.
+    val group by produceState(
+        home.recent, log, ui.queue, ui.savedTracks, ui.linkedTracks, ui.youtubeLikedTracks,
+        ui.spotifyPlaylists, ui.playOrder, ui.localOnly,
+    ) {
         value = withContext(Dispatchers.Default) {
-            val tracks = (ui.linkedTracks.asSequence() + ui.savedTracks + ui.queue).associateBy { it.id }
+            val tracks = buildAllTracksLookup(ui)
+            val session = if (ui.localOnly) emptyMap() else ui.playOrder.associateBy { it.id }
             val recent = log.sortedByDescending { it.startedAtMs }.asSequence().distinctBy { it.id }
-                .mapNotNull { tracks[it.id] }.take(50).toList()
-            WheelPage(WheelKind.GROUP, page.title, tracks = recent)
+                .mapNotNull { tracks[it.id] ?: session[it.id] }.take(50).toList()
+            WheelPage(WheelKind.GROUP, TvScreen.RECENT.title, tracks = recent)
         }
+        home.recent = value
     }
     val ready = group ?: return null
     return if (ready.tracks.isEmpty()) emptyList() else wheelRows(ready, ui, vm, host)

@@ -57,7 +57,7 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, h
     if (track == null) {
         val choices = tvStartRows(ui, vm, host) + state.link(TvScreen.LIBRARY) + state.link(TvScreen.RECENT)
         TvList(page, choices) { row ->
-            TvStartPanel(row, Modifier.fillMaxWidth(.45f).fillMaxHeight())
+            TvStartPanel(row, Modifier.fillMaxWidth(.45f).fillMaxHeight(), heading = page.title)
         }
         return
     }

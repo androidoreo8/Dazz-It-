@@ -121,7 +121,7 @@ private fun libraryItems(
                 homeFeedMode = settings.homeFeedMode,
                 sourceFilter = visibleLibrarySource(settings.homeFeedMode, settings.librarySourceFilter),
                 linkedTracks = ui.linkedTracks,
-            ).second
+            ).second.let { items -> page.previewLimit?.let { items.take(it) } ?: items }
         }
         page.items = value
     }

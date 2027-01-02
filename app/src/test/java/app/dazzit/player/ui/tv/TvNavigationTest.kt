@@ -52,9 +52,10 @@ class TvNavigationTest {
     }
 
     private fun nodes(view: ComposeView): List<SemanticsNode> {
-        repeat(3) {
+        repeat(8) {
             Snapshot.sendApplyNotifications()
             ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS)
+            view.requestLayout()
             view.measure(MeasureSpec.makeMeasureSpec(960, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(540, MeasureSpec.EXACTLY))
             view.layout(0, 0, 960, 540)
@@ -96,6 +97,7 @@ class TvNavigationTest {
     // Robolectric resets its looper between tests while Compose retains the frame clock.
     @Test fun televisionAndPhoneNavigation() {
         remoteRestoresRowsAfterMenuAndBack()
+        homeShortcutsAndSearchCancellation()
         tvModeOrLeanbackWinsAndPhonesRetainTheirChosenShell()
         queueSelectionReturnsToOnePlayerAndSeekingAccelerates()
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
@@ -148,6 +150,38 @@ class TvNavigationTest {
         focused(view, "Library")
         assertEquals(1, state.stack.size)
         assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+    }
+
+    private fun homeShortcutsAndSearchCancellation() = screen { _, view ->
+        val state = WheelShellState()
+        val home = TvHomeState()
+        var field: WheelText? = null
+        val links = tvHomeRows(state) { field = it }.associateBy { it.title }
+        val start = listOf(tvRow("Search online") {}, tvRow("Pair a phone") {}, tvRow("Sign in") {})
+        view.setContent {
+            DazzitTheme(motionConfig = DazzitMotionConfig(enabled = false)) {
+                TvSafeArea {
+                    TvHomeLayout(state.stack.first(), home, links, start, null, false, null, null, null)
+                }
+            }
+        }
+        focused(view, "Search online")
+        key(view, KeyEvent.KEYCODE_DPAD_DOWN)
+        focused(view, "Pair a phone")
+        key(view, KeyEvent.KEYCODE_DPAD_RIGHT)
+        focused(view, "Sign in")
+        key(view, KeyEvent.KEYCODE_DPAD_DOWN)
+        focused(view, "Library")
+        key(view, KeyEvent.KEYCODE_DPAD_RIGHT)
+        focused(view, "Search")
+        key(view, KeyEvent.KEYCODE_DPAD_CENTER)
+        val search = checkNotNull(field)
+        assertEquals(1, state.stack.size)
+        search.set("")
+        assertEquals(1, state.stack.size)
+        search.set("Artist")
+        assertEquals(WheelKind.SEARCH, state.stack.last().kind)
+        assertEquals("Artist", state.searchQuery)
     }
 
     private fun tvModeOrLeanbackWinsAndPhonesRetainTheirChosenShell() = screen { activity, view ->

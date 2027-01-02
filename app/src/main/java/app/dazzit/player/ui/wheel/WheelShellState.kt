@@ -27,6 +27,7 @@ internal class WheelPage(
     val queueIndex: Int = -1,
     val playlistId: String = "",
     val albumArtist: String = "",
+    val previewLimit: Int? = null,
 ) {
     var index by mutableIntStateOf(0)
     var key: String? = null

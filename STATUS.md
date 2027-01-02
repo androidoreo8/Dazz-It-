@@ -2,7 +2,7 @@
 
 ## Android TV on feature/android-tv-3, unreleased
 
-- 2027-01-02 GPT-6.3 Astra. Merged the 2.5.0 fixes. TV Home uses artwork, playback and first-run shortcuts. Search results show covers. Improved focus, keyboard cancellation, provider sign-in, player seeking, tone controls, album matching and device review. Wired TV pairing requires a private IPv4 address.
+- 2027-01-02 GPT-6.3 Astra. Merged the 2.5.0 fixes. TV Home uses artwork, playback and first-run shortcuts. Home keeps four previews per collection and restores the recent shelf while history reloads. Search results show covers. Improved focus, keyboard cancellation, provider sign-in, player seeking, tone controls, album matching and device review. Wired TV pairing requires a private IPv4 address.
 - The earlier build played online music on a 1080p ARMv7 TV. This revision needs CI and a fresh remote, overscan, sign-in, pairing and playback check. No local builds or device runs.
 
 ## Android TV on feature/android-tv-2, unreleased
