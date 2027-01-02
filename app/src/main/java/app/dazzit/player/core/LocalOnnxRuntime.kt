@@ -59,18 +59,28 @@ object LocalOnnxRuntime {
     fun <T> withSession(
         context: Context,
         modelFile: File,
+        selfContained: Boolean = false,
+        lowMemory: Boolean = false,
         block: (OrtEnvironment, OrtSession) -> T,
     ): Result<T> = runCatching {
         require(modelFile.isFile && modelFile.length() > 0L) { "Model file missing or empty." }
         val ortEnv = requireEnv(context)
         val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(2)
+            setIntraOpNumThreads(if (lowMemory) 1 else 2)
+            setInterOpNumThreads(1)
+            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+            if (selfContained) {
+                setCPUArenaAllocator(false)
+                setMemoryPatternOptimization(false)
+                addConfigEntry("session.use_env_allocators", "0")
+            }
         }
         opts.use { sessionOpts ->
-            ortEnv.createSession(modelFile.absolutePath, sessionOpts).use { session ->
-                block(ortEnv, session)
-            }
+            // Callers passing selfContained = true verify via prepareStemGraph (no external data)
+            // or SHA-256 pins; path loading avoids holding a duplicate MappedByteBuffer copy (~55 MB).
+            val session = ortEnv.createSession(modelFile.absolutePath, sessionOpts)
+            session.use { block(ortEnv, it) }
         }
     }
 

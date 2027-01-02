@@ -56,17 +56,10 @@ internal fun wheelRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, 
             remember(items, ui.activeTrack?.id) { items?.let { build.category(page.category, it) } }
         }
         WheelKind.GROUP -> {
-            if (page.tracks.isNotEmpty()) return remember(page, ui.activeTrack?.id) { build.tracks(page.tracks) }
             val items = libraryItems(page, page.category, "", ui)
             remember(items, ui.activeTrack?.id) {
                 items?.let { list ->
-                    val group = if (page.albumArtist.isNotBlank()) {
-                        list.firstOrNull { album ->
-                            album.title.equals(page.arg.trim(), ignoreCase = true) &&
-                                (album.subtitle.equals(page.albumArtist.trim(), ignoreCase = true) ||
-                                    album.tracks.any { it.artist.equals(page.albumArtist, ignoreCase = true) })
-                        }
-                    } else list.firstOrNull { it.id == page.arg }
+                    val group = list.firstOrNull { it.id == page.arg }
                         ?: list.firstOrNull { it.title.equals(page.arg, ignoreCase = true) }
                     build.tracks(group?.tracks.orEmpty(), group?.customPlaylistId.orEmpty())
                 }
@@ -121,7 +114,7 @@ private fun libraryItems(
                 homeFeedMode = settings.homeFeedMode,
                 sourceFilter = visibleLibrarySource(settings.homeFeedMode, settings.librarySourceFilter),
                 linkedTracks = ui.linkedTracks,
-            ).second.let { items -> page.previewLimit?.let { items.take(it) } ?: items }
+            ).second
         }
         page.items = value
     }
@@ -203,12 +196,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
             WheelRow(
                 key = item.id,
                 title = item.title,
-                subtitle = when {
-                    host.wheelControls -> item.subtitle
-                    category == LibraryCategory.FOLDERS || category == LibraryCategory.PLAYLISTS ->
-                        if (item.tracks.size == 1) "1 song" else "${item.tracks.size} songs"
-                    else -> item.subtitle
-                },
+                subtitle = item.subtitle,
                 track = item.primaryTrack,
                 letter = item.letter,
                 menu = { groupMenu(item.title, item.tracks) },
@@ -243,7 +231,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
         add(link(query.ifEmpty { "Type to search" }, Icons.Outlined.Search) {
             host.typeText(WheelText(state.searchQuery, set = { state.searchQuery = it }))
         })
-        if (query.isNotEmpty() && host.wheelControls) {
+        if (query.isNotEmpty()) {
             add(link("Search online", Icons.Outlined.Public, query) { host.navigate(ExploreSearchRoute(query)) })
         }
         val tracks = items.map { it.primaryTrack }
@@ -291,7 +279,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
             }
         }
         if (ui.activeTrack != null) command("Now Playing", Icons.Outlined.PlayCircle, host.openPlayer)
-        if (host.wheelControls) command("Switch key mode", Icons.Outlined.SwapHoriz, host.switchMode)
+        command("Switch key mode", Icons.Outlined.SwapHoriz, host.switchMode)
     }
 
     fun playlists(track: LibraryTrack?): List<WheelRow> = buildList {
@@ -325,7 +313,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
         fact("Format", "${track.codec.name}, ${track.format.bitDepth} bit, ${track.format.sampleRate} Hz")
         fact("Bit rate", if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "")
         fact("Genre", track.genres.joinToString())
-        if (host.wheelControls) add(link("Edit tags", Icons.Outlined.Edit) { vm.tagEditor.open(listOf(track)) })
+        add(link("Edit tags", Icons.Outlined.Edit) { vm.tagEditor.open(listOf(track)) })
     }
 
     private companion object {

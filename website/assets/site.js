@@ -2,29 +2,8 @@
 // Plain ES module. Zero external libraries, zero inline styles/scripts.
 // Works seamlessly with or without ./demo/demo.js present.
 
-const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-let reducedMotion = Boolean(motionQuery && motionQuery.matches);
+const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 const root = document.documentElement;
-let revealObserver = null;
-
-function applyReducedMotion() {
-  reducedMotion = Boolean(motionQuery && motionQuery.matches);
-  root.dataset.reducedMotion = String(reducedMotion);
-  if (reducedMotion && revealObserver) {
-    document.querySelectorAll("[data-reveal]").forEach((el) => el.classList.add("is-visible"));
-    revealObserver.disconnect();
-    revealObserver = null;
-  }
-}
-
-applyReducedMotion();
-if (motionQuery) {
-  if (typeof motionQuery.addEventListener === "function") {
-    motionQuery.addEventListener("change", applyReducedMotion);
-  } else if (typeof motionQuery.addListener === "function") {
-    motionQuery.addListener(applyReducedMotion);
-  }
-}
 
 /* --------------------------------------------------------------------------
  * Color helpers (dynamic song light with guaranteed AA button contrast)
@@ -69,7 +48,7 @@ function applyTrackLight(detail) {
   const nowPlaying = document.getElementById("device-now-playing");
   if (nowPlaying && (detail.title || detail.artist)) {
     const parts = [detail.title, detail.artist].filter(Boolean);
-    nowPlaying.textContent = parts.join(" by ");
+    nowPlaying.textContent = parts.join(" — ");
     nowPlaying.classList.add("is-visible");
   }
 }
@@ -85,7 +64,7 @@ const fallbackImg = document.getElementById("fallback-img");
 const fallbackSource = document.getElementById("fallback-source");
 const chapterTabs = Array.from(document.querySelectorAll("[data-chapter-tab]"));
 const chapters = Array.from(document.querySelectorAll("[data-chapter]"));
-const deckButtons = Array.from(document.querySelectorAll(".deck-switcher button[data-deck]"));
+const deckButtons = Array.from(document.querySelectorAll("[data-deck]"));
 const deviceHint = document.getElementById("device-hint");
 
 const FALLBACK_BY_SCREEN = {
@@ -100,8 +79,7 @@ const FALLBACK_BY_SCREEN = {
 let demoApi = null;
 let currentScreen = "player";
 let currentDeck = "cd";
-let readingScreen = "player";
-let tabScrollTarget = null;
+let userTookControlAt = 0;
 
 function swapFallback(screen) {
   if (!fallbackImg || demoApi) return;
@@ -126,10 +104,14 @@ function syncUI(screen, deck) {
   currentScreen = screen || currentScreen;
   currentDeck = deck || currentDeck;
 
+  chapters.forEach((ch) => {
+    const match = ch.getAttribute("data-screen") === currentScreen;
+    ch.classList.toggle("is-active", match);
+  });
+
   chapterTabs.forEach((tab) => {
     const match = tab.getAttribute("data-screen") === currentScreen;
     tab.setAttribute("aria-selected", String(match));
-    tab.setAttribute("tabindex", match ? "0" : "-1");
   });
 
   deckButtons.forEach((btn) => {
@@ -138,15 +120,10 @@ function syncUI(screen, deck) {
   });
 }
 
-// The text follows what is being read, the tabs follow what the device shows.
-function setReading(screen) {
-  readingScreen = screen;
-  chapters.forEach((ch) => {
-    ch.classList.toggle("is-active", ch.getAttribute("data-screen") === screen);
-  });
-}
-
-function setDemoView(screen, deck) {
+function setDemoView(screen, deck, fromScroll = false) {
+  if (fromScroll && Date.now() - userTookControlAt < 6500) {
+    return;
+  }
   const targetScreen = screen || currentScreen;
   const targetDeck = deck || currentDeck;
   syncUI(targetScreen, targetDeck);
@@ -171,101 +148,71 @@ if (demoMount) {
     if (deviceHint) deviceHint.classList.add("is-hidden");
   };
   demoMount.addEventListener("pointerdown", () => {
+    userTookControlAt = Date.now();
     hideHint();
   }, { passive: true });
   demoMount.addEventListener("keydown", hideHint, { once: true });
 }
 
-function showMobileDevice() {
-  if (window.innerWidth < 960) {
-    deviceHalo.scrollIntoView({behavior: reducedMotion ? "instant" : "smooth", block: "center"});
-  }
-}
-
-function activateChapterTab(tab) {
-  const screen = tab.getAttribute("data-screen");
-  const deck = tab.getAttribute("data-deck") || currentDeck;
-  setDemoView(screen, deck);
-  showMobileDevice();
-  const targetChapter = document.getElementById(`chapter-${screen}`);
-  if (targetChapter && window.innerWidth >= 960) {
-    setReading(screen);
-    tabScrollTarget = screen;
-    targetChapter.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
-  }
-}
-
 // Direct chapter tabs
-chapterTabs.forEach((tab, idx) => {
-  tab.addEventListener("click", () => activateChapterTab(tab));
-  tab.addEventListener("keydown", (ev) => {
-    let nextIdx = -1;
-    if (ev.key === "ArrowRight") nextIdx = (idx + 1) % chapterTabs.length;
-    else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + chapterTabs.length) % chapterTabs.length;
-    else if (ev.key === "Home") nextIdx = 0;
-    else if (ev.key === "End") nextIdx = chapterTabs.length - 1;
-    if (nextIdx < 0) return;
-    ev.preventDefault();
-    const nextTab = chapterTabs[nextIdx];
-    nextTab.focus();
-    activateChapterTab(nextTab);
+chapterTabs.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    userTookControlAt = 0;
+    const screen = tab.getAttribute("data-screen");
+    const deck = tab.getAttribute("data-deck") || currentDeck;
+    setDemoView(screen, deck, false);
+    const targetChapter = document.getElementById(`chapter-${screen}`);
+    if (targetChapter && window.innerWidth >= 960) {
+      targetChapter.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+    }
   });
 });
 
 // Deck switcher buttons
 deckButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
+    userTookControlAt = Date.now();
     const deck = btn.getAttribute("data-deck");
-    setDemoView("player", deck);
-    showMobileDevice();
+    syncUI("player", deck);
+    if (demoApi) {
+      if (typeof demoApi.setScreen === "function") demoApi.setScreen("player");
+      if (typeof demoApi.setDeck === "function") demoApi.setDeck(deck);
+    } else {
+      swapFallback("player");
+    }
   });
 });
 
-// The chapter nearest the middle of the window is the one being read. The device
-// changes only when that chapter changes, so using the demo is never interrupted.
-function nearestChapter() {
-  const middle = window.innerHeight / 2;
-  let best = null;
-  let bestGap = Infinity;
-  chapters.forEach((ch) => {
-    const box = ch.getBoundingClientRect();
-    const gap = Math.max(box.top - middle, middle - box.bottom, 0);
-    if (gap < bestGap) {
-      bestGap = gap;
-      best = ch;
-    }
-  });
-  return best;
-}
+// Scroll-driven chapter sync (desktop sticky layout only; never hijacks scroll)
+if ("IntersectionObserver" in window && chapters.length > 0) {
+  const visibleMap = new Map();
+  const chapterIO = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      visibleMap.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
+    });
+    if (window.innerWidth < 960) return;
 
-if (chapters.length > 0) {
-  let frame = 0;
-  const readPosition = () => {
-    frame = 0;
-    const screen = nearestChapter().getAttribute("data-screen");
-    // A tab click scrolls past other chapters. Wait until it arrives.
-    if (tabScrollTarget) {
-      if (screen === tabScrollTarget) tabScrollTarget = null;
-      return;
+    let best = null;
+    let bestRatio = 0;
+    visibleMap.forEach((ratio, el) => {
+      if (ratio > bestRatio) {
+        bestRatio = ratio;
+        best = el;
+      }
+    });
+    if (best && bestRatio > 0.25) {
+      const screen = best.getAttribute("data-screen");
+      const deck = best.getAttribute("data-deck") || currentDeck;
+      if (screen !== currentScreen) {
+        setDemoView(screen, deck, true);
+      }
     }
-    if (screen === readingScreen) return;
-    setReading(screen);
-    if (window.innerWidth >= 960) setDemoView(screen, currentDeck);
-  };
-  const queueRead = () => {
-    if (!frame) frame = requestAnimationFrame(readPosition);
-  };
-  const takeOver = (ev) => {
-    if (ev && ev.type === "keydown" && ev.defaultPrevented) return;
-    tabScrollTarget = null;
-  };
-  window.addEventListener("scroll", queueRead, { passive: true });
-  window.addEventListener("resize", queueRead, { passive: true });
-  window.addEventListener("scrollend", () => { takeOver(); queueRead(); });
-  ["wheel", "touchstart", "keydown"].forEach((type) => {
-    window.addEventListener(type, takeOver, { passive: true });
+  }, {
+    threshold: [0, 0.25, 0.5, 0.75],
+    rootMargin: "-18% 0px -24% 0px"
   });
-  queueRead();
+
+  chapters.forEach((ch) => chapterIO.observe(ch));
 }
 
 // Dynamic import of the live interactive demo per contract
@@ -283,19 +230,11 @@ async function loadDemo() {
     });
     deviceHalo.classList.add("demo-active");
     if (deviceHint) {
-      deviceHint.textContent = "Tap or swipe to explore";
+      deviceHint.textContent = "Live player — tap or swipe inside the frame";
     }
-    const switcher = document.querySelector(".device-switch");
-    switcher.hidden = false;
-    switcher.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-device-mode]");
-      if (!button || button.getAttribute("aria-pressed") === "true") return;
-      switcher.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === button));
-      demoApi.setDevice(button.dataset.deviceMode);
-    });
-    window.addEventListener("pagehide", (event) => {
-      if (!event.persisted) demoApi.destroy();
-    });
+    window.addEventListener("pagehide", () => {
+      if (demoApi && typeof demoApi.destroy === "function") demoApi.destroy();
+    }, { once: true });
   } catch {
     // Graceful fallback: keep the real v3.0.0 screenshots visible.
   }
@@ -389,7 +328,6 @@ updateHonestSound(false);
  * -------------------------------------------------------------------------- */
 const shotCards = Array.from(document.querySelectorAll("[data-gallery-index]"));
 const lightbox = document.getElementById("lightbox");
-const lbSource = document.getElementById("lightbox-source");
 const lbImg = document.getElementById("lightbox-image");
 const lbTitle = document.getElementById("lightbox-title");
 const lbDevice = document.getElementById("lightbox-device");
@@ -400,13 +338,10 @@ const lbStage = document.getElementById("lightbox-stage");
 
 const galleryItems = shotCards.map((card) => {
   const img = card.querySelector("img");
-  const fullSrc = card.getAttribute("data-full") || (img ? img.currentSrc || img.src : "");
-  const fallbackSrc = card.getAttribute("data-full-fallback") || (img ? img.getAttribute("src") : fullSrc);
   return {
     card,
     thumb: img,
-    src: fullSrc,
-    fallback: fallbackSrc,
+    src: card.getAttribute("data-full") || (img ? img.currentSrc || img.src : ""),
     alt: img ? img.alt : "",
     title: card.getAttribute("data-title") || "",
     device: card.getAttribute("data-device") || ""
@@ -420,10 +355,7 @@ function setLightboxContent(idx) {
   const item = galleryItems[idx];
   if (!item || !lbImg || !lbTitle || !lbDevice) return;
   activeGalleryIdx = idx;
-  if (lbSource) {
-    lbSource.srcset = item.src.endsWith(".webp") ? item.src : "";
-  }
-  lbImg.src = item.src.endsWith(".webp") && lbSource ? item.fallback : item.src;
+  lbImg.src = item.src;
   lbImg.alt = item.alt;
   lbTitle.textContent = item.title;
   lbDevice.textContent = item.device;
@@ -454,7 +386,6 @@ function openLightbox(idx, triggerEl) {
   if (!lightbox || !lbImg) return;
   lastTriggerEl = triggerEl || galleryItems[idx]?.card || null;
   setLightboxContent(idx);
-  lightbox.removeAttribute("inert");
   lightbox.classList.add("is-open");
   lightbox.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -472,11 +403,10 @@ function closeLightbox() {
   const finish = () => {
     lightbox.classList.remove("is-open");
     lightbox.setAttribute("aria-hidden", "true");
-    lightbox.setAttribute("inert", "");
     document.body.style.overflow = "";
     lbImg.style.transform = "";
     lbImg.style.opacity = "";
-    if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus();
+    if (lastTriggerEl) lastTriggerEl.focus();
     activeGalleryIdx = -1;
   };
   if (anim) {
@@ -528,18 +458,6 @@ document.addEventListener("keydown", (ev) => {
   } else if (ev.key === "ArrowRight") {
     ev.preventDefault();
     stepLightbox(1);
-  } else if (ev.key === "Tab" && lightbox) {
-    const focusables = Array.from(lightbox.querySelectorAll("button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])"));
-    if (focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (ev.shiftKey && (!lightbox.contains(document.activeElement) || document.activeElement === first)) {
-      ev.preventDefault();
-      last.focus();
-    } else if (!ev.shiftKey && (!lightbox.contains(document.activeElement) || document.activeElement === last)) {
-      ev.preventDefault();
-      first.focus();
-    }
   }
 });
 
@@ -655,7 +573,7 @@ if (!reducedMotion && "IntersectionObserver" in window) {
   const reveals = document.querySelectorAll("[data-reveal]");
   if (reveals.length > 0) {
     root.classList.add("reveal-ready");
-    revealObserver = new IntersectionObserver((entries, observer) => {
+    const revIO = new IntersectionObserver((entries, observer) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
           entry.target.classList.add("is-visible");
@@ -664,6 +582,6 @@ if (!reducedMotion && "IntersectionObserver" in window) {
       });
     }, { threshold: 0.08, rootMargin: "0px 0px -28px 0px" });
 
-    reveals.forEach((el) => revealObserver.observe(el));
+    reveals.forEach((el) => revIO.observe(el));
   }
 }

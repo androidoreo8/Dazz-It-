@@ -75,10 +75,11 @@ internal fun LazyListScope.settingsAudioDacSection(
             )
         }
     }
-    if (app.dazzit.player.core.stems.approvedStemModels.isNotEmpty()) {
-        item(key = "stem_any_time") {
-            val vm = LocalAudioTools.current
-            if (vm != null) SettingsGroup("Mixxit+") {
+    item(key = "stem_any_time") {
+        val pack by app.dazzit.player.core.stems.StemPacks.state.collectAsStateWithLifecycle()
+        val vm = LocalAudioTools.current
+        if (pack.model != null && vm != null) {
+            SettingsGroup("Mixxit+") {
                 app.dazzit.player.ui.hig.HigToggleRow(
                     "Prepare on battery", settings.stemAnyTime, vm::setStemAnyTime,
                     subtitle = "On slower devices this may slow other apps and drain the battery.",

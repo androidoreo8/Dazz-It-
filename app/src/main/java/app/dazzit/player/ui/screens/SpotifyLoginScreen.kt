@@ -1,8 +1,6 @@
 package app.dazzit.player.ui.screens
 
 import android.annotation.SuppressLint
-import app.dazzit.player.ui.tv.TvLoginBar
-import app.dazzit.player.ui.tv.tvWebFocus
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -95,7 +93,6 @@ fun SpotifyLoginScreen(
         expiresAtMs: Long,
     ) -> Boolean,
     onClose: () -> Unit,
-    television: Boolean = false,
 ) {
     var currentUrl by remember { mutableStateOf(SPOTIFY_LOGIN_URL) }
     var pageProgress by remember { mutableIntStateOf(0) }
@@ -199,14 +196,7 @@ fun SpotifyLoginScreen(
             .navigationBarsPadding()
             .testTag("spotify_webview_login_screen"),
     ) {
-        if (television) TvLoginBar(
-            view = webViewRef,
-            host = runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty(),
-            failed = statusBanner != null,
-            close = ::closeOnce,
-            open = { statusBanner = null; webViewRef?.loadUrl(SPOTIFY_WEB_PLAYER_URL) },
-            complete = { attemptSpotifyExtraction(manualTrigger = true) },
-        ) else TopAppBar(
+        TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ),
@@ -279,7 +269,7 @@ fun SpotifyLoginScreen(
             )
         }
 
-        if (!television) Surface(
+        Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -326,7 +316,7 @@ fun SpotifyLoginScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
-                modifier = if (television) Modifier.fillMaxSize().tvWebFocus() else Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
                         val cm = CookieManager.getInstance()

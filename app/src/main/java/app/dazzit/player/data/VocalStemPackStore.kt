@@ -3,7 +3,6 @@ package app.dazzit.player.data
 import app.dazzit.player.net.openHttp
 import app.dazzit.player.net.withCancellableHttp
 import android.content.Context
-import app.dazzit.player.core.stems.approvedStemModels
 import app.dazzit.player.core.LocalOnnxRuntime
 import app.dazzit.player.core.OnnxPackException
 import app.dazzit.player.core.OnnxRuntimePack
@@ -77,7 +76,7 @@ private const val NO_MODEL_NOTE = "Uses lightweight Mid-band ducking until a mod
  * Optional on-demand vocal-separation model pack manager (0 MB added to base APK).
  * Stores downloaded `.onnx` model weights in `filesDir/vocal_models/` and caps the
  * pre-rendered 12 s outro/intro stem cache at 48 MB inside `cacheDir/vocal_stems/`.
- * The ONNX libraries that run the model ([OnnxRuntimePack]) come and go with it.
+ * The ONNX libraries that run the model ([OnnxRuntimePack]) are shared with Mixxit+.
  */
 object VocalStemPackStore {
     private const val PREFS = "dazzit_vocal_stem_pack"
@@ -166,7 +165,7 @@ object VocalStemPackStore {
             before?.join()
             modelFile(app).delete()
             stemCacheDir(app).deleteRecursively()
-            if (approvedStemModels.isEmpty()) OnnxRuntimePack.remove(app)
+            OnnxRuntimePack.removeIfUnused(app)
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SHA).apply()
             _state.value = read(app, "Model removed. Using lightweight Mid-band vocal ducking.")
         }
@@ -201,6 +200,11 @@ object VocalStemPackStore {
                 "Downloading vocal clearing (${engineSize()})"
             }
         }
+
+    @Synchronized
+    internal fun refreshEngine(app: Context) {
+        if (loaded && download?.isActive != true) _state.value = read(app, null)
+    }
 
     /** A damaged engine is deleted when it fails its check. Show that it is needed again. */
     @Synchronized

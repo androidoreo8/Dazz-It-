@@ -41,11 +41,43 @@ pub(super) struct Cache {
 
 fn publish(path: &Path, data: &[u8]) -> Result<()> {
     let tmp = path.with_extension("partial");
-    fs::write(&tmp, data).map_err(io)?;
-    fs::rename(tmp, path).map_err(io)
+    if let Err(err) = fs::write(&tmp, data).and_then(|()| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(io(err));
+    }
+    Ok(())
+}
+
+fn clean_partials(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.path().extension().is_some_and(|e| e == "partial") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn storage_full() -> PlayerError {
+    PlayerError::Io {
+        msg: "storage".into(),
+    }
 }
 
 impl Cache {
+    pub(super) fn temp_path(&self, name: &str) -> PathBuf {
+        self.dir.join(format!("{name}.partial"))
+    }
+
+    pub(super) fn chunk_path(&self, frame: u64) -> PathBuf {
+        self.dir.join(frame.to_string())
+    }
+
+    pub(super) fn clean_temp(&self) {
+        clean_partials(&self.dir);
+    }
+
     fn directory(root: &str, key: &str) -> Result<PathBuf> {
         if !digest(key) {
             return Err(invalid());
@@ -56,6 +88,7 @@ impl Cache {
     pub fn create(root: &str, key: &str, layout: Layout) -> Result<Self> {
         let dir = Self::directory(root, key)?;
         fs::create_dir_all(&dir).map_err(io)?;
+        clean_partials(&dir);
         let index = dir.join("index");
         if index.exists() {
             if Self::open(root, key)?.layout != layout {
@@ -111,7 +144,7 @@ impl Cache {
         let mut bytes = Vec::with_capacity(samples.len() * 2 + 4);
         for x in samples {
             if !x.is_finite() {
-                return Err(invalid());
+                return Err(super::commit_error("nonfinite", "all", 1));
             }
             bytes.extend_from_slice(&((x * 32768.0).round() as i16).to_le_bytes());
         }
@@ -124,8 +157,10 @@ impl Cache {
         let l = self.layout;
         let remaining = l.total - ready;
         let needed = remaining * 12 + 4 * remaining.div_ceil(l.hop);
-        if needed > limit || needed > free.saturating_sub(64 << 20) {
-            return Err(invalid());
+        // Reserve room for temporary per-stem files while a window commits.
+        let margin = if l.rate > 48000 { 96 << 20 } else { 64 << 20 };
+        if needed > limit || needed > free.saturating_sub(margin) {
+            return Err(storage_full());
         }
         let mut used = 0;
         let mut oldest = Vec::new();
@@ -136,6 +171,9 @@ impl Cache {
             let key = name.to_string_lossy();
             if !digest(&key) || !item.file_type().map_err(io)?.is_dir() {
                 continue;
+            }
+            if key != playing && item.path() != self.dir {
+                clean_partials(&item.path());
             }
             let mut size = 0;
             for child in fs::read_dir(item.path()).map_err(io)? {
@@ -149,7 +187,7 @@ impl Cache {
         }
         oldest.sort_unstable();
         if used - oldest.iter().map(|entry| entry.2).sum::<u64>() + needed > limit {
-            return Err(invalid());
+            return Err(storage_full());
         }
         for (_, path, size) in oldest {
             if used + needed <= limit {
