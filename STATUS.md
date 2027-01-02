@@ -1,5 +1,7 @@
 # Status
 
+- 2027-01-02: Moved "Filter AI music" and "Reset AI filter allowlist" from Advanced to Library settings, renamed Player UI/Library Interface/Widgets UI page titles to Player/Library/Widgets (keeping old names in search keywords), removed the duplicate Player group heading; not built.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.

@@ -34,7 +34,7 @@ data class RankedSettingResult(
  *   queries return fewer, sharper matches.
  */
 object SettingsSearchEngine {
-    val index: List<IndexedSetting> = listOf(
+    val index: List<IndexedSetting> = (listOf(
         // PLAYER UI
         IndexedSetting("player_ui_studio", "Player UI Studio", "Switch player decks, edit layout & preview styles", SettingsCategory.PLAYER_UI, listOf("studio", "deck", "style", "theme", "player", "preview", "customize", "edit layout", "freeform", "stack"), SettingsSearchAction.OPEN_PLAYER_UI_STUDIO),
         IndexedSetting("startup_page", "Start page", "Open to Home, Library or a playlist, folder, album or artist", SettingsCategory.PLAYER_UI, listOf("startup page", "startup", "default page", "open app", "launch", "home page", "opening page")),
@@ -106,6 +106,7 @@ object SettingsSearchEngine {
         IndexedSetting("flow_style", "Flow style", "Covers or vinyl discs", SettingsCategory.LIBRARY_UI, listOf("flow", "cover flow", "disc", "discs", "vinyl", "records", "library")),
         IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("potential duplicates", "differing metadata", "add lyrics", "conflicting tags", "batch", "health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
+        IndexedSetting("content_and_background", "Filter AI music", "Manage the artist allowlist", SettingsCategory.LIBRARY_UI, listOf("ai", "artist", "allowlist", "content")),
 
         // WIDGETS UI
         IndexedSetting("widgets", "Widgets", "Change how each home-screen widget looks", SettingsCategory.WIDGETS_UI, listOf("widget", "home screen", "launcher", "face", "surface", "texture", "wood", "accent", "opacity", "corners", "buttons")),
@@ -133,7 +134,6 @@ object SettingsSearchEngine {
         IndexedSetting("my_devices", "My devices", "One profile on all your devices", SettingsCategory.ADVANCED, listOf("sync", "pair", "phone", "tablet", "transfer", "profile", "likes", "playlists", "play counts")),
         IndexedSetting("backup", "Backup & Restore", "Export or import settings, playlists, EQ & themes", SettingsCategory.ADVANCED, listOf("backup", "restore", "export", "import", "json", "save")),
         IndexedSetting("updates", "App Updates & Release Channel", "Choose nightly, beta or stable", SettingsCategory.ADVANCED, listOf("update", "updater", "release", "nightly", "beta", "stable", "version", "download")),
-        IndexedSetting("content_and_background", "Filter AI music", "Manage the artist allowlist", SettingsCategory.ADVANCED, listOf("ai", "artist", "allowlist", "content")),
         IndexedSetting("repair_tracks", "Repair unavailable tracks", "Find YouTube Music matches", SettingsCategory.ADVANCED, listOf("spotify", "match", "retry")),
         IndexedSetting("lockscreen_player", "Lockscreen player", "Controls over the lock screen", SettingsCategory.PLAYER_UI, listOf("lock", "screen off")),
         IndexedSetting("background_playback", "Keep playing in the background", "Check battery limits", SettingsCategory.ADVANCED, listOf("battery", "unrestricted", "screen off")),
@@ -141,12 +141,20 @@ object SettingsSearchEngine {
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
         IndexedSetting("open_source_licences", "Open-source licences", "Third-party components and licence texts", SettingsCategory.ADVANCED, listOf("licenses", "licences", "open source", "third party", "notices", "copyright", "about", "legal", "gpl", "apache", "mit", "ofl"), SettingsSearchAction.OPEN_LICENCES),
-    ) + if (app.dazzit.player.core.stems.approvedStemModels.isEmpty()) emptyList() else listOf(
+    ) + (if (app.dazzit.player.core.stems.approvedStemModels.isEmpty()) emptyList() else listOf(
         IndexedSetting(
             "stem_any_time", "Mixxit+", "Prepare songs on battery", SettingsCategory.AUDIO_DAC,
             listOf("stem mixer", "charging", "vocals", "drums", "bass"),
         ),
-    )
+    ))).map { item ->
+        val legacy = when (item.category) {
+            SettingsCategory.PLAYER_UI -> listOf("player ui")
+            SettingsCategory.LIBRARY_UI -> listOf("library interface")
+            SettingsCategory.WIDGETS_UI -> listOf("widgets ui", "widget ui")
+            else -> emptyList()
+        }
+        if (legacy.isEmpty()) item else item.copy(keywords = item.keywords + legacy)
+    }
 
     fun search(rawQuery: String): List<RankedSettingResult> {
         val q = rawQuery.trim().lowercase(Locale.US)

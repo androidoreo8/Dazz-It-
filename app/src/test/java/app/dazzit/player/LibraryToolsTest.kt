@@ -203,6 +203,17 @@ class LibraryToolsTest {
         assertTrue("dazzer_points" in ids("dazzer"))
         assertTrue("volume_bar_finish" in ids("volume bar"))
         assertTrue("volume_bar_finish" in ids("volume surface"))
+        assertEquals("Player", app.dazzit.player.data.SettingsCategory.PLAYER_UI.label)
+        assertEquals("Library", app.dazzit.player.data.SettingsCategory.LIBRARY_UI.label)
+        assertEquals("Widgets", app.dazzit.player.data.SettingsCategory.WIDGETS_UI.label)
+        assertEquals(
+            app.dazzit.player.data.SettingsCategory.LIBRARY_UI,
+            SettingsSearchEngine.index.first { it.id == "content_and_background" }.category,
+        )
+        assertTrue("player_ui_studio" in ids("player ui"))
+        assertTrue("content_and_background" in ids("library interface"))
+        assertTrue("widgets" in ids("widgets ui"))
+        assertTrue("widgets" in ids("widget ui"))
         val all = SettingsSearchEngine.index.map { it.id }
         assertEquals(all.size, all.toSet().size)
     }
