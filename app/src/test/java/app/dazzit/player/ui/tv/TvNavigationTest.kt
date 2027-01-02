@@ -2,6 +2,7 @@ package app.dazzit.player.ui.tv
 
 import android.app.UiModeManager
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.content.res.Configuration
 import android.view.KeyEvent
 import android.view.View.MeasureSpec
@@ -92,7 +93,19 @@ class TvNavigationTest {
         nodes(view)
     }
 
-    @Test fun remoteRestoresRowsAfterMenuAndBack() = screen { activity, view ->
+    // Robolectric resets its looper between tests while Compose retains the frame clock.
+    @Test fun televisionAndPhoneNavigation() {
+        remoteRestoresRowsAfterMenuAndBack()
+        tvModeOrLeanbackWinsAndPhonesRetainTheirChosenShell()
+        queueSelectionReturnsToOnePlayerAndSeekingAccelerates()
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+        assertTrue(launcher.isTvLauncherStart())
+        assertFalse(launcher.isTvSessionStart())
+        assertFalse(Intent().isTvSessionStart())
+        assertTrue(Intent().addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).isTvSessionStart())
+    }
+
+    private fun remoteRestoresRowsAfterMenuAndBack() = screen { activity, view ->
         val state = WheelShellState()
         val long = "Very long title ".repeat(15)
         val songs = mutableStateOf((0..15).toList())
@@ -137,7 +150,7 @@ class TvNavigationTest {
         assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
     }
 
-    @Test fun tvModeOrLeanbackWinsAndPhonesRetainTheirChosenShell() = screen { activity, view ->
+    private fun tvModeOrLeanbackWinsAndPhonesRetainTheirChosenShell() = screen { activity, view ->
         val manager = checkNotNull(activity.getSystemService(UiModeManager::class.java))
         val pm = shadowOf(activity.packageManager)
         pm.setSystemFeature(PackageManager.FEATURE_LEANBACK, false)
@@ -159,7 +172,7 @@ class TvNavigationTest {
         }
     }
 
-    @Test fun queueSelectionReturnsToOnePlayerAndSeekingAccelerates() {
+    private fun queueSelectionReturnsToOnePlayerAndSeekingAccelerates() {
         val state = WheelShellState()
         state.showPlayer()
         val player = state.stack.last()

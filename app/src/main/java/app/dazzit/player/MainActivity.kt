@@ -114,6 +114,8 @@ import app.dazzit.player.ui.wheel.WheelHost
 import app.dazzit.player.ui.wheel.WheelShellState
 import app.dazzit.player.ui.wheel.WheelText
 import app.dazzit.player.ui.tv.isTelevision
+import app.dazzit.player.ui.tv.isTvLauncherStart
+import app.dazzit.player.ui.tv.isTvSessionStart
 import app.dazzit.player.ui.tv.handleTvMediaKey
 import app.dazzit.player.ui.tv.TvShell
 import app.dazzit.player.ui.wheel.WheelTextDialog
@@ -510,7 +512,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (television && intent.action == null && intent.data == null) tvSessionOpen.value++
+        if (television) {
+            val next = kotlin.math.abs(tvSessionOpen.value) + 1
+            if (intent.isTvLauncherStart()) tvSessionOpen.value = -next
+            else if (intent.isTvSessionStart()) tvSessionOpen.value = next
+        }
         if (app.dazzit.player.share.DazzMeHub.acceptView(intent)) return
         handleHome(intent)
         if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED && intent.component?.className == "app.dazzit.player.UsbLaunch") player.onUsbLaunch()
@@ -551,7 +557,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (television) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            if (intent.action == null && intent.data == null) tvSessionOpen.value++
+            if (intent.isTvSessionStart()) tvSessionOpen.value++
         } else {
             startupVolumeJob = applyStartupMediaVolume(savedInstanceState != null) { player }
         }

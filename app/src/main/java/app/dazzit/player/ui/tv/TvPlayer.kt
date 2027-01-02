@@ -92,13 +92,13 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, s
             }
         }
     }
-    TvList(page, rows, seek = { right, repeats ->
-        if (track != null && ui.durationMs > 0) {
+    TvList(page, rows, horizontal = { row, right, repeats ->
+        if (row.key == "transport" && track != null && ui.durationMs > 0) {
             target = tvSeek(target ?: position.value, ui.durationMs, right, repeats)
         }
     }) {
         val colors = rememberHigColors()
-        Column(Modifier.fillMaxWidth(.55f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally,
+        Column(Modifier.fillMaxWidth(.48f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (track == null) {
                 TvHeading("Choose a song")
@@ -126,11 +126,11 @@ private fun TvProgress(position: Long, duration: Long) {
     val colors = rememberHigColors()
     val fraction = (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(formatDurationMs(position), style = HigType.body, color = colors.label)
-        Box(Modifier.weight(1f).height(4.dp).background(colors.secondaryLabel.copy(alpha = .32f))) {
+        Text(formatDurationMs(position), style = HigType.title2, color = colors.label)
+        Box(Modifier.weight(1f).height(10.dp).background(colors.secondaryLabel.copy(alpha = .32f))) {
             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colors.accent))
         }
-        Text(formatDurationMs(duration), style = HigType.body, color = colors.label)
+        Text(formatDurationMs(duration), style = HigType.title2, color = colors.label)
     }
 }
 

@@ -67,7 +67,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
             navigate = { route ->
                 when (route) {
                     is AlbumDetailRoute -> state.push(WheelPage(WheelKind.GROUP, route.albumTitle,
-                        LibraryCategory.ALBUMS, route.albumTitle))
+                        LibraryCategory.ALBUMS, route.albumTitle, albumArtist = route.artistName))
                     is ArtistDetailRoute -> state.push(WheelPage(WheelKind.GROUP, route.artistName,
                         LibraryCategory.ARTISTS, route.artistName))
                 }
@@ -77,9 +77,9 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
         )
     }
     LaunchedEffect(sessionOpen) {
-        if (sessionOpen > 0) {
+        if (sessionOpen != 0) {
             field = null
-            state.showPlayer()
+            if (sessionOpen < 0) state.toRoot() else state.showPlayer()
             state.stack.last().apply { index = 0; key = null }
         }
     }
@@ -155,7 +155,16 @@ private fun TvContent(
                         add(tvRow("Back", "Nothing here yet") { state.pop() })
                     }
                 }
-                TvList(page, options) { row ->
+                TvList(page, options, horizontal = { row, right, _ ->
+                    if (page.arg == TvScreen.SOUND.name) {
+                        val step = if (right) 1f else -1f
+                        val current = vm.uiState.value.settings
+                        when (row.key) {
+                            "Bass" -> vm.setBassDb(current.bassDb + step)
+                            "Treble" -> vm.setTrebleDb(current.trebleDb + step)
+                        }
+                    }
+                }) { row ->
                     val track = row.track ?: ui.activeTrack
                     Column(Modifier.fillMaxWidth(.4f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterVertically)) {

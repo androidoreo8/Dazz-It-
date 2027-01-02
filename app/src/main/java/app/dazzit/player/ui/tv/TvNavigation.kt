@@ -2,6 +2,7 @@ package app.dazzit.player.ui.tv
 
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.view.KeyEvent
@@ -23,6 +24,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +43,30 @@ import kotlinx.coroutines.flow.filterNotNull
 internal fun Context.isTelevision(): Boolean =
     getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+internal fun Intent.isTvLauncherStart() = action == Intent.ACTION_MAIN &&
+    (hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) || hasCategory(Intent.CATEGORY_LAUNCHER))
+
+// Both playback PendingIntents use SINGLE_TOP. A bare explicit launch can also have no action.
+internal fun Intent.isTvSessionStart() = action == null && data == null &&
+    flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0
+
+@Composable
+internal fun RestoreTvFocus(requester: FocusRequester) {
+    val window = LocalWindowInfo.current
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(requester) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
+    }
+    LaunchedEffect(requester, resumed, window.isWindowFocused) {
+        if (resumed) {
+            // Let the outgoing focus target detach before requesting on the incoming page.
+            withFrameNanos { }
+            requester.requestFocus()
+        }
+    }
+}
 
 private val privateLink = Regex("""(?i)(?:[a-z][a-z0-9+.-]*://|[?&](?:token|sig|signature|key|auth)=)""")
 
@@ -60,7 +87,7 @@ internal fun TvList(
     page: WheelPage,
     rows: List<WheelRow>,
     modifier: Modifier = Modifier,
-    seek: ((Boolean, Int) -> Unit)? = null,
+    horizontal: ((WheelRow, Boolean, Int) -> Unit)? = null,
     preview: @Composable RowScope.(WheelRow) -> Unit,
 ) {
     if (rows.isEmpty()) return
@@ -79,7 +106,7 @@ internal fun TvList(
         hold?.cancel()
         pressed = null
     }
-    LaunchedEffect(page) { requester.requestFocus() }
+    RestoreTvFocus(requester)
     LaunchedEffect(keys[index]) { if (pressed != keys[index]) cancelPress() }
     LaunchedEffect(index, rows.size, state) {
         // Also respond to a changed row height (new metadata) or a resized window.
@@ -120,7 +147,7 @@ internal fun TvList(
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
                             cancelPress()
-                            seek?.invoke(key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT, key.repeatCount)
+                            horizontal?.invoke(row, key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT, key.repeatCount)
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
                         KeyEvent.KEYCODE_BUTTON_A -> {

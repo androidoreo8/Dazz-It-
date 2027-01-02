@@ -60,7 +60,13 @@ internal fun wheelRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, 
             val items = libraryItems(page, page.category, "", ui)
             remember(items, ui.activeTrack?.id) {
                 items?.let { list ->
-                    val group = list.firstOrNull { it.id == page.arg }
+                    val group = if (page.albumArtist.isNotBlank()) {
+                        list.firstOrNull { album ->
+                            album.title.equals(page.arg.trim(), ignoreCase = true) &&
+                                (album.subtitle.equals(page.albumArtist.trim(), ignoreCase = true) ||
+                                    album.tracks.any { it.artist.equals(page.albumArtist, ignoreCase = true) })
+                        }
+                    } else list.firstOrNull { it.id == page.arg }
                         ?: list.firstOrNull { it.title.equals(page.arg, ignoreCase = true) }
                     build.tracks(group?.tracks.orEmpty(), group?.customPlaylistId.orEmpty())
                 }
