@@ -215,7 +215,9 @@ internal fun DazzitViewModel.skipNextImpl(
         canSkip(1) && !bypassMechanicalGate
     ) {
         val next = gaplessBridge.peekNextCandidate(active.id)
-        if (next != null && localEngine.requestManualMix(active.id, next.trackId)) return
+        // The peek is the automatic choice, on Repeat One a preload of this same song.
+        // A manual skip must use the manual decision in advancePlayback, never that preload.
+        if (next != null && next.trackId != active.id && localEngine.requestManualMix(active.id, next.trackId)) return
     }
     advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate, steps = steps, deckResume = deckResume)
 }

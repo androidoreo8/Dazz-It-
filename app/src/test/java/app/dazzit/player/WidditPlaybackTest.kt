@@ -34,6 +34,20 @@ class WidditPlaybackTest {
         assertFalse(WidditPlayback.GUEST.canPublish(PlaybackState.Paused(8000)))
     }
 
+    @Test fun repeatOneChangesNoGuestPermission() {
+        // Updated owner rule applies only where a manual skip was already permitted:
+        // GUEST_CONTROL may skip to the queued song, every other guest policy may not,
+        // and automatic advance (including Repeat One) still never picks a local song.
+        for (policy in WidditPlayback.entries.filter { it.followsHost }) {
+            val guest = state.copy(widditPlayback = policy, playbackMode = PlaybackMode.REPEAT_ONE,
+                smartDjActive = false, smartDjUpcoming = listOf(b))
+            assertNull(policy.name, nextTrack(guest))
+            assertNull(policy.name, nextTrack(guest, manual = true, recovery = true))
+            val manual = nextTrack(guest, manual = true)?.track
+            if (policy == WidditPlayback.GUEST_CONTROL) assertEquals(b, manual) else assertNull(policy.name, manual)
+        }
+    }
+
     @Test fun aSharedRequestBlocksPrivatePreloadsOnlyUntilConsumed() {
         val host = WidditSessionUiState(role = WidditRoomRole.HOST, room = WidditRoom())
         assertTrue(host.playbackPolicy().privateDecks)

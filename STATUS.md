@@ -9,6 +9,10 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Repeat One manual skip, unreleased (`feature/repeat-one-skip`)
+
+- 2027-01-02: With Repeat One on, a manual skip now goes to the next song (queued songs first, then the library or play order a repeat-off skip would take) and Repeat One then repeats that new song. Automatic end-of-song, gapless preload and blends still repeat the same song. With nowhere to go the skip restarts the current song. Previous, Repeat All around one song, broken-file recovery and Widdit guest permissions are unchanged. Tests updated and added; device checks pending.
+
 ## Swipe button spring, unreleased
 
 - 2027-01-02: Every button with swipe actions now follows the finger, stretches slightly and springs back with the release speed. This covers the play, mode and queue buttons, the fullscreen rotate button and every mini player button. A swipe direction set to none gives no movement at all. Swipe actions, commit distances and speeds are unchanged, and swiping the play button right still goes to the next song. Touch feel on a device is still to check.
