@@ -1,5 +1,6 @@
 package app.dazzit.player.core.stems
 
+import ai.onnxruntime.OrtException
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -9,8 +10,10 @@ import android.media.MediaFormat
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.util.Log
 import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.core.QuietWork
+import app.dazzit.player.hardware.PlaybackDiagnosticsLog
 import app.dazzit.player.hardware.transferToRust
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +55,13 @@ internal data class StemProgress(
     val running: Boolean = true,
 )
 
+// Stage labels are internal constants and validated stem names. Never log exception
+// messages or stacks, which can include media addresses and private model paths.
+internal fun stemFailure(stage: String, error: Throwable): String = buildString {
+    append("stage=$stage error=${error.javaClass.name}")
+    if (error is OrtException) append(" code=${error.code.name}")
+}
+
 internal class StemWork(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -87,34 +97,54 @@ internal class StemWork(
         if (job?.isCompleted == false || !stemLocal(song.id, song.uri)) return
         mutable.value = StemProgress(song.id)
         job = scope.launch(QuietWork) {
+            var stage = "power"
+            fun failed(error: Throwable) {
+                val detail = stemFailure(stage, error)
+                Log.w("Mixxit+", detail)
+                PlaybackDiagnosticsLog.record("Mixxit+ preparation failed", detail)
+                mutable.value = mutable.value?.copy(error = true)
+            }
             try {
                 awaitPower()
+                stage = "hash"
                 val key = song.key(context, model)
                 val root = StemPacks.directory(context)
+                stage = "verify model"
                 model.verify(root)
+                stage = "media format"
                 val request = request(song, key, model)
                 awaitPower()
+                stage = "descriptor"
                 val fd = checkNotNull(context.contentResolver.openFileDescriptor(song.uri, "r"))
+                stage = "decoder open"
                 fd.use { it.transferToRust { raw -> StemPreparation(raw, request) } }.use { prep ->
+                    stage = "reserve"
                     val playing = playingId()?.let { StemLibrary.lookup(context, it) }.orEmpty()
                     prep.reserve(1_000_000_000uL, stemRoot(context).usableSpace.toULong(), playing)
+                    stage = "cache"
                     StemLibrary.remember(context, song.id, key, StemLibrary.levelsFor(context, key))
-                    mutable.value = StemProgress(song.id, prep.progress().toInt())
-                    while (prep.progress() < 100u) {
+                    while (true) {
+                        stage = "progress"
+                        val percent = prep.progress().toInt()
+                        mutable.value = StemProgress(song.id, percent)
+                        if (percent >= 100) break
                         awaitPower()
+                        stage = "align"
                         if (!prep.aligned()) continue
-                        val output = model.infer(context, root, prep.input(), ::awaitPower)
+                        stage = "input"
+                        val output = model.infer(context, root, prep.input(), ::awaitPower) { stage = it }
                         awaitPower()
+                        stage = "commit"
                         prep.commit(output)
-                        mutable.value = StemProgress(song.id, prep.progress().toInt())
                     }
+                    stage = "close"
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                mutable.value = mutable.value?.copy(error = true)
-            } catch (_: LinkageError) {
-                mutable.value = mutable.value?.copy(error = true)
+            } catch (error: Exception) {
+                failed(error)
+            } catch (error: LinkageError) {
+                failed(error)
             }
         }.also { task ->
             task.invokeOnCompletion { mutable.value = mutable.value?.copy(running = false, pause = null) }
@@ -140,11 +170,19 @@ internal class StemWork(
                 .first { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
             check(extractor.drmInitData == null)
             fun trim(name: String) = if (format.containsKey(name)) format.getInteger(name).toUInt() else 0u
+            // MediaStore may have rounded or stale timing. A whole FLAC's extractor
+            // duration comes from the same STREAMINFO sample count Rust checks.
+            val duration = if (song.start == 0L && song.end == 0L &&
+                format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_FLAC &&
+                format.containsKey(MediaFormat.KEY_DURATION)
+            ) {
+                (format.getLong(MediaFormat.KEY_DURATION) / 1000).takeIf { it > 0 } ?: song.duration
+            } else song.duration
             return StemRequest(
                 stemRoot(context).absolutePath, key, model.rate.toUInt(), model.window.toUInt(),
                 model.overlap.toUInt(), model.fft.toUInt(), trim(MediaFormat.KEY_ENCODER_DELAY),
                 trim(MediaFormat.KEY_ENCODER_PADDING), song.start.toULong(), song.end.toULong(),
-                song.duration.toULong(),
+                duration.toULong(),
             )
         } finally {
             extractor.release()

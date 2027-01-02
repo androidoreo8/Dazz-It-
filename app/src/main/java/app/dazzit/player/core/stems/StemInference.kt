@@ -49,28 +49,42 @@ internal fun inspectStem(context: Context, file: File) =
 
 // Only one U-Net is resident at a time. Rust owns the spectrum, masks and overlap.
 internal suspend fun StemModel.infer(
-    context: Context, root: File, input: ByteArray, awaitPower: suspend () -> Unit,
+    context: Context, root: File, input: ByteArray, awaitPower: suspend () -> Unit, stage: (String) -> Unit,
 ): ByteArray {
+    stage("input tensor")
     require(input.size == STEM_BYTES)
     val task = currentCoroutineContext()
+    fun buffer() = ByteBuffer.allocateDirect(STEM_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+    val data = buffer().apply { put(input); rewind() }
+    // Give ORT concrete output shapes and storage. Reuse one buffer across the four
+    // Basic sessions, avoiding a fresh native tensor and heap copy for every graph.
+    val buffers = List(if (graphs.size == 1) stemNames.size else 1) { buffer() }
     val output = ByteArray(STEM_BYTES * 4)
     for (graph in graphs) {
         awaitPower()
+        stage("session ${graph.name}")
         LocalOnnxRuntime.withSession(context, graph.file(root), selfContained = true) { env, session ->
+            stage("layout ${graph.name}")
             check(session.layout() == graph.name)
             task.ensureActive()
-            val floats = ByteBuffer.wrap(input).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-            OnnxTensor.createTensor(env, floats, split).use { tensor ->
-                session.run(mapOf("x" to tensor)).use { results ->
-                    task.ensureActive()
-                    stemNames.forEachIndexed { index, name ->
-                        if (graph.name == "all" || graph.name == name) {
-                            val key = if (graph.name == "all") name else "y"
-                            val part = results.get(key).get() as OnnxTensor
-                            check(part.info.shape.contentEquals(split))
-                            part.byteBuffer.get(output, index * STEM_BYTES, STEM_BYTES)
-                        }
+            stage("tensors ${graph.name}")
+            OnnxTensor.createTensor(env, data.asFloatBuffer(), split).use { tensor ->
+                val pinned = mutableMapOf<String, OnnxTensor>()
+                try {
+                    buffers.forEachIndexed { i, bytes ->
+                        val name = if (graph.name == "all") stemNames[i] else "y"
+                        pinned[name] = OnnxTensor.createTensor(env, bytes.asFloatBuffer(), split)
                     }
+                    stage("run ${graph.name}")
+                    session.run(mapOf("x" to tensor), pinned).use { task.ensureActive() }
+                    stage("output ${graph.name}")
+                    buffers.forEachIndexed { i, bytes ->
+                        val index = if (graph.name == "all") i else stemNames.indexOf(graph.name)
+                        bytes.duplicate().get(output, index * STEM_BYTES, STEM_BYTES)
+                    }
+                } finally {
+                    // OrtSession.Result doesn't own pinned tensors.
+                    pinned.values.forEach { it.close() }
                 }
             }
         }.getOrThrow()

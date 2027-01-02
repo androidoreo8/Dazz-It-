@@ -94,6 +94,15 @@ class OnnxRuntimePackTest {
         OrtJavaApi()
     }
 
+    @Test fun bothMinifiedBuildsKeepAllOnnxJniClassesAndMembers() {
+        // Native session.run also resolves nested types and constructors that
+        // merely opening a session doesn't exercise.
+        for (name in listOf("compact-rules.pro", "proguard-rules.pro")) {
+            val rules = listOf(File(name), File("app", name)).first { it.isFile }
+            assertTrue(name, rules.readLines().any { it.trim() == "-keep class ai.onnxruntime.** { *; }" })
+        }
+    }
+
     @Test fun resumesOnlyAUsablePartialFile() {
         assertEquals(0L, OnnxRuntimePack.resumeAt(0L, 100L))
         assertEquals(40L, OnnxRuntimePack.resumeAt(40L, 100L))

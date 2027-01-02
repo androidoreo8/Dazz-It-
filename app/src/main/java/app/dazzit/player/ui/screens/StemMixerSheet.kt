@@ -6,10 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,7 +16,6 @@ import androidx.compose.ui.semantics.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.OnnxRuntimePack
 import app.dazzit.player.core.stems.*
-import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.hig.*
@@ -29,7 +25,6 @@ import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.StemPlayback
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
     val track = state.activeTrack ?: return
@@ -39,26 +34,17 @@ internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
         state.receiverSnapshot.listening || track.durationMs <= 0 || track.format.channels !in 1..2) return
 
     val song = StemSong(track.id, uri, track.cueStartMs, track.cueEndMs, track.durationMs)
-    var open by remember(song) { mutableStateOf(false) }
-    HigNavigationRow("Mixxit+", { open = true }, Modifier.settingsRowSurface(), subtitle = "Stem mixer")
-    if (!open) return
-    HigSheet(onDismissRequest = { open = false }) {
-        val scroll = rememberScrollState()
-        Column(
-            Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll).padding(HigSpacing.x2),
-            verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-        ) {
-            Text("Mixxit+", style = HigType.title2)
+    key(song) {
+        AudioToolRow("Mixxit+", "Stem mixer") {
             Text(track.title, style = HigType.callout, maxLines = 2)
             val pack by StemPacks.state.collectAsStateWithLifecycle()
             val model = pack.model
             if (model == null) {
                 ModelPicker(pack, state.localOnly)
             } else {
-                key(song, model) { Preparation(vm, song, model, state) }
+                key(model) { Preparation(vm, song, model, state) }
                 ModelSettings(vm, model, state)
             }
-            HigButton("Done", { open = false }, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray)
         }
     }
 }
@@ -141,7 +127,7 @@ private fun Preparation(vm: DazzitViewModel, song: StemSong, model: StemModel, s
         checking -> Text("Checking saved parts", style = HigType.callout)
         percent < 100 -> {
             val size = state.activeTrack?.format?.sampleRate?.toLong()?.times(song.duration)?.times(12) ?: 0L
-            if (own?.error == true) Text("Couldn窶冲 prepare this song.", style = HigType.callout)
+            if (own?.error == true) Text("Couldn't prepare this song.", style = HigType.callout)
             Text("About ${size / 1_000_000_000L + 1} MB on this device", style = HigType.footnote)
             HigButton(if (percent == 0) "Prepare song" else "Resume from $percent%", { work.start(song) },
                 Modifier.fillMaxWidth())

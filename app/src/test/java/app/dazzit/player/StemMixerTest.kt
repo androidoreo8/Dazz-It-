@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import ai.onnxruntime.OrtException
 import app.dazzit.player.core.OnnxRuntimePack
 import app.dazzit.player.core.stems.*
 import java.io.File
@@ -10,6 +11,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StemMixerTest {
+    @Test fun failureIncludesOnlyStageClassAndOnnxCode() {
+        val secret = "content://media/42 /private/music/Private Title.flac"
+        assertEquals(
+            "stage=run bass error=ai.onnxruntime.OrtException code=ORT_INVALID_ARGUMENT",
+            stemFailure("run bass", OrtException(2, secret)),
+        )
+        assertEquals(
+            "stage=descriptor error=java.lang.UnsatisfiedLinkError",
+            stemFailure("descriptor", UnsatisfiedLinkError(secret)),
+        )
+    }
+
     @Test fun noSettingsUntilInstalled() {
         assertNull(StemPacks.state.value.model)
         assertEquals(78_856_560L, basicStemModel.size)

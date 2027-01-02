@@ -64,6 +64,49 @@ fn fake_model(job: &mut Preparation) {
     job.commit(output).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn flac_fd_to_spleeter_bytes_and_committed_cache() {
+    use crate::api::{StemPlayback, StemPreparation};
+    use std::os::fd::IntoRawFd;
+
+    let dir = Temp::new("flac");
+    fs::create_dir_all(&dir.0).unwrap();
+    // Write the generated 1,024-frame, 16-bit stereo 44.1 kHz FLAC to a real
+    // descriptor. Android passes ownership without a path or extension hint.
+    let hex = include_str!("../flac.hex").trim();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    let path = dir.0.join("source");
+    fs::write(&path, bytes).unwrap();
+    let fd = fs::File::open(path).unwrap().into_raw_fd();
+    let request = StemRequest {
+        window: 509 * 1024,
+        overlap: 29 * 1024,
+        fft: 4096,
+        delay: 0,
+        padding: 0,
+        duration_ms: 23,
+        ..dir.request()
+    };
+    let job = StemPreparation::new(fd, request.clone()).unwrap();
+    job.reserve(1_000_000_000, 100_000_000, String::new())
+        .unwrap();
+    assert_eq!(job.progress(), 0);
+    assert!(job.aligned().unwrap());
+    let input = job.input().unwrap();
+    assert_eq!(input.len(), 2 * 512 * 1024 * 4);
+    assert!(f32::from_le_bytes(input[..4].try_into().unwrap()) > 0.0);
+    // Four equal estimates stand in for the ONNX graphs, in actual wire format.
+    job.commit(input.repeat(4)).unwrap();
+    assert_eq!(job.progress(), 100);
+    drop(job);
+    let reader = StemPlayback::new(request.root, request.key).unwrap();
+    assert_eq!(reader.progress(), 100);
+}
+
 #[test]
 fn cancel_resume_seek_and_gapless_reset() {
     let dir = Temp::new("resume");
