@@ -410,13 +410,18 @@ fun FolderFileManagerBrowser(
                     )
                 }
             } else {
+                val activeListState = if (root) listState else rememberLazyListState()
                 LazyColumn(
-                    state = if (root) listState else rememberLazyListState(),
+                    state = activeListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomInset + 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (root) items(items = folders, key = { "dir_${it.key}" }) { dir ->
+                    if (root) items(
+                        items = folders,
+                        key = { "dir_${it.key}" },
+                        contentType = { "folder_dir" },
+                    ) { dir ->
                         FolderRow(
                             dir = dir,
                             onOpen = { openKey = dir.key },
@@ -425,7 +430,11 @@ fun FolderFileManagerBrowser(
                         )
                     }
 
-                    itemsIndexed(items = files, key = { _, track -> "file_${track.id}" }) { index, track ->
+                    itemsIndexed(
+                        items = files,
+                        key = { _, track -> "file_${track.id}" },
+                        contentType = { _, _ -> "folder_file" },
+                    ) { index, track ->
                         TrackFileRow(
                             track = track,
                             isActive = track.id == activeTrackId,

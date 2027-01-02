@@ -641,6 +641,13 @@ internal fun MusicHomeFeedList(
                         modifier = Modifier.padding(horizontal = horizontalPadding),
                     )
                     val keys = remember(onRampMixes) { stableItemKeys(onRampMixes, "onramp") { it.id } }
+                    val onRampScrim = remember {
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.22f),
+                            0.50f to Color.Black.copy(alpha = 0.45f),
+                            1.0f to Color.Black.copy(alpha = 0.88f),
+                        )
+                    }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -690,13 +697,7 @@ internal fun MusicHomeFeedList(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    0.0f to Color.Black.copy(alpha = 0.22f),
-                                                    0.50f to Color.Black.copy(alpha = 0.45f),
-                                                    1.0f to Color.Black.copy(alpha = 0.88f),
-                                                ),
-                                            ),
+                                            .background(onRampScrim),
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
@@ -1014,7 +1015,11 @@ internal fun MusicHomeFeedList(
             }
         }
 
-        items(vibeFilteredSongs, key = { "home_song_${it.id}" }) { song ->
+        items(
+            vibeFilteredSongs,
+            key = { "home_song_${it.id}" },
+            contentType = { "home_song" },
+        ) { song ->
             val isSelected = batchSelection.isSelected(song.id)
             val isCurrent = uiState.activeTrack?.id == song.id
             val rowBg = when {

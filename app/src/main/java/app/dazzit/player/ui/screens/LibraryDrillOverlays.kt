@@ -451,6 +451,9 @@ internal fun LibraryDrillDownOverlay(
 // Drop only the trailing count: names such as "Tyler, The Creator" keep their comma.
 private val countSuffix = Regex(""", \d+ (?:songs?|tracks?)\b.*$""", RegexOption.IGNORE_CASE)
 
+// Small cache avoids re-opening ContentResolver descriptors on every scroll back/forth in a playlist.
+private val playlistSourceReadability = android.util.LruCache<String, Int>(512)
+
 // A provider URI can represent a cloud item. Never open an unknown provider to test it.
 @Composable
 private fun playlistSourceLabel(track: LibraryTrack): String {
@@ -460,6 +463,15 @@ private fun playlistSourceLabel(track: LibraryTrack): String {
             app.dazzit.player.data.LinkedTracks.isRememberable(track)) "Online only, " else "No local file, "
     }
     val uri = track.uri ?: return "No local file, "
+    val uriKey = uri.toString()
+    val cached = remember(uriKey) { playlistSourceReadability.get(uriKey) }
+    if (cached != null) {
+        return when (cached) {
+            1 -> "Local file, "
+            0 -> "File unavailable, "
+            else -> "Access unverified, "
+        }
+    }
     val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
     return androidx.compose.runtime.key(uri) {
         val status = androidx.compose.runtime.produceState("Indexed, ", uri) {
@@ -479,6 +491,12 @@ private fun playlistSourceLabel(track: LibraryTrack): String {
                 } catch (_: IllegalArgumentException) {
                     false
                 }
+                val code = when (readable) {
+                    true -> 1
+                    false -> 0
+                    null -> -1
+                }
+                playlistSourceReadability.put(uriKey, code)
                 when (readable) {
                     true -> "Local file, "
                     false -> "File unavailable, "

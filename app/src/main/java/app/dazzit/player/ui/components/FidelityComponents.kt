@@ -719,5 +719,7 @@ fun formatDurationMs(ms: Long): String {
     val totalSecs = (ms / 1000L).coerceAtLeast(0L)
     val mins = totalSecs / 60L
     val secs = totalSecs % 60L
-    return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+    val minText = if (mins < 10L) "0$mins" else mins.toString()
+    val secText = if (secs < 10L) "0$secs" else secs.toString()
+    return "$minText:$secText"
 }
