@@ -18,6 +18,14 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.ListeningSessionEntry
+import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.UserSettings
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.components.AppUiShellHost
 import app.dazzit.player.ui.components.LocalAppUiShell
@@ -242,5 +250,30 @@ class TvNavigationTest {
         assertEquals(60_000L, tvSeek(45_000, 60_000, true, 20))
         assertEquals(0L, tvSeek(20_000, 60_000, false, 20))
         assertEquals("Unavailable", tvLabel("https://example.invalid/a?token=test"))
+        assertEquals("1 day", tvCount(1, "day"))
+        assertEquals("3 days", tvCount(3, "day"))
+        assertEquals("1 artist", tvCount(1, "artist"))
+        assertEquals("2 songs", tvCount(2, "song"))
+        val online = LibraryTrack(
+            id = "yt:abc12345678", title = "Song A", artist = "Artist A", album = "Album A",
+            codec = LocalCodec.OPUS, format = AudioFormat(48_000, 16, 2),
+            durationMs = 180_000L, bitrateKbps = 128, videoId = "abc12345678",
+        )
+        val queued = online.copy(id = "yt:def12345678", title = "Song B", videoId = "def12345678")
+        val log = listOf(
+            ListeningSessionEntry(id = online.id, title = online.title, artist = online.artist,
+                album = online.album, codecName = "OPUS", isLossless = false, sampleRate = 48_000,
+                bitDepth = 16, startedAtMs = 100L, durationMs = 60_000L, dateIso = "2027-01-02", hourOfDay = 10),
+            ListeningSessionEntry(id = queued.id, title = queued.title, artist = queued.artist,
+                album = queued.album, codecName = "OPUS", isLossless = false, sampleRate = 48_000,
+                bitDepth = 16, startedAtMs = 200L, durationMs = 60_000L, dateIso = "2027-01-02", hourOfDay = 10),
+        )
+        val ui = DazzitUiState(
+            activeTrack = online,
+            upNextQueue = listOf(queued),
+            listeningStatsData = ListeningStatsData(playLog = log),
+        )
+        assertEquals(listOf(queued.id, online.id), tvRecentTracks(ui).map { it.id })
+        assertTrue(tvRecentTracks(ui.copy(settings = UserSettings(homeFeedMode = HomeFeedMode.LOCAL))).isEmpty())
     }
 }

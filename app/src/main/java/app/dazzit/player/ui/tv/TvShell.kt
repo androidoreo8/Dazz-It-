@@ -17,6 +17,8 @@ import app.dazzit.player.AlbumDetailRoute
 import app.dazzit.player.ArtistDetailRoute
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.allowsPlayback
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.buildAllTracksLookup
 import app.dazzit.player.ui.components.LibraryCategory
@@ -236,12 +238,15 @@ internal fun tvHomeRows(state: WheelShellState, edit: (WheelText) -> Unit) = lis
     state.link(TvScreen.SETTINGS),
 )
 
+internal fun tvCount(count: Int, singular: String) =
+    "$count ${if (count == 1) singular else "${singular}s"}"
+
 private fun recapRows(ui: DazzitUiState, state: WheelShellState) = with(ui.dazzWazzItSummary) {
     buildList {
-        add(tvRow(formattedDuration, "$totalPlays plays, $activeDaysCount days") { state.pop() })
-        add(tvRow("$uniqueTracksCount songs", "$uniqueArtistsCount artists") { state.pop() })
+        add(tvRow(formattedDuration, "${tvCount(totalPlays, "play")}, ${tvCount(activeDaysCount, "day")}") { state.pop() })
+        add(tvRow(tvCount(uniqueTracksCount, "song"), tvCount(uniqueArtistsCount, "artist")) { state.pop() })
         topArtists.take(5).forEach { artist ->
-            add(tvRow(artist.artist, "${artist.plays} plays") {
+            add(tvRow(artist.artist, tvCount(artist.plays, "play")) {
                 state.push(WheelPage(WheelKind.GROUP, artist.artist, LibraryCategory.ARTISTS, artist.artist))
             })
         }
@@ -254,6 +259,19 @@ private fun recapRows(ui: DazzitUiState, state: WheelShellState) = with(ui.dazzW
     }
 }
 
+internal fun tvRecentTracks(ui: DazzitUiState): List<LibraryTrack> {
+    val log = ui.listeningStatsData.playLog
+    if (log.isEmpty()) return emptyList()
+    val tracks = buildAllTracksLookup(ui)
+    val session = buildMap<String, LibraryTrack> {
+        ui.activeTrack?.takeIf { ui.allowsPlayback(it) }?.let { putIfAbsent(it.id, it) }
+        for (track in ui.upNextQueue) if (ui.allowsPlayback(track)) putIfAbsent(track.id, track)
+        if (!ui.localOnly) for (track in ui.playOrder) if (ui.allowsPlayback(track)) putIfAbsent(track.id, track)
+    }
+    return log.sortedByDescending { it.startedAtMs }.asSequence().distinctBy { it.id }
+        .mapNotNull { tracks[it.id] ?: session[it.id] }.take(50).toList()
+}
+
 @Composable
 internal fun recentRows(home: TvHomeState, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
     val log = ui.listeningStatsData.playLog
@@ -261,14 +279,10 @@ internal fun recentRows(home: TvHomeState, ui: DazzitUiState, vm: DazzitViewMode
     // Keep a bounded snapshot so Back can restore this shelf before the next lookup finishes.
     val group by produceState(
         home.recent, log, ui.queue, ui.savedTracks, ui.linkedTracks, ui.youtubeLikedTracks,
-        ui.spotifyPlaylists, ui.playOrder, ui.localOnly,
+        ui.spotifyPlaylists, ui.activeTrack, ui.upNextQueue, ui.playOrder, ui.localOnly,
     ) {
         value = withContext(Dispatchers.Default) {
-            val tracks = buildAllTracksLookup(ui)
-            val session = if (ui.localOnly) emptyMap() else ui.playOrder.associateBy { it.id }
-            val recent = log.sortedByDescending { it.startedAtMs }.asSequence().distinctBy { it.id }
-                .mapNotNull { tracks[it.id] ?: session[it.id] }.take(50).toList()
-            WheelPage(WheelKind.GROUP, TvScreen.RECENT.title, tracks = recent)
+            WheelPage(WheelKind.GROUP, TvScreen.RECENT.title, tracks = tvRecentTracks(ui))
         }
         home.recent = value
     }
