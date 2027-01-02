@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -25,8 +24,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.components.LibraryCategory
+import app.dazzit.player.dap.restoreIndex
+import app.dazzit.player.ui.components.stableItemKeys
+import app.dazzit.player.ui.wheel.*
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlinx.coroutines.Job
@@ -37,64 +37,26 @@ internal fun Context.isTelevision(): Boolean =
     getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
-internal enum class TvScreen {
-    HOME, LIBRARY, CATEGORY, GROUP, RECENT, RECAP, MENU, QUEUE, PLAYER,
-}
-
-internal class TvPage(
-    val screen: TvScreen,
-    val title: String,
-    val category: LibraryCategory = LibraryCategory.SONGS,
-    val tracks: List<LibraryTrack> = emptyList(),
-) {
-    var cursor by mutableIntStateOf(0)
-    var selectedKey: String? = null
-    var firstVisible = 0
-}
-
-internal class TvHistory {
-    private val pages = mutableStateListOf(TvPage(TvScreen.HOME, "Dazz It!"))
-    val page get() = pages.last()
-    val canPop get() = pages.size > 1
-    fun push(next: TvPage) { pages.add(next) }
-    fun pop() { if (canPop) pages.removeAt(pages.lastIndex) }
-    fun player() {
-        if (page.screen == TvScreen.QUEUE) pop()
-        if (page.screen != TvScreen.PLAYER) push(TvPage(TvScreen.PLAYER, "Now Playing"))
-    }
-}
-
-internal class TvRow(
-    val title: String,
-    val detail: String = "",
-    val key: String = title,
-    val track: LibraryTrack? = null,
-    val menu: (() -> Unit)? = null,
-    val open: () -> Unit,
-)
-
 @Composable
-internal fun TvNavigation(history: TvHistory, content: @Composable (TvPage) -> Unit) {
-    BackHandler(enabled = history.canPop) { history.pop() }
-    key(history.page) { content(history.page) }
+internal fun TvNavigation(state: WheelShellState, content: @Composable (WheelPage) -> Unit) {
+    BackHandler(enabled = state.stack.size > 1) { state.pop() }
+    val page = state.stack.last()
+    key(page) { content(page) }
 }
 
 /** One key target, like the wheel shell. A recycled row cannot take focus with it. */
 @Composable
 internal fun TvList(
-    page: TvPage,
-    rows: List<TvRow>,
+    page: WheelPage,
+    rows: List<WheelRow>,
     modifier: Modifier = Modifier,
     seek: ((Boolean, Int) -> Unit)? = null,
-    preview: @Composable RowScope.(TvRow) -> Unit,
+    preview: @Composable RowScope.(WheelRow) -> Unit,
 ) {
     if (rows.isEmpty()) return
-    val restore = remember(rows) {
-        rows.indexOfFirst { it.key == page.selectedKey }.takeIf { it >= 0 }
-            ?: page.cursor.coerceIn(rows.indices)
-    }
-    var index by remember(rows) { mutableIntStateOf(restore) }
-    val state = rememberLazyListState(page.firstVisible.coerceIn(rows.indices))
+    val keys = remember(rows) { stableItemKeys(rows, "tv") { it.key } }
+    val index = restoreIndex(keys, page.key, page.index)
+    val state = page.list
     val requester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     var hold by remember { mutableStateOf<Job?>(null) }
@@ -105,8 +67,6 @@ internal fun TvList(
     }
     LaunchedEffect(Unit) { requester.requestFocus() }
     LaunchedEffect(index, rows.size) {
-        page.cursor = index
-        page.selectedKey = rows[index].key
         val layout = state.layoutInfo
         val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
         if (item == null || item.offset < 0 || item.offset + item.size > layout.viewportEndOffset) {
@@ -118,7 +78,6 @@ internal fun TvList(
                 state.scrollToItem(index)
             }
         }
-        page.firstVisible = state.firstVisibleItemIndex
     }
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
         preview(rows[index])
@@ -136,7 +95,8 @@ internal fun TvList(
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (down) {
                             cancelPress()
                             val step = if (key.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
-                            index = (index + step).coerceIn(rows.indices)
+                            page.index = (restoreIndex(keys, page.key, page.index) + step).coerceIn(rows.indices)
+                            page.key = keys[page.index]
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
                             seek?.invoke(key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT, key.repeatCount)
@@ -145,7 +105,7 @@ internal fun TvList(
                         KeyEvent.KEYCODE_BUTTON_A -> {
                             if (down && key.repeatCount == 0) {
                                 cancelPress()
-                                pressed = row.key
+                                pressed = keys[index]
                                 row.menu?.let { menu ->
                                     hold = scope.launch {
                                         delay(ViewConfiguration.getLongPressTimeout().toLong())
@@ -154,7 +114,7 @@ internal fun TvList(
                                     }
                                 }
                             } else if (key.action == KeyEvent.ACTION_UP) {
-                                val click = !key.isCanceled && pressed == row.key
+                                val click = !key.isCanceled && pressed == keys[index]
                                 cancelPress()
                                 if (click) row.open()
                             }
@@ -164,7 +124,7 @@ internal fun TvList(
                     true
                 }.focusable(),
         ) {
-            items(rows.size, key = { rows[it].key }) { i ->
+            items(rows.size, key = { keys[it] }) { i ->
                 TvOption(rows[i], i == index)
             }
         }
@@ -172,7 +132,7 @@ internal fun TvList(
 }
 
 @Composable
-private fun TvOption(row: TvRow, active: Boolean) {
+private fun TvOption(row: WheelRow, active: Boolean) {
     val colors = rememberHigColors()
     val motion = LocalDazzitMotion.current
     val scale by animateFloatAsState(
@@ -193,8 +153,8 @@ private fun TvOption(row: TvRow, active: Boolean) {
             .padding(horizontal = 18.dp, vertical = 12.dp),
     ) {
         Text(row.title, style = HigType.title2, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (row.detail.isNotBlank()) {
-            Text(row.detail, style = HigType.body, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (row.subtitle.isNotBlank()) {
+            Text(row.subtitle, style = HigType.body, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

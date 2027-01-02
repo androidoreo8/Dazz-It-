@@ -91,6 +91,7 @@ internal class WheelHost(
     val switchMode: () -> Unit,
     val leave: () -> Unit,
     val typeText: (WheelText) -> Unit,
+    val wheelControls: Boolean = true,
 )
 
 /** Null whenever the ordinary screens are in charge. */

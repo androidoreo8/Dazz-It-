@@ -113,6 +113,8 @@ import app.dazzit.player.ui.wheel.LocalWheelHost
 import app.dazzit.player.ui.wheel.WheelHost
 import app.dazzit.player.ui.wheel.WheelShellState
 import app.dazzit.player.ui.wheel.WheelText
+import app.dazzit.player.ui.tv.isTelevision
+import app.dazzit.player.ui.tv.TvShell
 import app.dazzit.player.ui.wheel.WheelTextDialog
 import app.dazzit.player.ui.wheel.rememberWheelLayoutOn
 import app.dazzit.player.dap.dapPlayback
@@ -126,6 +128,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private val television by lazy { isTelevision() }
+    private val tvSessionOpen = mutableStateOf(0)
 
     internal val dapControls by lazy {
         DapControls(this).also { controls -> controls.wheelLayout = { wheelLayout.value } }
@@ -169,6 +173,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (television) return super.dispatchKeyEvent(event)
         val surface = mainDapWindow
         // Without DAP keys the volume keys work even before the first page is ready.
         val handled = if (surface != null && hasWindowFocus()) {
@@ -435,6 +440,7 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             val off = intent.action == Intent.ACTION_SCREEN_OFF
             AppPowerPolicy.update { it.copy(screenInteractive = !off) }
+            if (television) return
             if (!off) {
                 leavingForLock = false
                 return
@@ -503,6 +509,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (television && intent.action == null && intent.data == null) tvSessionOpen.value++
         if (app.dazzit.player.share.DazzMeHub.acceptView(intent)) return
         handleHome(intent)
         if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED && intent.component?.className == "app.dazzit.player.UsbLaunch") player.onUsbLaunch()
@@ -540,7 +547,12 @@ class MainActivity : ComponentActivity() {
             screenOffRegistered = true
         }
         super.onCreate(savedInstanceState)
-        startupVolumeJob = applyStartupMediaVolume(savedInstanceState != null) { player }
+        if (television) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            if (intent.action == null && intent.data == null) tvSessionOpen.value++
+        } else {
+            startupVolumeJob = applyStartupMediaVolume(savedInstanceState != null) { player }
+        }
         if (savedInstanceState == null && app.dazzit.player.share.DazzMeHub.acceptView(intent)) {
             setIntent(Intent(this, MainActivity::class.java))
         }
@@ -560,10 +572,17 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) intent?.let(::handleHome)
         val firstState = player.uiState.value
         setContent {
-            app.dazzit.player.dap.BindDapWindow()
+            if (!television) app.dazzit.player.dap.BindDapWindow()
             val vm = player
             // The position moves many times a second. Only the open player and the mini player follow it.
             val originalState by vm.screenState.collectAsStateWithLifecycle(firstState)
+            if (television) {
+                TvShell(originalState, vm, tvSessionOpen.value)
+                LaunchedEffect(originalState.isStartupReady) {
+                    if (originalState.isStartupReady) reportFullyDrawn()
+                }
+                return@setContent
+            }
             val songPosition = vm.songPosition.collectAsStateWithLifecycle(firstState.positionMs)
             val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
             val uiState = remember(originalState, performance.value) { originalState.withPerformance(performance.value) }

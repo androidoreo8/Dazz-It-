@@ -231,7 +231,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
         add(link(query.ifEmpty { "Type to search" }, Icons.Outlined.Search) {
             host.typeText(WheelText(state.searchQuery, set = { state.searchQuery = it }))
         })
-        if (query.isNotEmpty()) {
+        if (query.isNotEmpty() && host.wheelControls) {
             add(link("Search online", Icons.Outlined.Public, query) { host.navigate(ExploreSearchRoute(query)) })
         }
         val tracks = items.map { it.primaryTrack }
@@ -279,7 +279,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
             }
         }
         if (ui.activeTrack != null) command("Now Playing", Icons.Outlined.PlayCircle, host.openPlayer)
-        command("Switch key mode", Icons.Outlined.SwapHoriz, host.switchMode)
+        if (host.wheelControls) command("Switch key mode", Icons.Outlined.SwapHoriz, host.switchMode)
     }
 
     fun playlists(track: LibraryTrack?): List<WheelRow> = buildList {
@@ -313,7 +313,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
         fact("Format", "${track.codec.name}, ${track.format.bitDepth} bit, ${track.format.sampleRate} Hz")
         fact("Bit rate", if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "")
         fact("Genre", track.genres.joinToString())
-        add(link("Edit tags", Icons.Outlined.Edit) { vm.tagEditor.open(listOf(track)) })
+        if (host.wheelControls) add(link("Edit tags", Icons.Outlined.Edit) { vm.tagEditor.open(listOf(track)) })
     }
 
     private companion object {
