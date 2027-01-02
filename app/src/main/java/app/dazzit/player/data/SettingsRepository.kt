@@ -1176,7 +1176,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     /** Keep the gain stages together so observers never see half of a sound preset. */
-    internal suspend fun savePresetSound(s: UserSettings) {
+    internal suspend fun savePresetSound(s: UserSettings, saveRooms: Boolean = false) {
         store.edit { prefs ->
             prefs[Keys.GRAPHIC_EQ_ENABLED] = s.graphicEqEnabled
             prefs[Keys.GRAPHIC_EQ_BANDS_JSON] = ConfigJson.encodeToString(s.graphicEqBandsDb)
@@ -1188,6 +1188,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(s.tuning432)
             prefs[Keys.TUBE_AMP_JSON] = ConfigJson.encodeToString(s.tubeAmp)
             prefs[Keys.R2R_DAC_JSON] = ConfigJson.encodeToString(s.r2rDac)
+            if (saveRooms) prefs[Keys.HEADPHONE_ROOMS] = ConfigJson.encodeToString(s.headphoneRooms)
         }
     }
 
