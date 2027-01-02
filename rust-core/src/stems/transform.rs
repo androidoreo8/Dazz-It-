@@ -52,6 +52,12 @@ pub(super) fn forward(pcm: Vec<f32>, n: usize) -> Result<(Analysis, Vec<f32>)> {
     Ok((Analysis::Spleeter(phase), input))
 }
 
+// All four pinned Spleeter graphs end in Conv -> Sigmoid -> Mul -> Transpose -> Cast(fp32),
+// so true estimates are non-negative. Allow only tiny sub-zero dips from fast Sigmoid kernels
+// (clamped to 0.0 when building masks) and reject gross negatives or overflow.
+const MIN_ESTIMATE: f32 = -1e-2;
+const MAX_ESTIMATE: f32 = 1e10;
+
 pub(super) fn check_stem_estimates(
     name: &str,
     part: &[f32],
@@ -63,13 +69,16 @@ pub(super) fn check_stem_estimates(
     }
     if part
         .iter()
-        .any(|v| !v.is_finite() || magnitude && v.abs() > 1e10)
+        .any(|&v| !v.is_finite() || magnitude && !(MIN_ESTIMATE..=MAX_ESTIMATE).contains(&v))
     {
         let count = part.iter().filter(|v| !v.is_finite()).count();
         if count != 0 {
             return Err(commit_error("nonfinite", name, count));
         }
-        let count = part.iter().filter(|v| v.abs() > 1e10).count();
+        let count = part
+            .iter()
+            .filter(|&&v| !(MIN_ESTIMATE..=MAX_ESTIMATE).contains(&v))
+            .count();
         return Err(commit_error("range", name, count));
     }
     Ok(())
@@ -80,7 +89,6 @@ fn check_estimates(values: &[f32], stride: usize, stems: &[&str], magnitude: boo
         return Err(commit_error("length", "all", values.len() * 4));
     }
     let mut range_error = None;
-    // The network may dip below zero. Masks square every estimate, so only its size matters.
     for (name, part) in stems.iter().zip(values.chunks_exact(stride)) {
         if let Err(err) = check_stem_estimates(name, part, stride, magnitude) {
             if matches!(&err, PlayerError::Decode { msg } if msg.starts_with("nonfinite ")) {
@@ -143,7 +151,8 @@ impl Analysis {
         for i in 0..STRIDE {
             let mut total = 1e-10;
             for value in estimates[i..].iter_mut().step_by(STRIDE) {
-                *value *= *value;
+                let clamped = value.max(0.0);
+                *value = clamped * clamped;
                 total += *value;
             }
             for value in estimates[i..].iter_mut().step_by(STRIDE) {
@@ -196,10 +205,10 @@ mod tests {
     use super::check_estimates;
 
     #[test]
-    fn small_negative_magnitudes_are_valid_but_broken_ones_are_not() {
+    fn tiny_sigmoid_undershoot_is_valid_but_gross_negatives_and_overflow_are_not() {
         let check = |v: f32| check_estimates(&[1.0, v], 1, &["vocals", "other"], true);
-        assert!(check(-0.25).is_ok());
-        for bad in [-2e10, 2e10, f32::NAN, f32::INFINITY] {
+        assert!(check(-1e-4).is_ok());
+        for bad in [-0.25, -2e10, 2e10, f32::NAN, f32::INFINITY] {
             assert!(check(bad).is_err());
         }
     }

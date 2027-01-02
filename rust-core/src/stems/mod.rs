@@ -63,13 +63,13 @@ fn convert_to_file(
     let target_samples = target_frames * 2;
     let mut written = 0usize;
     {
-        let mut emit = |samples: &[f32]| -> Result<()> {
+        let mut emit = |samples: &[f32]| -> Result<bool> {
             let take = samples.len().min(target_samples.saturating_sub(written));
             for value in &samples[..take] {
                 writer.write_all(&value.to_le_bytes()).map_err(cache_io)?;
             }
             written += take;
-            Ok(())
+            Ok(written >= target_samples)
         };
         if from == to {
             emit(input)?;
@@ -80,8 +80,7 @@ fn convert_to_file(
             let count = chunks.len();
             for (i, chunk) in chunks.enumerate() {
                 let out = converter.process(chunk, i + 1 == count);
-                emit(&out)?;
-                if written >= target_samples {
+                if emit(&out)? {
                     break;
                 }
             }
@@ -290,8 +289,7 @@ impl Preparation {
             self.reset_pending();
             return Err(commit_error("length", name, estimates.len() * 4));
         }
-        if let Err(err) =
-            transform::check_stem_estimates(name, &estimates, transform::STRIDE, true)
+        if let Err(err) = transform::check_stem_estimates(name, &estimates, transform::STRIDE, true)
         {
             if matches!(&err, PlayerError::Decode { msg } if msg.starts_with("nonfinite ")) {
                 self.reset_pending();
@@ -303,7 +301,8 @@ impl Preparation {
             .total
             .get_or_insert_with(|| vec![1e-10f32; transform::STRIDE]);
         for (value, sum) in estimates.iter_mut().zip(total.iter_mut()) {
-            *value *= *value;
+            let clamped = value.max(0.0);
+            *value = clamped * clamped;
             *sum += *value;
         }
         if index < 3 {

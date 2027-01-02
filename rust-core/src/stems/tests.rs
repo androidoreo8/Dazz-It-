@@ -122,10 +122,12 @@ fn flac_fd_to_spleeter_bytes_and_committed_cache() {
     assert_eq!(job.progress(), 100);
     drop(job);
     // Verify no leftover streaming temp files remain after commit.
-    assert!(fs::read_dir(PathBuf::from(&request.root).join(&request.key))
-        .unwrap()
-        .flatten()
-        .all(|e| e.path().extension().is_none_or(|ext| ext != "partial")));
+    assert!(
+        fs::read_dir(PathBuf::from(&request.root).join(&request.key))
+            .unwrap()
+            .flatten()
+            .all(|e| e.path().extension().is_none_or(|ext| ext != "partial"))
+    );
     let reader = StemPlayback::new(request.root, request.key).unwrap();
     assert_eq!(reader.progress(), 100);
 }
@@ -269,7 +271,10 @@ fn unity_sum_alignment_and_seek_across_all_rates() {
         let src = || {
             wav_source(rate, frames, |i| {
                 let phase = 2.0 * std::f64::consts::PI * 440.0 * i as f64 / rate as f64;
-                ((phase.sin() * 16384.0) as i16, (phase.cos() * 16384.0) as i16)
+                (
+                    (phase.sin() * 16384.0) as i16,
+                    (phase.cos() * 16384.0) as i16,
+                )
             })
         };
         let mut job = Preparation::open(src(), r.clone()).unwrap();
