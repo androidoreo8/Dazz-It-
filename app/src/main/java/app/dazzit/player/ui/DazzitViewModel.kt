@@ -2350,7 +2350,12 @@ class DazzitViewModel internal constructor(
     }
 
     internal val profileSync: app.dazzit.player.sync.ProfileSync by lazy {
-        app.dazzit.player.sync.ProfileSync(getApplication<Application>(), backups) {
+        app.dazzit.player.sync.ProfileSync(getApplication<Application>(), backups, online = {
+            val current = _uiState.value
+            (current.youtubeLikedTracks + current.youtubeMusicPlaylists.flatMap { it.tracks } +
+                current.spotifyPlaylists.flatMap { list -> list.tracks.map { it.toLibraryTrack() } })
+                .filterNot { it.isReferenceTone || it.streamUnavailable }
+        }) {
             val current = _uiState.value
             (current.savedTracks + current.linkedTracks +
                 current.queue.filter { it.uri?.scheme == "content" || it.uri?.scheme == "file" })

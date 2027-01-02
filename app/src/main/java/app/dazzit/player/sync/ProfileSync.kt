@@ -41,6 +41,7 @@ internal fun profileEdited() {
 internal class ProfileSync(
     context: Context,
     private val backups: BackupActions,
+    private val online: () -> List<LibraryTrack>,
     private val library: () -> List<LibraryTrack>,
 ) {
     private val app = context.applicationContext
@@ -80,6 +81,10 @@ internal class ProfileSync(
         val now = if (history == null) facts() else {
             profileFacts(backups.buildBundle(sections).copy(history = history), library())
         }
+        return capture(saved, now)
+    }
+
+    private fun capture(saved: ProfileState, now: String): ProfileState {
         if (now == saved.base) return saved
         val next = syncUpdate(saved.profile, saved.writer, saved.base, now, saved.links)
             ?: throw SyncProblem("This library is too large to sync.")
@@ -92,16 +97,22 @@ internal class ProfileSync(
         ProfileView.read(syncView(profile, tags) ?: throw SyncProblem("This library is too large to sync."))
 
     private suspend fun join(candidate: String): Joined {
-        val saved = capture()
+        // Align local occurrences with the exact snapshot used to capture the journal.
+        val state = current()
+        val snapshot = backups.buildBundle(sections)
+        val local = library()
+        val saved = capture(state, profileFacts(snapshot, local))
         val merged = syncMerge(saved.profile, candidate)
             ?: throw SyncProblem("These libraries conflict or are too large to sync.")
         val joined = syncCollapse(merged, saved.writer, saved.links)
             ?: throw SyncProblem("This library is too large to sync.")
-        val songs = library()
+        // Online collections can disappear on sign-out. Use their tags only for lookup,
+        // never as inputs to capture or as an inventory of likes, pins or history.
+        val songs = (local + online()).distinctBy { it.id }
         val tags = localProfileTags(songs)
         val before = project(saved.profile, tags)
         val after = project(joined.profile, tags)
-        val change = profileChange(before, after, backups.buildBundle(sections), songs, joined.links)
+        val change = profileChange(before, after, snapshot, local, joined.links, saved.links, songs)
         return Joined(saved, joined.profile, change)
     }
 

@@ -114,6 +114,7 @@ private fun settingType(name: String, value: String) = when {
 
 /**
  * @param before this device's journal before the other one's was joined to it.
+ * @param playlistLibrary the library used for projection, with online matches appended.
  * @param links the journal's playlist id for each [profileRef] of a local playlist.
  */
 internal fun profileChange(
@@ -122,7 +123,9 @@ internal fun profileChange(
     snapshot: BackupBundle,
     library: List<LibraryTrack>,
     links: Map<String, String>,
-): ProfileChange = ProfileDiff(before, after, snapshot, library, links).change()
+    previousLinks: Map<String, String> = links,
+    playlistLibrary: List<LibraryTrack> = library,
+): ProfileChange = ProfileDiff(before, after, snapshot, library, links, playlistLibrary).change(previousLinks)
 
 internal fun historyFloors(view: ProfileView, library: List<LibraryTrack>, history: ListeningStatsData): ListeningStatsData =
     ProfileDiff(view, view, BackupBundle(BackupBundle.CURRENT_SCHEMA_VERSION), library, emptyMap()).floors(history)
@@ -133,22 +136,27 @@ private class ProfileDiff(
     private val snapshot: BackupBundle,
     private val library: List<LibraryTrack>,
     private val links: Map<String, String>,
+    playlistLibrary: List<LibraryTrack> = library,
 ) {
-    private val here = after.songs.mapValues { (_, song) -> song.local.map { library[it].id } }
+    private val available = after.songs.mapValues { (_, song) -> song.local.map { playlistLibrary[it].id } }
+    private val here = if (playlistLibrary === library) available else after.songs.mapValues { (_, song) ->
+        song.local.mapNotNull { library.getOrNull(it)?.id }
+    }
     private val tracks = library.associateBy { it.id }
     private val songsOf: Map<String, Set<String>> = buildMap<String, MutableSet<String>> {
-        for ((song, ids) in here) for (id in ids) getOrPut(id) { mutableSetOf() }.add(song)
+        for ((song, ids) in available) for (id in ids) getOrPut(id) { mutableSetOf() }.add(song)
         for ((song, row) in before.songs) {
-            for (i in row.local) getOrPut(library[i].id) { mutableSetOf() }.add(canon(song))
+            for (i in row.local) getOrPut(playlistLibrary[i].id) { mutableSetOf() }.add(canon(song))
         }
     }
     private val missing = mutableSetOf<String>()
 
     private fun canon(song: String) = after.aliases[song] ?: song
 
-    private fun copies(song: String): List<String> = here[song].orEmpty().also { if (it.isEmpty()) missing.add(song) }
+    private fun copies(song: String): List<String> =
+        here[song].orEmpty().also { if (available[song].isNullOrEmpty()) missing.add(song) }
 
-    fun change(): ProfileChange {
+    fun change(previousLinks: Map<String, String>): ProfileChange {
         val app = snapshot.appData
         val liked = app?.likedTrackIds.orEmpty()
         val like = after.likes.keys.map(::copies).filter { ids -> ids.isNotEmpty() && ids.none { it in liked } }
@@ -158,7 +166,7 @@ private class ProfileDiff(
 
         val stars = app?.starRatings.orEmpty()
         val ratings = ratings(stars)
-        val lists = Lists().also { it.fill() }
+        val lists = Lists(previousLinks).also { it.fill() }
         val (addPins, dropPins) = pins(lists.ids)
         val shelf = app?.artists.orEmpty().associateBy { it.trim().lowercase() }
         val (shelfIn, shelfOut) = moved("shelf")
@@ -175,6 +183,8 @@ private class ProfileDiff(
         val extra = mergeProfileHistory(history, floors).let { joined ->
             joined.minus(history).copy(activeDates = joined.activeDates - history.activeDates, playLog = emptyList())
         }
+        // Likes, pins and history can mention the very same unavailable playlist song.
+        missing.removeAll(lists.represented)
         val old = snapshot.playlists.orEmpty().associateBy { it.id }
         val touched = (lists.put.map { it.id } + lists.drop).mapNotNull { old[it] }
         return ProfileChange(
@@ -274,7 +284,8 @@ private class ProfileDiff(
         return add to drop
     }
 
-    private inner class Lists {
+    private inner class Lists(private val previousLinks: Map<String, String>) {
+        val represented = mutableSetOf<String>()
         var removed = 0
         val put = mutableListOf<CustomPlaylist>()
         val drop = linkedSetOf<String>()
@@ -301,49 +312,82 @@ private class ProfileDiff(
             }
         }
 
-        private fun reference(item: ProfileView.Item, index: Int, track: String?): PlaylistReference {
+        private fun reference(index: Int, item: ProfileView.Item): PlaylistReference {
             val key = "profile-" + item.id.ifEmpty { index.toString() }
             val title = after.songs[item.song]?.tags?.title.orEmpty()
-            return if (track == null) {
-                PlaylistReference(key, MISSING_PREFIX + item.song, title.ifBlank { "Missing song" }, "Missing")
-            } else PlaylistReference(key, track, title)
+            val track = available[item.song]?.firstOrNull()
+            if (track != null) return PlaylistReference(key, track, title)
+            missing += item.song
+            return PlaylistReference(key, MISSING_PREFIX + item.song, title.ifBlank { "Missing song" }, "Missing")
         }
 
-        private fun created(id: String, row: ProfileView.Playlist): CustomPlaylist {
-            val refs = row.items.mapIndexed { i, item -> reference(item, i, copies(item.song).firstOrNull()) }
-            return CustomPlaylist(id = "sync-$id", name = row.name).withReferences(refs)
+        private fun created(id: String, row: ProfileView.Playlist): CustomPlaylist =
+            CustomPlaylist(id = "sync-$id", name = row.name).withReferences(row.items.mapIndexed(::reference))
+
+        // Capture lists the occurrences in snapshot order, including tracks with no library
+        // match. Invalid tags can leave some rows out. Match those lists by known copies.
+        private fun align(prior: List<ProfileView.Item>, original: List<PlaylistReference>): List<Int?> {
+            if (prior.size == original.size) return original.indices.toList()
+            val bySong = mutableMapOf<String, ArrayDeque<Int>>()
+            for ((index, entry) in original.withIndex()) {
+                val track = entry.trackId
+                val songs = if (track.startsWith(MISSING_PREFIX)) setOf(canon(track.removePrefix(MISSING_PREFIX)))
+                    else songsOf[track].orEmpty()
+                for (song in songs) bySong.getOrPut(song) { ArrayDeque() }.addLast(index)
+            }
+            var last = -1
+            return prior.map { item ->
+                val candidates = bySong[canon(item.song)] ?: return@map null
+                while (candidates.isNotEmpty() && candidates.first() <= last) candidates.removeFirst()
+                candidates.removeFirstOrNull()?.also { last = it }
+            }
         }
 
         private fun updated(id: String, row: ProfileView.Playlist, old: CustomPlaylist): CustomPlaylist {
-            val was = before.playlists[id]
-            val known = was?.items.orEmpty().mapTo(hashSetOf()) { canon(it.song) }
-            val edited = was == null || was.items.map { canon(it.song) } != row.items.map { it.song }
+            val previousId = previousLinks[profileRef(old.id)] ?: id
+            val was = before.playlists[previousId]
             val original = old.references()
-            val remaining = original.groupBy { it.trackId }.mapValues { ArrayDeque(it.value) }
-            val refs = row.items.mapIndexed { index, item ->
-                val ids = copies(item.song)
-                val match = ids.firstOrNull { remaining[it]?.isNotEmpty() == true }
-                val local = match ?: ids.firstOrNull()
-                if (match != null) remaining[match]?.removeFirstOrNull()
-                else remaining[MISSING_PREFIX + item.song]?.removeFirstOrNull()
-                reference(item, index, local)
+            // Collapse replaces all item IDs with those of an identical twin. Only then
+            // (or for views without item IDs) consume occurrences in canonical song order.
+            fun key(item: ProfileView.Item) = if (previousId != id || item.id.isEmpty()) {
+                "song:" + canon(item.song)
+            } else item.id
+
+            val prior = was?.items ?: row.items
+            val slots = mutableMapOf<String, ArrayDeque<Int>>()
+            val positions = IntArray(original.size) { -1 }
+            align(prior, original).forEachIndexed { index, slot ->
+                slots.getOrPut(key(prior[index])) { ArrayDeque() }.addLast(slot ?: -1)
+                if (slot != null) positions[slot] = 0
             }
-            // Retain local rows outside the profile beside their original neighbours.
-            val kept = mutableMapOf<Int, MutableList<PlaylistReference>>()
-            if (remaining.values.any { it.isNotEmpty() }) {
-                val positions = refs.withIndex().associate { it.value.trackId to it.index + 1 }
-                var at = 0
-                for (entry in original) {
-                    val rest = remaining.getValue(entry.trackId)
-                    if (rest.firstOrNull() != entry) {
-                        at = positions[entry.trackId] ?: at
+            val refs = buildList {
+                for ((index, item) in row.items.withIndex()) {
+                    val slot = slots[key(item)]?.removeFirstOrNull()
+                    if (slot == null) {
+                        add(reference(index, item))
                         continue
                     }
-                    rest.removeFirst()
-                    if (entry.trackId.startsWith(MISSING_PREFIX) ||
-                        (edited && songsOf[entry.trackId].orEmpty().any { it in known })) {
-                        removed++
-                    } else kept.getOrPut(at) { mutableListOf() }.add(entry)
+                    represented += item.song
+                    // An unmatched prior item isn't a peer addition. Leave ambiguous
+                    // local rows in place instead of adding another unavailable copy.
+                    if (slot < 0) continue
+                    positions[slot] = size + 1
+                    val entry = original[slot]
+                    val track = available[item.song]?.firstOrNull()
+                    add(if (track != null && entry.trackId.startsWith(MISSING_PREFIX)) {
+                        entry.copy(trackId = track, issue = "")
+                    } else entry)
+                }
+            }
+            // Only a mapped, unused slot was removed by the peer. Keep local-only rows
+            // beside their old neighbours, even when a track occurs more than once.
+            val kept = mutableMapOf<Int, MutableList<PlaylistReference>>()
+            var at = 0
+            for ((index, position) in positions.withIndex()) {
+                when (position) {
+                    -1 -> kept.getOrPut(at) { mutableListOf() }.add(original[index])
+                    0 -> removed++
+                    else -> at = position
                 }
             }
             val ordered = if (kept.isEmpty()) refs else buildList {
@@ -354,7 +398,7 @@ private class ProfileDiff(
                 }
             }
             val name = if (was?.name == row.name) old.name else row.name
-            return if (ordered.map { it.trackId } == old.trackIds) {
+            return if (ordered == original) {
                 if (name == old.name) old else old.copy(name = name)
             } else old.copy(name = name).withReferences(ordered)
         }
