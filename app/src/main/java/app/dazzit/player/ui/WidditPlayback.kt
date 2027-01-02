@@ -212,6 +212,9 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
         smartDjVoice.stopSpeaking()
         localEngine.setDuckGain(1.0f)
     }
+    if (!policy.onlineGuest && before.widditPlayback.onlineGuest) {
+        resetWidditMatch()
+    }
     if (!policy.joined && before.widditPlayback.onlineGuest && pendingDeckLoad?.roomSync == true) {
         stopAndReset()
     }
