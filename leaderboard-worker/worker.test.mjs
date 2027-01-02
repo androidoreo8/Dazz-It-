@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
@@ -12,9 +13,56 @@ const hooks = registerHooks({
       "constructor(ctx, env) { this.ctx = ctx; this.env = env; }}" };
   },
 });
-const { default: worker, MatchRoom } = await import("./worker.js");
+const { default: worker, MatchRoom, canonicalSubmitPayload, normalizeHandle } = await import("./worker.js");
 hooks.deregister();
 const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
+const keyMigration = readFileSync(new URL("./migrations/0001_leaderboard_keys.sql", import.meta.url), "utf8");
+
+const SHARED_VECTOR = {
+  deviceId: "11111111-2222-4333-8444-555555555555",
+  rawHandle: "  \tAlex\nListener\r\u0007ExtraNameHere  ",
+  normalizedHandle: "Alex Listener ExtraN",
+  timestamp: 1798881600000,
+  totalMinutes: 125,
+  streakDays: 7,
+  losslessPct: 88,
+  abxBestPct: 92,
+  abxXp: 450,
+  dazuHighScore: 98765,
+  dazhuHighScore: 43210,
+  canonical: "dazzit-lb-v1\n11111111-2222-4333-8444-555555555555\n1798881600000\nAlex Listener ExtraN\n125\n7\n88\n92\n450\n98765\n43210",
+  publicKey: "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElxuTpQ2wpmwJJQfb7RaBIaHqt67VgmSc5R8zl4AwaHVWeqUDgVKcBnjzNLBpirtWFoY3ykqdxWQMBJOnPKAWfg==",
+  signature: "Mb0MGk1dfNRm2z0Xhix+FCiJgMBdoHQ3yIxuTIb75tkgV4eTGxr4WKpso+AZfInh3vCyg6wEIyBeqUV7kvDKgw==",
+};
+
+async function makeKeyPair() {
+  const kp = await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const spki = new Uint8Array(await webcrypto.subtle.exportKey("spki", kp.publicKey));
+  return {
+    privateKey: kp.privateKey,
+    publicKey: Buffer.from(spki).toString("base64"),
+  };
+}
+
+async function signBody(kp, fields) {
+  const payload = canonicalSubmitPayload(fields.deviceId, fields.timestamp, fields);
+  const sig = new Uint8Array(
+    await webcrypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, kp.privateKey, new TextEncoder().encode(payload)),
+  );
+  return {
+    ...fields,
+    publicKey: kp.publicKey,
+    signature: Buffer.from(sig).toString("base64"),
+  };
+}
+
+function postSubmit(DB, body) {
+  return worker.fetch(new Request("https://example.org/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  }), { DB });
+}
 
 function database(t) {
   const db = new DatabaseSync(":memory:");
@@ -256,4 +304,172 @@ test("submit enforces MATCH_RATE when configured and fails open when absent", as
   assert.equal((await worker.fetch(makeReq("203.0.113.2"), { DB, MATCH_RATE })).status, 200);
   assert.equal(seenKeys[0], seenKeys[1]);
   assert.notEqual(seenKeys[0], seenKeys[2]);
+});
+
+test("additive migration preserves legacy rows and supports claiming without breaking older submits", async t => {
+  const { db, DB } = database(t);
+  db.exec(`
+    CREATE TABLE leaderboard_entries (
+      device_id TEXT PRIMARY KEY,
+      handle TEXT NOT NULL,
+      total_minutes INTEGER NOT NULL DEFAULT 0,
+      streak_days INTEGER NOT NULL DEFAULT 0,
+      lossless_pct INTEGER NOT NULL DEFAULT 0,
+      abx_best_pct INTEGER NOT NULL DEFAULT 0,
+      abx_xp INTEGER NOT NULL DEFAULT 0,
+      dazu_high_score INTEGER NOT NULL DEFAULT 0,
+      dazhu_high_score INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
+    INSERT INTO leaderboard_entries (device_id, handle, total_minutes, updated_at)
+    VALUES ('legacy-device-1', 'OldListener', 500, 1000);
+  `);
+  db.exec(keyMigration);
+  const migrated = db.prepare("SELECT * FROM leaderboard_entries WHERE device_id = ?").get("legacy-device-1");
+  assert.equal(migrated.total_minutes, 500);
+  assert.equal(migrated.public_key, null);
+  assert.equal(migrated.last_sig_ts, null);
+
+  // Legacy unsigned insert & update still work for unclaimed rows.
+  assert.equal((await postSubmit(DB, {
+    deviceId: "legacy-device-1", handle: "OldListener", totalMinutes: 520,
+  })).status, 200);
+  assert.equal((await postSubmit(DB, {
+    deviceId: "legacy-device-2", handle: "UnclaimedTwo", totalMinutes: 10,
+  })).status, 200);
+
+  let now = SHARED_VECTOR.timestamp;
+  t.mock.method(Date, "now", () => now);
+  const owner = await makeKeyPair();
+  const other = await makeKeyPair();
+
+  // First signed submit claims the existing row (no jump rejection on claim).
+  const claim = await postSubmit(DB, await signBody(owner, {
+    deviceId: "legacy-device-1",
+    handle: "ClaimedOne",
+    timestamp: now,
+    totalMinutes: 900,
+    streakDays: 3,
+    losslessPct: 75,
+    abxBestPct: 80,
+    abxXp: 100,
+    dazuHighScore: 500,
+    dazhuHighScore: 600,
+  }));
+  assert.equal(claim.status, 200);
+
+  // Claimed rows reject unsigned updates and other keys, while unclaimed rows remain writable.
+  now += 10_000;
+  assert.equal((await postSubmit(DB, {
+    deviceId: "legacy-device-1", handle: "OldClient", totalMinutes: 901,
+  })).status, 403);
+  assert.equal((await postSubmit(DB, await signBody(other, {
+    deviceId: "legacy-device-1",
+    handle: "OtherKey",
+    timestamp: now,
+    totalMinutes: 901,
+    streakDays: 3,
+    losslessPct: 75,
+    abxBestPct: 80,
+    abxXp: 100,
+    dazuHighScore: 500,
+    dazhuHighScore: 600,
+  }))).status, 403);
+  assert.equal((await postSubmit(DB, {
+    deviceId: "legacy-device-2", handle: "UnclaimedTwo", totalMinutes: 12,
+  })).status, 200);
+
+  // Public board omits key and timestamp metadata.
+  const board = await (await worker.fetch(new Request("https://example.org/board?metric=minutes"), { DB })).json();
+  assert.ok(!("public_key" in board.entries[0]));
+  assert.ok(!("last_sig_ts" in board.entries[0]));
+  assert.ok(!("device_id" in board.entries[0]));
+});
+
+test("shared P-256 test vector verifies and enforces handle normalization", async t => {
+  const { db, DB } = database(t);
+  db.exec(schema);
+  t.mock.method(Date, "now", () => SHARED_VECTOR.timestamp);
+  assert.equal(normalizeHandle(SHARED_VECTOR.rawHandle), SHARED_VECTOR.normalizedHandle);
+  assert.equal(normalizeHandle("\n\t  "), "Listener");
+  assert.equal(
+    canonicalSubmitPayload(SHARED_VECTOR.deviceId, SHARED_VECTOR.timestamp, {
+      ...SHARED_VECTOR,
+      handle: SHARED_VECTOR.rawHandle,
+    }),
+    SHARED_VECTOR.canonical,
+  );
+
+  const res = await postSubmit(DB, {
+    deviceId: SHARED_VECTOR.deviceId,
+    handle: SHARED_VECTOR.rawHandle,
+    timestamp: SHARED_VECTOR.timestamp,
+    totalMinutes: SHARED_VECTOR.totalMinutes,
+    streakDays: SHARED_VECTOR.streakDays,
+    losslessPct: SHARED_VECTOR.losslessPct,
+    abxBestPct: SHARED_VECTOR.abxBestPct,
+    abxXp: SHARED_VECTOR.abxXp,
+    dazuHighScore: SHARED_VECTOR.dazuHighScore,
+    dazhuHighScore: SHARED_VECTOR.dazhuHighScore,
+    publicKey: SHARED_VECTOR.publicKey,
+    signature: SHARED_VECTOR.signature,
+  });
+  assert.equal(res.status, 200);
+  const row = db.prepare("SELECT * FROM leaderboard_entries WHERE device_id = ?").get(SHARED_VECTOR.deviceId);
+  assert.equal(row.handle, SHARED_VECTOR.normalizedHandle);
+  assert.equal(row.public_key, SHARED_VECTOR.publicKey);
+  assert.equal(row.last_sig_ts, SHARED_VECTOR.timestamp);
+});
+
+test("signed submits reject stale, future, repeated, malformed, and implausible listening jumps", async t => {
+  const { db, DB } = database(t);
+  db.exec(schema);
+  let now = SHARED_VECTOR.timestamp;
+  t.mock.method(Date, "now", () => now);
+  const kp = await makeKeyPair();
+  const base = {
+    deviceId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    handle: "Listener",
+    totalMinutes: 100,
+    streakDays: 2,
+    losslessPct: 50,
+    abxBestPct: 60,
+    abxXp: 10,
+    dazuHighScore: 20,
+    dazhuHighScore: 30,
+  };
+
+  // Partial or malformed signing fields are rejected without downgrading to unsigned.
+  assert.equal((await postSubmit(DB, { ...base, publicKey: kp.publicKey })).status, 400);
+  assert.equal((await postSubmit(DB, { ...base, timestamp: now, publicKey: kp.publicKey, signature: "bad" })).status, 400);
+  assert.equal((await postSubmit(DB, "x".repeat(9000))).status, 413);
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now - 6 * 60_000 }))).status, 400);
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now + 6 * 60_000 }))).status, 400);
+  const badSig = await signBody(kp, { ...base, timestamp: now });
+  assert.equal((await postSubmit(DB, { ...badSig, totalMinutes: 101 })).status, 401);
+  assert.equal((await postSubmit(DB, { ...badSig, totalMinutes: 100.5 })).status, 400);
+
+  // Initial valid submit succeeds.
+  const first = await signBody(kp, { ...base, timestamp: now });
+  assert.equal((await postSubmit(DB, first)).status, 200);
+
+  // Repeated timestamp and older timestamp within skew window are rejected.
+  assert.equal((await postSubmit(DB, first)).status, 409);
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now - 1000 }))).status, 409);
+
+  // 30s later: elapsed ceiling is 1 min + 5 min slack = 6 min.
+  now += 30_000;
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now, totalMinutes: 107 }))).status, 422);
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now, totalMinutes: 106 }))).status, 200);
+
+  // Lower totalMinutes still succeeds and preserves the personal best.
+  now += 10_000;
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now, totalMinutes: 50, abxXp: 25 }))).status, 200);
+  const row = db.prepare("SELECT total_minutes, abx_xp FROM leaderboard_entries WHERE device_id = ?").get(base.deviceId);
+  assert.equal(row.total_minutes, 106);
+  assert.equal(row.abx_xp, 25);
+
+  // After 10 minutes elapsed, a 15-minute jump (<= 10 + 5) succeeds.
+  now += 10 * 60_000;
+  assert.equal((await postSubmit(DB, await signBody(kp, { ...base, timestamp: now, totalMinutes: 121 }))).status, 200);
 });

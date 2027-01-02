@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS leaderboard_entries (
   abx_xp INTEGER NOT NULL DEFAULT 0,
   dazu_high_score INTEGER NOT NULL DEFAULT 0,
   dazhu_high_score INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  public_key TEXT,
+  last_sig_ts INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_lb_minutes ON leaderboard_entries(total_minutes DESC);

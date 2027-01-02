@@ -36,6 +36,13 @@
 - DACIt and Widdit TCP listeners (and DACIt UDP audio) bind to the active Wi-Fi or Ethernet address when no other local hotspot, tether or Ethernet interface is present, falling back to wildcard otherwise. Broadcast discovery stays on wildcard so discovery continues to work.
 - Added unit tests in `DacItTransportTest.kt`. Source review and line-ending checks only; not built or tested locally. CI and two-device checks pending.
 
+## Leaderboard signing and Widdit rules on `fix/server-trust`, not deployed, not built
+
+- 2027-01-02 Gemini Helium. Added optional ECDSA P-256 verification on `POST /submit` with nullable `public_key` and `last_sig_ts` columns (`leaderboard-worker/migrations/0001_leaderboard_keys.sql` for live D1 databases; `schema.sql` updated for new databases). Signed submits check a canonical timestamped payload, reject stale, future, or repeated timestamps, and bound listening-time jumps on claimed rows; earlier app builds keep updating unclaimed rows only.
+- `CloudflareLeaderboardClient` now signs submissions with an Android Keystore `secp256r1` key, keeps existing `deviceId` values on upgrade, rotates on key loss, and excludes `dazzit_cf_leaderboard.xml` from backup. All 29 Node Worker tests pass, including the additive migration and shared P-256 vector. `LeaderboardSigningTest.kt` uses the same vector but was not compiled or run here (no Gradle build in this pass).
+- Tightened `firestore.rules` so `memberNames` values are strings up to 80 chars, a leaving guest can remove only their own `memberNames` entry, new rooms start with an empty `sharedQueue`, appends validate all nine queue-item fields and bounds, and removals only shrink using existing entries. Checked every write in `WidditRepository.kt` (`createRoom`, `requestJoinRoom`, `cancelJoinRequest`, `approveJoinRequest`, `declineJoinRequest`, `updatePlaybackState`, `updateSharedQueue`, `setAllowGuestControl`, `leaveRoom`, `closeRoom`; unchanged from `release/2.5.0`). Rules were not run against a Firestore emulator or deployed.
+- Deployment steps are in [docs/LEADERBOARDS-SETUP.md](docs/LEADERBOARDS-SETUP.md): additive D1 migration, Worker deploy, Firestore rules publish, then Android app release.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.

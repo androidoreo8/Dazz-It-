@@ -12,6 +12,7 @@
         <exclude domain="sharedpref" path="dazzit_scrobble_secrets.xml" />
         <exclude domain="sharedpref" path="dazzit_servers_secure.xml" />
         <exclude domain="sharedpref" path="dazzit_servers_private.xml" />
+        <exclude domain="sharedpref" path="dazzit_cf_leaderboard.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/dazzit_settings.preferences_pb" />
@@ -25,5 +26,6 @@
         <exclude domain="sharedpref" path="dazzit_scrobble_secrets.xml" />
         <exclude domain="sharedpref" path="dazzit_servers_secure.xml" />
         <exclude domain="sharedpref" path="dazzit_servers_private.xml" />
+        <exclude domain="sharedpref" path="dazzit_cf_leaderboard.xml" />
     </device-transfer>
 </data-extraction-rules>

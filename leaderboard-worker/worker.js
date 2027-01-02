@@ -13,7 +13,24 @@ import { online } from "./online.mjs";
 import { opaque } from "./match-auth.mjs";
 export { MatchRoom } from "./online.mjs";
 
+const CANONICAL_VERSION = "dazzit-lb-v1";
+const DEVICE_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
 const MAX_SUBMIT_BYTES = 2048;
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const TIME_JUMP_SLACK_MINUTES = 5;
+const ECDSA_P256 = { name: "ECDSA", namedCurve: "P-256" };
+const ECDSA_SIGN = { name: "ECDSA", hash: "SHA-256" };
+const encoder = new TextEncoder();
+
+const METRIC_SPECS = [
+  ["totalMinutes", 0, 5_000_000],
+  ["streakDays", 0, 3_650],
+  ["losslessPct", 0, 100],
+  ["abxBestPct", 0, 100],
+  ["abxXp", 0, 10_000_000],
+  ["dazuHighScore", 0, 100_000_000],
+  ["dazhuHighScore", 0, 100_000_000],
+];
 
 const METRIC_COLUMNS = {
   minutes: "total_minutes",
@@ -79,6 +96,57 @@ async function readLimitedJson(request, maxBytes) {
   }
 }
 
+export function normalizeHandle(raw) {
+  return String(raw ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 20) || "Listener";
+}
+
+export function canonicalSubmitPayload(deviceId, timestamp, fields) {
+  return [
+    CANONICAL_VERSION,
+    deviceId,
+    String(timestamp),
+    normalizeHandle(fields.handle),
+    String(fields.totalMinutes),
+    String(fields.streakDays),
+    String(fields.losslessPct),
+    String(fields.abxBestPct),
+    String(fields.abxXp),
+    String(fields.dazuHighScore),
+    String(fields.dazhuHighScore),
+  ].join("\n");
+}
+
+function decodeStrictBase64(value, minBytes, maxBytes) {
+  if (typeof value !== "string" || value.length === 0 || value.length > Math.ceil(maxBytes / 3) * 4) {
+    return null;
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) return null;
+  let raw;
+  try {
+    raw = atob(value);
+  } catch {
+    return null;
+  }
+  if (raw.length < minBytes || raw.length > maxBytes || btoa(raw) !== value) return null;
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function verifySubmissionSignature(publicKeyB64, signatureB64, payload) {
+  const spkiBytes = decodeStrictBase64(publicKeyB64, 50, 128);
+  const sigBytes = decodeStrictBase64(signatureB64, 64, 64);
+  if (!spkiBytes || !sigBytes) return { ok: false, status: 400, error: "Invalid signing fields" };
+  let key;
+  try {
+    key = await crypto.subtle.importKey("spki", spkiBytes, ECDSA_P256, false, ["verify"]);
+  } catch {
+    return { ok: false, status: 400, error: "Invalid public key" };
+  }
+  const valid = await crypto.subtle.verify(ECDSA_SIGN, key, sigBytes, encoder.encode(payload));
+  return valid ? { ok: true } : { ok: false, status: 401, error: "Invalid signature" };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -133,50 +201,199 @@ export default {
         return json({ error: "Invalid JSON" }, 400);
       }
 
-      const deviceId = String(body.deviceId || "").trim().slice(0, 64);
-      const handle = String(body.handle || "").trim().slice(0, 20) || "Listener";
-      if (deviceId.length < 8) {
-        return json({ error: "Missing or invalid deviceId" }, 400);
+      const now = Date.now();
+      const isSigned =
+        body.publicKey !== undefined ||
+        body.timestamp !== undefined ||
+        body.signature !== undefined;
+
+      if (!isSigned) {
+        const deviceId = String(body.deviceId || "").trim().slice(0, 64);
+        const handle = normalizeHandle(body.handle);
+        if (deviceId.length < 8) {
+          return json({ error: "Missing or invalid deviceId" }, 400);
+        }
+
+        const totalMinutes = clampInt(body.totalMinutes, 0, 5_000_000);
+        const streakDays = clampInt(body.streakDays, 0, 3_650);
+        const losslessPct = clampInt(body.losslessPct, 0, 100);
+        const abxBestPct = clampInt(body.abxBestPct, 0, 100);
+        const abxXp = clampInt(body.abxXp, 0, 10_000_000);
+        const dazuHighScore = clampInt(body.dazuHighScore, 0, 100_000_000);
+        const dazhuHighScore = clampInt(body.dazhuHighScore, 0, 100_000_000);
+
+        // Older app builds may create entries or update unclaimed rows only.
+        const result = await env.DB.prepare(
+          `INSERT INTO leaderboard_entries (
+            device_id, handle, total_minutes, streak_days, lossless_pct,
+            abx_best_pct, abx_xp, dazu_high_score, dazhu_high_score, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(device_id) DO UPDATE SET
+            handle = excluded.handle,
+            total_minutes = MAX(total_minutes, excluded.total_minutes),
+            streak_days = MAX(streak_days, excluded.streak_days),
+            lossless_pct = MAX(lossless_pct, excluded.lossless_pct),
+            abx_best_pct = MAX(abx_best_pct, excluded.abx_best_pct),
+            abx_xp = MAX(abx_xp, excluded.abx_xp),
+            dazu_high_score = MAX(dazu_high_score, excluded.dazu_high_score),
+            dazhu_high_score = MAX(dazhu_high_score, excluded.dazhu_high_score),
+            updated_at = excluded.updated_at
+          WHERE leaderboard_entries.public_key IS NULL`
+        ).bind(
+          deviceId,
+          handle,
+          totalMinutes,
+          streakDays,
+          losslessPct,
+          abxBestPct,
+          abxXp,
+          dazuHighScore,
+          dazhuHighScore,
+          now,
+        ).run();
+
+        if (!result.meta?.changes) {
+          return json({ error: "Signed submission required for this entry" }, 403);
+        }
+        return json({ ok: true, updatedAt: now });
       }
 
-      const totalMinutes = clampInt(body.totalMinutes, 0, 5_000_000);
-      const streakDays = clampInt(body.streakDays, 0, 3_650);
-      const losslessPct = clampInt(body.losslessPct, 0, 100);
-      const abxBestPct = clampInt(body.abxBestPct, 0, 100);
-      const abxXp = clampInt(body.abxXp, 0, 10_000_000);
-      const dazuHighScore = clampInt(body.dazuHighScore, 0, 100_000_000);
-      const dazhuHighScore = clampInt(body.dazhuHighScore, 0, 100_000_000);
-      const now = Date.now();
+      if (typeof body.deviceId !== "string" || !DEVICE_ID_RE.test(body.deviceId)) {
+        return json({ error: "Missing or invalid deviceId" }, 400);
+      }
+      if (typeof body.handle !== "string") {
+        return json({ error: "Invalid handle" }, 400);
+      }
+      if (typeof body.timestamp !== "number" || !Number.isSafeInteger(body.timestamp) || body.timestamp <= 0) {
+        return json({ error: "Invalid timestamp" }, 400);
+      }
+      if (Math.abs(now - body.timestamp) > MAX_CLOCK_SKEW_MS) {
+        return json({ error: "Stale or invalid timestamp" }, 400);
+      }
+      for (const [key, min, max] of METRIC_SPECS) {
+        const value = body[key];
+        if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+          return json({ error: "Invalid metric value" }, 400);
+        }
+      }
 
-      // Monotonic upsert (keeps personal bests so stale devices never overwrite higher scores)
-      await env.DB.prepare(
-        `INSERT INTO leaderboard_entries (
-          device_id, handle, total_minutes, streak_days, lossless_pct,
-          abx_best_pct, abx_xp, dazu_high_score, dazhu_high_score, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(device_id) DO UPDATE SET
-          handle = excluded.handle,
-          total_minutes = MAX(total_minutes, excluded.total_minutes),
-          streak_days = MAX(streak_days, excluded.streak_days),
-          lossless_pct = MAX(lossless_pct, excluded.lossless_pct),
-          abx_best_pct = MAX(abx_best_pct, excluded.abx_best_pct),
-          abx_xp = MAX(abx_xp, excluded.abx_xp),
-          dazu_high_score = MAX(dazu_high_score, excluded.dazu_high_score),
-          dazhu_high_score = MAX(dazhu_high_score, excluded.dazhu_high_score),
-          updated_at = excluded.updated_at`
-      ).bind(
-        deviceId,
+      const deviceId = body.deviceId;
+      const handle = normalizeHandle(body.handle);
+      const timestamp = body.timestamp;
+      const fields = {
         handle,
-        totalMinutes,
-        streakDays,
-        losslessPct,
-        abxBestPct,
-        abxXp,
-        dazuHighScore,
-        dazhuHighScore,
+        totalMinutes: body.totalMinutes,
+        streakDays: body.streakDays,
+        losslessPct: body.losslessPct,
+        abxBestPct: body.abxBestPct,
+        abxXp: body.abxXp,
+        dazuHighScore: body.dazuHighScore,
+        dazhuHighScore: body.dazhuHighScore,
+      };
+      const payload = canonicalSubmitPayload(deviceId, timestamp, fields);
+      const verified = await verifySubmissionSignature(body.publicKey, body.signature, payload);
+      if (!verified.ok) {
+        return json({ error: verified.error }, verified.status);
+      }
+
+      const publicKey = body.publicKey;
+      const { results } = await env.DB.prepare(
+        `SELECT public_key, last_sig_ts, total_minutes, updated_at
+         FROM leaderboard_entries
+         WHERE device_id = ?`
+      ).bind(deviceId).all();
+      const existing = results[0] || null;
+
+      if (!existing || existing.public_key === null) {
+        const claim = await env.DB.prepare(
+          `INSERT INTO leaderboard_entries (
+            device_id, handle, total_minutes, streak_days, lossless_pct,
+            abx_best_pct, abx_xp, dazu_high_score, dazhu_high_score, updated_at,
+            public_key, last_sig_ts
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(device_id) DO UPDATE SET
+            handle = excluded.handle,
+            total_minutes = MAX(total_minutes, excluded.total_minutes),
+            streak_days = MAX(streak_days, excluded.streak_days),
+            lossless_pct = MAX(lossless_pct, excluded.lossless_pct),
+            abx_best_pct = MAX(abx_best_pct, excluded.abx_best_pct),
+            abx_xp = MAX(abx_xp, excluded.abx_xp),
+            dazu_high_score = MAX(dazu_high_score, excluded.dazu_high_score),
+            dazhu_high_score = MAX(dazhu_high_score, excluded.dazhu_high_score),
+            updated_at = excluded.updated_at,
+            public_key = excluded.public_key,
+            last_sig_ts = excluded.last_sig_ts
+          WHERE leaderboard_entries.public_key IS NULL`
+        ).bind(
+          deviceId,
+          handle,
+          fields.totalMinutes,
+          fields.streakDays,
+          fields.losslessPct,
+          fields.abxBestPct,
+          fields.abxXp,
+          fields.dazuHighScore,
+          fields.dazhuHighScore,
+          now,
+          publicKey,
+          timestamp,
+        ).run();
+
+        if (!claim.meta?.changes) {
+          return json({ error: "Entry key mismatch" }, 403);
+        }
+        return json({ ok: true, updatedAt: now });
+      }
+
+      if (existing.public_key !== publicKey) {
+        return json({ error: "Entry key mismatch" }, 403);
+      }
+      if (existing.last_sig_ts !== null && timestamp <= existing.last_sig_ts) {
+        return json({ error: "Timestamp already used" }, 409);
+      }
+      const elapsedMs = Math.max(0, now - existing.updated_at);
+      const maxDeltaMinutes = Math.ceil(elapsedMs / 60_000) + TIME_JUMP_SLACK_MINUTES;
+      if (fields.totalMinutes > existing.total_minutes + maxDeltaMinutes) {
+        return json({ error: "Listening time jump exceeds elapsed window" }, 422);
+      }
+
+      const updated = await env.DB.prepare(
+        `UPDATE leaderboard_entries SET
+          handle = ?,
+          total_minutes = MAX(total_minutes, ?),
+          streak_days = MAX(streak_days, ?),
+          lossless_pct = MAX(lossless_pct, ?),
+          abx_best_pct = MAX(abx_best_pct, ?),
+          abx_xp = MAX(abx_xp, ?),
+          dazu_high_score = MAX(dazu_high_score, ?),
+          dazhu_high_score = MAX(dazhu_high_score, ?),
+          updated_at = ?,
+          last_sig_ts = ?
+        WHERE device_id = ?
+          AND public_key = ?
+          AND (last_sig_ts IS NULL OR last_sig_ts < ?)
+          AND ? <= total_minutes + ?`
+      ).bind(
+        handle,
+        fields.totalMinutes,
+        fields.streakDays,
+        fields.losslessPct,
+        fields.abxBestPct,
+        fields.abxXp,
+        fields.dazuHighScore,
+        fields.dazhuHighScore,
         now,
+        timestamp,
+        deviceId,
+        publicKey,
+        timestamp,
+        fields.totalMinutes,
+        maxDeltaMinutes,
       ).run();
 
+      if (!updated.meta?.changes) {
+        return json({ error: "Submission rejected" }, 409);
+      }
       return json({ ok: true, updatedAt: now });
     }
 
