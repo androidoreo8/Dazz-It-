@@ -44,7 +44,7 @@ internal class ProfileSync(
     private val library: () -> List<LibraryTrack>,
 ) {
     private val app = context.applicationContext
-    private val store = ProfileStore(app)
+    private val store by lazy { ProfileStore(app) }
     private val lock = Mutex()
     private val mutable = MutableStateFlow<ProfileState?>(null)
     val state = mutable.asStateFlow()
@@ -123,7 +123,10 @@ internal class ProfileSync(
                 // Android-only build without bindings.
             }
         }
-        if (store.interrupted) refresh()
+        if (store.interrupted) {
+            while (!backups.ready) delay(1000)
+            refresh()
+        }
         edits.collect {
             if (mutable.value?.devices?.isEmpty() == true) return@collect
             delay(1500)

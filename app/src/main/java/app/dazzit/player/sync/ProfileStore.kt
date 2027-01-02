@@ -2,6 +2,7 @@ package app.dazzit.player.sync
 
 import android.content.Context
 import android.util.AtomicFile
+import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.data.ListeningStatsData
 import java.io.File
 import java.io.FileNotFoundException
@@ -61,8 +62,11 @@ internal class ProfileStore(context: Context) {
     }
 
     fun save(state: ProfileState) {
+        // Local rollback rows may include older metadata absent from the public journal.
+        val text = json.encodeToString(state)
+        if (BackupBundleCodec.hasPrivateLink(text)) throw SyncProblem("Remove private links before syncing.")
+        val bytes = text.encodeToByteArray()
         if (state.pending != null) marker.createNewFile()
-        val bytes = json.encodeToString(state).encodeToByteArray()
         val stream = file.startWrite()
         try {
             stream.write(bytes)

@@ -313,6 +313,7 @@ private fun ReviewLines(review: ProfileReview, first: Boolean) {
             if (review.pins > 0) HigListRow(some(review.pins, "pin", "pins"))
             if (review.settings > 0) HigListRow(some(review.settings, "setting", "settings"))
             if (review.plays > 0) HigListRow("${some(review.plays, "play", "plays")} added")
+            else if (review.historyChanged) HigListRow("Listening history updated")
         }
         if (first) Text("Play counts from before this keep the higher number.", style = HigType.footnote)
     }

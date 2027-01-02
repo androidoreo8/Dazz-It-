@@ -121,7 +121,7 @@ data class BackupRestoreSummary(
 object BackupBundleCodec {
     const val MAX_BYTES = 8 * 1024 * 1024
     private const val TOO_LARGE = "Backup exceeds 8 MB."
-    private val privateLink = Regex("""(?i)://[^\s/"<>]*@|[?&](?:cookie|session|credential|secret|auth|signature)=""")
+    private val privateLink = Regex("""(?i)://[^\s/"<>]*@|[?&](?:cookie|session|credential|secret|auth|signature|sig|x-amz-signature|x-goog-signature)=""")
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -139,11 +139,14 @@ object BackupBundleCodec {
         return bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)
     }
 
+    internal fun hasPrivateLink(text: String): Boolean =
+        privateLink.containsMatchIn(text) || ServerLinks.redact(text) != text
+
     fun encode(bundle: BackupBundle): String {
         val raw = json.encodeToString(bundle)
         require(raw.length <= MAX_BYTES && raw.toByteArray().size <= MAX_BYTES) { TOO_LARGE }
         // Also guard legacy track references and metadata containing signed server links.
-        require(ServerLinks.redact(raw) == raw && !privateLink.containsMatchIn(raw)) {
+        require(!hasPrivateLink(raw)) {
             "Remove private links before exporting."
         }
         checkStructure(raw)

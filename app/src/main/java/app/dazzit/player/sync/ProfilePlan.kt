@@ -93,6 +93,7 @@ internal data class ProfileReview(
     val pins: Int = 0,
     val settings: Int = 0,
     val plays: Int = 0,
+    val historyChanged: Boolean = false,
     val clearedRatings: Int = 0,
     val removedPins: Int = 0,
     val removedItems: Int = 0,
@@ -200,6 +201,7 @@ private class ProfileDiff(
                 removedItems = lists.removed,
                 missingTitles = missing.map { after.songs[it]?.tags?.title.orEmpty() }.filter { it.isNotBlank() },
                 settings = settings.size, plays = extra.totalPlays, missing = missing.size,
+                historyChanged = extra != ListeningStatsData(),
             ),
         )
     }

@@ -36,6 +36,8 @@ import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.data.mergeBackupPlaylists
 import app.dazzit.player.data.mergeListeningStats
 import app.dazzit.player.sync.ProfilePlan
+import app.dazzit.player.sync.ProfileState
+import app.dazzit.player.sync.ProfileStore
 import app.dazzit.player.ui.AppearanceCommands
 import app.dazzit.player.ui.BackupActions
 import app.dazzit.player.ui.DazzitUiState
@@ -161,6 +163,15 @@ class BackupRepositoryRoundTripTest {
         val app = RuntimeEnvironment.getApplication()
         SpeedDial.load(app).pins.forEach { SpeedDial.unpin(app, it.kind, it.id) }
         SpeedDial.clearQuickAdd(app)
+    }
+
+    @Test fun privateLinkNeverReachesThePendingFile() {
+        val store = ProfileStore(RuntimeEnvironment.getApplication())
+        val unsafe = CustomPlaylist("p", "List", listOf("https://example.invalid/song?sig=private"))
+        val plan = ProfilePlan(putPlaylists = listOf(unsafe))
+        assertTrue(runCatching { store.save(ProfileState(pending = plan)) }.isFailure)
+        assertFalse(store.interrupted)
+        assertFalse(store.exists)
     }
 
     @Test fun retryingProfileApplyAndUndoPreservesLaterPlaysAndUnsetPreferences() = runBlocking {
