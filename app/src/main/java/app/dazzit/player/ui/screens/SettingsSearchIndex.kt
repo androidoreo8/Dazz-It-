@@ -116,6 +116,7 @@ object SettingsSearchEngine {
         IndexedSetting("smart_lyric_sync", "Smart lyric sync", "Use song audio for line and word timing", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "audio", "timing", "offset", "words", "lrc", "estimate")),
 
         // STREAMING
+        IndexedSetting("youtube_likes", "Sync likes", "Send likes and unlikes to YouTube Music", SettingsCategory.STREAMING, listOf("youtube", "ytm", "like", "unlike", "heart", "favorites")),
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),
         IndexedSetting("stream_quality", "Streaming quality", "Sound quality on Wi-Fi and mobile data", SettingsCategory.STREAMING, listOf("quality", "bitrate", "stream", "wifi", "mobile data", "cellular")),
         IndexedSetting("music_servers", "Music servers", "Connect Navidrome, Subsonic or Jellyfin", SettingsCategory.STREAMING, listOf("server", "servers", "navidrome", "subsonic", "jellyfin", "self-hosted", "home server", "nas", "smb", "network share")),

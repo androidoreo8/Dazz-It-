@@ -560,9 +560,11 @@ fun SettingsScreen(
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
                 val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen || isShort) 6.dp else 14.dp
                 if (normalizedQuery.isNotBlank()) {
-                    val rankedResults = remember(normalizedQuery, uiState.localOnly) {
+                    val showYoutubeLikes = !uiState.localOnly && playerModel().musicLogin.isSignedIn
+                    val rankedResults = remember(normalizedQuery, uiState.localOnly, showYoutubeLikes) {
                         SettingsSearchEngine.search(normalizedQuery).filterNot {
-                            uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "youtube_addon", "repair_tracks")
+                            (!showYoutubeLikes && it.item.id == "youtube_likes") ||
+                                (uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "youtube_addon", "repair_tracks"))
                         }
                     }
                     val searchList = rememberLazyListState()

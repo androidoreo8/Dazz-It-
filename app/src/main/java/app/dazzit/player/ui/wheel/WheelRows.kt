@@ -267,7 +267,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
                 state.push(WheelPage(WheelKind.PLAYLIST_PICK, "Add to playlist", tracks = listOf(track)))
             }
             val liked = track.id in ui.settings.likedTrackIds
-            command(if (liked) "Unlike" else "Like", Icons.Outlined.FavoriteBorder) { vm.toggleLikeTrack(track) }
+            command(if (liked) "Unlike" else "Like", Icons.Outlined.FavoriteBorder) { vm.tapLikeTrack(track) }
             if (track.album.isNotBlank()) command("Go to album", Icons.Outlined.Album) {
                 host.navigate(AlbumDetailRoute(track.album, track.artist))
             }

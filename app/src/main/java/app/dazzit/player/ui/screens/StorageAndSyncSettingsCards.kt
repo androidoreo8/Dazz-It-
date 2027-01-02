@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.hig.HigToggleRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -535,6 +536,19 @@ internal fun YoutubeMusicPlaylistSyncCard(
                             style = MonoSmStyle,
                         )
                     },
+                )
+            }
+
+            if (isSignedIn) {
+                HigToggleRow(
+                    title = "Sync likes",
+                    subtitle = if (vm.youtubeLikeSync.paused) "Paused until you sign in again." else
+                        "Send new likes and unlikes to YouTube Music.",
+                    checked = vm.musicLogin.session?.likeSyncId != null,
+                    onCheckedChange = vm.musicLogin::setLikeSync,
+                    modifier = Modifier.settingsRowSurface(nested = true)
+                        .searchTarget("youtube_likes").testTag("youtube_likes"),
+                    showDivider = false,
                 )
             }
 

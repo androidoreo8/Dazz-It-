@@ -402,6 +402,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                         "Secure web addresses only"
                     },
                 )
+                FactLine("YouTube Music", "If you turn on Sync likes, Dazz It! sends the song ID and your like or unlike to YouTube Music when you tap the heart.")
                 val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 FactLine(
                     "About",

@@ -13,6 +13,18 @@ private fun missingNativeCore(): Nothing =
         "Native Rust library libdazzit_core.so is not bundled in this build."
     )
 
+data class YoutubeLikeWrite(val videoId: String, val liked: Boolean, val waitMs: Long)
+
+@Suppress("UNUSED_PARAMETER")
+class YoutubeLikeQueue(owner: String, saved: String) {
+    init { missingNativeCore() }
+    fun tap(trackId: String, videoId: String, liked: Boolean, nowMs: Long): Unit = missingNativeCore()
+    fun reserve(nowMs: Long): YoutubeLikeWrite? = missingNativeCore()
+    fun complete(videoId: String, retry: Boolean, authFailed: Boolean): Unit = missingNativeCore()
+    fun paused(): Boolean = missingNativeCore()
+    fun snapshot(): String = missingNativeCore()
+}
+
 data class StemRequest(
     var root: String, var key: String, var modelRate: UInt, var window: UInt, var overlap: UInt,
     var fft: UInt, var delay: UInt, var padding: UInt, var startMs: ULong, var endMs: ULong, var durationMs: ULong,

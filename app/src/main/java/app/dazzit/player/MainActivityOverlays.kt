@@ -170,7 +170,7 @@ internal fun BoxScope.MainActivityOverlays(
         onNext = { vm.skipNext() },
         onOrder = { vm.cyclePlaybackMode() },
         onOpenQueue = { onSetShowDapQueue(true) },
-        onToggleLike = { vm.toggleLikeTrack() },
+        onToggleLike = { vm.tapLikeTrack() },
         onSwitchMode = {
             dapControls.toggleNavMode()
             dapKeys.value = dapControls.isNavMode()

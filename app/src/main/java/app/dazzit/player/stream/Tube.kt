@@ -139,6 +139,8 @@ internal fun request(
             }
             return response
         } catch (e: IOException) {
+            // The durable like queue owns the entire retry budget.
+            if (endpoint == "like/like" || endpoint == "like/removelike") throw e
             if (e.isTerminalProviderRefusal()) throw e
             lastError = e
             val msg = e.message.orEmpty()
