@@ -1,17 +1,20 @@
 package app.dazzit.player.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +52,7 @@ internal fun interludeDotFill(progress: Float, index: Int): Float =
 
 /**
  * Three-dot instrumental break indicator driven strictly by [position].
+ * Each dot fills left-to-right like a progress bar over its third of the break.
  * Pausing playback freezes the exact fill state without background timers.
  */
 @Composable
@@ -69,13 +73,13 @@ internal fun InterludeProgressDots(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(3) { idx ->
-            Box(
+            val circle = remember { Path() }
+            Canvas(
                 modifier = Modifier
                     .size(dotSize)
                     .graphicsLayer {
                         val overall = interludeProgress(position.value, startMs, endMs)
                         val fill = interludeDotFill(overall, idx)
-                        alpha = 0.24f + fill * 0.76f
                         val bump = if (pulseAllowed && fill > 0f && fill < 1f) {
                             1f + 0.14f * kotlin.math.sin(fill * Math.PI).toFloat()
                         } else if (pulseAllowed && fill >= 1f) {
@@ -87,10 +91,28 @@ internal fun InterludeProgressDots(
                         }
                         scaleX = bump
                         scaleY = bump
+                    },
+            ) {
+                val fill = interludeDotFill(interludeProgress(position.value, startMs, endMs), idx)
+                val radius = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                // Unfilled track dot
+                drawCircle(color = ink.copy(alpha = 0.24f), radius = radius, center = center)
+                // Left-to-right progress fill clipped inside the dot
+                if (fill > 0f) {
+                    if (fill >= 1f) {
+                        drawCircle(color = ink, radius = radius, center = center)
+                    } else {
+                        circle.reset()
+                        circle.addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
+                        clipPath(circle) {
+                            clipRect(left = 0f, top = 0f, right = size.width * fill, bottom = size.height) {
+                                drawCircle(color = ink, radius = radius, center = center)
+                            }
+                        }
                     }
-                    .clip(CircleShape)
-                    .background(ink),
-            )
+                }
+            }
         }
     }
 }

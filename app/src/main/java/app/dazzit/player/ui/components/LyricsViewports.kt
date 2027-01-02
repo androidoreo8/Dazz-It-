@@ -312,6 +312,7 @@ internal fun MultiLineLyricsListViewport(
                         distanceFromActive = distance,
                         wordPosition = wordPosition,
                         nextLineTimeMs = nextTime,
+                        showInterlude = showInterludeDots(lyrics.lines, idx),
                         windowStyle = windowStyle,
                         behavior = behavior,
                         wordStyle = wordStyle,
@@ -354,6 +355,7 @@ private fun StyledLyricRow(
     distanceFromActive: Int,
     wordPosition: State<Long>,
     nextLineTimeMs: Long?,
+    showInterlude: Boolean = false,
     windowStyle: LyricsWindowStyle,
     behavior: LyricsBehaviorConfig,
     wordStyle: LyricsAnimationStyle?,
@@ -629,7 +631,7 @@ private fun StyledLyricRow(
         ) {
             val isApple = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
                 windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
-            if (line.text.trim() == "♪" && isActive && nextLineTimeMs != null) {
+            if (showInterlude && isActive && nextLineTimeMs != null) {
                 InterludeProgressDots(
                     startMs = line.timeMs,
                     endMs = nextLineTimeMs,
@@ -971,7 +973,7 @@ internal fun PhraseStage(
                         }.padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (prev.text.trim() == "♪" && line.timeMs != null) {
+                        if (prev.text.trim() == "♪" && line.timeMs != null && showInterludeDots(lyrics.lines, index - 1)) {
                             InterludeProgressDots(prev.timeMs, line.timeMs, position, ink, dotSize = (12f * scale).dp, spacing = (10f * scale).dp)
                         } else {
                             Text(prevLead, color = ink, style = androidx.compose.material3.LocalTextStyle.current.copy(

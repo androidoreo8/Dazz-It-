@@ -93,9 +93,10 @@ internal fun MiniLyricContent(
     ink: Color,
     secondaryInk: Color,
     maxLines: Int,
+    showInterlude: Boolean = lead.trim() == "♪" && nextMs != null,
 ) {
     val secondary = miniSecond(layout, support, next)
-    if (lead.trim() == "♪" && nextMs != null) {
+    if (showInterlude && nextMs != null) {
         InterludeProgressDots(
             startMs = line?.timeMs,
             endMs = nextMs,

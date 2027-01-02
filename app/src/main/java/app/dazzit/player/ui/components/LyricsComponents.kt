@@ -842,9 +842,11 @@ fun CanvasLyricsStage(
 
                         val wordStyle = lyricsWindowStyle.displayEffect(animationStyle, lyricsBehavior)
                             .takeIf { it.isWordEffect }
+                        val activeIsInterlude = stagedLyrics.lines.getOrNull(stagedActiveIdx)?.text?.trim() == "♪"
                         // Read the interpolated position only during drawing. Keep paused seeks exact.
                         val wordPosition: State<Long> = if (animateEntry && isPlaying && lyrics.isSynced &&
-                            (wordStyle != null || animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
+                            (wordStyle != null || activeIsInterlude ||
+                                animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
                                 animationStyle == LyricsAnimationStyle.BIG_WORDS ||
                                 animationStyle == LyricsAnimationStyle.GHOSTLIGHT ||
                                 animationStyle == LyricsAnimationStyle.CUE_CARDS ||

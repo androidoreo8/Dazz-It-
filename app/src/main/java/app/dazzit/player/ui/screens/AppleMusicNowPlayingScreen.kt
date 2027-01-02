@@ -582,6 +582,7 @@ fun AppleMusicNowPlayingScreen(
                                     Color.White,
                                 ),
                                 Color.White.copy(alpha = .72f), if (systemFontScale > 1.25f) 1 else 2,
+                                showInterlude = lyrics?.let { app.dazzit.player.ui.components.showInterludeDots(it.lines, index) } ?: false,
                             )
                             LyricMeaning(snap.original, compact = true,
                                 align = if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_CENTERED)
