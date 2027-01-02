@@ -385,6 +385,8 @@ internal fun DazzitViewModel.startPreparedTrack(
                             _uiState.update { it.copy(isPlaying = true, playbackState = started, positionMs = pos) }
                             scrobbleManager.onTrackSelected(track, dur)
                             discordClient.onPlaybackChanged(track, playing = true, posMs = pos, durMs = dur)
+                            // Background position throttling can skip this first tick.
+                            syncMediaSession(force = true)
                         }
                         onLocalPosition(track, pos, dur)
                     }

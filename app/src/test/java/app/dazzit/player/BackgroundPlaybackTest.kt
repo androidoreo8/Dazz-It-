@@ -60,6 +60,20 @@ class BackgroundPlaybackTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun connectedRouteStillPromotesWhenTheTrackIsHidden() {
+        PlaybackSessionBridge.updateSnapshot(context, active.copy(track = null, route = "Sending"))
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        try {
+            val shadow = shadowOf(controller.get() as Service)
+            assertEquals(PlaybackService.NOTIFICATION_ID, shadow.lastForegroundNotificationId)
+            assertNotNull(requireNotNull(shadow.lastForegroundNotification).smallIcon)
+            assertFalse(shadow.isStoppedBySelf)
+        } finally {
+            PlaybackSessionBridge.stopService(context)
+            controller.destroy()
+        }
+    }
+
     @Test fun onlyAnActualTransientInterruptionCanResume() {
         val controller = Robolectric.buildService(PlaybackService::class.java).create()
         val service = controller.get()

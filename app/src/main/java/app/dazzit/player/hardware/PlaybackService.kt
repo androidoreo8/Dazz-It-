@@ -70,6 +70,10 @@ data class MediaSessionSnapshot(
         get() = track != null && (isPlaying || (buffering && route == null)) && !isPaused && route != "Casting"
 
     val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
+
+    // The quiz can hide the track while a connected route is still active.
+    internal val needsRouteNotification: Boolean
+        get() = route != null && (track == null || (!isPlaying && !isPaused && !buffering))
 }
 
 /**
@@ -410,7 +414,7 @@ class PlaybackService : Service() {
         if (snapshot.needsPlaybackWakeLock) acquirePlaybackWakeLock() else releasePlaybackWakeLock()
         followSpeakerVolume(snapshot.route)
         val track = snapshot.track
-        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
+        if (snapshot.needsRouteNotification) {
             clearArtwork()
             publishSessionAndNotification(snapshot)
             return
@@ -480,7 +484,7 @@ class PlaybackService : Service() {
     }
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
-        if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
+        if (snapshot.needsRouteNotification) {
             if (!publication.changed(snapshot, null)) return
             waiting = true
             publication.stateChanged(AndroidPlaybackState.STATE_STOPPED, "", 0L, false, SystemClock.elapsedRealtime())
