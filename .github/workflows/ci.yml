@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Dazz Off room and sign-in checks
+        run: node --test leaderboard-worker/*.test.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -129,6 +131,7 @@ jobs:
         id: assemble_apk
         env:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
+          DAZZ_OFF_ORIGIN: ${{ vars.DAZZ_OFF_ORIGIN }}
           # Lint reads the same source for both APKs and competes with the shrinker, so one job runs it.
           SKIP_LINT: ${{ (inputs.quick || matrix.abi != 'arm64-v8a') && '-x :app:lintVitalCompact' || '' }}
         run: |

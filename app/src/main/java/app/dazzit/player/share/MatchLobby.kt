@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import app.dazzit.player.BuildConfig
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.screens.IZ_ROUNDS_PER_GAME
@@ -17,10 +18,12 @@ import app.dazzit.player.ui.screens.IZ_SNIPPET_LABELS
 import app.dazzit.player.ui.screens.IZ_TIER_BASE_POINTS
 
 @Composable
-internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
+internal fun MatchLobby(incoming: MatchChallenge?, onOnline: () -> Unit, onClose: () -> Unit) {
     var selected by remember(incoming) { mutableStateOf(incoming) }
     Text("Dazz Off!", style = MaterialTheme.typography.titleLarge)
-    Text("Online matches and verified rankings are unavailable.")
+    if (incoming == null && BuildConfig.DAZZ_OFF_ORIGIN.isNotBlank()) {
+        HigButton("Play online", onOnline)
+    }
     Text("Iz Dazz It?", style = MaterialTheme.typography.titleMedium)
     Text("Up to $IZ_ROUNDS_PER_GAME rounds with the same settings. Each player uses their own library.")
     val challenge = selected
