@@ -184,6 +184,7 @@ internal fun playerToolHandler(
             uiState = state,
             onDismiss = dismiss,
         )
+        "video" -> app.dazzit.player.ui.components.ArtworkVideoPicker(state.settings, vm, dismiss)
         "sound_profile", "lyrics_style" -> HigSheet(onDismissRequest = dismiss) {
             val scroll = rememberScrollState()
             Column(
@@ -215,7 +216,7 @@ internal fun playerToolHandler(
             })
             id == "metadata_editor" -> state.activeTrack?.let { actions.onEditTags(listOf(it)) }
                 ?: vm.setTransientStatus("Nothing is playing")
-            id == "sound_profile" || id == "lyrics_style" || id == "mixxit" -> sheet = id
+            id == "sound_profile" || id == "lyrics_style" || id == "mixxit" || id == "video" -> sheet = id
         }
     }
 }

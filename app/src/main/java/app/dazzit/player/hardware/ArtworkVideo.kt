@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.PowerManager
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.net.openHttp
-import app.dazzit.player.stream.youtubeMusicVideoUrl
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +61,8 @@ internal fun artworkVideoFetchAllowed(
     animatedArtworkAllowed(enabled, screenInteractive, weakChipset, explicitOptIn)
 
 /**
- * Finds a silent moving picture for a song: a Spotify Canvas already resolved by the caller,
- * then Apple's public music video preview, then the artist's own upload on YouTube Music.
+ * Finds a Spotify Canvas already resolved by the caller, then Apple's public video preview.
+ * Full videos are handled separately and never enter this cache.
  * Short clips are kept on disk, so looping one does not download it again.
  */
 object ArtworkVideo {
@@ -98,7 +97,6 @@ object ArtworkVideo {
             saved.setLastModified(System.currentTimeMillis())
             return@withContext cached(ClipSource.CACHE)
         }
-        val canvasUrl = resolveCanvas()
         val allowed = awaitProbe()
         if (!allowed) return@withContext null
         // Reaching find with download allowed means Track Artwork Video was explicitly enabled.
@@ -114,49 +112,55 @@ object ArtworkVideo {
         val stillAllowed = {
             screenInteractive(context) && runCatching { mayDownload() }.getOrDefault(false)
         }
+        val canvasUrl = runCatching { resolveCanvas() }.onFailure { ensureActive() }.getOrNull()
+        if (!awaitProbe() || !stillAllowed()) return@withContext null
         val clip = canvasUrl ?: applePreview(track)
-        if (clip != null) {
-            // Never hold the shared cache lock while waiting for playback to resume.
-            while (true) {
-                if (!awaitProbe()) return@withContext null
-                val attempted = downloads.withLock {
-                    if (!isPlaying()) return@withLock false
-                    if (downloadLocked(context, clip, saved, stillAllowed) != null) {
-                        return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
-                    }
-                    true
-                }
-                if (attempted) break
+        if (clip != null && saveClip(context, clip, saved, awaitProbe, isPlaying, stillAllowed)) {
+            return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+        }
+        if (canvasUrl != null) alternatePreview(context, track, awaitProbe, mayDownload, isPlaying) else null
+    }
+
+    // Never hold the shared cache lock while waiting for playback to resume.
+    private suspend fun saveClip(
+        context: Context, url: String, saved: File, awaitProbe: suspend () -> Boolean,
+        isPlaying: () -> Boolean, stillAllowed: () -> Boolean,
+    ): Boolean {
+        while (awaitProbe()) {
+            downloads.withLock {
+                if (saved.length() > 0L) return true
+                if (isPlaying()) return downloadLocked(context, url, saved, stillAllowed) != null
             }
         }
-        ensureActive()
-        if (!awaitProbe() || !stillAllowed()) return@withContext null
-        // A full video is streamed once per song. It is too long to keep.
-        runCatching {
-            youtubeMusicVideoUrl(track.title, track.artist) { awaitProbe() && stillAllowed() }
-        }.onFailure { ensureActive() }.getOrNull()?.takeIf { stillAllowed() }
-            ?.let { ArtworkClip(ClipSource.STREAM, it) }
+        return false
     }
 
     // A decoder failure must never initiate another unofficial lookup or overwrite
     // a clip that might just be unsupported on this device.
     internal suspend fun alternatePreview(
-        context: Context, track: LibraryTrack, awaitProbe: suspend () -> Boolean,
+        context: Context, track: LibraryTrack, awaitProbe: suspend () -> Boolean, mayDownload: () -> Boolean,
+        isPlaying: () -> Boolean,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
+        val saved = File(store(context), songKey(track) + ".preview.mp4")
+        fun preview() = ArtworkClip(ClipSource.PREVIEW, Uri.fromFile(saved).toString(), saved.lastModified(), saved.length())
+        if (saved.length() > 0L) return@withContext preview()
         if (!artworkVideoFetchAllowed(true, awaitProbe(), screenInteractive(context),
                 LowEndChipsetProfile.detect(context).isWeakChipset, explicitOptIn = true)
         ) return@withContext null
-        applePreview(track)?.takeIf { isAppleClip(it) && awaitProbe() && screenInteractive(context) }
-            ?.let { ArtworkClip(ClipSource.PREVIEW, it) }
+        val url = applePreview(track) ?: return@withContext null
+        val ready = saveClip(context, url, saved, awaitProbe, isPlaying) { screenInteractive(context) && mayDownload() }
+        if (ready) preview() else null
     }
 
     internal suspend fun discardMalformed(context: Context, track: LibraryTrack, clip: ArtworkClip) =
         withContext(Dispatchers.IO) {
             downloads.withLock {
-                val saved = File(store(context), songKey(track) + ".mp4")
-                if (Uri.fromFile(saved).toString() == clip.url &&
-                    clip.canDiscard(ClipFailure.MALFORMED, saved.lastModified(), saved.length())
-                ) saved.delete()
+                for (suffix in listOf(".mp4", ".preview.mp4")) {
+                    val saved = File(store(context), songKey(track) + suffix)
+                    if (Uri.fromFile(saved).toString() == clip.url &&
+                        clip.canDiscard(ClipFailure.MALFORMED, saved.lastModified(), saved.length())
+                    ) saved.delete()
+                }
             }
         }
 
@@ -178,7 +182,7 @@ object ArtworkVideo {
         }
         if (runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) return
         try {
-            blocked.await()
+            if (mayDownload()) blocked.await()
         } finally {
             runCatching { manager.unregisterNetworkCallback(watcher) }
         }

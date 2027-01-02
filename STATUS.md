@@ -1,5 +1,11 @@
 # Status
 
+## Video mode on `feature/video-mode-2`, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Track Artwork Video keeps Off and existing clip-first choices. Music video tries the song's own moving picture or an official match, then a clip and cover. Matching cuts follow playback within a three-second length tolerance. Longer edits run independently. The editable Video action and fullscreen picker share one setting across shells. Landscape artwork fits the screen.
+- Full videos use one muted decoder and bounded memory reads. A guest media refusal or expired link can use the remaining player request, with two total per song. Song audio, cast, shared preset and device sync formats stay unchanged. Local backups retain both choices. Imported looks cannot grant video or data permission.
+- Source and whitespace checks only. Focused tests added but builds, tests and phone checks were explicitly deferred. Verify on armv7 and armv8 with a full video past the first megabyte, slow and metered links, seek, pause, repeat, speed, track changes, screen off, rotation and all shells. The earlier A04 media 403 was on a direct signed URL. Its precise server-side cause is unconfirmed.
+
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
 - MQA by GPT-6.3 Astra. The shared codec badge checks local FLAC tags when shown and lists the original rate if known. Existing libraries need no rescan. Names alone no longer trigger the label. Playback and fidelity are unchanged. Rust and Android tests added. Binding generation, builds, tests and phone checks pending.
