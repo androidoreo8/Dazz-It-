@@ -2115,10 +2115,7 @@ pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
 /// Inspect an import (no destination) or expand a verified Basic graph to FP32.
 /// Returns true when the original graph used half precision.
 #[uniffi::export]
-pub fn prepare_stem_graph(
-    source: String,
-    destination: Option<String>,
-) -> Result<bool, PlayerError> {
+pub fn prepare_stem_graph(source: String, destination: Option<String>) -> Result<bool, PlayerError> {
     crate::stems::precision::prepare(&source, destination.as_deref())
         .map_err(|_| crate::stems::invalid())
 }

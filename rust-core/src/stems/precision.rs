@@ -125,7 +125,8 @@ fn scan(input: &mut Input, end: u64, kind: Message, edits: &mut Vec<Edit>) -> io
                     let extra = scan(input, stop, child, edits)?;
                     if extra > 0 {
                         let bytes = encode(len + extra);
-                        growth += (extra + bytes.len() as u64).checked_sub(data - start).ok_or(BAD)?;
+                        let expanded = extra + bytes.len() as u64;
+                        growth += expanded.checked_sub(data - start).ok_or(BAD)?;
                         edits.push(Edit {
                             start,
                             end: data,

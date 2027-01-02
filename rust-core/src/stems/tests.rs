@@ -99,6 +99,21 @@ fn flac_fd_to_spleeter_bytes_and_committed_cache() {
     let input = job.input().unwrap();
     assert_eq!(input.len(), 2 * 512 * 1024 * 4);
     assert!(f32::from_le_bytes(input[..4].try_into().unwrap()) > 0.0);
+    // Failed inference must not publish a split. Reopen like a retry on Android.
+    let mut bad = input.repeat(4);
+    bad[input.len()..input.len() + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    let error = job.commit(bad).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "decode error: nonfinite stem=drums count=1"
+    );
+    assert_eq!(job.progress(), 0);
+    drop(job);
+    let fd = fs::File::open(dir.0.join("source")).unwrap().into_raw_fd();
+    let job = StemPreparation::new(fd, request.clone()).unwrap();
+    assert_eq!(job.progress(), 0);
+    assert!(job.aligned().unwrap());
+    let input = job.input().unwrap();
     // Four equal estimates stand in for the ONNX graphs, in actual wire format.
     job.commit(input.repeat(4)).unwrap();
     assert_eq!(job.progress(), 100);

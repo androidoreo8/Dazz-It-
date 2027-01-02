@@ -16,15 +16,21 @@ class StemMixerTest {
         val secret = "content://media/42 /private/music/Private Title.flac"
         assertEquals(
             "stage=run bass error=ai.onnxruntime.OrtException code=ORT_INVALID_ARGUMENT",
-            stemFailure("run bass", OrtException(2, secret)),
+            stemFailure("run bass", OrtException(2, secret)).log,
         )
         assertEquals(
             "stage=descriptor error=java.lang.UnsatisfiedLinkError",
-            stemFailure("descriptor", UnsatisfiedLinkError(secret)),
+            stemFailure("descriptor", UnsatisfiedLinkError(secret)).log,
         )
         val diagnostic = "nonfinite stem=bass count=42"
-        assertTrue(stemFailure("commit", PlayerException.Decode(diagnostic)).endsWith(" $diagnostic"))
-        assertFalse(stemFailure("commit", PlayerException.Decode("$diagnostic $secret")).contains("stem="))
+        val failure = stemFailure("commit", PlayerException.Decode(diagnostic))
+        assertTrue(failure.log.startsWith("stage=nonfinite "))
+        assertTrue(failure.log.endsWith(" $diagnostic"))
+        assertEquals("The model produced invalid audio.", failure.message)
+        val other = stemFailure("commit", PlayerException.Decode("$diagnostic $secret"))
+        assertTrue(other.log.startsWith("stage=commit "))
+        assertFalse(other.log.contains("stem="))
+        assertFalse(other.message.contains(secret))
     }
 
     @Test fun noSettingsUntilInstalled() {

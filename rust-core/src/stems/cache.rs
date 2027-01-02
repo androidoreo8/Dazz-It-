@@ -111,7 +111,7 @@ impl Cache {
         let mut bytes = Vec::with_capacity(samples.len() * 2 + 4);
         for x in samples {
             if !x.is_finite() {
-                return Err(invalid());
+                return Err(super::commit_error("nonfinite", "all", 1));
             }
             bytes.extend_from_slice(&((x * 32768.0).round() as i16).to_le_bytes());
         }

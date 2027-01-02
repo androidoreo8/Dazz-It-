@@ -52,7 +52,7 @@ internal data class StemProgress(
     val id: String,
     val percent: Int = 0,
     val pause: StemPause? = null,
-    val error: Boolean = false,
+    val error: String? = null,
     val running: Boolean = true,
 )
 
@@ -60,12 +60,17 @@ internal data class StemProgress(
 // and stacks can include media addresses and private model paths.
 private val commitDetail = Regex("(nonfinite|length|state|range) stem=(all|vocals|drums|bass|other) count=[0-9]{1,10}")
 
-internal fun stemFailure(stage: String, error: Throwable): String = buildString {
-    append("stage=$stage error=${error.javaClass.name}")
-    if (error is OrtException) append(" code=${error.code.name}")
-    if (stage == "commit" && error is PlayerException.Decode && commitDetail.matches(error.msg)) {
-        append(" ${error.msg}")
+internal data class StemFailure(val log: String, val message: String)
+
+internal fun stemFailure(stage: String, error: Throwable): StemFailure {
+    val detail = (error as? PlayerException.Decode)?.msg?.takeIf { stage == "commit" && commitDetail.matches(it) }
+    val nonfinite = detail?.startsWith("nonfinite ") == true
+    val log = buildString {
+        append("stage=${if (nonfinite) "nonfinite" else stage} error=${error.javaClass.name}")
+        if (error is OrtException) append(" code=${error.code.name}")
+        if (detail != null) append(" $detail")
     }
+    return StemFailure(log, if (nonfinite) "The model produced invalid audio." else "Couldn't prepare this song.")
 }
 
 internal class StemWork(
@@ -106,9 +111,9 @@ internal class StemWork(
             var stage = "power"
             fun failed(error: Throwable) {
                 val detail = stemFailure(stage, error)
-                Log.w("Mixxit+", detail)
-                PlaybackDiagnosticsLog.record("Mixxit+ preparation failed", detail)
-                mutable.value = mutable.value?.copy(error = true)
+                Log.w("Mixxit+", detail.log)
+                PlaybackDiagnosticsLog.record("Mixxit+ preparation failed", detail.log)
+                mutable.value = mutable.value?.copy(error = detail.message)
             }
             try {
                 awaitPower()

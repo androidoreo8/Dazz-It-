@@ -127,7 +127,7 @@ private fun Preparation(vm: DazzitViewModel, song: StemSong, model: StemModel, s
         checking -> Text("Checking saved parts", style = HigType.callout)
         percent < 100 -> {
             val size = state.activeTrack?.format?.sampleRate?.toLong()?.times(song.duration)?.times(12) ?: 0L
-            if (own?.error == true) Text("Couldn't prepare this song.", style = HigType.callout)
+            own?.error?.let { Text(it, style = HigType.callout) }
             Text("About ${size / 1_000_000_000L + 1} MB on this device", style = HigType.footnote)
             HigButton(if (percent == 0) "Prepare song" else "Resume from $percent%", { work.start(song) },
                 Modifier.fillMaxWidth())
