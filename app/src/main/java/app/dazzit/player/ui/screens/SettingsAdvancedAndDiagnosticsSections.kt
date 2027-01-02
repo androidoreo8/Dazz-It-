@@ -399,7 +399,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                 FactLine(
                     "Module Sandbox",
                     if (settings.allowLocalHttpForModules) {
-                        "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
+                        "Allowed on your home network or this device. Public sites still use HTTPS."
                     } else {
                         "Secure web addresses only"
                     },

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -435,6 +436,7 @@ internal fun StudioSegmentedChoiceRow(
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     },
                     modifier = Modifier
+                        .defaultMinSize(minHeight = 44.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onSelect(idx) }
                         .testTag("${tagPrefix}_$idx"),
@@ -448,7 +450,8 @@ internal fun StudioSegmentedChoiceRow(
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.wrapContentSize().padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }
             }

@@ -558,7 +558,7 @@ private fun DazzitViewModel.playPrepared(
                         usbSupportedRatesHz = tierBPrep.supportedRatesHz.ifEmpty { st.usbSupportedRatesHz },
                         usbLockedRateHz = tierBPrep.lockedRateHz,
                         usbSelectedAltSummary = tierBPrep.selectedAlt?.let { alt ->
-                            "alt ${alt.altSetting}, ${alt.bitResolution}b/${alt.subslotBytes}B"
+                            "${alt.bitResolution}-bit USB"
                         },
                     )
                 }
@@ -621,7 +621,7 @@ private fun DazzitViewModel.playPrepared(
                     usbSupportedRatesHz = tierBPrep.supportedRatesHz.ifEmpty { st.usbSupportedRatesHz },
                     usbLockedRateHz = tierBPrep.lockedRateHz,
                     usbSelectedAltSummary = tierBPrep.selectedAlt?.let { alt ->
-                        "alt ${alt.altSetting}, ${alt.bitResolution}b/${alt.subslotBytes}B"
+                        "${alt.bitResolution}-bit USB"
                     },
                 )
             }

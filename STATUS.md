@@ -17,6 +17,13 @@
 - Popover menu contrast (`HigMenu.kt`, `PopupBackdrop.kt`, `HigTokens.kt`): enforced a `0.86f` minimum menu tint alpha across `Daxx`, `Obby`, and `Pixel` via `PopupGlass(menu = true)` without changing sheet/dialog glass opacity.
 - Added JVM unit tests in `ExperienceOverhaulTests.kt`, `SmallIssuesFixTest.kt`, and `PopupAndPlayerPerformanceTest.kt`.
 
+## Labels, alignment and polish pass, unreleased (not built)
+
+- 2027-01-02 Gemini Helium (`polish/labels`). Removed developer terms, raw enum names, and slash or dash dividers from user-visible labels across UI components, screens, helpers, integrations, notifications, and widgets.
+- Centered text inside pills and chips (including `Surface` pills expanded to 44–48 dp interactive size), added ellipsis for narrow screens, and raised touch targets to 44 dp in `AbCompareSheet`, `EasyEqTab`, `FreeformLayoutOverlay`, `PeqScreen`, `PlayerUiStudioControls`, `StreamingHomeCards`, and `WheelShell`.
+- Unified naming (`Dazz It!`, `Dazz Wazzit!`, `YouTube Music`, `Widdit Room`, `Sign out`, `Favorites`, `analyzing`).
+- Not built or tested on device here (no Gradle or Cargo run). CI compile check pending.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.

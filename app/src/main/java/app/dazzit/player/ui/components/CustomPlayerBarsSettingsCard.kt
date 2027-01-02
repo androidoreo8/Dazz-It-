@@ -89,7 +89,7 @@ fun CustomPlayerBarsSettingsCard(modifier: Modifier = Modifier) {
                     onSelect = { theme -> CustomPlayerBarsPrefs.updateBottomPlayer(ctx) { it.copy(theme = theme) } },
                 )
                 Text(
-                    text = "Active Slots (${bp.slots.size}/5) — tap to toggle:",
+                    text = "Active slots (${bp.slots.size} of 5)",
                     style = HigType.body,
                     color = colors.label,
                 )

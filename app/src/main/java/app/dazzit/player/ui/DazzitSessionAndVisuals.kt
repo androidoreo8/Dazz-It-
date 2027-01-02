@@ -473,7 +473,7 @@ internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
         _uiState.update {
             it.copy(
                 statusEvent = statusMessage(if (enabled) {
-                    "Performance Mode on — motion frozen"
+                    "Performance Mode on, motion paused"
                 } else {
                     "Performance Mode off"
                 }),

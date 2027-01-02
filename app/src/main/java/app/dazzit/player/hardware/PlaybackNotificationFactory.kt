@@ -40,7 +40,7 @@ internal class PlaybackNotificationFactory(private val context: Context) {
         val stop = servicePendingIntent(5, PlaybackService.ACTION_STOP)
         return Notification.Builder(context, PlaybackService.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Dazz It, $route")
+            .setContentTitle(if (route.isNullOrBlank()) "Dazz It!" else "Dazz It!, $route")
             .setContentText("Waiting for playback")
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setStyle(

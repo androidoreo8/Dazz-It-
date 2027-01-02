@@ -241,7 +241,7 @@ internal fun rememberMusicHomeFeedState(
             if (session == null || vm.musicLogin.playbackGeneration !== account) return@LaunchedEffect
             vm.musicLogin.handleSessionExpired()
             vm.clearYoutubeLikedTracks()
-            feedState.message = "Session expired — sign in again"
+            feedState.message = "Session expired. Sign in again."
         } catch (_: Exception) {
             ensureActive()
             feedState.requests.complete(revision)

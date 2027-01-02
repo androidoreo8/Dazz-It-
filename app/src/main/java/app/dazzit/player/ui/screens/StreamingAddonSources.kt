@@ -487,7 +487,7 @@ private fun AddonSourcesCard(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        text = "Permit RFC1918/loopback HTTP only; public hosts always require HTTPS",
+                        text = "Only on your home network or this device. Public sites always use HTTPS.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

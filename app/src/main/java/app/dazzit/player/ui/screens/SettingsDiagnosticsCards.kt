@@ -52,7 +52,7 @@ internal fun DiagnosticsActionRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("diagnostics_copy_report"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = Icons.Outlined.ContentCopy,
@@ -61,9 +61,11 @@ internal fun DiagnosticsActionRow(
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                text = "  Copy Report",
+                text = "Copy Report",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Row(
@@ -78,7 +80,7 @@ internal fun DiagnosticsActionRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("diagnostics_reset_stats"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = Icons.Outlined.RestartAlt,
@@ -87,9 +89,11 @@ internal fun DiagnosticsActionRow(
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                text = "  Reset",
+                text = "Reset",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

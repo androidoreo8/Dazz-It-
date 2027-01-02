@@ -281,7 +281,7 @@ internal fun ScrobblingCard(vm: DazzitViewModel) {
                             onClick = { vm.disconnectScrobbleService(service) },
                             modifier = Modifier.testTag("scrobble_disconnect_${service.name.lowercase()}"),
                         ) {
-                            Text("Sign Out")
+                            Text("Sign out")
                         }
                     } else {
                         OutlinedButton(

@@ -463,7 +463,7 @@ class WidditSessionController(
                 pendingHostName = null,
                 incomingRequests = emptyList(),
                 busy = false,
-                statusMessage = "Left Widdit room — personal queue restored",
+                statusMessage = "Left Widdit Room, personal queue restored",
                 personalQueuePreservedCount = 0,
             )
         }
@@ -554,7 +554,7 @@ class WidditSessionController(
                                 room = null,
                                 role = WidditRoomRole.NONE,
                                 incomingRequests = emptyList(),
-                                statusMessage = "Widdit party ended — personal queue restored",
+                                statusMessage = "Widdit Room ended, personal queue restored",
                                 personalQueuePreservedCount = 0,
                             )
                         }

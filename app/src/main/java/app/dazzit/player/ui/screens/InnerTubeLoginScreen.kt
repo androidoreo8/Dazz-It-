@@ -118,7 +118,7 @@ fun InnerTubeLoginScreen(
             }
             is CookieValidationResult.MissingSapisid -> {
                 if (manualTrigger) {
-                    statusBanner = "Sign-in incomplete — open YouTube Music then tap Complete."
+                    statusBanner = "Sign-in incomplete. Open YouTube Music, then tap Complete."
                 }
             }
             is CookieValidationResult.Valid -> {

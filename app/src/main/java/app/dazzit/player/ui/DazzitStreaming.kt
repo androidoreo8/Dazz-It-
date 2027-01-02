@@ -484,7 +484,7 @@ internal fun DazzitViewModel.attachUsbAccessoryForStreamImpl() {
     if (dacItRx.get() != null || outgoing.get() != null) return
     val accessory = receiverServer.refreshAttachedUsbAccessory()
     if (accessory == null) {
-        _uiState.update { it.copy(statusEvent = statusMessage("No USB AOA accessory attached")) }
+        _uiState.update { it.copy(statusEvent = statusMessage("No USB accessory attached")) }
         return
     }
     abandonRecapPreview()
@@ -499,7 +499,7 @@ internal fun DazzitViewModel.attachUsbAccessoryForStreamImpl() {
         _uiState.update {
             it.copy(
                 receiverSnapshot = receiverServer.snapshot.value,
-                statusEvent = statusMessage(if (ok) "USB AOA receiver attached" else "Could not open USB AOA"),
+                statusEvent = statusMessage(if (ok) "USB accessory attached" else "Could not open USB accessory"),
             )
         }
     } else {

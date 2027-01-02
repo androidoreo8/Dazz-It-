@@ -1100,7 +1100,7 @@ private fun WidditIdleLobbyCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Start a Widdit Party",
+                    text = "Start a Widdit Room",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1118,7 +1118,7 @@ private fun WidditIdleLobbyCard(
                 ) {
                     Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (busy) "Starting..." else "Start Widdit Party")
+                    Text(if (busy) "Starting..." else "Start Widdit Room")
                 }
             }
         }
@@ -1445,7 +1445,7 @@ private fun ActiveWidditRoomCard(
                 .fillMaxWidth()
                 .testTag("widdit_leave_or_end_button"),
         ) {
-            Text(if (isHost) "End Widdit Party & Restore Queue" else "Leave Widdit Room & Restore Queue")
+            Text(if (isHost) "End Widdit Room & Restore Queue" else "Leave Widdit Room & Restore Queue")
         }
     }
 }

@@ -279,7 +279,7 @@ fun ProbeScreen(
                                     app.dazzit.player.core.usb.UsbFormat.selectPcmAlt(dacInfo, 24, 2) != null
                                 val dsdCapLabel = buildString {
                                     if (rawDsdAlt != null) {
-                                        append("Native DSD: alt ${rawDsdAlt.altSetting} (${rawDsdAlt.subslotBytes}B)")
+                                        append("Native DSD: supported (${rawDsdAlt.subslotBytes * 8}-bit)")
                                     } else {
                                         append("Native DSD: none")
                                     }

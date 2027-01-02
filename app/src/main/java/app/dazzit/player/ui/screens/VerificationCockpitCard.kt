@@ -173,9 +173,9 @@ internal fun VerificationCockpitCard(
                     )
                     Text(
                         text = if (uiState.rustFidelityActive) {
-                            "OutputStatus is decided exclusively in rust-core/src/fidelity.rs."
+                            "Playback status is decided by the audio engine."
                         } else {
-                            "Native libdazzit_core.so not bundled here. Lossless playback degrades to Processing."
+                            "Native audio engine is not included here. Lossless playback plays as Processing."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -313,7 +313,13 @@ internal fun VerificationCockpitCard(
                                         ReadinessTag("Prefer Local: ${if (uiState.streaming.preferLocal) "ON" else "OFF"}")
                                         ReadinessTag("Mixed Queue: ${if (uiState.streaming.mixed) "ON" else "OFF"}")
                                         ReadinessTag("Saved: ${uiState.savedSongCount}")
-                                        ReadinessTag("Status: ${uiState.outputStatus.name}")
+                                        val statusLabel = when (uiState.outputStatus) {
+                                            app.dazzit.player.core.OutputStatus.BIT_PERFECT -> "Bit-Perfect"
+                                            app.dazzit.player.core.OutputStatus.PROCESSING -> "Processing"
+                                            app.dazzit.player.core.OutputStatus.LOSSY -> "Lossy"
+                                            app.dazzit.player.core.OutputStatus.IDLE -> "Idle"
+                                        }
+                                        ReadinessTag("Status: $statusLabel")
                                     }
                                     OutlinedButton(
                                         onClick = {

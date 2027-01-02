@@ -23,7 +23,7 @@ private const val NEWEST = 60
 
 /** Which songs a tape may use, judged only from plays, likes and dates kept on this device. */
 internal enum class TapeMood(val title: String) {
-    Mix("Mix"), Familiar("Favourites"), Deep("Deep cuts"), Unheard("Unplayed"), Recent("Just added");
+    Mix("Mix"), Familiar("Favorites"), Deep("Deep cuts"), Unheard("Unplayed"), Recent("Just added");
 
     private fun holds(track: LibraryTrack, plays: Map<String, Int>, liked: Set<String>): Boolean {
         val count = plays[track.id] ?: 0

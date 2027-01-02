@@ -176,12 +176,12 @@ private fun WheelPageView(
         val title = look.type(HigType.headline)
         NavigationGlass(Modifier.fillMaxWidth(), look.shape, coverTinted = true) {
             Row(
-                Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (state.stack.size > 1) Icon(
                     Icons.Outlined.ChevronLeft, "Back",
-                    Modifier.size(40.dp).focusProperties { canFocus = false }.clickable { state.pop() }.padding(8.dp),
+                    Modifier.size(44.dp).focusProperties { canFocus = false }.clickable { state.pop() }.padding(10.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(page.title, style = title, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,

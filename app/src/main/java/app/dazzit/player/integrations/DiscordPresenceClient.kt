@@ -330,7 +330,7 @@ class DiscordPresenceClient(
         if (code.isBlank() || verifier.isBlank()) {
             _status.value = _status.value.copy(
                 connectionState = DiscordConnectionState.ERROR,
-                lastError = "Missing OAuth2 code or PKCE verifier — try signing in again.",
+                lastError = "Sign-in could not be completed. Please try again.",
             )
             return
         }

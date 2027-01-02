@@ -76,7 +76,7 @@ fun AudioPathStatusAndControlsCard(
         isDirectUsbActive -> "Sends audio straight to the USB DAC, past Android's mixer."
         isAndroid14BitPerfect -> "Asks Android not to mix. The player shows what was confirmed."
         isDapDirectActive -> "Routes to internal wired output for vendor SRC-free DAP paths."
-        else -> "Standard Android audio path (resampling/mixing may occur)."
+        else -> "Standard Android audio path (may resample or mix)."
     }
 
     val jackOverrideApplies = !isDirectUsbActive

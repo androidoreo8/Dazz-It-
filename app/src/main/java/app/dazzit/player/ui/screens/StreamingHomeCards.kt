@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -306,6 +307,7 @@ internal fun HomeRecommendationCardPage(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
+                            .heightIn(min = HigSpacing.minTouch)
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
                             .clickable(onClick = onShareRecap)
@@ -315,7 +317,9 @@ internal fun HomeRecommendationCardPage(
                             text = "Share",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.wrapContentSize().padding(horizontal = 16.dp, vertical = 9.dp),
                         )
                     }
 
@@ -323,6 +327,7 @@ internal fun HomeRecommendationCardPage(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
+                            .heightIn(min = HigSpacing.minTouch)
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
                             .clickable(onClick = onOpenRanking)
@@ -332,7 +337,9 @@ internal fun HomeRecommendationCardPage(
                             text = "Ranking",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.wrapContentSize().padding(horizontal = 16.dp, vertical = 9.dp),
                         )
                     }
                 } else {

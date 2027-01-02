@@ -209,7 +209,9 @@ fun EasyEqTab(
                 EasyEqPreset.entries.forEach { preset ->
                     val selected = profile.activeCopy == null && profile.enabled && profile.presetName == preset.name
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .heightIn(min = app.dazzit.player.ui.hig.HigSpacing.minTouch)
                             .clip(RoundedCornerShape(999.dp))
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
@@ -228,6 +230,7 @@ fun EasyEqTab(
                             style = HigType.caption1.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
                             color = if (selected) MaterialTheme.colorScheme.primary else colors.label,
                             maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     }
                 }
