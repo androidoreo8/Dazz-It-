@@ -182,6 +182,7 @@ class LibraryToolsTest {
             it.action == SettingsSearchAction.OPEN_CATEGORY && settingsDestination(it.id) == null
         }
         assertEquals(separateScreens, unmapped.map { it.id }.toSet())
+        assertEquals("my_devices_row", settingsDestination("my_devices")?.row)
         assertEquals("player_display", settingsDestination("dazzer_points")?.sheet)
         assertEquals("dac_routing", settingsDestination("dac_app_volume")?.sheet)
         assertEquals("player_display", settingsDestination("volume_position")?.sheet)
