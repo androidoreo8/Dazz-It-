@@ -163,7 +163,7 @@ class CastHandoffTest {
         valid = false
         preload.validate()
         assertFalse(prep.signal.isActive)
-        preload.update(1_000, { error("must not resolve twice") }) { error("must not prepare twice") }
+        assertNull(preload.update(1_000, { error("must not resolve twice") }) { error("must not prepare twice") })
     }
 
     @Test fun failureIsKeptWithoutRetryingGuestResolution() = runBlocking {

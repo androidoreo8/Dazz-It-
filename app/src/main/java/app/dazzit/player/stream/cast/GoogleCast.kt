@@ -10,6 +10,7 @@ import com.google.android.gms.cast.CastMediaControlIntent
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.MediaQueueItem
 import com.google.android.gms.cast.MediaSeekOptions
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastContext
@@ -25,6 +26,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.PendingResult
 import com.google.android.gms.common.images.WebImage
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -134,7 +136,7 @@ internal class GoogleCastLink(
     private val router: MediaRouter,
     private val route: MediaRouter.RouteInfo,
     private val ended: (GoogleCastLink) -> Unit,
-) : SessionManagerListener<CastSession> {
+) : SessionManagerListener<CastSession>, CastQueueRemote {
     private val ready = CompletableDeferred<Boolean>()
     private var session: CastSession? = null
     private val client get() = checkNotNull(session?.remoteMediaClient)
@@ -179,6 +181,10 @@ internal class GoogleCastLink(
 
     fun onStatus(update: () -> Unit) {
         val listener = object : RemoteMediaClient.Callback() {
+            override fun onQueueStatusUpdated() {
+                if (!closed) runCatching { removeRetired() }
+            }
+
             override fun onStatusUpdated() {
                 if (!closed) update()
             }
@@ -200,39 +206,111 @@ internal class GoogleCastLink(
         }
     }
 
-    suspend fun load(url: String, metadata: CastMetadata, positionMs: Long): Boolean {
+    private fun media(url: String, metadata: CastMetadata): MediaInfo {
         val tags = MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
             putString(MediaMetadata.KEY_TITLE, metadata.title)
             putString(MediaMetadata.KEY_ARTIST, metadata.artist)
             putString(MediaMetadata.KEY_ALBUM_TITLE, metadata.album)
             metadata.artUrl?.takeIf { isWebImageUrl(it) }?.let { art ->
-                val imageUri = Uri.parse(art)
-                val image = if (metadata.artWidth > 0 && metadata.artHeight > 0) {
-                    WebImage(imageUri, metadata.artWidth, metadata.artHeight)
-                } else {
-                    WebImage(imageUri)
+                runCatching {
+                    val uri = Uri.parse(art)
+                    addImage(if (metadata.artWidth > 0 && metadata.artHeight > 0) {
+                        WebImage(uri, metadata.artWidth, metadata.artHeight)
+                    } else WebImage(uri))
                 }
-                addImage(image)
             }
         }
-        val info = MediaInfo.Builder(url)
+        return MediaInfo.Builder(url)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(metadata.mime)
             .setMetadata(tags)
             .apply { if (metadata.durationMs > 0) setStreamDuration(metadata.durationMs) }
             .build()
-        val request = MediaLoadRequestData.Builder()
-            .setMediaInfo(info)
-            .setAutoplay(true)
-            .setCurrentTime(positionMs.coerceAtLeast(0))
-            .build()
+    }
+
+    private var queueEnabled = true
+    private val retired = mutableSetOf<String>()
+
+    private suspend fun PendingResult<RemoteMediaClient.MediaChannelResult>.succeeded(): Boolean {
         val result = CompletableDeferred<Boolean>()
-        client.load(request).setResultCallback { result.complete(it.status.isSuccess) }
+        setResultCallback { result.complete(it.status.isSuccess) }
         return withTimeoutOrNull(30_000) { result.await() } == true
     }
 
+    suspend fun load(url: String, metadata: CastMetadata, positionMs: Long): Boolean {
+        val info = media(url, metadata)
+        val start = positionMs.coerceAtLeast(0)
+        if (queueEnabled) {
+            val accepted = try {
+                val item = MediaQueueItem.Builder(info).setAutoplay(true).build()
+                client.queueLoad(arrayOf(item), 0, MediaStatus.REPEAT_MODE_REPEAT_OFF, start, null).succeeded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                false
+            }
+            if (accepted || (reportedUrl == url && client.playerState != MediaStatus.PLAYER_STATE_IDLE)) return true
+            queueEnabled = false
+        }
+        val request = MediaLoadRequestData.Builder()
+            .setMediaInfo(info)
+            .setAutoplay(true)
+            .setCurrentTime(start)
+            .build()
+        return client.load(request).succeeded()
+    }
+
+    override fun append(current: String, url: String, metadata: CastMetadata, rejected: () -> Unit) {
+        runCatching {
+            if (!queueEnabled || closed || reportedUrl != current) return rejected()
+            val item = MediaQueueItem.Builder(media(url, metadata))
+                .setAutoplay(true).setPreloadTime(20.0).build()
+            client.queueAppendItem(item, null).setResultCallback { result ->
+                if (closed) return@setResultCallback
+                if (!result.status.isSuccess) {
+                    val present = runCatching {
+                        reportedUrl == url || client.mediaStatus?.queueItems?.any { it.media?.contentId == url } == true
+                    }.getOrDefault(false)
+                    if (!present) {
+                        queueEnabled = false
+                        rejected()
+                    }
+                }
+                runCatching { removeRetired() }
+            }
+        }.onFailure { rejected() }
+    }
+
+    // INSERT may still be in flight when the phone edits its queue. Match by our
+    // private URL, never by index or an item ID reused by a subsequent session.
+    override fun remove(url: String) {
+        if (closed) return
+        // Only the preceding item and an outstanding INSERT can still be relevant.
+        if (retired.size >= 4) retired.remove(retired.first())
+        retired.add(url)
+        runCatching { removeRetired() }
+    }
+
+    fun removeRetired() {
+        if (retired.isEmpty()) return
+        val status = client.mediaStatus ?: return
+        for (item in status.queueItems) {
+            val url = item.media?.contentId ?: continue
+            if (item.itemId == status.currentItemId || !retired.remove(url)) continue
+            runCatching {
+                client.queueRemoveItem(item.itemId, null).setResultCallback {
+                    if (!closed && !it.status.isSuccess) queueEnabled = false
+                }
+            }.onFailure { queueEnabled = false }
+        }
+    }
+
+    val reportedUrl get() = client.mediaInfo?.contentId
+    val loadingNext get() = (client.mediaStatus?.loadingItemId ?: MediaQueueItem.INVALID_ITEM_ID) !=
+        MediaQueueItem.INVALID_ITEM_ID
+
     fun playback(url: String, started: Boolean): GooglePlayback =
-        googlePlayback(url, client.mediaInfo?.contentId, client.playerState, client.idleReason, started)
+        googlePlayback(url, reportedUrl, client.playerState, client.idleReason, started)
 
     val receiverAddress get() = session?.castDevice?.inetAddress
     val positionMs get() = client.approximateStreamPosition

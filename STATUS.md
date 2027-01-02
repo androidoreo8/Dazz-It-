@@ -1,5 +1,10 @@
 # Status
 
+## Google Cast queue for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Google Cast appends one prepared song with a 20 s preload hint and its own receiver-only audio and cover URLs. The phone consumes its normal queue once on handoff. Rejected queues use single loads. Near the end, fallback polling drops from 750 to 150 ms.
+- Not built. 54 standalone JVM tests passed with Cast 22.3.1 and substitutes for app dependencies. CI and real TV timing, cover display, playback controls and play reporting remain pending.
+
 ## Cast cover art for 2.5.0, unreleased
 
 - 2027-01-02 Gemini Helium. Local cast songs now decode a memory-bounded JPEG cover (up to 720 px, max 512 KB, 1 s cap) via `ArtworkLoader` and serve it from `CastMediaServer` under its own unguessable path, only to the receiver's address, with the same lifetime as the song's stream and CORS/CORP headers for the Cast receiver.

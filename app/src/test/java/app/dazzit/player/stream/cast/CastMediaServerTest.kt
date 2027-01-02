@@ -200,9 +200,25 @@ class CastMediaServerTest {
         )
         for (path in wrong) assertTrue(path, request(coverUrl, path = path).startsWith("HTTP/1.1 404 "))
 
-        val second = server.publish(source)
+        val second = server.publish(source, null)
         assertNull(second.coverUrl)
         assertTrue(request(coverUrl).startsWith("HTTP/1.1 404 "))
         assertTrue(request(URL(second.audioUrl)).startsWith("HTTP/1.1 200 "))
+    }
+
+    @Test
+    fun retiringOneSongLeavesTheOthersAudioAndCoverReadable() {
+        val cover = CastCover(byteArrayOf(1, 2), 1, 1)
+        val first = server.publish(source, cover)
+        CastMediaServer(local, local).use { next ->
+            val second = next.publish(source, cover)
+            assertEquals(content, body(request(URL(first.audioUrl))))
+            assertEquals(content, body(request(URL(second.audioUrl))))
+            server.close()
+            assertTrue(runCatching { request(URL(first.audioUrl)) }.isFailure)
+            assertTrue(runCatching { request(URL(requireNotNull(first.coverUrl))) }.isFailure)
+            assertEquals(content, body(request(URL(second.audioUrl))))
+            assertEquals(2, body(request(URL(requireNotNull(second.coverUrl)))).length)
+        }
     }
 }

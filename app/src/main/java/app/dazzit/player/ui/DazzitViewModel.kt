@@ -1877,7 +1877,10 @@ class DazzitViewModel internal constructor(
         // Decoder recovery uses manual queue policy to escape repeat-one, without a user retry.
         val userRequested = manual && failedTrack == null
         if (!userRequested && next.origin == Origin.LIBRARY) _uiState.update { it.copy(libraryRun = true) }
-        if (!userRequested && !_uiState.value.localOnly && (effectiveVideoId(next.track) != null ||
+        // Cast replaces the track synchronously, including a receiver-side advance.
+        // Publishing an intermediate stop here would tear down the playing notification.
+        if (!userRequested && !(castActive && cast.googleActive) && !_uiState.value.localOnly &&
+            (effectiveVideoId(next.track) != null ||
             (next.track.uri == null && app.dazzit.player.stream.isCatalogOnlyTrackId(next.track.id)))
         ) markQueueStopped()
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
