@@ -48,6 +48,13 @@ private fun deviceArtworkLimit(context: android.content.Context): Int =
         limit
     }
 
+/** The cache key includes the size, so preloads must apply the same limits as the image. */
+@Composable
+internal fun stitchArtworkMaxPx(requested: Int): Int {
+    val limit = if (LocalDeepPerformanceMode.current) 256 else deviceArtworkLimit(LocalContext.current)
+    return if (limit > 0 && (requested == 0 || requested > limit)) limit else requested
+}
+
 /** Number only repeated IDs. A re-sort or insertion elsewhere must not change a row's key. */
 internal inline fun <T> stableItemKeys(items: List<T>, section: String, idOf: (T) -> String): List<String> {
     val counts = HashMap<String, Int>()
@@ -69,19 +76,15 @@ fun StitchTrackArtwork(
     blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
     isUnavailable: Boolean = false,
     coverUrl: String = "",
+    fillFrame: Boolean = false,
+    forceFit: Boolean = false,
 ) {
     if (isUnavailable) {
         MissingTrackArtwork(modifier = modifier)
         return
     }
     val context = LocalContext.current
-    val deepPerf = LocalDeepPerformanceMode.current
-    val artworkLimit = if (deepPerf) 256 else deviceArtworkLimit(context)
-    val effectiveMaxDimPx = if (artworkLimit > 0 && (maxDimPx == 0 || maxDimPx > artworkLimit)) {
-        artworkLimit
-    } else {
-        maxDimPx
-    }
+    val effectiveMaxDimPx = stitchArtworkMaxPx(maxDimPx)
     val uriKey = uri?.toString()
     val artRevision by EmbeddedArtCache.revision.collectAsStateWithLifecycle()
     val artState = remember(uriKey, effectiveMaxDimPx, artRevision) {
@@ -102,7 +105,7 @@ fun StitchTrackArtwork(
     val resolvedBitmap = artState.value
     remember(context) { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(context) }
     val enhancementState by app.dazzit.player.core.AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    val useFit = enhancementState.fitArtworkNoCrop && blurRadiusDp == 0.dp
+    val useFit = (forceFit || enhancementState.fitArtworkNoCrop) && blurRadiusDp == 0.dp && !fillFrame
     val effectModifier = if (blurRadiusDp > 0.dp && android.os.Build.VERSION.SDK_INT >= 31) {
         modifier.then(Modifier.clipToBounds())
     } else {

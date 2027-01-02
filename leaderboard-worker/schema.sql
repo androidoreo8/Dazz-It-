@@ -17,3 +17,14 @@ CREATE INDEX IF NOT EXISTS idx_lb_lossless ON leaderboard_entries(lossless_pct D
 CREATE INDEX IF NOT EXISTS idx_lb_abx_pct ON leaderboard_entries(abx_best_pct DESC, abx_xp DESC);
 CREATE INDEX IF NOT EXISTS idx_lb_dazu ON leaderboard_entries(dazu_high_score DESC);
 CREATE INDEX IF NOT EXISTS idx_lb_dazhu ON leaderboard_entries(dazhu_high_score DESC);
+
+-- No public submissions or public reads. Keep only the latest random result.
+CREATE TABLE IF NOT EXISTS match_skill (
+  player TEXT PRIMARY KEY,
+  score INTEGER NOT NULL,
+  finished INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS match_queue (
+  band INTEGER PRIMARY KEY,
+  code TEXT NOT NULL
+);

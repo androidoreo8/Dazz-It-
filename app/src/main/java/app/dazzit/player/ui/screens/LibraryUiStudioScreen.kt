@@ -30,7 +30,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.DoorSliding
 import androidx.compose.material.icons.outlined.GridView
@@ -94,7 +97,7 @@ import kotlin.math.sin
 
 /**
  * Dedicated Library UI Studio page accessible from Settings -> Library Interface.
- * Hosts live interactive previews for all 7 Library UIs, their full per-theme customization panels,
+ * Hosts live interactive previews for every Library UI, their full per-theme customization panels,
  * and Library UI sound controls.
  */
 @Composable
@@ -122,11 +125,13 @@ fun LibraryUiStudioScreen(
 ) {
     val settings = uiState.settings
     val activeTheme = settings.libraryTheme
+    val adjustable = activeTheme != LibraryTheme.BOOK && activeTheme != LibraryTheme.MIXTAPE
     val emitTick = LocalUiSoundTick.current
     var previewIndex by remember { mutableIntStateOf(0) }
 
     val resetActiveTheme: () -> Unit = {
         when (activeTheme) {
+            LibraryTheme.BOOK, LibraryTheme.MIXTAPE -> Unit
             LibraryTheme.DEFAULT -> onResetArcConfig()
             LibraryTheme.CARD_DECK -> onResetCardDeckConfig()
             LibraryTheme.CLUSTER -> onResetClusterConfig()
@@ -183,7 +188,7 @@ fun LibraryUiStudioScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                TextButton(
+                if (adjustable) TextButton(
                     onClick = resetActiveTheme,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -212,6 +217,8 @@ fun LibraryUiStudioScreen(
                 items(LibraryTheme.entries, key = { it.name }) { theme ->
                     val selected = theme == activeTheme
                     val icon = when (theme) {
+                        LibraryTheme.BOOK -> Icons.AutoMirrored.Outlined.MenuBook
+                        LibraryTheme.MIXTAPE -> Icons.Outlined.Album
                         LibraryTheme.DEFAULT -> Icons.Outlined.Apps
                         LibraryTheme.CARD_DECK -> Icons.Outlined.Style
                         LibraryTheme.CLUSTER -> Icons.Outlined.GridView
@@ -288,7 +295,7 @@ fun LibraryUiStudioScreen(
                 }
 
                 // Active Library UI Customization Panel (reuses shared panels from LibrarySettingsComponents)
-                item(key = "library_custom_header") {
+                if (adjustable) item(key = "library_custom_header") {
                     Text(
                         text = "${activeTheme.title} Customization",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -297,7 +304,7 @@ fun LibraryUiStudioScreen(
                     )
                 }
 
-                item(key = "library_custom_panel") {
+                if (adjustable) item(key = "library_custom_panel") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -311,6 +318,7 @@ fun LibraryUiStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             when (activeTheme) {
+                                LibraryTheme.BOOK, LibraryTheme.MIXTAPE -> Unit
                                 LibraryTheme.DEFAULT -> ArcCustomizationPanel(
                                     selectedVariant = settings.defaultLibraryStyle,
                                     config = settings.arcConfig,
@@ -446,7 +454,9 @@ private fun LibraryUiLivePreviewCard(
                 contentAlignment = Alignment.Center,
             ) {
                 when (theme) {
-                    LibraryTheme.DEFAULT -> {
+                    LibraryTheme.BOOK -> BookPreview(previewIndex)
+                    LibraryTheme.MIXTAPE -> MixtapePreview(previewIndex)
+                    LibraryTheme.DEFAULT -> if (settings.defaultLibraryStyle == DefaultLibraryStyle.WHEEL) WheelPreview(previewIndex) else {
                         val cfg = settings.arcConfig
                         val style = settings.defaultLibraryStyle
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -504,7 +514,7 @@ private fun LibraryUiLivePreviewCard(
                                         contentAlignment = Alignment.CenterStart,
                                     ) {
                                         Text(
-                                            text = "Track ${(previewIndex + slot + 5) % 5 + 1} · ${style.title}",
+                                            text = "Track ${(previewIndex + slot + 5) % 5 + 1} in ${style.title}",
                                             style = MonoSmStyle,
                                             color = if (focused) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                                             maxLines = 1,

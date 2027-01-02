@@ -27,8 +27,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +54,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MusicVideo
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -119,6 +126,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -126,6 +134,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -149,6 +158,7 @@ import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -171,6 +181,16 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
+/** Keep the split on the window centre even with a cutout or navigation bar on just one side. */
+@Composable
+internal fun Modifier.playerSideInsets(): Modifier {
+    val safe = WindowInsets.safeDrawing
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val side = maxOf(safe.getLeft(density, direction), safe.getRight(density, direction))
+    return windowInsetsPadding(WindowInsets(left = side, right = side))
+}
+
 data class PlayerExtraActions(
     val onShareTrack: (LibraryTrack?) -> Unit = {},
     val onStartTrackRadio: (LibraryTrack?) -> Unit = {},
@@ -187,6 +207,9 @@ data class PlayerExtraActions(
     val onOpenDacIt: () -> Unit = {},
     val onOpenPreDazz: () -> Unit = {},
     val onEditTags: (List<LibraryTrack>) -> Unit = {},
+    /** Null where nothing may be changed, such as over the lock screen. */
+    val onReplaceOwnLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
+    val onKeepOwnLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }
@@ -197,6 +220,11 @@ internal class PlayerInteraction {
         private set
     var revision by mutableIntStateOf(0)
         private set
+    var reading = false
+
+    fun wake() {
+        revision++
+    }
 
     fun update(pressed: Boolean, scroll: Boolean = false) {
         if (pressed == touching && !scroll) return
@@ -205,12 +233,47 @@ internal class PlayerInteraction {
     }
 }
 
+/** Sorts out touches that begin while only lyrics show. A scroll stays a scroll; a tap brings the controls back. */
+internal class ReadingTouch(private val slop: Float, private val reading: () -> Boolean, private val wake: () -> Unit) {
+    private var down = false
+    private var holding = false
+    private var moved = false
+    private var start = Offset.Zero
+
+    /** True when this touch must not count as reaching for the controls. */
+    fun keeps(at: Offset, fingers: Int, pressed: Boolean, scroll: Boolean, cancelled: Boolean): Boolean {
+        if (pressed && !down) {
+            holding = reading()
+            moved = false
+            start = at
+        }
+        down = pressed
+        if (!holding) return scroll && reading()
+        if (fingers > 1 || cancelled || (at - start).getDistance() > slop) moved = true
+        if (!pressed) {
+            holding = false
+            if (!moved) wake()
+        }
+        return true
+    }
+
+    fun keeps(event: PointerEvent): Boolean = keeps(
+        at = event.changes.firstOrNull()?.position ?: start,
+        fingers = event.changes.size,
+        pressed = event.changes.any { it.pressed },
+        scroll = event.type == PointerEventType.Scroll,
+        cancelled = event.changes.any { it.isConsumed },
+    )
+}
+
 internal fun Modifier.observePlayerInteraction(interaction: PlayerInteraction): Modifier =
     pointerInput(interaction) {
+        val lyrics = ReadingTouch(viewConfiguration.touchSlop, { interaction.reading }, interaction::wake)
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (lyrics.keeps(event)) continue
                     interaction.update(event.changes.any { it.pressed }, event.type == PointerEventType.Scroll)
                 }
             }
@@ -272,11 +335,17 @@ fun PlayerDockAction.toXmbDockAction(
     PlayerDockAction.PLAYBACK_MODE -> XmbDockAction(id, "Mode", Icons.Outlined.Repeat)
     PlayerDockAction.SMART_DJ -> XmbDockAction(id, "Smart DJ", Icons.Outlined.AutoAwesome)
     PlayerDockAction.DAC_PROBE -> XmbDockAction(id, "DAC", Icons.Outlined.Usb)
+    PlayerDockAction.MIXXIT -> XmbDockAction(id, label, Icons.Outlined.GraphicEq)
+    PlayerDockAction.SOUND_PROFILE -> XmbDockAction(id, label, Icons.Outlined.Headphones)
+    PlayerDockAction.LYRICS_STYLE -> XmbDockAction(id, label, Icons.Outlined.Lyrics)
+    PlayerDockAction.QUICK_ADD -> XmbDockAction(id, label, Icons.AutoMirrored.Outlined.PlaylistAdd)
+    PlayerDockAction.METADATA_EDITOR -> XmbDockAction(id, label, Icons.Outlined.Edit)
     PlayerDockAction.DAC_IT -> XmbDockAction(id, "Dac It", Icons.Outlined.WifiTethering)
     PlayerDockAction.TRIP_PLAYLIST -> XmbDockAction(id, "Rive", Icons.AutoMirrored.Outlined.PlaylistAdd)
     PlayerDockAction.AB_COMPARE -> XmbDockAction(id, "A/B", Icons.Outlined.GraphicEq)
     PlayerDockAction.PREDAZZ -> XmbDockAction(id, "PreDazz", Icons.Outlined.Headphones)
     PlayerDockAction.SPEED_PITCH -> XmbDockAction(id, "Speed", Icons.Outlined.Speed)
+    PlayerDockAction.VIDEO -> XmbDockAction(id, label, Icons.Outlined.MusicVideo)
     PlayerDockAction.SETTINGS -> XmbDockAction(id, "Settings", Icons.Outlined.Settings)
 }
 
@@ -304,6 +373,27 @@ fun XmbSwipingDock(
     selectedIndex: Int,
     onIndexChange: (Int) -> Unit,
     onActivateItem: (Int) -> Unit,
+    onMore: () -> Unit,
+) {
+    val sizing = PlayerDockSizing(LocalPlayerDockScale.current)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        app.dazzit.player.ui.components.ArtworkEntryButton(Modifier.size(sizing.action))
+        Box(Modifier.weight(1f)) {
+            SlidingActions(items, selectedIndex, onIndexChange, onActivateItem, sizing)
+        }
+        IconButton(onClick = onMore, modifier = Modifier.size(48.dp).testTag("player_dock_more")) {
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "More actions", modifier = Modifier.size(sizing.action))
+        }
+    }
+}
+
+@Composable
+private fun SlidingActions(
+    items: List<XmbDockAction>,
+    selectedIndex: Int,
+    onIndexChange: (Int) -> Unit,
+    onActivateItem: (Int) -> Unit,
+    sizing: PlayerDockSizing,
 ) {
     if (items.isEmpty()) return
     val clampedSelected = selectedIndex.coerceIn(0, items.lastIndex)
@@ -348,9 +438,10 @@ fun XmbSwipingDock(
             .clipToBounds()
             .pointerInput(items.size) {
                 val velocityTracker = VelocityTracker()
-                val slotPx = (size.width / 5f).coerceAtLeast(1f)
+                var slotPx = 1f
                 detectHorizontalDragGestures(
                     onDragStart = {
+                        slotPx = dockStepPx(size.width, this@pointerInput.density)
                         isDragging = true
                         settlingTarget = null
                         velocityTracker.resetTracking()
@@ -424,7 +515,7 @@ fun XmbSwipingDock(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val slotWidth = maxWidth / 5f
+        val slotWidth = dockSlotWidth(maxWidth)
         val slotWidthPx = with(density) { slotWidth.toPx() }
         val centerOffsetPx = with(density) { ((maxWidth - slotWidth) * 0.5f).toPx() }
         val currentIdx = animIndex.value
@@ -443,17 +534,17 @@ fun XmbSwipingDock(
                         .width(slotWidth)
                         .fillMaxHeight()
                         .minimumInteractiveComponentSize()
-                        .graphicsLayer {
-                            scaleX = itemScale
-                            scaleY = itemScale
-                            alpha = itemAlpha
-                        }
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
                             latestOnActivateItem(idx)
                         }
-                        .padding(vertical = 6.dp)
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                            alpha = itemAlpha
+                        }
+                        .padding(vertical = sizing.inset)
                         .testTag("xmb_dock_${item.id}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -462,7 +553,7 @@ fun XmbSwipingDock(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(sizing.swipe),
                     )
                     Text(
                         text = item.label,
@@ -494,12 +585,15 @@ fun SeekbarWithVolumeHud(
     seekbarFollowPlayhead: Boolean = true,
     mixStatus: app.dazzit.player.core.AutomixStatus? = null,
     bufferedFraction: Float = 0f,
+    isPlaying: Boolean = false,
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val liveProgress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val scrub = rememberSeekScrub(liveProgress, durationMs)
-    val progress = scrub.shown(liveProgress)
+    val smooth = app.dazzit.player.ui.components.rememberSmoothProgress(positionMs, durationMs, isPlaying)
+    // Only the drawing reads this, so a moving bar never rebuilds the player around it.
+    val progress = { scrub.shown(smooth.value) }
     val shownMs = scrub.target?.let { (it * durationMs).toLong() } ?: positionMs
     val scrubStep: (Long, Float) -> Unit = { targetMs, dx ->
         onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
@@ -647,7 +741,7 @@ fun SeekbarWithVolumeHud(
 
 @Composable
 private fun CenteredPlayheadSeekbar(
-    progress: Float,
+    progress: () -> Float,
     trackSeed: Int,
     isScrubbing: Boolean,
     gesture: Modifier,
@@ -687,9 +781,10 @@ private fun CenteredPlayheadSeekbar(
             val h = size.height
             val centerX = w * 0.5f
             val centerY = h * 0.5f
+            val played = progress()
             val trackSpan = if (followPlayhead) w * 1.1f else w
-            val startX = if (followPlayhead) centerX - progress * trackSpan else 0f
-            val headX = if (followPlayhead) centerX else (progress * w).coerceIn(2f, w - 2f)
+            val startX = if (followPlayhead) centerX - played * trackSpan else 0f
+            val headX = if (followPlayhead) centerX else (played * w).coerceIn(2f, w - 2f)
             val barSlot = trackSpan / barCount.toFloat()
             val barWidth = (barSlot * (if (isScrubbing) 0.62f else 0.54f)).coerceAtLeast(2.5f)
             val maxBarHeight = h * (if (isScrubbing) 0.84f else 0.72f)
@@ -737,7 +832,7 @@ private fun CenteredPlayheadSeekbar(
 
 @Composable
 private fun ClassicLinearSeekbar(
-    progress: Float,
+    progress: () -> Float,
     isScrubbing: Boolean,
     gesture: Modifier,
     bufferedFraction: Float = 0f,
@@ -763,36 +858,28 @@ private fun ClassicLinearSeekbar(
         contentAlignment = Alignment.CenterStart,
     ) {
         val trackWidthPx = constraints.maxWidth.toFloat()
+        val bufferColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+        val playedColor = MaterialTheme.colorScheme.primary
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeightDp.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
-            val safeBuf = bufferedFraction.coerceIn(progress, 1f)
-            if (safeBuf > progress) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(safeBuf)
-                        .height(trackHeightDp.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(trackHeightDp.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-        }
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .drawBehind {
+                    val played = progress().coerceIn(0f, 1f)
+                    val round = CornerRadius(size.height / 2f)
+                    if (bufferedFraction > played) {
+                        drawRoundRect(bufferColor, size = Size(size.width * bufferedFraction.coerceAtMost(1f), size.height), cornerRadius = round)
+                    }
+                    drawRoundRect(playedColor, size = Size(size.width * played, size.height), cornerRadius = round)
+                },
+        )
         val thumbRadius = thumbSizeDp * 0.5f
         Box(
             modifier = Modifier
                 .offset {
-                    val x = (trackWidthPx * progress).roundToInt() - thumbRadius.dp.roundToPx()
+                    val x = (trackWidthPx * progress()).roundToInt() - thumbRadius.dp.roundToPx()
                     IntOffset(x.coerceIn(0, (trackWidthPx - thumbSizeDp.dp.roundToPx()).toInt().coerceAtLeast(0)), 0)
                 }
                 .size(thumbSizeDp.dp)
@@ -1041,7 +1128,10 @@ fun FileInfoSheet(
     val extraActions = LocalPlayerExtraActions.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
-    val dspExtras = remember(uiState.settings, uiState.activeOutputDeviceType) { uiState.dspExtras() }
+    val dspExtras = remember(
+        uiState.settings, uiState.activeOutputDeviceType, uiState.roomKey, uiState.roomPreview, uiState.noiseSession,
+        uiState.eqAudition, uiState.casting, track,
+    ) { uiState.dspExtras() }
     val flacReport = rememberHeaderReport(
         track?.uri != null && track.codec == LocalCodec.FLAC, context, track,
     ) {
@@ -1174,12 +1264,12 @@ fun FileInfoSheet(
                     },
                 ),
             )
-            add(StreamInfoRowItem("Format", track?.let { "${it.codec.name} · ${it.format.formatted()}" } ?: "—"))
+            add(StreamInfoRowItem("Format", track?.let { "${it.codec.name}, ${it.format.formatted()}" } ?: "—"))
             add(StreamInfoRowItem("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—"))
             add(StreamInfoRowItem("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—"))
             add(StreamInfoRowItem("Sink", facts?.deviceType?.name ?: "Auto"))
             add(StreamInfoRowItem("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT"))
-            add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms · $underruns xrun" }))
+            add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms, $underruns xrun" }))
             add(StreamInfoRowItem("EQ", if (uiState.eqEnabled && !uiState.settings.pureMode) "Active" else "Off"))
         }
     }
@@ -1196,7 +1286,7 @@ fun FileInfoSheet(
                 add(StreamInfoRowItem("Density", "$pct% (${flacReport.rawPcmKbps ?: 0} kbps PCM)"))
             }
             if (flacReport.headerSampleRateHz != null && flacReport.headerBitsPerSample != null) {
-                add(StreamInfoRowItem("Header", "${flacReport.headerBitsPerSample}b / ${flacReport.headerSampleRateHz / 1000} kHz"))
+                add(StreamInfoRowItem("Header", "${flacReport.headerBitsPerSample}-bit, ${flacReport.headerSampleRateHz / 1000} kHz"))
             }
             flacReport.details.forEachIndexed { idx, detail ->
                 add(StreamInfoRowItem("Check ${idx + 1}", conciseAnalysisDetail(detail)))
@@ -1239,6 +1329,8 @@ fun FileInfoSheet(
             if (dspExtras.tubeAmp.enabled) {
                 add(StreamInfoRowItem("Tube Amp", dspExtras.tubeAmp.topology.title))
             }
+            if (dspExtras.dazzmosphere.enabled) add(StreamInfoRowItem("Dazzmosphere", "On"))
+            if (dspExtras.dazzhhh != null) add(StreamInfoRowItem("Dazzhhh", "On"))
             if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
                 add(StreamInfoRowItem("Crossfeed", dspExtras.crossfeed.title))
             }
@@ -1297,11 +1389,11 @@ fun FileInfoSheet(
                 ) {
                     Column {
                         Text("This Track", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("$trackPlays plays", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(playCountLabel(trackPlays), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("Library Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("$totalLibraryPlays plays", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(playCountLabel(totalLibraryPlays), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -1349,12 +1441,12 @@ fun FileInfoSheet(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Dazzer Points · ${dazzerResult.score}/100",
+                            text = "${dazzerResult.score} Dazzer Points",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "${dazzerResult.summary} · Tap for breakdown",
+                            text = "${dazzerResult.summary}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1659,10 +1751,13 @@ private fun ExpandableAnalysisSectionCard(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Box(
                     modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(start = 8.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(accent.copy(alpha = 0.14f))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1812,7 +1907,7 @@ fun SmartDjSheet(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = uiState.smartDjChapterTitle ?: "Smart DJ",
+                    text = "Smart DJ",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -1842,13 +1937,6 @@ fun SmartDjSheet(
             }
         }
 
-        if (!uiState.smartDjNote.isNullOrBlank()) {
-            Text(
-                text = uiState.smartDjNote,
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
 
         Row(
             modifier = Modifier
@@ -1934,7 +2022,7 @@ fun SmartDjSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${track.artist} · ${track.codec.name}",
+                            text = "${track.artist}, ${track.codec.name}",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1955,6 +2043,11 @@ fun SmartDjSheet(
 val LocalToggleStopAfterTrack = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
 val LocalSortQueueByHarmony = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** Keeps a dragged row under the finger when it swaps with a row of another height. */
+internal fun queueSwapOffset(from: Int, size: Int, to: Int, otherSize: Int): Float =
+    if (to > from) (from + size - to - otherSize).toFloat() else (from - to).toFloat()
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QueueSheet(
     uiState: DazzitUiState,
@@ -2000,7 +2093,7 @@ fun QueueSheet(
                             curCenter in item.offset.toFloat()..(item.offset + item.size).toFloat()
                     }
                     if (target != null && target.index in latestUpNext.indices) {
-                        val deltaOffset = (curItem.offset - target.offset).toFloat()
+                        val deltaOffset = queueSwapOffset(curItem.offset, curItem.size, target.offset, target.size)
                         latestOnMove(curIdx, target.index)
                         draggedIndex = target.index
                         dragOffsetY += deltaOffset
@@ -2192,7 +2285,7 @@ fun QueueSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = if (autoContinueEnabled) "Blends cloud & discovery tracks" else "Stops when queue ends",
+                        text = if (autoContinueEnabled) "Keeps playing similar songs" else "Stops when queue ends",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2226,6 +2319,7 @@ fun QueueSheet(
                 StitchTrackArtwork(
                     uri = active.uri,
                     contentDescription = "${active.title} artwork",
+                    coverUrl = active.coverUrl,
                     maxDimPx = 336,
                     modifier = Modifier
                         .size(42.dp)
@@ -2247,7 +2341,23 @@ fun QueueSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                QueueSourceBadge(isStream = active.videoId != null)
+                val unlock = app.dazzit.player.ui.hig.LocalUnlockFirst.current
+                val model = LocalAudioTools.current
+                if (model != null && !active.isReferenceTone && upNext.none { it.isReferenceTone }) {
+                    IconButton(
+                        modifier = Modifier.size(48.dp).testTag("queue_save_playlist"),
+                        onClick = {
+                            if (unlock != null) unlock()
+                            else model.createPlaylist(
+                                "Queue, ${active.title.take(48)}",
+                                app.dazzit.player.data.queueSnapshot(active, upNext),
+                            )
+                        },
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            contentDescription = "Save current track and Up Next as a playlist")
+                    }
+                }
             }
         }
 
@@ -2330,7 +2440,7 @@ fun QueueSheet(
                                                     curCenter in other.offset.toFloat()..(other.offset + other.size).toFloat()
                                             }
                                             if (swapTarget != null && swapTarget.index in latestUpNext.indices) {
-                                                val deltaOffset = (curItem.offset - swapTarget.offset).toFloat()
+                                                val deltaOffset = queueSwapOffset(curItem.offset, curItem.size, swapTarget.offset, swapTarget.size)
                                                 latestOnMove(curIdx, swapTarget.index)
                                                 draggedIndex = swapTarget.index
                                                 dragOffsetY += deltaOffset
@@ -2420,6 +2530,7 @@ fun QueueSheet(
                         StitchTrackArtwork(
                             uri = track.uri,
                             contentDescription = "${track.title} artwork",
+                            coverUrl = track.coverUrl,
                             maxDimPx = 336,
                             modifier = Modifier
                                 .size(40.dp)
@@ -2437,20 +2548,13 @@ fun QueueSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = track.artist,
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                QueueSourceBadge(isStream = track.videoId != null)
-                            }
+                            Text(
+                                text = track.artist,
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         if (resolvedStopAfter != null) {
                             val isStopArmed = uiState.stopAfterTrackId == track.id
@@ -2460,7 +2564,7 @@ fun QueueSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.StopCircle,
-                                    contentDescription = if (isStopArmed) "Clear Curtain Call (stop after)" else "Curtain Call · Stop after this",
+                                    contentDescription = if (isStopArmed) "Clear Curtain Call (stop after)" else "Curtain Call, stop after this",
                                     tint = if (isStopArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -2484,25 +2588,6 @@ fun QueueSheet(
     }
 }
 
-@Composable
-private fun QueueSourceBadge(isStream: Boolean) {
-    val label = if (isStream) "Discovery" else "Library"
-    val bg = if (isStream) {
-        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    }
-    val fg = if (isStream) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-    Text(
-        text = label,
-        style = MonoSmStyle,
-        color = fg,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    )
-}
 
 /**
  * Clean Apple-style "More" action sheet triggered by long-pressing Title or Artist in ANY of the
@@ -2523,10 +2608,12 @@ fun PlayerMoreActionsSheet(
             .filterNot { it == PlayerDockAction.EQUALIZER || it == PlayerDockAction.SPEED_PITCH }
     }
 
+    val moreScroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .dapScroll(moreScroll)
+            .verticalScroll(moreScroll)
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .navigationBarsPadding()
             .testTag("player_more_actions_sheet"),
@@ -2540,6 +2627,7 @@ fun PlayerMoreActionsSheet(
             StitchTrackArtwork(
                 uri = track?.uri,
                 contentDescription = track?.title,
+                coverUrl = track?.coverUrl.orEmpty(),
                 maxDimPx = 336,
                 modifier = Modifier
                     .size(48.dp)
@@ -2568,7 +2656,7 @@ fun PlayerMoreActionsSheet(
             }
         }
 
-        PlayerAudioTools {
+        PlayerAudioTools(activeDockIds) {
             onDismiss()
             onExecuteAction(PlayerDockAction.EQUALIZER)
         }
@@ -2726,7 +2814,7 @@ fun AddToPlaylistSheet(
                     )
                     if (track != null) {
                         Text(
-                            text = "${track.title} · ${track.artist}",
+                            text = "${track.title} by ${track.artist}",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -2864,12 +2952,11 @@ fun AddToPlaylistSheet(
 @Composable
 private fun StyledAudiophileSeekbar(
     style: SeekbarStyle,
-    progress: Float,
+    progress: () -> Float,
     gesture: Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val trackMuted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-    val clamped = progress.coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -2880,7 +2967,7 @@ private fun StyledAudiophileSeekbar(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawStyledSeekbar(style, clamped, accent, trackMuted)
+            drawStyledSeekbar(style, progress().coerceIn(0f, 1f), accent, trackMuted)
         }
     }
 }

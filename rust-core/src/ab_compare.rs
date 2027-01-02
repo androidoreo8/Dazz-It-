@@ -678,13 +678,13 @@ pub fn ab_summarize_session(outcomes: &[AbTrialOutcome]) -> AbConfidenceSummary 
     let verdict = if trials < 4 {
         "Keep going (4+ trials for verdict)".to_string()
     } else if p_value < 0.01 {
-        "Statistically Proven · Golden Ears".to_string()
+        "Statistically proven, golden ears".to_string()
     } else if p_value < 0.05 {
-        "Significant (p<0.05) · Real difference heard".to_string()
+        "Significant (p<0.05), real difference heard".to_string()
     } else if accuracy_percent >= 65 {
-        "Leaning real · Try a longer test".to_string()
+        "Leaning real, try a longer test".to_string()
     } else {
-        "Coin-flip territory · Hard to tell apart".to_string()
+        "Coin-flip territory, hard to tell apart".to_string()
     };
 
     AbConfidenceSummary {
@@ -763,7 +763,7 @@ impl PreferenceAxis {
             Self::SubBass => "Sub-Bass Weight",
             Self::BassPunch => "Bass Punch",
             Self::LowMidWarmth => "Warmth",
-            Self::Clarity => "Mud / Clarity",
+            Self::Clarity => "Clarity",
             Self::VocalPresence => "Vocal Presence",
             Self::TrebleBite => "Detail & Bite",
             Self::Air => "Air & Brilliance",
@@ -1356,7 +1356,7 @@ mod tests {
         assert_eq!(summary.wins, 14);
         assert_eq!(summary.repeat_consistency, Some(1.0));
         assert!(summary.statistically_significant_01);
-        assert!(summary.verdict.contains("Statistically Proven"));
+        assert!(summary.verdict.contains("Statistically proven"));
     }
 
     #[test]

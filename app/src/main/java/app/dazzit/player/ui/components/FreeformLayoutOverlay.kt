@@ -450,9 +450,13 @@ fun FreeformEditableModule(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (editMode) {
+                // The module scales as a whole. Keep each target at least 44 dp on screen.
+                val touch = HigSpacing.minTouch / liveScale.coerceIn(0.65f, 1f)
+                val iconInset = (touch - 22.dp) / 2
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .background(Color(0xFF0A101D).copy(alpha = 0.88f))
                         .padding(horizontal = HigSpacing.x1, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -473,22 +477,24 @@ fun FreeformEditableModule(
                                 contentDescription = "Move ${id.label} up",
                                 tint = Color.White,
                                 modifier = Modifier
-                                    .size(22.dp)
+                                    .size(touch)
                                     .clip(CircleShape)
                                     .clickable {
                                         FreeformLayoutPrefs.moveModule(context, styleKey, id, -1)
-                                    },
+                                    }
+                                    .padding(iconInset),
                             )
                             Icon(
                                 imageVector = Icons.Outlined.ArrowDownward,
                                 contentDescription = "Move ${id.label} down",
                                 tint = Color.White,
                                 modifier = Modifier
-                                    .size(22.dp)
+                                    .size(touch)
                                     .clip(CircleShape)
                                     .clickable {
                                         FreeformLayoutPrefs.moveModule(context, styleKey, id, +1)
-                                    },
+                                    }
+                                    .padding(iconInset),
                             )
                         }
                         Icon(
@@ -496,52 +502,56 @@ fun FreeformEditableModule(
                             contentDescription = "Shrink ${id.label}",
                             tint = Color.White,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(touch)
                                 .clip(CircleShape)
                                 .clickable {
                                     FreeformLayoutPrefs.updateModule(context, styleKey, id) {
                                         it.copy(scale = (it.scale - 0.08f).coerceAtLeast(0.65f))
                                     }
-                                },
+                                }
+                                .padding(iconInset),
                         )
                         Icon(
                             imageVector = Icons.Outlined.Add,
                             contentDescription = "Grow ${id.label}",
                             tint = Color.White,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(touch)
                                 .clip(CircleShape)
                                 .clickable {
                                     FreeformLayoutPrefs.updateModule(context, styleKey, id) {
                                         it.copy(scale = (it.scale + 0.08f).coerceAtMost(1.35f))
                                     }
-                                },
+                                }
+                                .padding(iconInset),
                         )
                         Icon(
                             imageVector = if (state.collapsed) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
                             contentDescription = "Collapse ${id.label}",
                             tint = Color.White,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(touch)
                                 .clip(CircleShape)
                                 .clickable {
                                     FreeformLayoutPrefs.updateModule(context, styleKey, id) {
                                         it.copy(collapsed = !it.collapsed)
                                     }
-                                },
+                                }
+                                .padding(iconInset),
                         )
                         Icon(
                             imageVector = if (state.hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                             contentDescription = "Toggle ${id.label}",
                             tint = if (state.hidden) Color(0xFFF87171) else Color.White,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(touch)
                                 .clip(CircleShape)
                                 .clickable {
                                     FreeformLayoutPrefs.updateModule(context, styleKey, id) {
                                         it.copy(hidden = !it.hidden)
                                     }
-                                },
+                                }
+                                .padding(iconInset),
                         )
                     }
                 }
@@ -586,7 +596,7 @@ fun FreeformEditToolbar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -604,20 +614,20 @@ fun FreeformEditToolbar(
                     contentDescription = "Undo layout change",
                     tint = if (canUndo) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.28f),
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(HigSpacing.minTouch)
                         .clip(CircleShape)
                         .clickable(enabled = canUndo, onClick = onUndo)
-                        .padding(5.dp),
+                        .padding(12.dp),
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.Redo,
                     contentDescription = "Redo layout change",
                     tint = if (canRedo) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.28f),
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(HigSpacing.minTouch)
                         .clip(CircleShape)
                         .clickable(enabled = canRedo, onClick = onRedo)
-                        .padding(5.dp),
+                        .padding(12.dp),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

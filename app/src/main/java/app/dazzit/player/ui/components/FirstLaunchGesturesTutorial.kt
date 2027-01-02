@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import app.dazzit.player.ui.hig.pageDepth
@@ -95,8 +95,8 @@ fun FirstLaunchGesturesTutorialDialog(
         listOf(
             TutorialCardData(
                 icon = Icons.Outlined.PlayCircle,
-                title = "Swipe Play / Pause",
-                body = "Tap to play or pause. Swipe left for the next song or right for the last one, and swipe Up or Down for custom shortcuts.",
+                title = "Swipe the play button",
+                body = "Tap to play or pause. Swipe right for the next song or left for the last one, and swipe Up or Down for custom shortcuts.",
             ),
             TutorialCardData(
                 icon = Icons.AutoMirrored.Outlined.QueueMusic,
@@ -194,7 +194,7 @@ fun FirstLaunchGesturesTutorialDialog(
                             }
                         }
                         Text(
-                            text = "${page + 1} / ${cards.size}",
+                            text = "${page + 1} of ${cards.size}",
                             style = HigType.caption2,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -240,7 +240,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         onClick = onDismiss,
                         style = HigButtonStyle.Gray,
                         size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     )
                     HigButton(
                         text = "Next",
@@ -252,7 +252,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         },
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp).focusRequester(primaryFocus),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).focusRequester(primaryFocus),
                     )
                 } else {
                     HigButton(
@@ -260,7 +260,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         onClick = onDismiss,
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Large,
-                        modifier = Modifier.fillMaxWidth().height(46.dp).focusRequester(primaryFocus),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).focusRequester(primaryFocus),
                     )
                 }
             }

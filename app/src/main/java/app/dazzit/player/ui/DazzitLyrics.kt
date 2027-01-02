@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.SongLyricTiming
 import app.dazzit.player.core.alignLinesToTimestamps
+import app.dazzit.player.hardware.AudioTagWriter
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
 import app.dazzit.player.hardware.TrackLyrics
@@ -39,6 +40,61 @@ internal fun DazzitViewModel.refreshLyricsForActiveTrackImpl() {
     )
 }
 
+/** Songs whose own lyrics stay, even when better timed ones are found online. */
+internal object OwnLyrics {
+    private fun prefs(context: android.content.Context) =
+        context.getSharedPreferences("own_lyrics", android.content.Context.MODE_PRIVATE)
+
+    fun kept(context: android.content.Context, trackId: String) = prefs(context).getBoolean(trackId, false)
+
+    fun keep(context: android.content.Context, trackId: String, on: Boolean) {
+        prefs(context).edit().apply { if (on) putBoolean(trackId, true) else remove(trackId) }.apply()
+    }
+}
+
+internal fun DazzitUiState.matchesLyricsOffer(track: LibraryTrack, source: TrackLyrics): Boolean =
+    source.insteadOf != null && activeTrack?.id == track.id && activeTrack.uri == track.uri &&
+        (activeLyrics?.originalTiming ?: activeLyrics) == source
+
+internal fun DazzitViewModel.keepOwnLyrics(track: LibraryTrack, source: TrackLyrics) {
+    if (!_uiState.value.matchesLyricsOffer(track, source)) return
+    OwnLyrics.keep(getApplication(), track.id, true)
+    resolveLyricsForTrack(track)
+}
+
+/** Saves the lyrics on screen for this song, in the place chosen in Settings. */
+internal fun DazzitViewModel.replaceOwnLyrics(track: LibraryTrack, source: TrackLyrics) {
+    val st = _uiState.value
+    if (!st.matchesLyricsOffer(track, source)) return
+    val uri = track.uri ?: return
+    val embed = st.settings.lyricsSaveDestination == app.dazzit.player.data.LyricsSaveDestination.EMBEDDED_TAG
+    viewModelScope.launch {
+        val text = LyricsResolver.formatTrackLyricsAsLrc(source)
+        val result = if (embed) {
+            AudioTagWriter.writeEmbeddedAttributes(getApplication(), uri, lyricsText = text)
+        } else {
+            AudioTagWriter.writeLrcSidecar(getApplication(), uri, text, track.id)
+        }
+        result.writtenSidecarUri?.takeIf { result.succeeded }?.let { saved ->
+            customLrcUris[track.id] = Uri.parse(saved)
+            settingsStore.saveCustomLrcUri(track.id, saved)
+        }
+        _uiState.update { now ->
+            val shown = now.activeLyrics
+            now.copy(
+                statusEvent = StatusEvent(if (result.succeeded) "Lyrics replaced" else result.message.ifBlank { "Couldn’t save the lyrics" }),
+                activeLyrics = if (result.succeeded && sameSong(now.activeTrack, track) && shown != null &&
+                    (shown.originalTiming ?: shown) == source
+                ) {
+                    source.copy(insteadOf = null)
+                } else {
+                    shown
+                },
+            )
+        }
+    }
+}
+
 internal fun DazzitViewModel.searchLyricsWithMetadataImpl(title: String, artist: String, album: String) {
     if (_uiState.value.localOnly) return
     val track = _uiState.value.activeTrack ?: return
@@ -65,11 +121,11 @@ internal fun DazzitViewModel.searchLyricsWithMetadataImpl(title: String, artist:
                     } else {
                         st.lyricsLookupFailedPromptToken
                     },
-                    transientStatus = if (resolved != null) {
+                    statusEvent = statusMessage(if (resolved != null) {
                         "Lyrics loaded (${resolved.sourceLabel})"
                     } else {
                         "No verified lyrics match found"
-                    },
+                    }),
                 )
             }
             if (resolved != null && _uiState.value.settings.autoRomanizeLyrics) {
@@ -104,6 +160,9 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
         ?: settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
     val onlineEnabled = !_uiState.value.localOnly && settings.onlineLyricsEnabled
     val providers = settings.lyricsProviders
+    // Refreshing asks for online lyrics again, so it also ends an earlier "Keep mine".
+    if (forceOnlineOnly) OwnLyrics.keep(getApplication(), track.id, false)
+    val keepOwn = OwnLyrics.kept(getApplication(), track.id)
     lyricsJob = viewModelScope.launchVisible {
         _uiState.update { st ->
                 if (!sameSong(st.activeTrack, track)) return@update st
@@ -119,6 +178,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
             onlineEnabled = onlineEnabled,
             providers = providers,
             forceOnlineOnly = forceOnlineOnly,
+            keepOwn = keepOwn,
         )
         if (sameSong(_uiState.value.activeTrack, track)) {
             val baseResolved = resolved ?: stLyricsFallback(forceOnlineOnly) ?: run {
@@ -155,30 +215,34 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
                     } else {
                         st.lyricsLookupFailedPromptToken
                     },
-                    transientStatus = when {
-                        forceOnlineOnly && resolved != null -> "Lyrics refreshed (${resolved.sourceLabel})"
-                        failedRefresh -> "No verified lyrics found · Edit tags to retry"
-                        else -> st.transientStatus
+                    statusEvent = when {
+                        forceOnlineOnly && resolved != null -> StatusEvent("Lyrics refreshed (${resolved.sourceLabel})")
+                        failedRefresh -> StatusEvent("No verified lyrics found. Edit tags to retry")
+                        else -> st.statusEvent
                     },
                 )
             }
             if (activeResolved != null && _uiState.value.settings.autoRomanizeLyrics) {
                 LyricsRomanizer.romanizeLines(activeResolved.lines.map { it.text })
             }
-            // The lines are already on screen. Word timing arrives behind them and swaps in quietly.
-            if (onlineEnabled && resolved != null && activeResolved === resolved) {
-                val timed = LyricsResolver.findWordTimed(
+            // The lines are already on screen. Better timing arrives behind them and swaps in quietly:
+            // first any timing for plain text, then word timing. A file you chose yourself stays.
+            var shown = resolved
+            if (onlineEnabled && overrideUri == null && !keepOwn) while (shown != null) {
+                val current: TrackLyrics = shown
+                val timed = LyricsResolver.findBetterTimed(
                     context = getApplication(),
                     track = track,
-                    current = resolved,
+                    current = current,
                     providers = providers,
                     force = forceOnlineOnly,
                 )
                 if (timed != null) _uiState.update { st ->
-                    if (!st.localOnly && sameSong(st.activeTrack, track) && (st.activeLyrics?.originalTiming ?: st.activeLyrics) === resolved) {
+                    if (!st.localOnly && sameSong(st.activeTrack, track) && (st.activeLyrics?.originalTiming ?: st.activeLyrics) === current) {
                         st.copy(activeLyrics = timed)
                     } else st
                 }
+                shown = timed
             }
         }
     }
@@ -262,17 +326,17 @@ internal fun DazzitViewModel.downloadSmartLyricModelImpl(info: app.dazzit.player
         val current = _uiState.value.settings.smartLyricEnabledModels.toMutableSet()
         current.add(info.modelId)
         settingsStore.setSmartLyricEnabledModels(current)
-        _uiState.update { it.copy(transientStatus = "Downloading ${info.displayName}…") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Downloading ${info.displayName}…")) }
         if (!smartLyricSyncManager.sileroVadInstalled()) {
             smartLyricSyncManager.downloadModel(app.dazzit.player.core.SmartLyricSyncCatalog.sileroVadInfo())
         }
         val result = smartLyricSyncManager.downloadModel(info)
         _uiState.update {
             it.copy(
-                transientStatus = result.fold(
+                statusEvent = statusMessage(result.fold(
                     onSuccess = { "Downloaded ${info.displayName}" },
                     onFailure = { err -> err.message ?: "Download failed for ${info.displayName}" },
-                ),
+                )),
             )
         }
     }
@@ -289,10 +353,10 @@ internal fun DazzitViewModel.importSmartLyricModelImpl(info: app.dazzit.player.c
         }
         _uiState.update {
             it.copy(
-                transientStatus = result.fold(
+                statusEvent = statusMessage(result.fold(
                     onSuccess = { "Imported ${info.displayName}" },
                     onFailure = { err -> err.message ?: "Import failed for ${info.displayName}" },
-                ),
+                )),
             )
         }
     }
@@ -306,13 +370,13 @@ internal fun DazzitViewModel.deleteSmartLyricModelImpl(modelId: String) {
         settingsStore.setSmartLyricEnabledModels(remaining)
         _uiState.update {
             it.copy(
-                transientStatus = if (removed) {
+                statusEvent = statusMessage(if (removed) {
                     "Removed $modelId"
                 } else if (remaining.contains(modelId)) {
                     "Kept $modelId (still used by another pack)"
                 } else {
                     "$modelId is not downloaded"
-                },
+                }),
             )
         }
     }

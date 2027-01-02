@@ -453,7 +453,7 @@ class DazzitCoreTests {
         assertEquals("Velvet Echoes", summary.topTracks.first().title)
         assertEquals("All Melody", summary.topAlbum)
         assertEquals("FLAC", summary.topCodec)
-        assertEquals("24-bit / 96 kHz", summary.peakFormatLabel)
+        assertEquals("24-bit, 96 kHz", summary.peakFormatLabel)
         assertEquals(23, summary.peakHour)
         assertEquals("Night Owl", summary.listenerPersona)
     }
@@ -811,7 +811,8 @@ class DazzitCoreTests {
         assertEquals("Library: 3D Wall", snap.worstLocation?.location)
         assertTrue(snap.operations.any { it.feature == "Library Scan" })
         val report = telemetry.formatReport(snap)
-        assertTrue(report.contains("Primary Bottleneck: Library: 3D Wall"))
+        assertTrue(report.contains("Top frame overrun score: Library: 3D Wall"))
+        assertFalse(report.contains("Primary Bottleneck"))
         assertTrue(report.contains("Tablet (1200×750dp)"))
         telemetry.reset()
     }
@@ -853,7 +854,7 @@ class DazzitCoreTests {
     fun lyricsAndUiSoundSettingsDefaultsAndLookupsAreConsistent() {
         val settings = app.dazzit.player.data.UserSettings()
         assertTrue(settings.darkTheme)
-        assertTrue(settings.uiSoundsEnabled)
+        assertFalse(settings.uiSoundsEnabled)
         assertEquals(app.dazzit.player.data.UiSoundPreset.DECK_CLICK, settings.uiSoundPreset)
         assertTrue(settings.showBottomLyricsCaption)
         assertTrue(settings.lyricsCanvasBackdrop)
@@ -1095,9 +1096,9 @@ class DazzitCoreTests {
 
         val muteCapable = info.copy(hasHardwareMute = true)
         val setMutes = Uac2Control.setMuteRequests(muteCapable, muted = true)
-        assertEquals(2, setMutes.size)
+        assertEquals(1, setMutes.size)
         assertEquals(0x21, setMutes[0].first.requestType)
-        assertEquals((0x01 shl 8) or 1, setMutes[0].first.value)
+        assertEquals(0x01 shl 8, setMutes[0].first.value)
         assertEquals(1, setMutes[0].second[0].toInt())
     }
 
@@ -1441,9 +1442,9 @@ class DazzitCoreTests {
     @Test
     fun dsdFidelityRulesSettingsAndFormattingMatchTruthModel() {
         val dsd64Fmt = AudioFormat(sampleRate = 2_822_400, bitDepth = 1, channels = 2)
-        assertEquals("DSD64 · 1-bit / 2ch", dsd64Fmt.formatted())
-        assertEquals("DSD128 · 1-bit / 2ch", AudioFormat(5_644_800, 1, 2).formatted())
-        assertEquals("DSD256 · 1-bit / 2ch", AudioFormat(11_289_600, 1, 2).formatted())
+        assertEquals("DSD64, 1-bit, 2ch", dsd64Fmt.formatted())
+        assertEquals("DSD128, 1-bit, 2ch", AudioFormat(5_644_800, 1, 2).formatted())
+        assertEquals("DSD256, 1-bit, 2ch", AudioFormat(11_289_600, 1, 2).formatted())
 
         val defaults = app.dazzit.player.data.UserSettings()
         assertEquals(false, defaults.tierBUsbExclusiveEnabled)

@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigSheet
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.rememberHigColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,16 +112,16 @@ fun GesturePickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetTitle = when (slot) {
-        GestureSlot.PLAY_UP -> "Play · Up"
-        GestureSlot.PLAY_DOWN -> "Play · Down"
-        GestureSlot.MODE_LEFT -> "Mode · Left"
-        GestureSlot.MODE_RIGHT -> "Mode · Right"
-        GestureSlot.QUEUE_UP -> "Queue · Up"
-        GestureSlot.QUEUE_DOWN -> "Queue · Down"
-        GestureSlot.QUEUE_LEFT -> "Queue · Left"
-        GestureSlot.QUEUE_RIGHT -> "Queue · Right"
-        GestureSlot.SHUFFLE_TAP -> "Shuffle · Tap"
-        GestureSlot.QUEUE_TAP -> "Queue · Tap"
+        GestureSlot.PLAY_UP -> "Play button, swipe up"
+        GestureSlot.PLAY_DOWN -> "Play button, swipe down"
+        GestureSlot.MODE_LEFT -> "Mode button, swipe left"
+        GestureSlot.MODE_RIGHT -> "Mode button, swipe right"
+        GestureSlot.QUEUE_UP -> "Queue button, swipe up"
+        GestureSlot.QUEUE_DOWN -> "Queue button, swipe down"
+        GestureSlot.QUEUE_LEFT -> "Queue button, swipe left"
+        GestureSlot.QUEUE_RIGHT -> "Queue button, swipe right"
+        GestureSlot.SHUFFLE_TAP -> "Shuffle button, tap"
+        GestureSlot.QUEUE_TAP -> "Queue button, tap"
     }
     HigSheet(
         onDismissRequest = onDismiss,
@@ -268,15 +269,16 @@ fun FadeSecondsSheet(
             ) {
                 listOf(0, 2, 3, 5, 10, 15).forEach { preset ->
                     val selected = parsedSeconds == preset
+                    val higColors = rememberHigColors()
                     Text(
                         text = if (preset == 0) "0 (Never)" else "${preset}s",
                         style = MonoSmStyle,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else higColors.label,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                                else higColors.tertiaryGroupedBackground
                             )
                             .clickable {
                                 inputText = preset.toString()
@@ -302,7 +304,7 @@ fun FadeSecondsSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(rememberHigColors().tertiaryGroupedBackground)
                         .testTag("fade_dec_${slot.name.lowercase()}"),
                 ) {
                     Icon(Icons.Outlined.Remove, contentDescription = "Decrease seconds")
@@ -332,7 +334,7 @@ fun FadeSecondsSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(rememberHigColors().tertiaryGroupedBackground)
                         .testTag("fade_inc_${slot.name.lowercase()}"),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = "Increase seconds")
@@ -362,19 +364,16 @@ private fun GestureOptionRow(
     tag: String,
     onSelect: () -> Unit,
 ) {
+    val higColors = rememberHigColors()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-                else MaterialTheme.colorScheme.surfaceContainer
-            )
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(14.dp),
+            .then(
+                if (selected) Modifier
+                    .clip(SettingsCardShape)
+                    .background(higColors.tertiaryGroupedBackground, SettingsCardShape)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, SettingsCardShape)
+                else Modifier.settingsRowSurface(),
             )
             .clickable(onClick = onSelect)
             .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -462,16 +461,12 @@ fun LibraryImportSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = HigSpacing.minTouch)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
-                                        else MaterialTheme.colorScheme.surfaceContainer
-                                    )
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(14.dp),
+                                    .then(
+                                        if (isSelected) Modifier
+                                            .clip(SettingsCardShape)
+                                            .background(rememberHigColors().tertiaryGroupedBackground, SettingsCardShape)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.primary, SettingsCardShape)
+                                        else Modifier.settingsRowSurface(),
                                     )
                                     .clickable { selectedDepth = depth }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -527,16 +522,12 @@ fun LibraryImportSheet(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.surfaceContainerHighest
-                                        else MaterialTheme.colorScheme.surfaceContainer
-                                    )
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(14.dp),
+                                    .then(
+                                        if (isSelected) Modifier
+                                            .clip(SettingsCardShape)
+                                            .background(rememberHigColors().tertiaryGroupedBackground, SettingsCardShape)
+                                            .border(1.5.dp, MaterialTheme.colorScheme.primary, SettingsCardShape)
+                                        else Modifier.settingsRowSurface(),
                                     )
                                     .clickable { selectedDepth = depth }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -591,7 +582,7 @@ fun LibraryImportSheet(
                 ImportActionRow(
                     icon = Icons.Outlined.ManageSearch,
                     title = "Import Playlist",
-                    trailing = "M3U · PLS · XSPF · CUE…",
+                    trailing = "M3U, PLS, CUE…",
                     tag = "import_action_playlist_file",
                     onClick = {
                         onDismiss()
@@ -604,7 +595,7 @@ fun LibraryImportSheet(
                 ImportActionRow(
                     icon = Icons.Outlined.ManageSearch,
                     title = "Import from link",
-                    trailing = "Spotify · Deezer · YT Music",
+                    trailing = "Spotify, Deezer, YouTube",
                     tag = "import_action_playlist_link",
                     onClick = {
                         onDismiss()
@@ -616,6 +607,7 @@ fun LibraryImportSheet(
             ImportActionRow(
                 icon = Icons.Outlined.CreateNewFolder,
                 title = "Add Folder",
+                trailing = "Selected folder only",
                 tag = "import_action_add_folder",
                 onClick = {
                     onDismiss()
@@ -644,6 +636,7 @@ fun LibraryImportSheet(
             ImportActionRow(
                 icon = Icons.Outlined.SdStorage,
                 title = "Scan All Storage",
+                trailing = "Once",
                 tag = "import_action_scan_all_storage",
                 onClick = {
                     onDismiss()
@@ -661,12 +654,7 @@ fun LibraryImportSheet(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                    RoundedCornerShape(999.dp),
-                                )
+                                .background(rememberHigColors().tertiaryGroupedBackground)
                                 .padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -729,13 +717,7 @@ private fun ImportActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(14.dp),
-            )
+            .settingsRowSurface()
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp)
             .testTag(tag),
@@ -822,15 +804,16 @@ fun RescanIntervalSheet(
             ) {
                 presets.forEach { (pVal, pUnit, label) ->
                     val selected = parsedValue == pVal && (pVal == 0 || selectedUnit == pUnit)
+                    val higColors = rememberHigColors()
                     Text(
                         text = label,
                         style = MonoSmStyle,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else higColors.label,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                                else higColors.tertiaryGroupedBackground
                             )
                             .clickable {
                                 valueText = pVal.toString()
@@ -876,7 +859,7 @@ fun RescanIntervalSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(rememberHigColors().tertiaryGroupedBackground)
                         .testTag("rescan_dec"),
                 ) {
                     Icon(Icons.Outlined.Remove, contentDescription = "Decrease interval")
@@ -906,7 +889,7 @@ fun RescanIntervalSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(rememberHigColors().tertiaryGroupedBackground)
                         .testTag("rescan_inc"),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = "Increase interval")
@@ -937,18 +920,18 @@ private fun BoxButtonChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val higColors = rememberHigColors()
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(SettingsControlShape)
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh
+                else higColors.tertiaryGroupedBackground,
+                SettingsControlShape,
             )
-            .border(
-                width = 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(12.dp),
+            .then(
+                if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                else Modifier,
             )
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp)
@@ -1011,15 +994,16 @@ fun RecentlyAddedLimitSheet(
             ) {
                 listOf(10, 25, 50, 100, 200, 500).forEach { preset ->
                     val selected = parsedLimit == preset
+                    val higColors = rememberHigColors()
                     Text(
                         text = "$preset",
                         style = MonoSmStyle,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else higColors.label,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                                else higColors.tertiaryGroupedBackground
                             )
                             .clickable {
                                 inputText = preset.toString()
@@ -1045,7 +1029,7 @@ fun RecentlyAddedLimitSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(rememberHigColors().tertiaryGroupedBackground)
                         .testTag("recent_limit_dec"),
                 ) {
                     Icon(Icons.Outlined.Remove, contentDescription = "Decrease limit")
@@ -1075,7 +1059,7 @@ fun RecentlyAddedLimitSheet(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(rememberHigColors().tertiaryGroupedBackground)
                         .testTag("recent_limit_inc"),
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = "Increase limit")

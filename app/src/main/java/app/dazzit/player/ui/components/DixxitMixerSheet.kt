@@ -68,7 +68,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.allowsGradualIntro
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitFadeCurve
@@ -77,7 +76,9 @@ import app.dazzit.player.data.DixxitMixStore
 import app.dazzit.player.data.DixxitPreset
 import app.dazzit.player.data.DixxitTempoMode
 import app.dazzit.player.data.generatePreviewWaveformBars
-import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.screens.LocalAudioTools
+import app.dazzit.player.ui.withShownTrack
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -87,11 +88,18 @@ import kotlin.math.roundToLong
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DixxitMixerSheet(
-    song1: LibraryTrack?,
-    song2: LibraryTrack?,
+    uiState: DazzitUiState,
     onDismiss: () -> Unit,
     onSaved: (DixxitMixConfig) -> Unit = {},
 ) {
+    val vm = LocalAudioTools.current
+    val state = uiState.withShownTrack()
+    val song1 = state.activeTrack
+    val song2 = remember(vm, song1, state.upNextQueue, state.smartDjUpcoming, state.smartDjActive,
+        state.queue, state.playOrder, state.playbackMode, state.stopAfterTrackId, state.settings, state.streaming) {
+        vm?.let { it.transitionPreview.mixTarget(state, it.smartMemory) }
+    }
+    val hasPair = song1 != null && song2 != null
     val context = LocalContext.current
     val store = remember(context) { DixxitMixStore.fromContext(context) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -114,7 +122,7 @@ fun DixxitMixerSheet(
                 ),
         )
     }
-    var savedBanner by remember { mutableStateOf<String?>(null) }
+    var savedBanner by remember(s1Id, s2Id) { mutableStateOf<String?>(null) }
     var autoEnabled by remember(context) { mutableStateOf(DixxitMixStore.isAutoEnabled(context)) }
     var autoPickStyle by remember(context) { mutableStateOf(DixxitMixStore.isAutoPickStyle(context)) }
     var autoMatchLoudness by remember(context) { mutableStateOf(DixxitMixStore.isAutoMatchLoudness(context)) }
@@ -348,7 +356,7 @@ fun DixxitMixerSheet(
                 }
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Smart queue order",
-                    subtitle = "Order upcoming tracks by BPM proximity and harmonic key match.",
+                    subtitle = "Match analyzed songs by tempo and key when enabled and at each song change.",
                     checked = autoSmartQueue,
                     onCheckedChange = { enabled ->
                         autoSmartQueue = enabled
@@ -356,8 +364,8 @@ fun DixxitMixerSheet(
                     },
                 )
                 if (p1 != null || p2 != null) {
-                    val s1Info = p1?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> " · ${k.label}" } ?: ""}" } ?: "analysing…"
-                    val s2Info = p2?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> " · ${k.label}" } ?: ""}" } ?: "analysing…"
+                    val s1Info = p1?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> ", ${k.label}" } ?: ""}" } ?: "analysing…"
+                    val s2Info = p2?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> ", ${k.label}" } ?: ""}" } ?: "analysing…"
                     Text(
                         text = "Detected: $s1Info  →  $s2Info",
                         style = MonoSmStyle,
@@ -381,7 +389,7 @@ fun DixxitMixerSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SONG 1 · OUT",
+                            text = "SONG OUT",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -407,19 +415,19 @@ fun DixxitMixerSheet(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SONG 2 · IN",
+                            text = "SONG IN",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                         Text(
-                            text = song2?.title ?: "Next track",
+                            text = song2?.title ?: "No next track",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = song2?.artist ?: "Queued track",
+                            text = song2?.artist ?: "A mix needs two tracks",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -429,20 +437,7 @@ fun DixxitMixerSheet(
                 }
             }
 
-            if (savedBanner != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = savedBanner!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            savedBanner?.let { FloatingStatusPill(text = it, icon = Icons.Outlined.Save) }
 
             // Dual draggable waveform timeline
             Surface(
@@ -487,10 +482,11 @@ fun DixxitMixerSheet(
                         },
                     )
 
-                    // Millisecond readouts
-                    Row(
+                    // Wrap complete readouts on narrow screens or with larger type.
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         TimingPill(
                             label = "Mix Start",
@@ -685,6 +681,7 @@ fun DixxitMixerSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
+                    enabled = hasPair,
                     onClick = {
                         store.deleteMix(s1Id, s2Id)
                         config = DixxitMixConfig.defaultForPair(
@@ -705,6 +702,7 @@ fun DixxitMixerSheet(
                     Text("Reset")
                 }
                 Button(
+                    enabled = hasPair,
                     onClick = {
                         val saved = store.saveMix(config)
                         config = saved
@@ -1054,17 +1052,14 @@ private fun TimingPill(
     value: String,
     accent: Color,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
-            color = accent,
-        )
+    CompactStatusPill(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        borderColor = accent.copy(alpha = 0.5f),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text = value, color = accent, style = CompactPillTextStyle.copy(fontFeatureSettings = "tnum"))
+        }
     }
 }
 

@@ -217,7 +217,7 @@ fun AbCompareSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Blind score · ${state.blindWins} / ${state.blindTrials} correct",
+                        text = "${state.blindWins} of ${state.blindTrials} correct",
                         style = MonoSmStyle,
                         color = colors.accent,
                     )
@@ -243,12 +243,12 @@ fun AbCompareSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "${state.rankTitle} · ${state.xp} XP (${state.streakMultiplier}×)",
+                            text = "${state.rankTitle}, ${state.xp} XP (${state.streakMultiplier}×)",
                             style = MonoSmStyle,
                             color = colors.accent,
                         )
                         Text(
-                            text = "${state.scoreVerdict} · ${state.confidenceLabel}",
+                            text = "${state.scoreVerdict}, ${state.confidenceLabel}",
                             style = HigType.caption1,
                             color = colors.secondaryLabel,
                         )
@@ -411,7 +411,7 @@ fun AbCompareSheet(
                 )
                 Text(
                     text = if (state.blindMode && !state.revealed) {
-                        "${state.dualDacMode.label} · ${state.displayDacLabel()}"
+                        "${state.dualDacMode.label}, ${state.displayDacLabel()}"
                     } else {
                         state.dualDacMode.subtitle
                     },

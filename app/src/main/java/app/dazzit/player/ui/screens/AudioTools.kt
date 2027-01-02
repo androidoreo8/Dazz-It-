@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.core.QuickAddOutcome
+import app.dazzit.player.dap.dapScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -37,8 +39,9 @@ internal fun AudioToolRow(title: String, detail: String, icon: ImageVector? = nu
         HigNavigationRow(title = title, subtitle = detail, onClick = { open = true })
     }
     if (open) HigSheet(onDismissRequest = { open = false }) {
+        val scroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(HigSpacing.x2),
+            Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll).padding(HigSpacing.x2),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
         ) {
             if (title != "Speed & Pitch") Text(title, style = HigType.title2)
@@ -49,19 +52,22 @@ internal fun AudioToolRow(title: String, detail: String, icon: ImageVector? = nu
 }
 
 @Composable
-internal fun PlayerAudioTools(openEditor: () -> Unit) {
+internal fun PlayerAudioTools(activeDockIds: List<String>, openEditor: () -> Unit) {
     val vm = LocalAudioTools.current ?: return
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     PureModeRow()
-    AudioToolRow("Equalizer", if (state.eqEnabled) state.eqPreset.name else "Off") {
+    StemMixerMenu(vm, state)
+    if ("equalizer" !in activeDockIds) AudioToolRow("Equalizer", if (state.eqEnabled) state.eqPreset.name else "Off") {
         HigNavigationRow("Open equalizer", openEditor)
         HigToggleRow("Parametric EQ", state.eqEnabled, vm::toggleEqEnabled)
         ProfilePicker(vm, state.eqPreset, state.eqEnabled, quick = true)
     }
-    AudioToolRow("Speed & Pitch", state.settings.tuning432.summaryLabel) {
+    if ("speed_pitch" !in activeDockIds) AudioToolRow("Speed & Pitch", state.settings.tuning432.summaryLabel) {
         SpeedPitchPanel(state.settings.tuning432, vm::setTuning432)
     }
     CrossfeedRow()
+    DazzmosphereRow()
+    DazzhhhRow()
 }
 
 @Composable
@@ -127,7 +133,7 @@ private fun ProfilePicker(vm: DazzitViewModel, current: PeqPreset, enabled: Bool
                     if (assigned == name) add("Linked")
                     add("${profile.bands.count { it.enabled }} filters")
                     add("${profile.preampDb} dB")
-                }.joinToString(" \u00b7 "))
+                }.joinToString(", "))
                 if (!quick && expanded == name) {
                     Column(Modifier.padding(HigSpacing.x1), verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
                         HigButton("Apply", { vm.activateProfile(profile) }, Modifier.fillMaxWidth())
@@ -159,6 +165,58 @@ private fun ProfilePicker(vm: DazzitViewModel, current: PeqPreset, enabled: Bool
                     }
                 }
             }
+        }
+    }
+}
+
+/** Both the dock and the overflow menus dispatch against the playing track. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun playerToolHandler(
+    state: app.dazzit.player.ui.DazzitUiState,
+    actions: PlayerExtraActions,
+): (String) -> Unit {
+    val vm = LocalAudioTools.current
+    var sheet by remember { mutableStateOf<String?>(null) }
+    val dismiss = { sheet = null }
+    if (vm != null) when (sheet) {
+        "mixxit" -> app.dazzit.player.ui.components.DixxitMixerSheet(
+            uiState = state,
+            onDismiss = dismiss,
+        )
+        "video" -> app.dazzit.player.ui.components.ArtworkVideoPicker(state.settings, vm, dismiss)
+        "sound_profile", "lyrics_style" -> HigSheet(onDismissRequest = dismiss) {
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll).padding(HigSpacing.x2),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+            ) {
+                if (sheet == "sound_profile") {
+                    Text("Saved profiles", style = HigType.title2)
+                    ProfilePicker(vm, state.eqPreset, state.eqEnabled, quick = false)
+                } else {
+                    LyricsStyleControls(state.settings, "dock_", vm::setLyricsWindowStyle,
+                        vm::setLyricsAnimationStyle, vm::setLyricsBehavior)
+                }
+                HigButton("Done", dismiss, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray)
+            }
+        }
+        else -> Unit
+    }
+    return { id ->
+        when {
+            id == "dac_it" -> actions.onOpenDacIt()
+            vm == null -> Unit
+            id == "quick_add" -> vm.setTransientStatus(when (val result = vm.quickAddActiveTrack()) {
+                is QuickAddOutcome.Add -> "Added to ${result.playlistName}"
+                is QuickAddOutcome.Duplicate -> "Already in ${result.playlistName}"
+                QuickAddOutcome.NoTarget -> "Choose a Quick Add playlist first."
+                QuickAddOutcome.NoTrack -> "Nothing is playing"
+                QuickAddOutcome.NotReady -> "Still loading. Try again."
+            })
+            id == "metadata_editor" -> state.activeTrack?.let { actions.onEditTags(listOf(it)) }
+                ?: vm.setTransientStatus("Nothing is playing")
+            id == "sound_profile" || id == "lyrics_style" || id == "mixxit" || id == "video" -> sheet = id
         }
     }
 }

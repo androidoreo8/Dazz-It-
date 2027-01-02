@@ -12,7 +12,7 @@ enum class AddonSourceKind(
     MONOCHROME_API("Monochrome API"),
     MUZO_DATA("Muzo Data"),
     GITHUB_MANIFEST("GitHub Repo"),
-    WEB_API("Web / JSON API"),
+    WEB_API("Web API"),
     WEB_MODULE("Web Module"),
 }
 
@@ -111,9 +111,6 @@ data class AddonSourcesConfig(
         val list = normalized().sources.filterNot { it.id == id && !it.builtIn }
         return AddonSourcesConfig(list)
     }
-
-    fun enabledSourcesInPriorityOrder(): List<AddonSourceEntry> =
-        normalized().sources.filter { it.enabled }
 
     fun isSourceEnabled(id: String): Boolean =
         normalized().sources.firstOrNull { it.id == id }?.enabled ?: false

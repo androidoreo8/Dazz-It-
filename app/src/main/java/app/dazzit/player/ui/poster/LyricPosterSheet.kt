@@ -3,10 +3,10 @@ package app.dazzit.player.ui.poster
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,35 +27,45 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.hig.HigToggleRow
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import app.dazzit.player.R
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.canPlayOffline
 import app.dazzit.player.ui.components.lyricPair
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigCheckmark
+import app.dazzit.player.ui.hig.HigProgressBar
 import app.dazzit.player.ui.hig.HigSegmentedControl
 import app.dazzit.player.ui.hig.HigSheet
 import app.dazzit.player.ui.hig.HigSpacing
@@ -67,6 +77,8 @@ import app.dazzit.player.ui.screens.LocalAudioTools
 import app.dazzit.player.ui.theme.extractArtworkPalette
 import app.dazzit.player.ui.theme.fallbackPaletteForKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,9 +90,14 @@ internal data class LyricPosterRequest(
     val showRomanized: Boolean,
     val swapRomanized: Boolean,
     val focusIndex: Int,
+    val timings: List<LyricLine>,
 )
 
-private class PosterArtwork(val bitmap: Bitmap?, val dominant: Int, val accent: Int)
+private class PosterArtwork(
+    val bitmap: Bitmap?, val dominant: Int, val accent: Int, val bold: Typeface?, val medium: Typeface?,
+)
+
+private fun LibraryTrack.isOwnFile() = uri != null && canPlayOffline() && videoId.isNullOrBlank() && !isReferenceTone
 
 private enum class ExportState { IDLE, SHARING, SAVING, SAVED, FAILED, NEEDS_STORAGE }
 
@@ -98,69 +115,132 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
     }
     var tab by remember { mutableIntStateOf(0) }
     var style by remember { mutableStateOf(PosterStyle.BLUR) }
-    var shape by remember { mutableStateOf(PosterShape.SQUARE) }
+    var shape by remember { mutableStateOf(PosterShape.CARD) }
+    var video by remember { mutableStateOf(false) }
+    var showMark by remember { mutableStateOf(false) }
+    var sound by remember(request) { mutableStateOf(true) }
+    // An online song borrows the sound of the listener's own copy, when the library has the same recording.
+    val library = LocalAudioTools.current?.uiState?.value?.queue.orEmpty()
+    var ownCopy by remember(request) { mutableStateOf(request.track.takeIf { it.isOwnFile() }) }
+    LaunchedEffect(request, library) {
+        if (ownCopy == null) ownCopy = withContext(Dispatchers.Default) {
+            val song = request.track
+            library.firstOrNull {
+                it.isOwnFile() && LyricPosterLogic.sameRecording(
+                    song.title, song.artist, song.durationMs, it.title, it.artist, it.durationMs,
+                )
+            }
+        }
+    }
+    val localSource = ownCopy?.uri
+    var chosenAudio by remember(request) { mutableStateOf<android.net.Uri?>(null) }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            chosenAudio = uri
+            sound = true
+        }
+    }
+    val audioSource = localSource ?: chosenAudio
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+    val posterLine: (Int) -> PosterLine = { index ->
+        val original = request.lines[index]
+        val romanized = if (request.showRomanized) request.romanized[original] else null
+        val (main, second) = lyricPair(original, romanized, request.swapRomanized)
+        PosterLine(main.replace('\n', ' ').trim(), second)
+    }
+    val segments = remember(request, selected, ownCopy) {
+        LyricPosterLogic.clip(request.timings, selected, { posterLine(it).text }, ownCopy?.cueStartMs ?: 0L,
+            request.track.durationMs)
+    }
+    val timed = segments.isNotEmpty() && segments.all { it.startMs != null && it.startMs >= 0 }
+    val canUseAudio = audioSource != null && timed
     var align by remember { mutableStateOf(PosterAlign.LEFT) }
     var exportState by remember { mutableStateOf(ExportState.IDLE) }
     var artwork by remember(request) { mutableStateOf<PosterArtwork?>(null) }
-    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+    val progress = remember { mutableFloatStateOf(0f) }
+    var exporting by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(request) {
         val bitmap = LyricPosterExport.loadArtwork(context, request.track, localOnly)
         artwork = withContext(Dispatchers.Default) {
             val palette = bitmap?.let { runCatching { extractArtworkPalette(it) }.getOrNull() }?.takeIf { it.isSampled }
                 ?: fallbackPaletteForKey(request.track.id)
-            PosterArtwork(bitmap, palette.dominant.toArgb(), palette.vibrant.toArgb())
+            PosterArtwork(
+                bitmap, palette.dominant.toArgb(), palette.vibrant.toArgb(),
+                runCatching { ResourcesCompat.getFont(context, R.font.inter_extrabold) }.getOrNull(),
+                runCatching { ResourcesCompat.getFont(context, R.font.inter_medium) }.getOrNull(),
+            )
         }
     }
 
     val spec = artwork?.let { art ->
-        remember(request, art, selected, style, shape, align) {
+        remember(request, art, selected, style, shape, align, video, showMark) {
             PosterSpec(
-                lines = selected.sorted().mapNotNull { index ->
-                    request.lines.getOrNull(index)?.let { original ->
-                        val romanized = if (request.showRomanized) request.romanized[original] else null
-                        val (main, second) = lyricPair(original, romanized, request.swapRomanized)
-                        PosterLine(main, second)
-                    }
-                },
+                lines = selected.sorted().map(posterLine),
                 title = request.track.title,
                 artist = request.track.artist,
                 artwork = art.bitmap,
                 dominant = art.dominant,
                 accent = art.accent,
                 style = style,
-                shape = shape,
+                shape = if (video) PosterShape.CARD else shape,
+                showMark = showMark,
                 align = align,
+                bold = art.bold,
+                medium = art.medium,
             )
         }
     }
 
-    LaunchedEffect(spec) {
+    var preview by remember(spec, video, segments) { mutableStateOf<LyricPosterRenderer.Card?>(null) }
+    var previewFailed by remember(spec, video, segments) { mutableStateOf(false) }
+    LaunchedEffect(spec, video, segments) {
         val current = spec ?: return@LaunchedEffect
         preview = withContext(Dispatchers.Default) {
-            runCatching { LyricPosterRenderer.render(current, 0.5f).asImageBitmap() }.getOrNull()
+            runCatching {
+                if (video) LyricPosterRenderer.card(current, 0.5f, segments)
+                else LyricPosterRenderer.Card(LyricPosterRenderer.render(current, 0.5f)) { _, _ -> }
+            }.getOrNull()
         }
+        previewFailed = preview == null
         if (exportState == ExportState.SAVED || exportState == ExportState.FAILED) exportState = ExportState.IDLE
     }
 
     fun export(save: Boolean) {
         val current = spec ?: return
         exportState = if (save) ExportState.SAVING else ExportState.SHARING
-        scope.launch {
-            val bitmap = withContext(Dispatchers.Default) {
-                runCatching { LyricPosterRenderer.render(current) }.getOrNull()
-            }
-            val ok = bitmap != null && if (save) {
-                LyricPosterExport.saveToPictures(context, bitmap)
+        progress.floatValue = 0f
+        exporting = scope.launch {
+            val ok = if (video) {
+                LyricPosterExport.video(context, current, segments,
+                    audioSource.takeIf { canUseAudio && sound }, save) { progress.floatValue = it }
             } else {
-                LyricPosterExport.share(context, bitmap)
+                val bitmap = withContext(Dispatchers.Default) {
+                    runCatching { LyricPosterRenderer.render(current) }.getOrNull()
+                }
+                bitmap != null && if (save) LyricPosterExport.saveToPictures(context, bitmap)
+                else LyricPosterExport.share(context, bitmap)
             }
+            if (!isActive) return@launch
             exportState = when {
                 !ok -> ExportState.FAILED
                 save -> ExportState.SAVED
                 else -> ExportState.IDLE
             }
         }
+    }
+
+    val cancelExport = {
+        exporting?.cancel()
+        exportState = ExportState.IDLE
+    }
+    // A long video would otherwise stop when the screen goes dark.
+    val view = LocalView.current
+    val rendering = video && (exportState == ExportState.SAVING || exportState == ExportState.SHARING)
+    DisposableEffect(view, rendering) {
+        val before = view.keepScreenOn
+        if (rendering) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = before }
     }
 
     val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -176,7 +256,7 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
     }
 
     val screenHeight = LocalConfiguration.current.screenHeightDp
-    val previewHeight = (screenHeight * if (screenHeight < 520) 0.30f else 0.40f).coerceIn(110f, 420f).dp
+    val previewHeight = (screenHeight * if (screenHeight < 520) 0.21f else 0.34f).coerceIn(48f, 420f).dp
     val busy = exportState == ExportState.SHARING || exportState == ExportState.SAVING
     val usableLines = remember(request) { request.lines.indices.filter { LyricPosterLogic.isSelectable(request.lines[it]) } }
     val listState = rememberLazyListState(
@@ -198,24 +278,46 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
         ) {
             Box(Modifier.fillMaxWidth().height(previewHeight), contentAlignment = Alignment.Center) {
-                val image = preview
-                if (image != null) {
-                    Image(
-                        bitmap = image,
-                        contentDescription = "Poster preview",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(image.width.toFloat() / image.height, matchHeightConstraintsFirst = true),
-                    )
+                val card = preview
+                if (card != null) {
+                    val image = card.background
+                    val elapsed = remember(card) { mutableIntStateOf(0) }
+                    LaunchedEffect(card, animate, busy) {
+                        if (video && animate && !busy) {
+                            val length = LyricPosterLogic.totalMs(segments).coerceAtLeast(1L)
+                            val start = withFrameMillis { it }
+                            while (true) withFrameMillis { elapsed.intValue = ((it - start) % length).toInt() }
+                        }
+                    }
+                    androidx.compose.foundation.Canvas(
+                        Modifier.fillMaxHeight().aspectRatio(image.width.toFloat() / image.height),
+                        contentDescription = "Lyrics preview",
+                    ) {
+                        val canvas = drawContext.canvas.nativeCanvas
+                        canvas.save()
+                        canvas.scale(size.width / image.width, size.height / image.height)
+                        canvas.drawBitmap(image, 0f, 0f, null)
+                        card.drawAt(canvas, if (animate) elapsed.intValue.toLong() else (segments.firstOrNull()?.durationMs ?: 1L) - 1)
+                        canvas.restore()
+                    }
                 } else {
-                    Text("Loading…", style = HigType.footnote, color = colors.secondaryLabel)
+                    Text(if (previewFailed) "Try fewer lines" else "Loading…", style = HigType.footnote, color = colors.secondaryLabel)
                 }
             }
+            if (busy) {
+                val label = if (exportState == ExportState.SAVING) "Saving" else "Preparing"
+                if (video) {
+                    Text("$label ${(progress.floatValue * 100).toInt()}%", style = HigType.callout, color = colors.label)
+                    HigProgressBar(progress.floatValue, Modifier.fillMaxWidth())
+                    HigButton(text = "Cancel", onClick = cancelExport, style = HigButtonStyle.Gray,
+                        modifier = Modifier.testTag("lyric_poster_cancel"))
+                } else Text("$label…", style = HigType.callout, color = colors.label)
+                return@Column
+            }
             HigSegmentedControl(
-                options = listOf("Lines ${selected.size}/${LyricPosterLogic.MAX_LINES}", "Look"),
+                options = listOf("Lines ${selected.size} of ${LyricPosterLogic.MAX_LINES}", "Image", "Video"),
                 selectedIndex = tab,
-                onSelect = { tab = it },
+                onSelect = { tab = it; if (it != 0) video = it == 2 },
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (tab == 0) {
@@ -263,7 +365,7 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
                             selectedIndex = style.ordinal,
                             onSelect = { style = PosterStyle.entries[it] },
                         )
-                        HigSegmentedControl(
+                        if (!video) HigSegmentedControl(
                             options = PosterShape.entries.map { it.label },
                             selectedIndex = shape.ordinal,
                             onSelect = { shape = PosterShape.entries[it] },
@@ -273,6 +375,29 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
                             selectedIndex = align.ordinal,
                             onSelect = { align = PosterAlign.entries[it] },
                         )
+                        HigToggleRow("Show Dazz It!", showMark, { showMark = it })
+                        if (video) {
+                            HigToggleRow("Include audio", sound && canUseAudio, { sound = it },
+                                enabled = canUseAudio,
+                                subtitle = when {
+                                    !timed -> "Audio needs timed lyrics."
+                                    chosenAudio != null -> "Using your chosen recording."
+                                    localSource != null && localSource != request.track.uri -> "Using the copy in your library."
+                                    localSource != null -> "Only the chosen lines are included."
+                                    else -> "Online songs need a copy of the file."
+                                })
+                            if (timed && localSource == null) {
+                                HigButton(
+                                    text = if (chosenAudio == null) "Choose audio" else "Change audio",
+                                    onClick = { pickAudio.launch(arrayOf("audio/*", "application/octet-stream")) },
+                                    style = HigButtonStyle.Tinted,
+                                )
+                            }
+                            if (exportState == ExportState.FAILED && sound) {
+                                Text("Export failed. Check the file or turn off audio.", style = HigType.footnote,
+                                    color = colors.secondaryLabel)
+                            }
+                        }
                     }
                 }
             }
@@ -280,7 +405,7 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
                 modifier = Modifier.fillMaxWidth().padding(bottom = HigSpacing.x1),
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
-                val enabled = spec != null && !busy && selected.isNotEmpty()
+                val enabled = preview != null && !busy && selected.isNotEmpty()
                 HigButton(
                     text = when (exportState) {
                         ExportState.SAVING -> "Saving…"
@@ -295,7 +420,7 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
                     modifier = Modifier.weight(1f).testTag("lyric_poster_save"),
                 )
                 HigButton(
-                    text = if (exportState == ExportState.SHARING) "Sharing…" else "Share",
+                    text = if (video) "Share video" else "Share image",
                     onClick = { export(save = false) },
                     enabled = enabled,
                     style = HigButtonStyle.Filled,

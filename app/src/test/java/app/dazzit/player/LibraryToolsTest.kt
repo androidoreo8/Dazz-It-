@@ -182,7 +182,8 @@ class LibraryToolsTest {
             it.action == SettingsSearchAction.OPEN_CATEGORY && settingsDestination(it.id) == null
         }
         assertEquals(separateScreens, unmapped.map { it.id }.toSet())
-        assertEquals("diagnostics", settingsDestination("dazzer_points")?.sheet)
+        assertEquals("my_devices_row", settingsDestination("my_devices")?.row)
+        assertEquals("player_display", settingsDestination("dazzer_points")?.sheet)
         assertEquals("dac_routing", settingsDestination("dac_app_volume")?.sheet)
         assertEquals("player_display", settingsDestination("volume_position")?.sheet)
         assertEquals("settings_volume_hud_finish_picker", settingsDestination("volume_bar_finish")?.row)
@@ -202,6 +203,17 @@ class LibraryToolsTest {
         assertTrue("dazzer_points" in ids("dazzer"))
         assertTrue("volume_bar_finish" in ids("volume bar"))
         assertTrue("volume_bar_finish" in ids("volume surface"))
+        assertEquals("Player", app.dazzit.player.data.SettingsCategory.PLAYER_UI.label)
+        assertEquals("Library", app.dazzit.player.data.SettingsCategory.LIBRARY_UI.label)
+        assertEquals("Widgets", app.dazzit.player.data.SettingsCategory.WIDGETS_UI.label)
+        assertEquals(
+            app.dazzit.player.data.SettingsCategory.LIBRARY_UI,
+            SettingsSearchEngine.index.first { it.id == "content_and_background" }.category,
+        )
+        assertTrue("player_ui_studio" in ids("player ui"))
+        assertTrue("content_and_background" in ids("library interface"))
+        assertTrue("widgets" in ids("widgets ui"))
+        assertTrue("widgets" in ids("widget ui"))
         val all = SettingsSearchEngine.index.map { it.id }
         assertEquals(all.size, all.toSet().size)
     }

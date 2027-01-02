@@ -80,7 +80,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -207,15 +206,14 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
         DiscordPresenceProtocol.formatTemplate(config.largeTextTemplate, previewTrack)
     }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_discord_rp_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -234,10 +232,10 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                     Text(
                         text = when {
                             status.connectionState == DiscordConnectionState.CONNECTED ->
-                                "Connected${status.discordUsername?.let { " · $it" } ?: ""} · ${status.activeStatusLabel}"
+                                "Connected${status.discordUsername?.let { " as $it" } ?: ""}, ${status.activeStatusLabel}"
                             status.hasToken ->
-                                "Linked${status.discordUsername?.let { " · $it" } ?: ""} · ${status.activeStatusLabel}"
-                            else -> "${status.connectionState.label} · Not linked"
+                                "Linked${status.discordUsername?.let { " as $it" } ?: ""}, ${status.activeStatusLabel}"
+                            else -> "${status.connectionState.label}, not linked"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (status.connectionState == DiscordConnectionState.CONNECTED || status.hasToken) {
@@ -318,7 +316,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (status.hasToken || status.connectionState == DiscordConnectionState.CONNECTED) "Linked · Reconnect" else "Sign in with Discord")
+                    Text(if (status.hasToken || status.connectionState == DiscordConnectionState.CONNECTED) "Reconnect" else "Sign in with Discord")
                 }
                 if (status.hasToken || status.connectionState == DiscordConnectionState.CONNECTED) {
                     TextButton(
@@ -342,8 +340,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .settingsRowSurface(nested = true)
                     .padding(12.dp)
                     .testTag("discord_rp_preview_box"),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -409,7 +406,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
             OutlinedTextField(
                 value = config.largeTextTemplate,
                 onValueChange = { vm.setDiscordPresenceConfig(config.copy(largeTextTemplate = it)) },
-                label = { Text("Codec / Album Hover Text") },
+                label = { Text("Cover hover text") },
                 supportingText = { Text("Tokens: {title} {artist} {album} {codec} {sampleRate} {bitDepth}") },
                 singleLine = true,
                 modifier = Modifier
@@ -425,7 +422,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text("Show Codec / Hi-Res Badge", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("Show sound quality", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 app.dazzit.player.ui.hig.HigSwitch(
                     checked = config.showCodecBadge,
                     onCheckedChange = { vm.setDiscordPresenceConfig(config.copy(showCodecBadge = it)) },
@@ -454,7 +451,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                     .testTag("discord_playing_status_segmented"),
             )
 
-            Text("Auto-Status While Paused / Idle", style = MaterialTheme.typography.labelLarge)
+            Text("Status while paused", style = MaterialTheme.typography.labelLarge)
             app.dazzit.player.ui.hig.HigSegmentedControl(
                 options = statusShortLabels,
                 selectedIndex = DiscordOnlineStatus.entries.indexOf(config.pausedStatus).coerceAtLeast(0),
@@ -467,7 +464,6 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                     .fillMaxWidth()
                     .testTag("discord_paused_status_segmented"),
             )
-        }
     }
 
     if (showTokenDialog) {

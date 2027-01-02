@@ -67,7 +67,7 @@ internal fun TrackRecoverySheets(vm: DazzitViewModel) {
                         onClick = { retry++ })
                 }
                 items(results.orEmpty()) { result ->
-                    HigListRow(result.title, subtitle = "${result.artist} · ${result.album}",
+                    HigListRow(result.title, subtitle = "${result.artist}, ${result.album}",
                         onClick = {
                             vm.saveMatch(track, result, play = !download)
                             if (download) vm.downloadStreamTrack(track)
@@ -94,18 +94,10 @@ internal fun TrackRecoverySheets(vm: DazzitViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ContentAndBackgroundSettings() {
-    val context = LocalContext.current
+internal fun AiMusicFilterSettings() {
     val vm = LocalAudioTools.current
     var enabled by remember { mutableStateOf(DiscoveryFilter.enabled) }
-    var restricted by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(context) {
-        restricted = !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) ||
-            (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
-        onPauseOrDispose { }
-    }
     HigListSection {
         HigToggleRow("Filter AI music", enabled, {
             enabled = it
@@ -115,6 +107,21 @@ internal fun ContentAndBackgroundSettings() {
             DiscoveryFilter.reset()
             vm?.setTransientStatus("Artist allowlist cleared")
         })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ContentAndBackgroundSettings() {
+    val context = LocalContext.current
+    val vm = LocalAudioTools.current
+    var restricted by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        restricted = !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) ||
+            (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
+        onPauseOrDispose { }
+    }
+    HigListSection {
         if (vm != null) {
             val state by vm.uiState.collectAsStateWithLifecycle()
             if (!state.localOnly) {
@@ -134,7 +141,7 @@ internal fun ContentAndBackgroundSettings() {
                                 })
                             }
                             items(failed, key = { it.id }) { track ->
-                                HigListRow(track.title, subtitle = "Choose a match · ${track.artist}", onClick = {
+                                HigListRow(track.title, subtitle = "${track.artist}", onClick = {
                                     showFailures = false
                                     vm.matchTarget.value = track
                                 })

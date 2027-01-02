@@ -469,7 +469,7 @@ pub struct DualDeckResampler {
 /// Band-limited rate conversion for a song that stays on another song's clock.
 /// The short cubic one above is fine under a blend, but a whole song needs
 /// treble without images and hi-res without fold-back.
-struct ClockConverter {
+pub(crate) struct ClockConverter {
     channels: usize,
     step: f64,
     half: usize,
@@ -482,7 +482,7 @@ struct ClockConverter {
 impl ClockConverter {
     const PHASES: usize = 512;
 
-    fn new(src_sr: u32, dst_sr: u32, channels: usize) -> Self {
+    pub(crate) fn new(src_sr: u32, dst_sr: u32, channels: usize) -> Self {
         use std::f64::consts::PI;
         let step = src_sr as f64 / dst_sr as f64;
         let cutoff = 0.95 * (1.0 / step).min(1.0);
@@ -516,7 +516,7 @@ impl ClockConverter {
         }
     }
 
-    fn process(&mut self, input: &[f32], finish: bool) -> Vec<f32> {
+    pub(crate) fn process(&mut self, input: &[f32], finish: bool) -> Vec<f32> {
         let ch = self.channels;
         let input = &input[..input.len() / ch * ch];
         if self.history.is_empty() {

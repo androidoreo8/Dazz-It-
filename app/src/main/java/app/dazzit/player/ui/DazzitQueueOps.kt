@@ -1,11 +1,14 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.data.importPlaylistRows
+import app.dazzit.player.hardware.AudioTagWriter
+
 import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.smart.SmartAudioEngine
-import app.dazzit.player.core.smart.SmartPlaylist
+import app.dazzit.player.core.smart.SmartDjSet
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.PlaylistCodec
 import app.dazzit.player.data.PlaylistFormat
@@ -14,40 +17,27 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
-    val tracks = _uiState.value.playableTracks(playlist.tracks)
-    val first = tracks.firstOrNull() ?: return
-    val remaining = tracks.drop(1)
-    upNextEdited = true
-    _uiState.update {
-        it.copy(
-            smartDjActive = false,
-            smartDjChapterTitle = playlist.title,
-            smartDjNote = playlist.subtitle,
-            smartDjUpcoming = remaining,
-            upNextQueue = remaining,
-            transientStatus = playlist.title,
-        )
-    }
-    selectTrackAndPlay(first)
-}
-
 internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, startIndex: Int, shuffle: Boolean) {
-    if (tracks.isEmpty()) return
+    if (tracks.isEmpty() || _uiState.value.selectionLocked) return
     val state = _uiState.value
-    val ordered = if (shuffle) onePerRecording(state.playableTracks(tracks)).shuffled()
-        else state.playableTracks(tracks.drop(startIndex.coerceIn(0, tracks.lastIndex)))
-    val first = ordered.firstOrNull() ?: return
-    val remaining = ordered.drop(1)
+    val playable = state.playableTracks(tracks)
+    val ordered = if (shuffle) onePerRecording(playable).shuffled() else playable
+    val start = if (shuffle) 0 else tracks.take(startIndex.coerceIn(0, tracks.lastIndex)).count { state.allowsPlayback(it) }
+    val first = ordered.getOrNull(start) ?: return
+    val remaining = ordered.drop(start + 1)
     upNextEdited = true
     _uiState.update {
         it.copy(
             smartDjActive = false,
+            playOrder = ordered,
+            libraryRun = false,
             upNextQueue = remaining,
             smartDjUpcoming = remaining,
         )
     }
-    selectTrackAndPlay(first)
+    unreadable.reset()
+    startFresh()
+    choose(first, history = false, switching = false)
 }
 
 internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
@@ -56,10 +46,12 @@ internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
 }
 
 internal fun DazzitViewModel.playFromUpNextImpl(index: Int) {
-    playbackQueue.take(index)?.let {
-        upNextEdited = true
-        selectTrackAndPlay(it)
-    }
+    if (_uiState.value.selectionLocked) return
+    var consumed: QueueConsumption? = null
+    val track = playbackQueue.take(index) { consumed = it } ?: return
+    upNextEdited = true
+    unreadable.reset()
+    choose(track, history = true, switching = false, consumed = consumed)
 }
 
 internal fun DazzitViewModel.removeFromUpNextImpl(index: Int) {
@@ -69,6 +61,7 @@ internal fun DazzitViewModel.removeFromUpNextImpl(index: Int) {
 
 internal fun DazzitViewModel.clearUpNextImpl() {
     upNextEdited = true
+    stationRequests.dismiss(_uiState.value.activeTrack?.id)
     playbackQueue.clearUpNext()
 }
 
@@ -82,11 +75,11 @@ internal fun DazzitViewModel.removeTrackFromLibraryImpl(track: LibraryTrack) {
         }
         state.copy(
             queue = updatedQueue,
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
+            playOrder = state.playOrder.filterNot { it.id == track.id },
             upNextQueue = updatedUpNext,
             smartDjUpcoming = updatedUpNext,
             customPlaylists = updatedPlaylists,
-            transientStatus = "Removed from library",
+            statusEvent = statusMessage("Removed from library"),
         )
     }
     persistCurrentQueueSnapshot()
@@ -143,7 +136,7 @@ internal fun DazzitViewModel.toggleLikeTrackImpl(track: LibraryTrack?) {
         val updatedLikes = if (nowLiked) currentLikes + target.id else currentLikes - target.id
         state.copy(
             settings = state.settings.copy(likedTrackIds = updatedLikes),
-            transientStatus = null,
+            statusEvent = null,
         )
     }
     viewModelScope.launch { settingsStore.toggleTrackLiked(target.id) }
@@ -180,32 +173,32 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
             setTransientStatus("Could not read playlist file")
             return@launch
         }
-        val parsed = PlaylistCodec.parse(rawText, displayName)
-        val matched = PlaylistCodec.matchPlaylistTracks(parsed, _uiState.value.queue)
-        if (matched.isEmpty()) {
-            setTransientStatus("No indexed tracks matched ${parsed.name} (${parsed.format.label})")
+        val parsed = withContext(Dispatchers.Default) { PlaylistCodec.parse(rawText, displayName) }
+        val state = _uiState.value
+        val result = withContext(Dispatchers.Default) {
+            importPlaylistRows(parsed, state.queue + state.linkedTracks)
+        }
+        if (result.rows.isEmpty()) {
+            setTransientStatus("No playlist entries found")
             return@launch
         }
-        val newPl = CustomPlaylist(
-            id = "pl_${System.currentTimeMillis()}_${parsed.name.hashCode()}",
-            name = parsed.name,
-            trackIds = matched.map { it.id }.distinct(),
+        val playlist = CustomPlaylist(
+            id = "pl_${java.util.UUID.randomUUID()}", name = parsed.name,
+            trackIds = result.rows.map { it.trackId }, entries = result.rows,
         )
-        playlists.change { state ->
-            val existingIds = state.queue.mapTo(HashSet()) { it.id }
-            val newCueSlices = matched.filter { it.id !in existingIds }
-            val updatedQueue = if (newCueSlices.isEmpty()) state.queue else state.queue + newCueSlices
-            val updatedPlaylists = listOf(newPl) + state.customPlaylists
-            state.copy(
-                queue = updatedQueue,
-                homePlaylists = if (newCueSlices.isEmpty()) state.homePlaylists else SmartAudioEngine.generateHomePlaylists(updatedQueue),
-                customPlaylists = updatedPlaylists,
-                transientStatus = "Imported ${parsed.name} (${matched.size} tracks · ${parsed.format.extension.uppercase()})",
+        val summary = result.summary
+        playlists.change { current ->
+            val queue = if (result.cueSlices.isEmpty()) current.queue else {
+                val ids = current.queue.mapTo(HashSet()) { it.id }
+                current.queue + result.cueSlices.filter { ids.add(it.id) }
+            }
+            current.copy(
+                queue = queue,
+                customPlaylists = listOf(playlist) + current.customPlaylists,
+                statusEvent = statusMessage("Imported, $summary"),
             )
         }
-        if (parsed.format == PlaylistFormat.CUE) {
-            persistCurrentQueueSnapshot()
-        }
+        if (result.cueSlices.isNotEmpty()) persistCurrentQueueSnapshot()
     }
 }
 
@@ -217,39 +210,64 @@ internal fun DazzitViewModel.exportPlaylistToUriImpl(
 ) {
     viewModelScope.launch {
         val payload = PlaylistCodec.export(playlistName, tracks, format)
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                getApplication<Application>().contentResolver.openOutputStream(targetUri)?.use { out ->
-                    out.write(payload.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                }
-                true
-            }.getOrDefault(false)
+        val message = withContext(Dispatchers.IO) {
+            try {
+                AudioTagWriter.writeDocument(getApplication<Application>(), targetUri, payload.toByteArray())
+                "Exported $playlistName.${format.extension}"
+            } catch (failure: AudioTagWriter.RecoveryRequired) {
+                "Export failed. Restore from ${failure.original.path}"
+            } catch (_: Exception) {
+                "Playlist export failed"
+            }
         }
-        setTransientStatus(
-            if (ok) "Exported $playlistName.${format.extension}" else "Playlist export failed"
-        )
+        setTransientStatus(message)
     }
 }
 
-internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int) {
-    val state = _uiState.value
+/** Picks a set to follow the current song without touching what is playing. */
+internal fun DazzitViewModel.lineUpSmartDj() {
+    val before = _uiState.value
+    if (before.upNextQueue.isNotEmpty() || !before.canStartNextDjSet(manual = true)) return
+    viewModelScope.launch {
+        val djSet = withContext(Dispatchers.Default) { smartDjSet(before, null) } ?: return@launch
+        _uiState.update {
+            if (it.widditPlayback.followsHost || it.playbackMode != PlaybackMode.SMART_DJ || !it.smartDjActive || it.upNextQueue.isNotEmpty() ||
+                it.activeTrack?.id != before.activeTrack?.id
+            ) return@update it
+            upNextEdited = true
+            cycledDjPicks = djSet.queue.mapTo(HashSet()) { song -> song.id }
+            it.copy(
+                smartDjChapterTitle = djSet.chapterTitle,
+                smartDjNote = djSet.curatorNote,
+                smartDjUpcoming = djSet.queue,
+                upNextQueue = djSet.queue,
+            )
+        }
+    }
+}
+
+private fun DazzitViewModel.smartDjSet(state: DazzitUiState, seedTracks: List<LibraryTrack>?): SmartDjSet? {
     val pool = (seedTracks ?: state.queue).ifEmpty { state.queue }.filter {
         app.dazzit.player.stream.DiscoveryFilter.visible(it) &&
             state.allowsPlayback(it)
     }
-    if (pool.isEmpty()) return
-
-    smartDjMoodPivot += moodPivotDelta
+    if (pool.isEmpty()) return null
     val best = bestCopies(pool)
     val songs = pool.distinctBy { it.id }.filter { best[it.id] == it.id }
-    val djSet = SmartAudioEngine.buildSmartDjSet(
+    return SmartAudioEngine.buildSmartDjSet(
         pool = songs,
         // A copy of the playing song counts as the playing song.
         currentTrack = state.activeTrack?.let { active -> songs.firstOrNull { it.id == best[active.id] } ?: active },
         memory = smartMemory.copy(recentTrackIds = smartMemory.recentTrackIds.map { best[it] ?: it }.distinct()),
         moodPivot = smartDjMoodPivot,
     )
+}
+
+internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int, deckResume: Boolean? = null) {
+    if (_uiState.value.widditPlayback.followsHost) return
+    smartDjMoodPivot += moodPivotDelta
+    val djSet = smartDjSet(_uiState.value, seedTracks) ?: return
+    cycledDjPicks = emptySet()
     val lead = djSet.queue.firstOrNull() ?: return
     val upcoming = djSet.queue.drop(1)
     upNextEdited = true
@@ -258,16 +276,19 @@ internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, m
         it.copy(
             playbackMode = PlaybackMode.SMART_DJ,
             smartDjActive = true,
+            playOrder = emptyList(),
+            libraryRun = false,
             smartDjChapterTitle = djSet.chapterTitle,
             smartDjNote = djSet.curatorNote,
             smartDjUpcoming = upcoming,
             upNextQueue = upcoming,
-            transientStatus = "Smart DJ · ${djSet.chapterTitle}",
+            statusEvent = playbackNote("Smart DJ"),
         )
     }
 
-    selectTrackAndPlay(lead)
-    maybeSpeakDjTransition(djSet.spokenCue)
+    unreadable.reset()
+    choose(lead, history = true, switching = false, deckLoad = deckResume?.let { DeckLoad(lead, it) })
+    if (deckResume != false) maybeSpeakDjTransition(djSet.spokenCue)
 }
 
 internal fun DazzitViewModel.pivotSmartDjImpl() {
@@ -275,6 +296,7 @@ internal fun DazzitViewModel.pivotSmartDjImpl() {
 }
 
 internal fun DazzitViewModel.pauseIfPlayingImpl() {
+    waitingAdvance?.cancel()
     if (_uiState.value.isPlaying) {
         togglePlayPause(bypassMechanicalGate = true)
     }

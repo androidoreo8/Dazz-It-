@@ -33,7 +33,8 @@ class PeqLibrary internal constructor(
     private val entries = MutableStateFlow(sortedProfiles())
     private val outputName = MutableStateFlow<String?>(null)
     private val selection = MutableStateFlow<String?>(null)
-    private var outputKey: String? = null
+    internal var outputKey: String? = null
+        private set
 
     val profiles: StateFlow<List<PeqPreset>> = entries.asStateFlow()
     val device: StateFlow<String?> = outputName.asStateFlow()
@@ -101,6 +102,16 @@ class PeqLibrary internal constructor(
         saved[name] = copy
         entries.value = sortedProfiles()
         return true
+    }
+
+    /** Reserve a new local name even if a device binding points to a missing profile. */
+    internal fun saveSharedCopy(preset: PeqPreset): String? {
+        val reserved = saved.keys + bindings().values + prefs.all.keys
+            .filter { it.startsWith(PROFILE) }.map { it.removePrefix(PROFILE) }
+        var name = "Shared EQ"
+        var suffix = 2
+        while (name in reserved) name = "Shared EQ ${suffix++}"
+        return name.takeIf { save(preset.copy(name = name)) }
     }
 
     fun duplicate(name: String): Boolean {
@@ -197,7 +208,7 @@ private class PeqRouteResolver(context: Context) {
         val identity = "$category:${address ?: product}"
         val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
             .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-        return PeqOutput(key, if (product.isBlank() || product == category) category else "$category · $product")
+        return PeqOutput(key, if (product.isBlank() || product == category) category else "$category, $product")
     }
 
     private fun priority(type: Int) = when (type) {

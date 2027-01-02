@@ -33,6 +33,7 @@ pub(crate) fn read(input: impl Read + Seek) -> Option<TrackTags> {
         seconds: props.duration().as_secs(),
         sample_rate: props.sample_rate().unwrap_or_default(),
         bits: props.bit_depth().unwrap_or_default(),
+        mqa: crate::metadata_engine::take_mqa_source(file),
     })
 }
 

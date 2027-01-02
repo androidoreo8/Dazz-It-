@@ -4,7 +4,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.FilterChip
 
@@ -14,7 +13,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,16 +29,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,12 +48,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,11 +73,7 @@ import app.dazzit.player.core.dsp.SquigAutoEq
 import app.dazzit.player.core.dsp.SquigAutoEqParams
 import app.dazzit.player.core.dsp.SquigFrCurve
 import app.dazzit.player.core.dsp.SquigLinkCrawler
-import app.dazzit.player.core.dsp.SquigPhoneEntry
-import app.dazzit.player.core.dsp.SquigReviewerSite
-import app.dazzit.player.core.dsp.SquigSiteOrigin
 import app.dazzit.player.ui.theme.MonoSmStyle
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
@@ -94,13 +83,6 @@ private enum class SquigPanelTab(val label: String) {
     MODELS("Models"),
     TARGETS("Targets"),
     EQUALIZER("AutoEQ"),
-}
-
-private enum class SquigSiteFilter(val label: String) {
-    ALL("All Sites"),
-    INDEXED("Indexed"),
-    COMMUNITY("Community"),
-    CUSTOM("Custom"),
 }
 
 /**
@@ -169,7 +151,7 @@ fun SquigFrGraphCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = if (fullExtendedRange) "1 Hz – 28 kHz · ±20 dB" else "20 Hz – 20 kHz · ±20 dB",
+                    text = if (fullExtendedRange) "1 Hz – 28 kHz, ±20 dB" else "20 Hz – 20 kHz, ±20 dB",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -324,7 +306,7 @@ fun SquigFrGraphCard(
             }
         }
 
-        Text("%.1f … %.1f dB · %.1f Hz at %.1f dB".format(
+        Text("%.1f … %.1f dB, %.1f Hz at %.1f dB".format(
             view.db + view.center - 20f / view.y, view.db + view.center + 20f / view.y,
             view.hz, view.db), style = MonoSmStyle)
         // Legend row
@@ -385,8 +367,7 @@ private fun SquigLegendChip(
 
 /**
  * Full Squig.link Studio card embedded in Dazzit's PEQ tab:
- * - Crawls all official indexed squig.link databases + built-in unindexed community list + custom
- *   (name).squig.link subdomains.
+ * - Searches cached reviewer catalogs and loads the selected measurement or target.
  * - Previews Measurements & Targets on [SquigFrGraphCard] with faded PEQ overlay.
  * - Runs AutoEQ initialized to squig.link defaults (expandable up to 64 bands & 1 Hz – 28 kHz)
  *   and imports directly into Dazzit's active PEQ preset.
@@ -399,24 +380,9 @@ fun SquigLinkStudioCard(
     onApplyPreset: (PeqPreset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     var panelTab by remember { mutableStateOf(SquigPanelTab.MODELS) }
-    var siteFilter by remember { mutableStateOf(SquigSiteFilter.ALL) }
     val viewport = remember { SquigViewport() }
     var fullRangeGraph by remember { mutableStateOf(false) }
-
-    var discoveredSites by remember {
-        mutableStateOf(SquigLinkCrawler.officialIndexedSeedSites + SquigLinkCrawler.unindexedCommunitySites)
-    }
-    var customSubdomains by remember { mutableStateOf<List<String>>(emptyList()) }
-    var customSubdomainDraft by remember { mutableStateOf("") }
-    var customSubdomainError by remember { mutableStateOf<String?>(null) }
-
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<SquigPhoneEntry>>(emptyList()) }
-    var isCrawling by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf("Ready to crawl squig.link & community databases.") }
-
     val comparison: SquigComparison = androidx.lifecycle.viewmodel.compose.viewModel()
     val curves = comparison.curves
     val selectedMeasurement = comparison.measurement
@@ -424,85 +390,14 @@ fun SquigLinkStudioCard(
     fun activate(c: SquigFrCurve) = comparison.activate(c)
     fun add(c: SquigFrCurve) = comparison.add(c)
     fun remove(c: SquigFrCurve) = comparison.remove(c)
-    var targetQuery by remember { mutableStateOf("") }
-    var targetHits by remember { mutableStateOf<List<SquigPhoneEntry>>(emptyList()) }
-    var targetStatus by remember { mutableStateOf("") }
-    var searchingTargets by remember { mutableStateOf(false) }
-    var isLoadingCurve by remember { mutableStateOf(false) }
-
-    // Initialized strictly to squig.link's canonical defaults
+    fun useTarget(curve: SquigFrCurve) {
+        add(curve)
+        activate(curve)
+    }
+    var picker by remember { mutableStateOf<SquigPicker?>(null) }
+    picker?.let { SquigCatalogSheet(it, comparison) { picker = null } }
     var autoEqParams by remember { mutableStateOf(SquigAutoEqParams.squigDefaults()) }
-
-    LaunchedEffect(customSubdomains) {
-        val all = SquigLinkCrawler.discoverAllSites(customSubdomains = customSubdomains)
-        discoveredSites = all
-    }
-
-    val filteredSites = remember(discoveredSites, siteFilter) {
-        when (siteFilter) {
-            SquigSiteFilter.ALL -> discoveredSites
-            SquigSiteFilter.INDEXED -> discoveredSites.filter { it.origin == SquigSiteOrigin.OFFICIAL_INDEXED }
-            SquigSiteFilter.COMMUNITY -> discoveredSites.filter { it.origin == SquigSiteOrigin.COMMUNITY_UNINDEXED }
-            SquigSiteFilter.CUSTOM -> discoveredSites.filter { it.origin == SquigSiteOrigin.CUSTOM_SUBDOMAIN }
-        }
-    }
-
-    fun triggerCrawl(sitesToSearch: List<SquigReviewerSite>) {
-        if (sitesToSearch.isEmpty()) {
-            statusMessage = "Add a custom (name).squig.link subdomain or switch site filter."
-            return
-        }
-        scope.launch {
-            isCrawling = true
-            statusMessage = "Crawling ${sitesToSearch.size} squig.link databases..."
-            val hits = SquigLinkCrawler.crawlAndSearch(
-                query = searchQuery,
-                sites = sitesToSearch,
-                includeLinked = siteFilter == SquigSiteFilter.ALL && sitesToSearch == discoveredSites,
-                progress = { results, done, total ->
-                    searchResults = results
-                    statusMessage = "Searching $done/$total databases"
-                },
-            )
-            searchResults = hits
-            isCrawling = false
-            statusMessage = if (hits.isEmpty()) {
-                "No matches found. Try another keyword or add a custom .squig.link site."
-            } else {
-                "Found ${hits.size} measurements across ${hits.map { it.site.subdomain }.distinct().size} databases."
-            }
-        }
-    }
-
-    val focus = LocalFocusManager.current
-    fun submitModels() {
-        focus.clearFocus()
-        if (!isCrawling) triggerCrawl(filteredSites)
-    }
-    fun submitTarget() {
-        focus.clearFocus()
-        if (searchingTargets || discoveredSites.isEmpty()) return
-        searchingTargets = true
-        targetHits = emptyList()
-        scope.launch {
-            try {
-                SquigLinkCrawler.crawlAndSearch(
-                    targetQuery, discoveredSites, targetsOnly = true,
-                ) { hits, done, total ->
-                    targetHits = hits
-                    targetStatus = if (done == total) "${hits.size} results" else "Searching $done/$total"
-                }
-            } finally {
-                searchingTargets = false
-            }
-        }
-    }
-    fun Modifier.enterSearch(submit: () -> Unit) = onPreviewKeyEvent { event ->
-        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) submit()
-            true
-        } else false
-    }
+    var statusMessage by remember(selectedMeasurement, selectedTarget, autoEqParams) { mutableStateOf("") }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -533,8 +428,16 @@ fun SquigLinkStudioCard(
                             selected = curve == selectedMeasurement || curve == selectedTarget,
                             onClick = { activate(curve) },
                             modifier = Modifier.weight(1f),
-                            label = { Text("${curve.name} · ${curve.sourceLabel}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("${curve.name}, ${curve.sourceLabel}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         )
+                        if (curve.isModel && curve != selectedMeasurement) {
+                            TextButton(
+                                onClick = {
+                                    comparison.selectModel(curve, asTarget = !curve.isTarget)
+                                },
+                                modifier = Modifier.testTag("squig_switch_role_${curve.id}"),
+                            ) { Text(if (curve.isTarget) "Use as source" else "Use as target") }
+                        }
                         IconButton(onClick = { remove(curve) }) {
                             Icon(Icons.Outlined.Close, contentDescription = "Remove " + curve.name)
                         }
@@ -579,11 +482,6 @@ fun SquigLinkStudioCard(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         )
                     }
-                    Text(
-                        text = "${discoveredSites.size} sites",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                 }
 
                 // Squig.link sub-tab bar (Models | Targets | AutoEQ)
@@ -633,291 +531,41 @@ fun SquigLinkStudioCard(
 
                 when (panelTab) {
                     SquigPanelTab.MODELS -> {
-                        // Site origin filter pills
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth().testTag("squig_browse_models"),
+                            onClick = { picker = SquigPicker.SOURCE },
                         ) {
-                            SquigSiteFilter.entries.forEach { f ->
-                                val active = siteFilter == f
-                                Surface(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .clickable { siteFilter = f }
-                                        .testTag("squig_filter_${f.name.lowercase(Locale.US)}"),
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (active) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                ) {
-                                    Text(
-                                        text = f.label,
-                                        style = MonoSmStyle,
-                                        color = if (active) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
+                            Icon(Icons.Outlined.Search, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Browse IEMs and headphones")
                         }
-
-                        // Search IEMs / Headphones across squig.link databases
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                label = { Text("Search IEM / Headphone") },
-                                placeholder = { Text("e.g. Moondrop Blessing 3, HD600") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { submitModels() }),
-                                modifier = Modifier.enterSearch(::submitModels)
-                                    .weight(1f)
-                                    .testTag("squig_search_input"),
-                            )
-                            Button(
-                                onClick = { submitModels() },
-                                enabled = !isCrawling,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("squig_crawl_button"),
-                            ) {
-                                if (isCrawling) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                } else {
-                                    Icon(Icons.Outlined.Search, contentDescription = "Crawl squig.link")
-                                }
-                            }
-                        }
-
-                        // Custom unindexed (name).squig.link subdomain input
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = customSubdomainDraft,
-                                onValueChange = {
-                                    customSubdomainDraft = it
-                                    customSubdomainError = null
-                                },
-                                label = { Text("Custom (name).squig.link") },
-                                placeholder = { Text("subdomain") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("squig_custom_subdomain_input"),
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    val built = SquigLinkCrawler.buildCustomSubdomainSite(customSubdomainDraft)
-                                    if (built == null) {
-                                        customSubdomainError = "Enter a valid subdomain (letters, numbers, hyphens)."
-                                    } else {
-                                        if (!customSubdomains.contains(built.subdomain)) {
-                                            customSubdomains = customSubdomains + built.subdomain
-                                        }
-                                        customSubdomainDraft = ""
-                                        customSubdomainError = null
-                                        siteFilter = SquigSiteFilter.CUSTOM
-                                        triggerCrawl(listOf(built))
-                                    }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("squig_add_custom_subdomain_button"),
-                            ) {
-                                Icon(Icons.Outlined.Add, contentDescription = "Add custom squig site", modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Add")
-                            }
-                        }
-                        customSubdomainError?.let { err ->
-                            Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-
-                        // Status bar + clear measurement
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (isLoadingCurve) "Loading FR measurement..." else statusMessage,
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (selectedMeasurement != null) {
-                                IconButton(
-                                    onClick = { selectedMeasurement?.let(::remove) },
-                                    modifier = Modifier.testTag("squig_clear_measurement"),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Close,
-                                        contentDescription = "Clear measurement",
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        // Search results list (capped cleanly inside scrollable column)
-                        if (searchResults.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                searchResults.forEach { entry ->
-                                    val isChosen = curves.any { !it.isTarget && it.id == entry.uniqueId }
-                                    fun addResult() {
-                                        if (isChosen) return
-                                        scope.launch {
-                                            isLoadingCurve = true
-                                            val curve = SquigLinkCrawler.fetchMeasurementCurve(entry)
-                                            isLoadingCurve = false
-                                            if (curve != null) {
-                                                add(curve)
-                                                statusMessage = "Loaded ${curve.name} (${curve.sourceLabel})"
-                                            } else {
-                                                statusMessage = "Could not fetch FR .txt from ${entry.site.host}"
-                                            }
-                                        }
-                                    }
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { addResult() }
-                                            .testTag("squig_result_${entry.site.subdomain}"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isChosen) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainer
-                                        },
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isChosen) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                        ),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = entry.displayLabel,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = "${entry.site.subdomain}.squig.link · ${entry.site.origin.label}",
-                                                    style = MonoSmStyle,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            if (!isChosen) TextButton(onClick = { addResult() }) { Text("Add") }
-                                            if (isChosen) {
-                                                Icon(
-                                                    Icons.Outlined.Check,
-                                                    contentDescription = "Selected measurement",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        selectedMeasurement?.let { Text("Source: ${it.name}, ${it.sourceLabel}") }
                     }
 
                     SquigPanelTab.TARGETS -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Target curves",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth().testTag("squig_target_models"),
+                                onClick = { picker = SquigPicker.MODEL_TARGET },
+                            ) { Text("Use an IEM model as target") }
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth().testTag("squig_target_curves"),
+                                onClick = { picker = SquigPicker.TARGET },
+                            ) { Text("Browse target curves") }
                             selectedTarget?.let { current ->
-                                TextButton(onClick = {
-                                    selectedTarget?.let(::remove)
-                                }) { Text("Clear ${current.name} · ${current.sourceLabel}") }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = targetQuery,
-                                    onValueChange = { targetQuery = it },
-                                    label = { Text("Target or reviewer") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { submitTarget() }),
-                                    modifier = Modifier.enterSearch(::submitTarget).weight(1f),
-                                )
-                                Button(
-                                    enabled = !searchingTargets && discoveredSites.isNotEmpty(),
-                                    onClick = { submitTarget() },
-                                ) { Text("Search targets") }
-                            }
-                            if (targetStatus.isNotBlank()) Text(targetStatus)
-                            if (targetHits.isNotEmpty()) {
-                                Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                                    targetHits.forEach { entry ->
-                                        val added = curves.any { it.isTarget && it.id == entry.uniqueId }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${entry.model} · ${entry.site.host}", modifier = Modifier.weight(1f))
-                                            TextButton(enabled = !added, onClick = {
-                                                scope.launch {
-                                                    val curve = SquigLinkCrawler.fetchTarget(entry)
-                                                    if (curve != null) add(curve) else targetStatus = "Unavailable on ${entry.site.host}"
-                                                }
-                                            }) { Text(if (added) "Added" else "Add") }
-                                        }
-                                    }
+                                TextButton(onClick = { remove(current) }) {
+                                    Text("Clear ${current.name}, ${current.sourceLabel}")
                                 }
                             }
+                            Text("Built-in targets", style = MaterialTheme.typography.labelLarge)
                             SquigLinkCrawler.builtInTargets.forEach { target ->
-                                val isSelected = curves.any { it.isTarget && it.id == target.id }
+                                val isSelected = selectedTarget == target
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            add(target)
-                                        }
+                                        .clickable { useTarget(target) }
                                         .testTag("squig_target_${target.id}"),
                                     shape = RoundedCornerShape(12.dp),
                                     color = if (isSelected) {
@@ -949,7 +597,7 @@ fun SquigLinkStudioCard(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        if (!isSelected) TextButton(onClick = { add(target) }) { Text("Add") }
+                                        if (!isSelected) TextButton(onClick = { useTarget(target) }) { Text("Add") }
                                         if (isSelected) {
                                             Icon(
                                                 Icons.Outlined.Check,
@@ -985,10 +633,13 @@ fun SquigLinkStudioCard(
                                 }
                             }
 
+                            selectedMeasurement?.let { Text("Source: ${it.name}, ${it.sourceLabel}") }
+                            selectedTarget?.let { Text("Target: ${it.name}, ${it.sourceLabel}") }
+
                             // Max Bands (default 10, max 64)
                             SquigParamSliderRow(
                                 label = "Filter Bands",
-                                valueText = "${autoEqParams.bandCount} / ${PeqEngine.MAX_BANDS}",
+                                valueText = "${autoEqParams.bandCount} of ${PeqEngine.MAX_BANDS}",
                                 numericText = autoEqParams.bandCount.toString(),
                                 unitLabel = "/ ${PeqEngine.MAX_BANDS}",
                                 isInteger = true,
@@ -1078,7 +729,7 @@ fun SquigLinkStudioCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Include Low / High Shelves", style = MaterialTheme.typography.bodySmall)
+                                Text("Include shelves", style = MaterialTheme.typography.bodySmall)
                                 app.dazzit.player.ui.hig.HigSwitch(
                                     checked = autoEqParams.useBassShelf || autoEqParams.useTrebleShelf,
                                     onCheckedChange = { enabled ->
@@ -1091,6 +742,7 @@ fun SquigLinkStudioCard(
                                 )
                             }
 
+                            if (statusMessage.isNotEmpty()) Text(statusMessage)
                             Button(
                                 onClick = {
                                     val meas = selectedMeasurement?.aligned(viewport.hz)
@@ -1105,7 +757,7 @@ fun SquigLinkStudioCard(
                                         onApplyPreset(solved)
                                         statusMessage = "AutoEQ applied (${solved.bands.size} bands, preamp ${String.format(Locale.US, "%.1f", solved.preampDb)} dB)"
                                     } else {
-                                        statusMessage = "Select a headphone/IEM measurement in Models first."
+                                        statusMessage = "Select a headphone measurement in Models first."
                                     }
                                 },
                                 enabled = selectedMeasurement != null && selectedTarget != null,
@@ -1244,13 +896,25 @@ class SquigComparison : androidx.lifecycle.ViewModel() {
         private set
 
     fun activate(c: SquigFrCurve) {
+        if (c !in curves) return
         if (c.isTarget) target = c else measurement = c
     }
     fun add(c: SquigFrCurve) {
-        if (curves.any { it.id == c.id && it.isTarget == c.isTarget }) return
+        if (curves.any { it.id == c.id && it.isModel == c.isModel }) return
         curves = curves + c
         if ((if (c.isTarget) target else measurement) == null) activate(c)
     }
+
+    /** Keep one trace per model. Never turn the listener's active source into its own goal. */
+    fun selectModel(model: SquigFrCurve, asTarget: Boolean) {
+        if (!model.isModel || (asTarget && measurement?.id == model.id)) return
+        val chosen = model.copy(isTarget = asTarget)
+        val index = curves.indexOfFirst { it.isModel && it.id == model.id }
+        curves = if (index < 0) curves + chosen else curves.toMutableList().also { it[index] = chosen }
+        if (!asTarget && target?.isModel == true && target?.id == model.id) target = curves.firstOrNull { it.isTarget }
+        activate(chosen)
+    }
+
     fun remove(c: SquigFrCurve) {
         curves = curves - c
         if (c == target) target = curves.firstOrNull { it.isTarget }

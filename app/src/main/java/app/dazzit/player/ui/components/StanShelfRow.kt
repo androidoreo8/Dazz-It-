@@ -134,6 +134,7 @@ fun StanShelfSection(
                     Box(contentAlignment = Alignment.TopEnd) {
                         StitchTrackArtwork(
                             uri = lead?.uri,
+                            coverUrl = lead?.coverUrl.orEmpty(),
                             contentDescription = "$artist artwork",
                             maxDimPx = 144,
                             modifier = Modifier

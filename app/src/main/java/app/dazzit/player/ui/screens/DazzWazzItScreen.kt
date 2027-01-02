@@ -82,11 +82,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +98,8 @@ import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.dazzit.player.ui.components.CompactPillIconSize
+import app.dazzit.player.ui.components.CompactStatusPill
 import app.dazzit.player.core.LeaderboardMetric
 import app.dazzit.player.core.RecapLeaderboardCode
 import app.dazzit.player.core.RecapLeaderboardEntry
@@ -304,7 +308,10 @@ fun DazzWazzItScreen(
     fun captureRecap(): android.graphics.Bitmap =
         if (activeTab == JournalTab.STORIES && isFinale) {
             ShareStatCardExporter.renderStoryPoster(summary, periodLabel, posterAccent)
-        } else rootView.drawToBitmap()
+        } else {
+            check(activeTab != JournalTab.CARD)
+            rootView.drawToBitmap()
+        }
 
     val shareCurrentRecapImage: () -> Unit = {
         val label = "${activeTab.name}_${selectedRange.name.lowercase()}_${pagerState.currentPage + 1}"
@@ -312,7 +319,7 @@ fun DazzWazzItScreen(
             val bmp = captureRecap()
             ShareStatCardExporter.sharePageBitmap(context, bmp, label)
         }.onFailure {
-            if (!ShareStatCardExporter.exportAndShareCard(context, statsData, selectedRange)) {
+            if (activeTab != JournalTab.CARD && !ShareStatCardExporter.exportAndShareCard(context, statsData, selectedRange)) {
                 onShare()
             }
         }
@@ -494,10 +501,11 @@ fun DazzWazzItScreen(
                 )
             }
 
+            val snappyFade = if (canAnimate) app.dazzit.player.ui.hig.higSnappySpring<Float>() else snap()
             AnimatedVisibility(
                 visible = inTopTrackStory && recapAudioState != RecapStoryAudioState.Idle,
-                enter = if (canAnimate) fadeIn(tween(180)) else fadeIn(snap()),
-                exit = if (canAnimate) fadeOut(tween(140)) else fadeOut(snap()),
+                enter = fadeIn(snappyFade),
+                exit = fadeOut(snappyFade),
             ) {
                 RecapPreviewAudioPill(
                     state = recapAudioState,
@@ -525,11 +533,9 @@ fun DazzWazzItScreen(
                 AnimatedContent(
                     targetState = activeTab,
                     transitionSpec = {
-                        if (canAnimate) {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                        } else {
-                            fadeIn(snap()) togetherWith fadeOut(snap())
-                        }
+                        // Never leave personal artwork beneath another tab's screenshot action.
+                        val exit = if (initialState == JournalTab.CARD) fadeOut(snap()) else fadeOut(snappyFade)
+                        fadeIn(snappyFade) togetherWith exit
                     },
                     label = "dazzWazzItMode",
                 ) { tab ->
@@ -609,10 +615,10 @@ fun DazzWazzItScreen(
                             onSelectRange = { selectedRange = it },
                         )
                         JournalTab.CARD -> JournalStatCardView(
-                            stats = statsData,
+                            summary = summary,
+                            uiState = uiState,
                             range = selectedRange,
                             onSelectRange = { selectedRange = it },
-                            onFallbackShareText = onShare,
                         )
                         JournalTab.LEADERBOARD -> {
                             val selfEntry = remember(summary, context) {
@@ -728,12 +734,16 @@ private fun StoryHeader(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = HigSpacing.minTouch)
                         .clickable(
                             enabled = hasPlays,
                             role = Role.Button,
                         ) { onJumpToPage(idx) }
-                        .padding(vertical = 6.dp)
-                        .semantics { contentDescription = "Chapter ${idx + 1}: ${STORY_LABELS[idx]}" },
+                        .semantics {
+                            selected = isActive
+                            contentDescription = "Chapter ${idx + 1}: ${STORY_LABELS[idx]}"
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
@@ -955,9 +965,9 @@ private fun StoryFooter(
 
         Text(
             text = if (isTinyScreen) {
-                "${currentPage + 1} / $pageCount"
+                "${currentPage + 1} of $pageCount"
             } else {
-                "${currentPage + 1} / $pageCount · ${STORY_LABELS[currentPage]}"
+                "${currentPage + 1} of $pageCount, ${STORY_LABELS[currentPage]}"
             },
             style = MonoSmStyle,
             color = secondaryInk,
@@ -1060,7 +1070,7 @@ private fun JournalHeader(
                 )
             }
 
-            Row(
+            if (activeTab != JournalTab.CARD) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.half),
             ) {
@@ -1106,11 +1116,13 @@ private fun JournalHeader(
             }
         }
 
-        if (isTinyScreen) {
+        if (isTinyScreen || (activeTab == JournalTab.CARD &&
+                LocalDazzitAdaptive.current.widthDp < 520.dp * LocalDensity.current.fontScale)) {
+            val tabsScroll = rememberScrollState(if (activeTab == JournalTab.CARD) Int.MAX_VALUE else 0)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(tabsScroll)
                     .testTag("dazz_wazz_it_tab_control"),
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
@@ -1120,6 +1132,7 @@ private fun JournalHeader(
                         modifier = Modifier
                             .heightIn(min = HigSpacing.minTouch)
                             .clip(CircleShape)
+                            .semantics { this.selected = tab == activeTab }
                             .background(if (selected) accent else chipBg)
                             .border(hairline, if (selected) accent else hairlineColor, CircleShape)
                             .higPressable(
@@ -1279,15 +1292,14 @@ private fun RecapPreviewAudioPill(
     onToggleMute: () -> Unit,
     onReplayPreview: () -> Unit,
 ) {
-    val hairline = higHairline()
     val isMuted = state is RecapStoryAudioState.Muted
     val isFinished = state is RecapStoryAudioState.Finished
     val isUnavailable = state is RecapStoryAudioState.Unavailable
     val label = when (state) {
-        is RecapStoryAudioState.Playing -> if (isTinyScreen) "Mute #1" else "#1 preview · Mute"
+        is RecapStoryAudioState.Playing -> if (isTinyScreen) "Mute #1" else "Mute #1 preview"
         is RecapStoryAudioState.Paused -> if (isTinyScreen) "Paused" else "Preview paused"
-        is RecapStoryAudioState.Muted -> if (isTinyScreen) "Unmute #1" else "Preview muted · Unmute"
-        is RecapStoryAudioState.Finished -> if (isTinyScreen) "Replay #1" else "Preview ended · Replay"
+        is RecapStoryAudioState.Muted -> if (isTinyScreen) "Unmute #1" else "Unmute #1 preview"
+        is RecapStoryAudioState.Finished -> if (isTinyScreen) "Replay #1" else "Replay #1 preview"
         is RecapStoryAudioState.Unavailable -> state.reason
         RecapStoryAudioState.Idle -> ""
     }
@@ -1330,24 +1342,18 @@ private fun RecapPreviewAudioPill(
                 .testTag("dazz_wazz_it_preview_audio"),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(chipBg.copy(alpha = 0.88f))
-                    .border(hairline, hairlineColor, CircleShape)
-                    .padding(horizontal = HigSpacing.x1 + HigSpacing.half, vertical = HigSpacing.half + 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HigSpacing.half),
+            CompactStatusPill(
+                color = chipBg.copy(alpha = 0.88f),
+                borderColor = hairlineColor,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(CompactPillIconSize),
                 )
                 Text(
                     text = label,
-                    style = HigType.caption1.copy(fontWeight = FontWeight.Medium),
                     color = if (isUnavailable) secondaryInk else primaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

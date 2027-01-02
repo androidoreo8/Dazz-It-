@@ -1,6 +1,10 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.dap.dapScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -102,14 +106,6 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private enum class DspSectionTab(val label: String) {
-    EASY_EQ("EasyEQ"),
-    GRAPHIC_10("Graphic EQ"),
-    PARAMETRIC("Squig / PEQ"),
-    TONE_DITHER("Tone & DSP"),
-    SPEAKER_EQ("Speaker EQ"),
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeqScreen(
@@ -146,14 +142,10 @@ fun PeqScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showFullscreenCurve by remember { mutableStateOf(false) }
     val search = LocalSearchRow.current
-    var activeTab by remember {
-        mutableStateOf(when (search) {
-            "peq" -> DspSectionTab.PARAMETRIC
-            "geq" -> DspSectionTab.GRAPHIC_10
-            "tone" -> DspSectionTab.TONE_DITHER
-            else -> DspSectionTab.EASY_EQ
-        })
-    }
+    val short = LocalDazzitAdaptive.current.isShortWindow
+    // SearchLanding clears its highlight after 4.5 s. Keep the chosen tab.
+    var activeTab by remember { mutableStateOf(eqEntryTab(search)) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(eqEntryIndex(search, short))
     var importNameDraft by remember { mutableStateOf("") }
     var importTextDraft by remember { mutableStateOf("") }
     var readError by remember { mutableStateOf<String?>(null) }
@@ -192,7 +184,7 @@ fun PeqScreen(
             loading = false
         }
     }
-    val sampleRate = uiState.activeTrack?.format?.sampleRate ?: 48_000
+    val sampleRate = app.dazzit.player.core.dsp.SoundDial.rate(uiState.activeTrack?.format?.sampleRate)
     var selectedChannel by remember { mutableStateOf(0) }
     val dualEnabled = uiState.eqPreset.dualChannel
     androidx.compose.runtime.LaunchedEffect(dualEnabled) {
@@ -237,30 +229,30 @@ fun PeqScreen(
     val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
     val dspExtras = uiState.dspExtras()
     val heard = uiState.audible()
-    val effectiveCurvePreset = remember(heard.eqEnabled, uiState.eqPreset, dspExtras) {
-        DspChainComposer.composeEffectivePreset(
-            peqEnabled = heard.eqEnabled,
-            peqPreset = uiState.eqPreset,
-            extras = dspExtras,
-        ) ?: PeqPreset(name = "Flat", preampDb = 0f, bands = emptyList())
-    }
-    val anyDspChangesAudio = remember(heard.eqEnabled, uiState.eqPreset, dspExtras) {
-        DspChainComposer.changesAudio(
-            peqEnabled = heard.eqEnabled,
-            peqPreset = uiState.eqPreset,
-            extras = dspExtras,
+    val easyState by app.dazzit.player.core.EasyEqPrefs.state.collectAsState()
+    val speaker by app.dazzit.player.core.SpeakerAutoEqEngine.state.collectAsState()
+    val bypass = uiState.settings.pureMode || uiState.eqAudition != null
+    val effectiveCurvePreset = remember(heard.eqEnabled, heard.eqPreset, dspExtras, easyState, speaker, sampleRate, bypass) {
+        val base = DspChainComposer.composeEffectivePreset(heard.eqEnabled, heard.eqPreset, dspExtras)
+        val output = if (bypass) base else app.dazzit.player.ui.composeOutputEq(
+            base, easyState.activeProfile, speaker, sampleRate,
         )
+        output ?: PeqPreset("Flat", 0f, emptyList())
     }
+    val anyDspChangesAudio = !effectiveCurvePreset.isFlat() || DspChainComposer.nonEqActive(dspExtras)
 
-    val peqActive = heard.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)
+    val peqActive = heard.eqEnabled && PeqEngine.changesAudio(heard.eqPreset)
     val geqActive = heard.settings.graphicEqEnabled && uiState.settings.graphicEqBandsDb.any { kotlin.math.abs(it) > 0.01f }
     val toneActive = heard.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
-    val eqActiveInChain = peqActive || geqActive || toneActive
+    val eqActiveInChain = !effectiveCurvePreset.isFlat()
     val otherDspModules = buildList {
+        if (!bypass && easyState.activeProfile.dialActive && eqActiveInChain) add("EasyEQ")
         if (dspExtras.tuning432.enabled) add(dspExtras.tuning432.summaryLabel)
         if (dspExtras.tubeAmp.isAudiblyChanging()) add("Tube Amp")
         if (dspExtras.r2rDac.isAudiblyChanging()) add("R2R DAC")
         if (dspExtras.ditherSettings.enabled) add("Dither")
+        if (dspExtras.dazzmosphere.enabled) add("Dazzmosphere")
+        if (dspExtras.dazzhhh != null) add("Dazzhhh")
         if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) add("Crossfeed")
         if (dspExtras.impulseActive) add("Correction")
     }
@@ -270,13 +262,13 @@ fun PeqScreen(
         if (toneActive) add("Tone")
         addAll(otherDspModules)
     }
-    val otherDspSummary = otherDspModules.joinToString(" · ")
+    val otherDspSummary = otherDspModules.joinToString(", ")
     val topBarSubtitle = if (allActiveDspModules.isNotEmpty()) {
-        "Active · ${allActiveDspModules.joinToString(" + ")}"
+        "${allActiveDspModules.joinToString(" + ")}"
     } else if (uiState.settings.pureMode) {
-        "Pure Mode · Effects off"
+        "Pure Mode"
     } else {
-        "${uiState.eqPreset.name} · Bypassed"
+        "${uiState.eqPreset.name}, off"
     }
 
     Scaffold(
@@ -323,13 +315,14 @@ fun PeqScreen(
                 .padding(innerPadding),
         ) {
             LazyColumn(
-                state = androidx.compose.foundation.lazy.rememberLazyListState(if (search != null) 4 else 0),
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 680.dp)
-                    .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .align(Alignment.TopCenter)
+                    .dapScroll(listState),
+                contentPadding = PaddingValues(horizontal = if (short) 12.dp else 20.dp, vertical = if (short) 6.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 14.dp),
             ) {
                 item {
                     // Output Device Auto-EQ pinning
@@ -348,12 +341,12 @@ fun PeqScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Auto-EQ · ${uiState.activeOutputDeviceName}",
+                                    text = "Auto-EQ for ${uiState.activeOutputDeviceName}",
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
                                     text = if (linkedProfile != null) {
-                                        "Linked profile \u00b7 $linkedProfile"
+                                        "Linked to $linkedProfile"
                                     } else if (pinnedForDevice != null) {
                                         "${pinnedForDevice.presetName} (${if (pinnedForDevice.enabled) "ON" else "OFF"})"
                                     } else {
@@ -398,7 +391,7 @@ fun PeqScreen(
                 item(key = "earmagination_entry") {
                     val earmag = uiState.earmagination
                     val earmagSubtitle = if (earmag.enabled && earmag.targetModel != null) {
-                        "Active \u00b7 ${earmag.targetModel.displayLabel}"
+                        "${earmag.targetModel.displayLabel}"
                     } else {
                         "Make your IEM or headphone sound like another"
                     }
@@ -427,11 +420,12 @@ fun PeqScreen(
                 }
 
                 item {
-                    // Section switcher tabs: Parametric / Graphic EQ / Tone & Dither
+                    val tabScroll = rememberScrollState()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .dapScroll(tabScroll, horizontal = true)
+                            .horizontalScroll(tabScroll),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DspSectionTab.entries.forEach { tab ->
@@ -439,7 +433,8 @@ fun PeqScreen(
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .clickable { activeTab = tab }
+                                    .selectable(selected, role = Role.Tab) { activeTab = tab }
+                                    .defaultMinSize(minHeight = 44.dp)
                                     .searchTarget(when (tab) {
                                         DspSectionTab.PARAMETRIC -> "peq"
                                         DspSectionTab.GRAPHIC_10 -> "geq"
@@ -456,7 +451,7 @@ fun PeqScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = if (short) 12.dp else 16.dp, vertical = 12.dp),
                                 )
                             }
                         }
@@ -466,6 +461,7 @@ fun PeqScreen(
                 if (activeTab == DspSectionTab.EASY_EQ) {
                     item(key = "easy_eq_tab") {
                         app.dazzit.player.ui.components.EasyEqTab(
+                            sampleRate = sampleRate, bypass = bypass,
                             onApplyDazzuApo = { name, apoText -> onImportText(name, apoText) },
                         )
                     }
@@ -497,10 +493,10 @@ fun PeqScreen(
                                 Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = when {
-                                        peqActive && dualEnabled -> "Active · L ${uiState.eqPreset.bands.size} / R ${uiState.eqPreset.rightBands.size} bands"
-                                        peqActive -> "Active · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands · 1Hz–28kHz"
-                                        otherDspSummary.isNotBlank() -> "PEQ off · Active DSP: $otherDspSummary"
-                                        else -> "Bypassed · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands"
+                                        peqActive && dualEnabled -> "L ${uiState.eqPreset.bands.size}, R ${uiState.eqPreset.rightBands.size} bands"
+                                        peqActive -> "${uiState.eqPreset.bands.size} of ${PeqEngine.MAX_BANDS} bands"
+                                        otherDspSummary.isNotBlank() -> "PEQ off, other effects on: $otherDspSummary"
+                                        else -> "Off"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (peqActive || otherDspSummary.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -549,9 +545,9 @@ fun PeqScreen(
                         ) {
                             Text(
                                 text = if (dualEnabled) {
-                                    if (editChannel == 1) "Right (R) · ${activeBands.size}/${PeqEngine.MAX_BANDS}" else "Left (L) · ${activeBands.size}/${PeqEngine.MAX_BANDS}"
+                                    if (editChannel == 1) "Right, ${activeBands.size} of ${PeqEngine.MAX_BANDS}" else "Left, ${activeBands.size} of ${PeqEngine.MAX_BANDS}"
                                 } else {
-                                    "Bands · ${activeBands.size}/${PeqEngine.MAX_BANDS}"
+                                    "${activeBands.size} of ${PeqEngine.MAX_BANDS} bands"
                                 },
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -643,7 +639,7 @@ fun PeqScreen(
                                 if (peqActive) add("PEQ")
                                 if (toneActive) add("Tone")
                                 addAll(otherDspModules)
-                            }.joinToString(" · "),
+                            }.joinToString(", "),
                         )
                     }
                 }
@@ -668,7 +664,7 @@ fun PeqScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Left / Right Balance", style = MaterialTheme.typography.titleSmall)
+                                    Text("Balance", style = MaterialTheme.typography.titleSmall)
                                     if (kotlin.math.abs(bal) > 0.005f) {
                                         TextButton(
                                             onClick = { onChannelBalanceChange(0f) },
@@ -765,8 +761,10 @@ fun PeqScreen(
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showImportDialog = false },
         ) {
+            val importScroll = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().dapScroll(importScroll).verticalScroll(importScroll)
+                    .padding(if (short) 12.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Import PEQ", style = MaterialTheme.typography.titleMedium)
@@ -793,7 +791,7 @@ fun PeqScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 candidate?.let { preset ->
-                    Text("${preset.bands.count { it.enabled }} active filters \u00b7 Preamp ${preset.preampDb} dB")
+                    Text("${preset.bands.count { it.enabled }} active filters, Preamp ${preset.preampDb} dB")
                     PeqResponseCurve(preset, sampleRate, true, null)
                 }
                 (readError ?: preview?.exceptionOrNull()?.message)?.let {
@@ -830,10 +828,12 @@ fun PeqScreen(
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showExportDialog = false },
         ) {
+            val exportScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .dapScroll(exportScroll)
+                    .verticalScroll(exportScroll)
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1036,6 +1036,7 @@ private fun PeqResponseCurve(
     val motion = LocalDazzitMotion.current
     val higColors = app.dazzit.player.ui.hig.rememberHigColors()
     val primary = MaterialTheme.colorScheme.primary
+    val curveTopHz = minOf(20_000, (sampleRate * .48).toInt())
     val showDual = preset.dualChannel || preset.trimForChannel(0) != preset.trimForChannel(1)
     val altCurve = remember(higColors.isDark, primary) {
         val cyan = if (higColors.isDark) {
@@ -1075,7 +1076,7 @@ private fun PeqResponseCurve(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "20 Hz — 20 kHz RESPONSE",
+                "20–$curveTopHz Hz",
                 style = MonoSmStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1095,7 +1096,7 @@ private fun PeqResponseCurve(
                     onClick = onOpenFullscreen,
                     modifier = Modifier.testTag("peq_open_fullscreen_button"),
                 ) {
-                    Text("Fullscreen", style = MaterialTheme.typography.labelMedium)
+                    Text("Edit PEQ", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -1103,7 +1104,7 @@ private fun PeqResponseCurve(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp),
+                .height(if (LocalDazzitAdaptive.current.isShortWindow) 96.dp else 140.dp),
         ) {
             val w = size.width
             val h = size.height
@@ -1119,7 +1120,7 @@ private fun PeqResponseCurve(
             val rightPath = if (showDual) Path() else null
             for (i in 0..steps) {
                 val t = i.toFloat() / steps.toFloat()
-                val freq = (20.0 * (1000.0).pow(t.toDouble())).toFloat()
+                val freq = (20.0 * (curveTopHz / 20.0).pow(t.toDouble())).toFloat()
                 val x = t * w
                 val leftDb = response.responseDbForChannel(0, freq).coerceIn(-18f, 18f)
                 val leftY = midY - (leftDb / 18f) * (h * 0.46f)
@@ -1178,7 +1179,7 @@ private fun PeqBandCard(
             Text(
                 text = String.format(
                     Locale.US,
-                    "Band %d · %s · %d Hz · %+.1f dB · Q %.2f",
+                    "Band %d, %s, %d Hz, %+.1f dB, Q %.2f",
                     index + 1,
                     band.kind.code,
                     band.freqHz.toInt(),

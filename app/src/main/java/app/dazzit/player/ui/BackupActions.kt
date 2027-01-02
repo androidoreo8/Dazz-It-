@@ -13,22 +13,31 @@ import app.dazzit.player.core.BackupSection
 import app.dazzit.player.core.BackupSettingsSnapshot
 import app.dazzit.player.core.BackupThemeSnapshot
 import app.dazzit.player.core.EasyEqPrefs
+import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.SpeakerAutoEqEngine
+import app.dazzit.player.core.UpdateChannel
 import app.dazzit.player.core.dsp.PeqProfiles
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DeclarativeThemePack
 import app.dazzit.player.data.DisplayRefreshRateTarget
+import app.dazzit.player.data.DixxitMixStore
+import app.dazzit.player.data.DixxitPreset
 import app.dazzit.player.data.LinkedTrackStore
 import app.dazzit.player.data.LinkedTracks
 import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.SpeedDial
+import app.dazzit.player.data.SpeedDialRules
+import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.data.mergeBackupPlaylists
+import app.dazzit.player.sync.ProfilePlan
+import app.dazzit.player.ui.screens.PlayerControls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +54,83 @@ import kotlinx.serialization.json.Json
 
 data class BackupStatus(val busy: Boolean = false, val message: String? = null)
 
+// These settings are read directly by the player and notification service, outside DataStore.
+private val playerControlRanges = mapOf(
+    "anchor" to 0..2, "min_anchor" to 0..2,
+    "bottom" to 0..80, "edge" to 0..80, "min_bottom" to 0..80, "min_edge" to 0..80,
+)
+private val shortcutSlots = listOf("slot0", "slot1")
+
+private fun playerControlSettings(context: Context): Map<String, BackupPreference> = buildMap {
+    val saved = PlayerControls.prefs(context).all
+    for ((key, range) in playerControlRanges) {
+        val value = saved[key] as? Int ?: continue
+        if (value in range) put("player_controls.$key", BackupPreference("int", value.toString()))
+    }
+    for (slot in shortcutSlots) {
+        val id = saved[slot] as? String ?: continue
+        if (id.isEmpty() || PlayerDockAction.byId(id) != null) put("player_controls.$slot", BackupPreference("string", id))
+    }
+}
+
+private class SideSwitch(val read: (Context) -> Boolean, val write: (Context, Boolean) -> Unit)
+
+private fun fileSwitch(file: String, key: String, default: Boolean) = SideSwitch(
+    { it.getSharedPreferences(file, Context.MODE_PRIVATE).getBoolean(key, default) },
+    { context, on -> context.getSharedPreferences(file, Context.MODE_PRIVATE).edit().putBoolean(key, on).apply() },
+)
+
+// MixxIt!, Draw and the update channel keep their choices in their own files.
+private val sideSwitches = mapOf(
+    "mixxit.auto" to SideSwitch(DixxitMixStore.Companion::isAutoEnabled, DixxitMixStore.Companion::setAutoEnabled),
+    "mixxit.pick_style" to SideSwitch(DixxitMixStore.Companion::isAutoPickStyle, DixxitMixStore.Companion::setAutoPickStyle),
+    "mixxit.match_loudness" to SideSwitch(DixxitMixStore.Companion::isAutoMatchLoudness, DixxitMixStore.Companion::setAutoMatchLoudness),
+    "mixxit.smart_queue" to SideSwitch(DixxitMixStore.Companion::isAutoSmartQueue, DixxitMixStore.Companion::setAutoSmartQueue),
+    "mixxit.skip_silence" to SideSwitch(DixxitMixStore.Companion::isAutoSkipSilence, DixxitMixStore.Companion::setAutoSkipSilence),
+    "mixxit.strict_native" to SideSwitch(
+        { DixxitMixStore.ensureAutoPrefsLoaded(it); DixxitMixStore.strictNativeFlow.value },
+        DixxitMixStore.Companion::setStrictNative,
+    ),
+    "draw.sounds" to fileSwitch("dazz_draw", "sounds", true),
+    "awake.player" to fileSwitch("dazzit_keep_screen_on_rules", "keep_on_player", false),
+    "awake.player_full" to fileSwitch("dazzit_keep_screen_on_rules", "keep_on_player_fs", false),
+    "awake.lyrics_full" to fileSwitch("dazzit_keep_screen_on_rules", "keep_on_lyrics_fs", false),
+) + listOf(
+    "pause_vol_zero" to false, "resume_vol_up" to false,
+    "pause_bt_disconnect" to true, "resume_bt_connect" to false,
+    "pause_dac_disconnect" to true, "resume_dac_connect" to false,
+    "pause_wired_disconnect" to true, "resume_wired_connect" to false,
+    "pause_other_media" to true, "resume_other_media_stop" to true,
+).associate { (key, default) -> "auto_rules.$key" to fileSwitch("dazzit_playback_auto_rules", key, default) }
+private const val MIX_PRESET = "mixxit.preset"
+private const val UPDATE_CHANNEL = "updater.channel"
+
+private fun sideSettings(context: Context): Map<String, BackupPreference> = buildMap {
+    for ((key, switch) in sideSwitches) put(key, BackupPreference("boolean", switch.read(context).toString()))
+    put(MIX_PRESET, BackupPreference("string", DixxitMixStore.autoPreset(context).name))
+    GitHubReleaseUpdater.chosenChannel(context)?.let { put(UPDATE_CHANNEL, BackupPreference("string", it.id)) }
+}
+
+/** Checks every value before changing any of them. */
+private fun sideSettingsWrites(context: Context, values: Map<String, BackupPreference>): List<() -> Unit> {
+    val work = mutableListOf<() -> Unit>()
+    for ((key, switch) in sideSwitches) {
+        val saved = values[key] ?: continue
+        val on = saved.value.toBooleanStrictOrNull()
+        require(saved.type == "boolean" && on != null)
+        work += { switch.write(context, on) }
+    }
+    values[MIX_PRESET]?.let { saved ->
+        require(saved.type == "string")
+        DixxitPreset.entries.firstOrNull { it.name == saved.value }?.let { work += { DixxitMixStore.setAutoPreset(context, it) } }
+    }
+    values[UPDATE_CHANNEL]?.let { saved ->
+        require(saved.type == "string")
+        UpdateChannel.entries.firstOrNull { it.id == saved.value }?.let { work += { GitHubReleaseUpdater.saveChannel(context, it) } }
+    }
+    return work
+}
+
 /** Owned by the ViewModel: changing shell or closing Settings must not interrupt a restore. */
 class BackupActions internal constructor(
     private val context: Context,
@@ -60,6 +146,8 @@ class BackupActions internal constructor(
     private val playlistsReady: () -> Boolean = { true },
     private val activate: (Boolean, PeqPreset) -> Unit,
 ) {
+    internal var profileProvider: (() -> app.dazzit.player.sync.ProfileSync)? = null
+
     private val progress = MutableStateFlow(BackupStatus())
     val status = progress.asStateFlow()
 
@@ -97,12 +185,24 @@ class BackupActions internal constructor(
         }
     }
 
-    internal suspend fun buildBackupJson(selected: Set<BackupSection>): String {
+    internal val ready get() = state.value.isStartupReady && playlistsReady()
+
+    internal suspend fun buildBackupJson(selected: Set<BackupSection>): String =
+        BackupBundleCodec.encode(
+            if (BackupSection.LISTENING_HISTORY in selected) {
+                profileProvider?.invoke()?.export(selected) ?: buildBundle(selected)
+            } else buildBundle(selected)
+        )
+
+    internal suspend fun buildBundle(selected: Set<BackupSection>): BackupBundle {
         val current = state.value
         val user = settings.settingsFlow.first()
         val lists = current.customPlaylists.takeIf { BackupSection.PLAYLISTS in selected }
         val data = if (BackupSection.APP_DATA in selected) {
-            BackupAppData(StanShelfStore.ensureLoaded(context), SpeedDial.load(context), user.likedTrackIds)
+            BackupAppData(
+                StanShelfStore.ensureLoaded(context), SpeedDial.load(context), user.likedTrackIds,
+                starRatings = StarRatingsStore.ensureLoaded(context),
+            )
         } else null
         val referenced = referencedTracks(lists, data)
         val linked = if (referenced.isEmpty()) emptyList() else {
@@ -125,23 +225,55 @@ class BackupActions internal constructor(
             val pack = DeclarativeThemePack.fromCurrentSettings(user)
             BackupThemeSnapshot(user.activeThemePackName, DeclarativeThemePack.exportJson(pack))
         } else null
-        return BackupBundleCodec.encode(BackupBundle(
+        return BackupBundle(
             schemaVersion = BackupBundle.CURRENT_SCHEMA_VERSION,
             appVersion = BuildConfig.VERSION_NAME,
             includedSections = selected.map { it.name }.sorted(),
             history = if (BackupSection.LISTENING_HISTORY in selected) stats.backup() else null,
             appData = data,
-            preferences = if (BackupSection.SETTINGS in selected) settings.backupPreferences(eq = false) else null,
+            preferences = if (BackupSection.SETTINGS in selected) {
+                settings.backupPreferences(eq = false) + playerControlSettings(context) +
+                    sideSettings(context)
+            } else null,
             playlists = lists,
             linkedTracks = linked,
             eq = eq,
             themes = theme,
-        ))
+        )
     }
+
+    /** Changes from another device. Every step can safely run again after an interruption. */
+    internal suspend fun applyProfile(plan: ProfilePlan) {
+        if (plan.putPlaylists.isNotEmpty() || plan.dropPlaylists.isNotEmpty()) writeLock.withLock {
+            val put = plan.putPlaylists.associateBy { it.id }
+            while (true) {
+                val before = state.value.customPlaylists
+                val known = before.mapTo(hashSetOf()) { it.id }
+                val next = before.filterNot { it.id in plan.dropPlaylists }.map { put[it.id] ?: it } +
+                    plan.putPlaylists.filterNot { it.id in known }
+                playlists.save(next)
+                val updated = state.updateAndGet {
+                    if (it.customPlaylists === before) it.copy(customPlaylists = next) else it
+                }
+                if (updated.customPlaylists === next) break
+            }
+        }
+        SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists, plan.restoreQuickAdd)
+        StanShelfStore.sync(context, plan.addShelf, plan.dropShelf)
+        settings.changeLikedTracks(plan.like, plan.unlike)
+        if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true, durable = true)
+        if (plan.clearSettings.isNotEmpty()) settings.clearProfileSettings(plan.clearSettings)
+        if (plan.settings.isNotEmpty()) restoreSettings(plan.settings)
+        if (plan.history != ListeningStatsData()) stats.restore(plan.history, profile = true)
+    }
+
+    internal suspend fun forgetPlays(extra: ListeningStatsData, undoId: String) = stats.subtract(extra, undoId)
 
     internal suspend fun applyBackupJson(text: String, selected: Set<BackupSection>): BackupRestoreSummary {
         val bundle = BackupBundleCodec.decode(text).getOrThrow()
         var playlistIds = emptyMap<String, String>()
+        var missingQuickAdd = false
+        var missingPins = 0
         return BackupBundleCodec.restore(bundle, selected) { section ->
             when (section) {
                 BackupSection.PLAYLISTS -> {
@@ -153,7 +285,10 @@ class BackupActions internal constructor(
                 BackupSection.LISTENING_HISTORY -> {
                     val history = requireNotNull(bundle.history)
                     if (history == ListeningStatsData()) return@restore false
-                    stats.restore(history)
+                    val profile = profileProvider?.invoke()
+                    if (profile == null || !profile.restoreHistory(history, bundle.historyProfile)) {
+                        stats.restore(history)
+                    }
                 }
                 BackupSection.APP_DATA -> {
                     if (bundle.schemaVersion == 1) {
@@ -162,18 +297,24 @@ class BackupActions internal constructor(
                         StanShelfStore.restore(context, names)
                     } else {
                         val data = requireNotNull(bundle.appData)
+                        val ratings = requireNotNull(StarRatingsStore.validateRatings(data.starRatings))
                         val dial = data.speedDial
-                        if (data.artists.isEmpty() && data.likedTrackIds.isEmpty() &&
+                        if (ratings.isEmpty() && data.artists.isEmpty() && data.likedTrackIds.isEmpty() &&
                             dial.pins.isEmpty() && dial.quickAddId == null) return@restore false
                         restoreLinks(bundle, referencedTracks(null, data))
-                        SpeedDial.restore(context, dial, playlistIds)
+                        val existing = state.value.customPlaylists.associate { it.id to it.id }
+                        val targets = (existing + playlistIds).filterValues { it in existing }
+                        SpeedDial.restore(context, dial, targets)
+                        missingQuickAdd = dial.quickAddId != null && dial.quickAddId !in targets
+                        missingPins = SpeedDialRules.missingPlaylistPins(dial, targets)
                         StanShelfStore.restore(context, data.artists)
                         settings.addLikedTracks(data.likedTrackIds)
+                        if (ratings.isNotEmpty()) StarRatingsStore.restore(context, ratings, merge = true)
                     }
                 }
                 BackupSection.SETTINGS -> {
                     if (bundle.schemaVersion == 1) restoreLegacySettings(requireNotNull(bundle.settings))
-                    else return@restore settings.restorePreferences(requireNotNull(bundle.preferences), eq = false)
+                    else return@restore restoreSettings(requireNotNull(bundle.preferences))
                 }
                 BackupSection.EQUALIZER_SETTINGS -> {
                     val eq = requireNotNull(bundle.eq)
@@ -192,7 +333,31 @@ class BackupActions internal constructor(
                 }
             }
             true
+        }.copy(missingQuickAdd = missingQuickAdd, missingPlaylistPins = missingPins)
+    }
+
+    private suspend fun restoreSettings(values: Map<String, BackupPreference>): Boolean {
+        val editor = PlayerControls.prefs(context).edit()
+        var controls = false
+        for ((key, range) in playerControlRanges) {
+            val saved = values["player_controls.$key"] ?: continue
+            val value = saved.value.toIntOrNull()
+            require(saved.type == "int" && value != null && value in range)
+            editor.putInt(key, value)
+            controls = true
         }
+        for (slot in shortcutSlots) {
+            val saved = values["player_controls.$slot"] ?: continue
+            require(saved.type == "string")
+            if (saved.value.isNotEmpty() && PlayerDockAction.byId(saved.value) == null) continue
+            editor.putString(slot, saved.value)
+            controls = true
+        }
+        val side = sideSettingsWrites(context, values)
+        val restored = settings.restorePreferences(values, eq = false)
+        if (controls) check(editor.commit())
+        side.forEach { it() }
+        return controls || side.isNotEmpty() || restored
     }
 
     private suspend fun restoreLegacySettings(snap: BackupSettingsSnapshot) {
@@ -226,6 +391,7 @@ class BackupActions internal constructor(
         lists?.forEach { addAll(it.trackIds) }
         data?.let {
             addAll(it.likedTrackIds)
+            addAll(it.starRatings.keys)
             for (pin in it.speedDial.pins) if (pin.kind == PinKind.SONG) add(pin.id)
         }
     }

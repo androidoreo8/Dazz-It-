@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import app.dazzit.player.hardware.releaseAndReattach
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.BorderStroke
@@ -279,7 +280,7 @@ private fun enumeratePreDazzRoutes(context: Context): List<PreDazzRouteOption> {
         val subtitle = buildString {
             if (product.isNotBlank() && !product.equals(label, ignoreCase = true)) {
                 append(product)
-                append(" · ")
+                append(", ")
             }
             append("Android Audio")
         }
@@ -317,8 +318,7 @@ private fun enumeratePreDazzRoutes(context: Context): List<PreDazzRouteOption> {
             .ifBlank { "USB Audio DAC" }
         val subtitle = buildString {
             append("Direct USB")
-            if (bus > 0 && addr > 0) append(" · Bus $bus/$addr")
-            if (!hasPermission) append(" · Permission needed")
+            if (!hasPermission) append(", permission needed")
         }
         options += PreDazzRouteOption(
             id = "usb:$bus:$addr:${device.vendorId}:${device.productId}",
@@ -444,7 +444,7 @@ private fun openDirectUsbCue(context: Context, option: PreDazzRouteOption): Open
     } finally {
         if (!handedOff) {
             claimed.asReversed().forEach { iface ->
-                runCatching { conn.releaseInterface(iface) }
+                conn.releaseAndReattach(iface)
             }
             runCatching { conn.close() }
         }
@@ -546,7 +546,7 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
         activeUsbClaimedInterfaces = emptyList()
         if (conn != null) {
             claimed.asReversed().forEach { iface ->
-                runCatching { conn.releaseInterface(iface) }
+                conn.releaseAndReattach(iface)
             }
             runCatching { conn.close() }
         }
@@ -733,6 +733,8 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
 fun PreDazzSheet(
     localTracks: List<LibraryTrack>,
     readMain: () -> PreDazzMain,
+    mainStopped: Boolean,
+    mainOutputsIdle: () -> Boolean,
     onPlayNext: (LibraryTrack) -> Unit,
     onAddToQueue: (LibraryTrack) -> Unit,
     onDismiss: () -> Unit,
@@ -851,7 +853,8 @@ fun PreDazzSheet(
     val selectedTrack = controller.selectedTrack
     val status = controller.status
     val localBanner = controller.banner ?: controller.pollError
-    val canPlay = controller.available && cueRoute != null
+    var probing by remember { mutableStateOf(false) }
+    val canPlay = controller.available && cueRoute != null && !probing
     val active = status.state != "Stopped" || controller.pollError != null
 
     val playableLocalTracks = remember(localTracks) {
@@ -945,6 +948,16 @@ fun PreDazzSheet(
                         )
                     }
                 }
+            }
+
+            if (app.dazzit.player.BuildConfig.DUAL_DAZZ_LAB && Build.VERSION.SDK_INT >= 36) {
+                DualDazzLab(
+                    idle = mainStopped && !active && controller.available && mainRoute.deviceId <= 0 &&
+                        mainRoute.kind == PreDazzRouteKind.AAUDIO,
+                    mainOutputsIdle = mainOutputsIdle,
+                    running = probing,
+                    setRunning = { probing = it },
+                )
             }
 
             // Main Output Card + Combo Pill
@@ -1299,7 +1312,7 @@ fun PreDazzSheet(
 
                 // Honest status / error banner (never claims Bit-Perfect)
                 val bannerText = localBanner ?: status.lastError ?: when {
-                    status.state == "Playing" -> "Cue preview playing · ${status.underruns} underruns"
+                    status.state == "Playing" -> "Cue preview playing, ${status.underruns} underruns"
                     status.state == "Paused" -> "Cue preview paused"
                     cueRoute == null -> "Choose a different output for Cue"
                     else -> "Main playback is unaffected"
@@ -1377,7 +1390,7 @@ fun PreDazzSheet(
                                         Text(
                                             text = listOf(track.artist, track.album)
                                                 .filter { it.isNotBlank() }
-                                                .joinToString(" · ")
+                                                .joinToString(", ")
                                                 .ifBlank { "Local file" },
                                             style = HigType.caption1,
                                             color = onSurfaceVariant,

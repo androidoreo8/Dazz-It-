@@ -202,6 +202,7 @@ fun Modifier.dragSlideBatchSelection(
 ): Modifier = composed {
     val latestTracks by rememberUpdatedState(orderedTracks)
     val latestKeyMapper by rememberUpdatedState(keyToTrackId)
+    val spotlight = LocalSpotlightAnchorRegistry.current
     val latestSingleLongPress by rememberUpdatedState(onSingleLongPress)
     val latestTick by rememberUpdatedState(onSelectionTick)
 
@@ -271,6 +272,8 @@ fun Modifier.dragSlideBatchSelection(
                 // Track pointer until lift to distinguish single long-press from drag-slide sweep
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Main)
+                    // A row opened Spotlight during the hold. Its host now owns slide and release.
+                    if (spotlight?.menuOpen == true) return@awaitEachGesture
                     val change = event.changes.firstOrNull { it.id == activePointerId } ?: break
                     if (!change.pressed) {
                         change.consume()
@@ -354,7 +357,7 @@ fun BatchSelectionCheckBadge(
                     if (selected) {
                         Modifier.background(higColors.accent, CircleShape)
                     } else {
-                        Modifier.border(higHairline().coerceAtLeast(1.dp), higColors.tertiaryLabel, CircleShape)
+                        Modifier.border(higHairline(), higColors.secondaryLabel, CircleShape)
                     },
                 ),
             contentAlignment = Alignment.Center,
@@ -423,7 +426,7 @@ fun BatchSelectionFloatingBar(
                         maxLines = 1,
                     )
                     Text(
-                        text = "Drag to sweep · tap to toggle",
+                        text = "Drag or tap to select",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -581,6 +584,7 @@ fun BatchActionPopupHost(
                                     } else {
                                         StitchTrackArtwork(
                                             uri = track.uri,
+                                            coverUrl = track.coverUrl,
                                             contentDescription = track.title,
                                             maxDimPx = 336,
                                             modifier = Modifier.fillMaxSize(),

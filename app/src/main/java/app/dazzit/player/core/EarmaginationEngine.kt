@@ -310,30 +310,6 @@ object EarmaginationEngine {
             ),
         )
 
-    suspend fun computeFromEntries(
-        sourceModel: SquigPhoneEntry,
-        targetModel: SquigPhoneEntry,
-        params: SquigAutoEqParams = SquigAutoEqParams.squigDefaults(),
-        sampleRate: Int = DEFAULT_SAMPLE_RATE,
-        enabled: Boolean = true,
-        fetchCurve: suspend (SquigPhoneEntry) -> SquigFrCurve? = SquigLinkCrawler::fetchMeasurementCurve,
-    ): EarmaginationState {
-        validatePair(sourceModel, targetModel)
-        val sourceCurve = fetchCurve(sourceModel)
-            ?: error("Could not load measurement curve for ${sourceModel.displayLabel}.")
-        val targetCurve = fetchCurve(targetModel)
-            ?: error("Could not load measurement curve for ${targetModel.displayLabel}.")
-        return computeFromCurves(
-            sourceModel = sourceModel,
-            targetModel = targetModel,
-            sourceCurve = sourceCurve,
-            targetCurve = targetCurve,
-            params = params,
-            sampleRate = sampleRate,
-            enabled = enabled,
-        )
-    }
-
     private fun clampManualPreamp(preampDb: Float): Float {
         if (!preampDb.isFinite()) return 0f
         val clamped = preampDb.coerceIn(-PeqEngine.MAX_UI_GAIN_DB, PeqEngine.MAX_UI_GAIN_DB)

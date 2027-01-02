@@ -2,111 +2,183 @@ package app.dazzit.player.ui
 
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.AnimatedArtworkResolver
+import app.dazzit.player.data.UserSettings
 import app.dazzit.player.hardware.ArtworkClip
 import app.dazzit.player.hardware.ArtworkPlayback
 import app.dazzit.player.hardware.ArtworkVideo
 import app.dazzit.player.hardware.ClipFailure
 import app.dazzit.player.hardware.ClipSource
 import app.dazzit.player.hardware.ClipStep
+import app.dazzit.player.hardware.VideoNetwork
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal fun DazzitViewModel.resolveSpotifyCanvasForTrack(
-    track: LibraryTrack?,
-    explicitSpotifyTrackId: String? = null,
-) {
-    resolveCanvas(track, explicitSpotifyTrackId)
+internal fun DazzitViewModel.resolveSpotifyCanvasForTrack(track: LibraryTrack?) {
+    resolveCanvas(track)
     resolveArtworkVideo(track)
 }
 
-private fun DazzitViewModel.mayDownloadArtworkVideo(): Boolean {
-    val settings = _uiState.value.settings
-    return !_uiState.value.localOnly && settings.trackArtworkVideoEnabled && app.dazzit.player.hardware.videoAllowed(
-        app.dazzit.player.hardware.ArtworkVideo.network(getApplication()),
+// Suspend inside the current fallback step. A paused player has neither failed
+// that step nor lost network consent, and existing clips keep their identity.
+internal suspend fun StateFlow<DazzitUiState>.awaitArtworkPlayback(trackId: String): Boolean {
+    while (true) {
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val live = value
+        if (live.activeTrack?.id != trackId || live.localOnly) return false
+        if (live.isPlaying) return true
+        first { it.isPlaying || it.activeTrack?.id != trackId || it.localOnly }
+    }
+}
+
+private fun DazzitViewModel.mayDownloadArtworkVideo(): Boolean =
+    artworkHosts.value.isNotEmpty() && !_uiState.value.settings.deepPerformanceMode &&
+        app.dazzit.player.core.AppPowerPolicy.isUiActivelyVisible() && videoNetworkAllowed()
+
+private fun DazzitViewModel.videoNetworkAllowed(network: VideoNetwork = ArtworkVideo.network(getApplication())): Boolean {
+    val state = _uiState.value
+    val settings = state.settings
+    return !state.localOnly && settings.trackArtworkVideoEnabled && app.dazzit.player.hardware.videoAllowed(
+        network,
         onMobile = settings.artworkVideoOnMobileData,
         onMeteredWifi = settings.artworkVideoOnMeteredWifi,
     )
 }
 
 /** Puts a silent clip in place of the cover, when the switch and the connection both allow it. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?) {
     artworkVideoJob?.cancel()
     _uiState.update { it.copy(artworkVideo = null) }
+    if (musicVideoSession?.matches(track) != true) musicVideoSession = null
     if (track == null || track.isReferenceTone || !_uiState.value.settings.trackArtworkVideoEnabled) return
+    val session = musicVideoSession ?: app.dazzit.player.stream.MusicVideoSession(track, allowed = {
+        _uiState.value.activeTrack?.let { it.id == track.id && it.videoId == track.videoId } == true &&
+            mayDownloadArtworkVideo()
+    }).also { musicVideoSession = it }
     val canvas = spotifyCanvasJob
     val context = getApplication<android.app.Application>()
-    val playback = ArtworkPlayback(track.id)
+    val playback = ArtworkPlayback(track.id, _uiState.value.settings.preferMusicVideo)
     val scope = if (_uiState.value.localOnly) viewModelScope else onlineScope
     var previous: String? = null
     var reported = false
     artworkVideoJob = scope.launchVisible {
         // A normal selection starts resolution just before it publishes activeTrack.
         kotlinx.coroutines.yield()
-        while (_uiState.value.activeTrack?.id == track.id && _uiState.value.settings.trackArtworkVideoEnabled) {
-            val attempt = playback.next { step ->
-                try {
-                    when {
-                        step == ClipStep.LOCAL -> withContext(Dispatchers.IO) {
-                            AnimatedArtworkResolver.getLocalCanvasUri(context, track.id)
-                                ?.takeIf { it.scheme == "content" || it.scheme == "file" }
-                                ?.let { ArtworkClip(ClipSource.LOCAL, it.toString()) }
-                        }
-                        _uiState.value.localOnly || track.needsTagFix -> null
-                        step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(context, track, ::mayDownloadArtworkVideo)
-                        else -> {
-                            canvas?.join()
-                            ArtworkVideo.find(context, track, _uiState.value.activeSpotifyCanvasUrl, ::mayDownloadArtworkVideo)
+        artworkHosts.map { it.isNotEmpty() }.distinctUntilChanged().flatMapLatest { visible ->
+            when {
+                !visible -> flowOf(null)
+                _uiState.value.localOnly -> flowOf(false)
+                else -> ArtworkVideo.networkPermission(context, ::videoNetworkAllowed)
+            }
+        }.collectLatest { allowed ->
+            if (allowed == null) return@collectLatest
+            playback.onNetworkPermission(allowed)
+            val awaitProbe: suspend () -> Boolean = {
+                allowed && _uiState.awaitArtworkPlayback(track.id) && session.matches(_uiState.value.activeTrack) &&
+                    mayDownloadArtworkVideo()
+            }
+            while (session.matches(_uiState.value.activeTrack) && _uiState.value.settings.trackArtworkVideoEnabled) {
+                val attempt = withContext(Dispatchers.IO) {
+                    app.dazzit.player.net.withCancellableHttp {
+                        playback.next { step ->
+                            try {
+                                when {
+                                    step == ClipStep.LOCAL -> {
+                                        AnimatedArtworkResolver.getLocalCanvasUri(context, track.id)
+                                            ?.takeIf { it.scheme == "content" || it.scheme == "file" }
+                                            ?.let { ArtworkClip(ClipSource.LOCAL, it.toString()) }
+                                    }
+                                    track.needsTagFix && track.videoId == null -> null
+                                    step == ClipStep.FULL -> {
+                                        val duration = _uiState.value.durationMs.takeIf { it > 0 } ?: track.durationMs
+                                        session.resolve(track.copy(durationMs = duration), awaitProbe)
+                                            ?.let { ArtworkClip(ClipSource.STREAM, "", picture = it) }
+                                    }
+                                    step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(
+                                        context, track, awaitProbe, ::mayDownloadArtworkVideo,
+                                    ) { _uiState.value.isPlaying }
+                                    else -> ArtworkVideo.find(context, track, awaitProbe, ::mayDownloadArtworkVideo,
+                                        isPlaying = { _uiState.value.isPlaying }) {
+                                        canvas?.join()
+                                        _uiState.value.activeSpotifyCanvasUrl ?: artworkCanvas(track, awaitProbe)
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                kotlin.coroutines.coroutineContext.ensureActive()
+                                null
+                            }
                         }
                     }
-                } catch (_: Exception) {
-                    ensureActive()
-                    null
                 }
-            }
-            ensureActive()
-            if (_uiState.value.activeTrack?.id != track.id) return@launchVisible
-            val source = attempt?.clip?.source?.name ?: "COVER"
-            if (previous != null) appendProbeLog("Artwork · $previous → $source")
-            else if (!reported) appendProbeLog("Artwork · $source")
-            reported = true
-            previous = null
-            if (attempt == null) return@launchVisible
-            val remote = attempt.clip.url.startsWith("https://")
-            val reason = coroutineScope {
-                val watcher = if (remote) launch {
-                    ArtworkVideo.untilBlocked(context, ::mayDownloadArtworkVideo)
-                    attempt.fail(ClipFailure.BLOCKED)
-                } else null
-                try {
-                    if (remote && !mayDownloadArtworkVideo()) attempt.fail(ClipFailure.BLOCKED)
+                kotlin.coroutines.coroutineContext.ensureActive()
+                if (!session.matches(_uiState.value.activeTrack)) return@collectLatest
+                val source = attempt?.clip?.source?.name ?: "COVER"
+                if (previous != null) appendProbeLog("Artwork, $previous → $source")
+                else if (!reported) appendProbeLog("Artwork, $source")
+                reported = true
+                previous = null
+                if (attempt == null) return@collectLatest
+                val reason = try {
+                    if (attempt.clip.picture != null && !withContext(Dispatchers.IO) { videoNetworkAllowed() }) {
+                        attempt.fail(ClipFailure.BLOCKED)
+                    }
                     if (!attempt.failure.isCompleted) {
                         _uiState.update {
-                            if (it.activeTrack?.id == track.id && it.settings.trackArtworkVideoEnabled)
+                            if (session.matches(it.activeTrack) && it.settings.trackArtworkVideoEnabled)
                                 it.copy(artworkVideo = attempt) else it
                         }
                     }
-                    attempt.failure.await()
+                    val failure = attempt.failure.await()
+                    if (attempt.clip.picture != null && !withContext(Dispatchers.IO) { videoNetworkAllowed() })
+                        ClipFailure.BLOCKED else failure
                 } finally {
-                    watcher?.cancel()
                     _uiState.update { if (it.artworkVideo === attempt) it.copy(artworkVideo = null) else it }
                 }
-            }
-            ensureActive()
-            if (!playback.retire(attempt, reason)) return@launchVisible
-            previous = "$source · ${reason.name}"
-            if (reason == ClipFailure.MALFORMED && attempt.clip.cachedAt != null) {
-                runCatching { ArtworkVideo.discardMalformed(context, track, attempt.clip) }
-                ensureActive()
+                kotlin.coroutines.coroutineContext.ensureActive()
+                if (!playback.retire(attempt, reason)) return@collectLatest
+                if (reason != ClipFailure.BLOCKED) attempt.clip.picture?.finish()
+                previous = "$source, ${reason.name}"
+                if (reason == ClipFailure.MALFORMED && attempt.clip.cachedAt != null) {
+                    runCatching { ArtworkVideo.discardMalformed(context, track, attempt.clip) }
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                }
             }
         }
     }
 }
 
-private fun DazzitViewModel.resolveCanvas(track: LibraryTrack?, explicitSpotifyTrackId: String?) {
+// A missing or blank ID makes SpotifyManager search by title and artist.
+private fun String.spotifyCanvasId(): String? =
+    takeIf { it.startsWith("spotify:") }?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
+
+internal fun UserSettings.canvasLookupAllowed(trackId: String): Boolean =
+    spotifyUnofficialEnabled && (spotifyCanvasMatchAllTracks || trackId.spotifyCanvasId() != null)
+
+// Artwork-only Canvas lookup waits until the deck is visible and a clip is
+// actually needed. Independent Home and poster requests retain their own switches.
+private suspend fun DazzitViewModel.artworkCanvas(
+    track: LibraryTrack, awaitProbe: suspend () -> Boolean,
+): String? {
+    suspend fun allowed() = awaitProbe() && _uiState.value.settings.canvasLookupAllowed(track.id)
+    if (!allowed() || !spotify.isSignedIn) return null
+    return spotify.resolveCanvasUrlForTrack(
+        title = track.title, artist = track.artist,
+        spotifyTrackId = track.id.spotifyCanvasId(),
+        awaitProbe = ::allowed,
+    )
+}
+
+private fun DazzitViewModel.resolveCanvas(track: LibraryTrack?) {
     spotifyCanvasJob?.cancel()
     val settings = _uiState.value.settings
     if (_uiState.value.localOnly || !settings.spotifyUnofficialEnabled) {
@@ -115,19 +187,15 @@ private fun DazzitViewModel.resolveCanvas(track: LibraryTrack?, explicitSpotifyT
         }
         return
     }
-    val anyCanvasEnabled = settings.spotifyCanvasEnabled ||
-        settings.canvasOnNowPlayingPoster ||
-        settings.canvasOnHomeHero ||
-        mayDownloadArtworkVideo()
+    val anyCanvasEnabled = settings.canvasOnHomeHero || (!settings.trackArtworkVideoEnabled &&
+        (settings.spotifyCanvasEnabled || settings.canvasOnNowPlayingPoster))
     if (track == null || track.isReferenceTone || !spotify.isSignedIn || !anyCanvasEnabled) {
         if (_uiState.value.activeSpotifyCanvasUrl != null) {
             _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
         }
         return
     }
-    val derivedSpotifyId = explicitSpotifyTrackId
-        ?: track.id.takeIf { it.startsWith("spotify:") }?.removePrefix("spotify:")
-    if (derivedSpotifyId == null && !settings.spotifyCanvasMatchAllTracks && !settings.trackArtworkVideoEnabled) {
+    if (!settings.canvasLookupAllowed(track.id)) {
         if (_uiState.value.activeSpotifyCanvasUrl != null) {
             _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
         }
@@ -136,10 +204,20 @@ private fun DazzitViewModel.resolveCanvas(track: LibraryTrack?, explicitSpotifyT
     _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
     val trackIdSnapshot = track.id
     spotifyCanvasJob = onlineScope.launchVisible {
+        // Selection publishes activeTrack immediately after scheduling resolution.
+        kotlinx.coroutines.yield()
         val url = spotify.resolveCanvasUrlForTrack(
             title = track.title,
             artist = track.artist,
-            spotifyTrackId = derivedSpotifyId,
+            spotifyTrackId = trackIdSnapshot.spotifyCanvasId(),
+            awaitProbe = {
+                if (!_uiState.awaitArtworkPlayback(trackIdSnapshot)) false else {
+                    val now = _uiState.value.settings
+                    now.canvasLookupAllowed(trackIdSnapshot) &&
+                        (now.canvasOnHomeHero || (!now.trackArtworkVideoEnabled &&
+                            (now.spotifyCanvasEnabled || now.canvasOnNowPlayingPoster)))
+                }
+            },
         )
         ensureActive()
         if (!_uiState.value.localOnly && _uiState.value.activeTrack?.id == trackIdSnapshot) {
@@ -166,7 +244,7 @@ internal fun DazzitViewModel.completeSpotifySignInImpl(
         capturedExpiresAtMs = expiresAtMs,
     )
     if (ok) {
-        setTransientStatus("Spotify connected · syncing playlists…")
+        setTransientStatus("Spotify connected, syncing playlists…")
         syncSpotifyAccount(silent = false)
         resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
     }
@@ -220,7 +298,7 @@ internal fun DazzitViewModel.signOutSpotifyImpl() {
         it.copy(
             spotifyPlaylists = emptyList(),
             activeSpotifyCanvasUrl = null,
-            transientStatus = "Spotify disconnected",
+            statusEvent = statusMessage("Spotify disconnected"),
         )
     }
 }
@@ -230,7 +308,7 @@ internal fun DazzitViewModel.clearSpotifyCanvasCacheImpl() {
     _uiState.update {
         it.copy(
             activeSpotifyCanvasUrl = null,
-            transientStatus = "Spotify Canvas cache cleared",
+            statusEvent = statusMessage("Spotify Canvas cache cleared"),
         )
     }
 }

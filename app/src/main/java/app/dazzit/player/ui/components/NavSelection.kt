@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,7 +41,7 @@ internal fun navSelectionRimColor(visibility: Float = 1f): Color =
 internal fun navSelectionShadowColor(visibility: Float = 1f): Color =
     Color.Black.copy(alpha = 0.22f * visibility.coerceIn(0f, 1f))
 
-private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float) {
+private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float, tint: Color) {
     if (visibility <= 0f || bounds.isEmpty) return
     val shadow = navSelectionShadowColor(visibility)
     // Paint only the outer halo, so the droplet face never receives a dark undercoat.
@@ -55,6 +56,9 @@ private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float
         )
     }
     drawRoundRect(navSelectionColor(visibility), bounds.topLeft, bounds.size, CornerRadius(radius))
+    if (tint.alpha > 0f) {
+        drawRoundRect(tint.copy(alpha = tint.alpha * visibility), bounds.topLeft, bounds.size, CornerRadius(radius))
+    }
     val rim = 1.dp.toPx().coerceAtMost(bounds.size.minDimension / 2f)
     val inset = bounds.deflate(rim / 2f)
     drawRoundRect(
@@ -69,6 +73,35 @@ private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float
 /** Where the tabs sit along their bar, in pixels. [inset] is the gap before the first pill. */
 internal data class NavTrack(val stride: Float, val width: Float, val height: Float, val inset: Float = 0f)
 
+/** Shared pill geometry for every primary/subpage capsule: 8 dp slot inset, 5 dp vertical inset. */
+internal val navPillSlotInset = 8.dp
+
+/** Shared selected-pill height inside a bar of [barHeight]: bar minus 5 dp top/bottom insets, clamped. */
+internal fun primaryNavPillHeight(barHeight: Dp): Dp = (barHeight - 10.dp).coerceIn(32.dp, 42.dp)
+
+/** Match the category strip to the primary bar, preserving full-size touch slots on both. */
+internal fun Density.primaryNavTrack(stride: Float, barHeight: Dp): NavTrack {
+    val width = (stride - navPillSlotInset.toPx() * 2f).coerceAtLeast(24.dp.toPx())
+    val height = primaryNavPillHeight(barHeight).toPx()
+    return NavTrack(stride, width, height, (stride - width) / 2f)
+}
+
+/**
+ * Pill centred on its own item rather than its stride: same slot inset and pill height as
+ * [primaryNavTrack], for bars whose items are narrower than the stride (Obby spacing/search slot).
+ */
+internal fun Density.centeredNavPillTrack(stride: Float, itemWidth: Float, barHeight: Dp): NavTrack {
+    val width = (itemWidth - navPillSlotInset.toPx() * 2f).coerceAtLeast(0f)
+    return NavTrack(stride, width, primaryNavPillHeight(barHeight).toPx(), (itemWidth - width) / 2f)
+}
+
+/**
+ * Horizontal subpage strips (Settings/Library) share the primary pill geometry and rim in the
+ * Daxx and Obby shells. The vertical rail and the Pixel shell keep their own treatment.
+ */
+internal fun subpageAlignsWithPrimary(vertical: Boolean, useNavigationRail: Boolean, shell: AppUiShell): Boolean =
+    !vertical && !useNavigationRail && shell != AppUiShell.PIXEL
+
 /**
  * The sliding pill. One is shared by the bars of every screen, so it travels on when the screen changes.
  * It is only read while drawing, so no tab is measured again.
@@ -76,6 +109,7 @@ internal data class NavTrack(val stride: Float, val width: Float, val height: Fl
 @Stable
 internal class NavPillState(initial: Int) {
     val position = Animatable(initial.toFloat())
+    val lastLibraryActions = androidx.compose.runtime.mutableStateOf<NavDockActions?>(null)
 }
 
 /** Set around the main screens. A bar on its own falls back to its own pill. */
@@ -122,12 +156,13 @@ internal fun Modifier.navPill(
     rim: Boolean = true,
     vertical: Boolean = false,
     slotMap: (Float) -> Float = { it },
+    tint: State<Color>? = null,
     track: Density.(Size) -> NavTrack,
 ): Modifier = drawBehind {
     val pill = navPillBounds(track(size), size, slotMap(state.position.value), state.position.velocity, vertical, layoutDirection)
     if (pill.isEmpty) return@drawBehind
     val radius = (corner?.toPx() ?: (pill.minDimension / 2f)).coerceAtMost(pill.minDimension / 2f)
-    if (rim) drawDroplet(pill, radius, (color.alpha / 0.14f).coerceIn(0f, 1f))
+    if (rim) drawDroplet(pill, radius, (color.alpha / 0.14f).coerceIn(0f, 1f), tint?.value ?: Color.Transparent)
     else drawRoundRect(color, pill.topLeft, pill.size, CornerRadius(radius))
 }
 

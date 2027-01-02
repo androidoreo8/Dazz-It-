@@ -2,7 +2,6 @@ package app.dazzit.player.ui.components
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,16 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -33,10 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -48,8 +40,6 @@ import app.dazzit.player.data.LibrarySavedViewsStore
 import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.filterTracks
 import app.dazzit.player.data.starterLibraryViews
-import app.dazzit.player.sound.InterfaceSound
-import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigArmAndConfirmButton
@@ -62,48 +52,10 @@ import app.dazzit.player.ui.hig.HigSheet
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigToggleRow
 import app.dazzit.player.ui.hig.HigType
-import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** Reports the new value, including zero when the selected star is tapped again. */
-@Composable
-fun StarRatingRow(
-    rating: Int,
-    onRatingChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = rememberHigColors()
-    val haptic = LocalHapticFeedback.current
-    val sound = LocalInterfaceSound.current
-    val current = rating.coerceIn(0, 5)
-    Row(modifier.horizontalScroll(rememberScrollState())) {
-        for (stars in 1..5) {
-            // higPressable handles LocalDazzitMotion and Deep Performance Mode.
-            Box(
-                modifier = Modifier.size(HigSpacing.minTouch)
-                    .semantics {
-                        contentDescription = if (stars == 1) "Rate 1 star" else "Rate $stars stars"
-                        selected = stars == current
-                    }
-                    .higPressable(role = Role.Button, onClick = {
-                        onRatingChange(StarRatingsStore.afterTap(current, stars))
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        sound(InterfaceSound.SELECT)
-                    }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (stars <= current) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = null,
-                    tint = if (stars <= current) colors.accent else colors.secondaryLabel,
-                )
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -190,8 +142,10 @@ fun LibraryFilterAndSavedViewsSheet(
                 }
                 item("rating") {
                     HigListSection(header = "Minimum rating") {
-                        StarRatingRow(query.minStars, { query = query.copy(minStars = it) },
-                            Modifier.align(Alignment.CenterHorizontally))
+                        StarRatingRow(
+                            query.minStars, { query = query.copy(minStars = it) },
+                            Modifier.align(Alignment.CenterHorizontally), label = "Minimum rating",
+                        )
                         HigToggleRow("Liked", query.onlyLiked, { query = query.copy(onlyLiked = it) })
                         HigToggleRow("Hide unavailable", query.excludeUnavailable,
                             { query = query.copy(excludeUnavailable = it) }, showDivider = false)

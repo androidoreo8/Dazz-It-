@@ -16,9 +16,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.outlined.MusicVideo
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.data.UserSettings
+import app.dazzit.player.ui.hig.HigListSection
+import app.dazzit.player.ui.hig.HigMenuItem
+import app.dazzit.player.ui.hig.HigSheet
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
@@ -37,6 +51,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -50,12 +65,36 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.hig.LocalUnlockFirst
+import app.dazzit.player.ui.screens.LocalImmersiveStage
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 
 internal val LocalDeckUnderArtwork = compositionLocalOf { false }
-internal val LocalRhythmArtworkEntry = compositionLocalOf<(@Composable () -> Unit)?> { null }
+
+/** Opens the full screen artwork. Every player places [ArtworkEntryButton] among its lower controls. */
+internal class ArtworkEntry(val focus: FocusRequester, val open: () -> Unit)
+internal val LocalArtworkEntry = compositionLocalOf<ArtworkEntry?> { null }
+
+@Composable
+internal fun ArtworkEntryButton(
+    iconModifier: Modifier = Modifier.size(24.dp),
+    tint: Color = LocalContentColor.current,
+) {
+    val entry = LocalArtworkEntry.current ?: return
+    // The immersive view's outline starts from this button.
+    val stage = LocalImmersiveStage.current
+    val rotate = rememberRotateSwipe()
+    IconButton(
+        onClick = entry.open,
+        modifier = Modifier.focusRequester(entry.focus).size(48.dp).testTag("artwork_fullscreen").then(rotate.modifier)
+            .onGloballyPositioned { stage?.button = it },
+    ) {
+        Icon(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics",
+            iconModifier.graphicsLayer { rotationZ = rotate.turn() }, tint = tint)
+    }
+}
 
 @Composable
 private fun ArtworkButton(icon: ImageVector, name: String, tag: String, modifier: Modifier = Modifier, click: () -> Unit) {
@@ -64,6 +103,45 @@ private fun ArtworkButton(icon: ImageVector, name: String, tag: String, modifier
         modifier = modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.54f)).testTag(tag),
     ) {
         Icon(icon, name, Modifier.size(22.dp), tint = Color.White)
+    }
+}
+
+private enum class VideoMode(val label: String) {
+    OFF("Off"), CLIP("Short clip"), MUSIC("Music video")
+}
+
+private val UserSettings.videoMode: VideoMode
+    get() = when {
+        !trackArtworkVideoEnabled -> VideoMode.OFF
+        preferMusicVideo -> VideoMode.MUSIC
+        else -> VideoMode.CLIP
+    }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ArtworkVideoPicker(settings: UserSettings, vm: DazzitViewModel, dismiss: () -> Unit) {
+    val mode = settings.videoMode
+    HigSheet(onDismissRequest = dismiss, modifier = Modifier.testTag("artwork_video_picker")) {
+        val scroll = rememberScrollState()
+        HigListSection("Video", modifier = Modifier.dapScroll(scroll).verticalScroll(scroll).padding(vertical = HigSpacing.x2)) {
+            VideoMode.entries.forEach { choice ->
+                HigMenuItem(
+                    title = choice.label,
+                    checked = mode == choice,
+                    showDivider = choice != VideoMode.entries.last(),
+                    modifier = Modifier.testTag("artwork_video_" + choice.name.lowercase())
+                        .semantics { selected = mode == choice },
+                    onClick = {
+                        if (mode != choice) when (choice) {
+                            VideoMode.OFF -> vm.setArtworkVideo(false, settings.preferMusicVideo)
+                            VideoMode.CLIP -> vm.setArtworkVideo(true, false)
+                            VideoMode.MUSIC -> vm.setArtworkVideo(true, true)
+                        }
+                        dismiss()
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -78,11 +156,29 @@ internal fun ArtworkFullscreenHost(
     cancelDrag: (() -> Unit)?,
     deck: @Composable () -> Unit,
 ) {
+    ReleaseRotationWithPlayer()
     val style = state.settings.playerUiStyle
     val rhythm = style == PlayerUiStyle.DAZU_OSU || style == PlayerUiStyle.DAZHU_GD
     val eligible = state.activeTrack != null && !AbCompareSessionBus.maskSpoilers && LocalUnlockFirst.current == null
     var expanded by rememberSaveable(style.name) { mutableStateOf(false) }
     val open = expanded && eligible
+    val showVideo = eligible && state.settings.trackArtworkVideoEnabled && (open || !state.showLyrics) &&
+        LocalDazzitMotion.current.enabled && !systemMotionOff() &&
+        !LocalDeepPerformanceMode.current && !state.settings.deepPerformanceMode
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(vm, showVideo, lifecycle) {
+        val host = Any()
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                vm.artworkHosts.update { it + host }
+            } else vm.artworkHosts.update { it - host }
+        }
+        if (showVideo) lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vm.artworkHosts.update { it - host }
+        }
+    }
     LaunchedEffect(eligible) { if (!eligible) expanded = false }
     var awake by remember { mutableStateOf(true) }
     LaunchedEffect(open) { awake = true }
@@ -143,28 +239,18 @@ internal fun ArtworkFullscreenHost(
             if (artworkTapReveals(distance, viewConfiguration.touchSlop, pointers)) awake = true
         }
     }) {
-        val entry: @Composable () -> Unit = {
-            AnimatedVisibility(visible = eligible && !open && show, enter = enter, exit = exit) {
-                ArtworkButton(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics", "artwork_fullscreen",
-                    Modifier.focusRequester(entryFocus).onFocusChanged { focused = it.isFocused }) {
-                    expanded = true
-                }
-            }
-        }
+        val entry = remember(entryFocus, style.name) { ArtworkEntry(entryFocus) { expanded = true } }
         // Keep the mechanical deck mounted. Unplaced content cannot receive
         // gestures and its video and lyrics layers are suspended below.
         CompositionLocalProvider(
             LocalDeckUnderArtwork provides open,
-            LocalRhythmArtworkEntry provides if (rhythm) entry else null,
+            LocalArtworkVideo provides if (showVideo) LocalArtworkVideo.current else PlayingArtworkVideo(),
+            LocalArtworkEntry provides entry.takeIf { eligible },
         ) {
             Box(Modifier.fillMaxSize().then(if (open) Modifier.clearAndSetSemantics { }.layout { measurable, constraints ->
                 val child = measurable.measure(constraints)
                 layout(child.width, child.height) {}
             } else Modifier)) { deck() }
-        }
-        if (!rhythm && !open) {
-            Box(Modifier.align(if (style == PlayerUiStyle.SPECTRUM) Alignment.TopCenter else Alignment.TopStart)
-                .safeDrawingPadding().padding(start = 12.dp, top = 8.dp)) { entry() }
         }
         if (open) {
             BackHandler { close() }
@@ -173,11 +259,14 @@ internal fun ArtworkFullscreenHost(
             val light = LocalVideoLight.current
             val palette = rememberArtworkPalette(track.uri, track.coverUrl, track.id)
             val whiteInk = MaterialTheme.colorScheme.onSurface.luminance() > 0.45f
-            val activeVideo = LocalArtworkVideo.current.copy(isPlaying = state.isPlaying)
+            val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val activeVideo = if (showVideo) LocalArtworkVideo.current.copy(isPlaying = state.isPlaying, fit = landscape)
+                else PlayingArtworkVideo()
             var height by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .onSizeChanged { height = it.height }.dapFocusBoundary().testTag("artwork_immersive")) {
-                StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(), coverUrl = track.coverUrl.orEmpty())
+                StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(), coverUrl = track.coverUrl.orEmpty(), forceFit = landscape)
                 CompositionLocalProvider(LocalArtworkVideo provides activeVideo) { ArtworkVideoLayer() }
                 Spacer(Modifier.fillMaxSize().drawBehind {
                     val brightness = if (light != null && light.active) light.near(center.x, center.y).luminance()
@@ -219,12 +308,18 @@ internal fun ArtworkFullscreenHost(
                             total += dy
                             latestDrag?.invoke(dy)
                         }
-                    })) {
+                    }))
+                var videoPicker by remember { mutableStateOf(false) }
+                if (videoPicker) ArtworkVideoPicker(settings, vm) { videoPicker = false }
+                // Within reach of a thumb, like the button that opened this.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(bottom = 12.dp)) {
                     AnimatedVisibility(show, enter = enter, exit = exit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).onFocusChanged { focused = it.hasFocus }.focusGroup(),
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             ArtworkButton(Icons.Rounded.FullscreenExit, "Exit fullscreen", "artwork_exit",
-                                Modifier.focusRequester(exitFocus)) { close() }
+                                Modifier.focusRequester(exitFocus).then(rememberRotateSwipe().modifier)) { close() }
+                            ArtworkButton(Icons.Outlined.MusicVideo, "Video mode", "artwork_video_mode",
+                                Modifier.semantics { stateDescription = settings.videoMode.label }) { videoPicker = true }
                             ArtworkButton(Icons.Rounded.KeyboardArrowDown, "Minimize player", "artwork_minimize", click = minimize)
                         }
                     }

@@ -1,5 +1,7 @@
 package app.dazzit.player.data
 
+internal fun directUsbAllowed(enabled: Boolean, saved: Boolean?) = enabled && saved != false
+
 enum class UsbRelease(val label: String, val hint: String) {
     PAUSE("On pause", "Release after pause delay."),
     BACKGROUND("Paused outside app", "Count delay in background."),
@@ -25,6 +27,16 @@ data class UsbPolicy(
     val release: UsbRelease = UsbRelease.PAUSE,
     val delaySeconds: Int = 0,
 ) {
+    fun launchOnAttach(exclusive: Boolean) = exclusive && autoOpen && prompt != UsbPrompt.PLAYBACK
+
+    fun promptAtPlayback(exclusive: Boolean, visible: Boolean) = exclusive && visible && prompt == UsbPrompt.PLAYBACK
+
+    fun promptBeforePlayback(exclusive: Boolean, attached: Boolean) = exclusive && when (prompt) {
+        UsbPrompt.OPEN -> !attached
+        UsbPrompt.CONNECT -> attached
+        UsbPrompt.PLAYBACK -> false
+    }
+
     fun releasePaused(pausedMs: Long, backgroundMs: Long?, focusLost: Boolean): Boolean {
         val delay = delaySeconds * 1000L
         return when (release) {

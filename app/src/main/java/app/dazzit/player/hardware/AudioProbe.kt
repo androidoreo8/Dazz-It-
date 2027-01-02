@@ -80,12 +80,11 @@ class AudioProbe(private val am: AudioManager) {
         negotiatedTierAPort: Int? = null,
         routedPorts: Set<Int> = emptySet(),
     ): OutputFacts {
-        val outputs = outputDevices()
-        val livePort = routedPorts.singleOrNull()
+        // Inventory and mixer preferences cannot identify a playing output.
+        val livePort = routedPorts.singleOrNull()?.takeIf { it > 0 }
+        val target = livePort?.let { id -> outputDevices().singleOrNull { it.id == id } }
         val confirmedTierAPort = confirmedMixerPort(negotiatedTierAPort, routedPorts)
-        val target = outputs.firstOrNull { it.id == livePort }
-            ?: outputs.firstOrNull { isUsb(it) } ?: outputs.firstOrNull()
-        val devType = target?.let { coreType(it.type) } ?: OutputDeviceType.SPEAKER
+        val devType = target?.let { coreType(it.type) } ?: OutputDeviceType.OTHER
         var grantedBehavior = MixerBehavior.DEFAULT
         var verification = Verification.ASSUMED
         var actualFmt = activeFormat
@@ -130,6 +129,17 @@ class AudioProbe(private val am: AudioManager) {
         if (Build.VERSION.SDK_INT >= 34) {
             val device = outputDevices().firstOrNull { it.id == deviceId } ?: return
             runCatching { am.clearPreferredMixerAttributes(musicAttrs, device) }
+        }
+    }
+
+    /** Clears sticky Android 14+ BIT_PERFECT mixer preferences so processed/fallback tracks stay audible. */
+    fun clearPreferredMixerIfBitPerfect() {
+        if (!bitPerfectSupported) return
+        outputDevices().filter { isUsb(it) }.forEach { dev ->
+            val current = runCatching { am.getPreferredMixerAttributes(musicAttrs, dev) }.getOrNull()
+            if (current?.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT) {
+                runCatching { am.clearPreferredMixerAttributes(musicAttrs, dev) }
+            }
         }
     }
 

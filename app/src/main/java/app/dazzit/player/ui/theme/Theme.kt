@@ -306,6 +306,9 @@ val DazzitShapes = Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
 )
 
+/** The user's own accent as ARGB, or 0 while a preset is chosen. */
+val LocalCustomAccent = androidx.compose.runtime.compositionLocalOf { 0L }
+
 val LocalUiSoundTick = androidx.compose.runtime.compositionLocalOf<() -> Unit> { {} }
 val LocalPlayerUiSfx = androidx.compose.runtime.compositionLocalOf<(PlayerUiSfx) -> Unit> { {} }
 
@@ -313,9 +316,10 @@ internal fun contrastingInk(background: Color): Color =
     if (background.luminance() > 0.179f) Color.Black else Color.White
 
 /** Keep each choice recognizable while preserving text contrast on grouped controls. */
-internal fun appColorScheme(darkTheme: Boolean, theme: XmbColorTheme): ColorScheme {
+internal fun appColorScheme(darkTheme: Boolean, theme: XmbColorTheme, customAccent: Long = 0L): ColorScheme {
     val base = if (darkTheme) DazzitDarkColors else DazzitLightColors
     val seed = when {
+        customAccent != 0L -> Color(customAccent).copy(alpha = 1f)
         theme == XmbColorTheme.DEFAULT -> base.primary
         theme.isSoftLight && darkTheme -> theme.brightTone
         theme.isSoftLight -> theme.accentTone
@@ -342,7 +346,11 @@ internal fun appColorScheme(darkTheme: Boolean, theme: XmbColorTheme): ColorSche
         secondaryContainer = secondaryContainer,
         onSecondaryContainer = contrastingInk(secondaryContainer),
         surfaceTint = accent,
-        inversePrimary = if (darkTheme) theme.midTone else theme.accentTone,
+        inversePrimary = when {
+            customAccent != 0L -> seed
+            darkTheme -> theme.midTone
+            else -> theme.accentTone
+        },
     )
 }
 
@@ -350,16 +358,18 @@ internal fun appColorScheme(darkTheme: Boolean, theme: XmbColorTheme): ColorSche
 fun DazzitTheme(
     darkTheme: Boolean = true,
     xmbColorTheme: XmbColorTheme = XmbColorTheme.DEFAULT,
+    customAccent: Long = 0L,
     motionConfig: DazzitMotionConfig = DazzitMotionConfig(),
     onUiSoundTick: () -> Unit = {},
     onPlayerUiSfx: (PlayerUiSfx) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val themedScheme = androidx.compose.runtime.remember(darkTheme, xmbColorTheme) {
-        appColorScheme(darkTheme, xmbColorTheme)
+    val themedScheme = androidx.compose.runtime.remember(darkTheme, xmbColorTheme, customAccent) {
+        appColorScheme(darkTheme, xmbColorTheme, customAccent)
     }
     CompositionLocalProvider(
         LocalDazzitMotion provides motionConfig,
+        LocalCustomAccent provides customAccent,
         LocalUiSoundTick provides onUiSoundTick,
         LocalPlayerUiSfx provides onPlayerUiSfx,
     ) {

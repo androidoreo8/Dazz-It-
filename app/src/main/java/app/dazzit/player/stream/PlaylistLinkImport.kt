@@ -58,19 +58,19 @@ private val bracketed = Regex("\\(([^()]*)\\)|\\[([^\\[\\]]*)]")
 private val trailingFeature = Regex("\\s(feat\\.?|ft\\.|featuring)\\s.*$", RegexOption.IGNORE_CASE)
 private val artistSplit = Regex("\\s*(?:,|;|/|&|\\s(?:feat\\.?|ft\\.?|featuring|and|with|x)\\s)\\s*", RegexOption.IGNORE_CASE)
 
-private fun fold(value: String): String = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
+internal fun foldMatchText(value: String): String = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
     .replace(combiningAccents, "")
     .replace(separators, " ")
     .trim()
 
 private fun isDecoration(part: String): Boolean {
-    val key = fold(part)
+    val key = foldMatchText(part)
     return noiseWords.containsMatchIn(key) || editionWords.containsMatchIn(key)
 }
 
-private data class TitleKey(val base: String, val editions: Set<String>)
+internal data class TitleKey(val base: String, val editions: Set<String>)
 
-private fun titleKey(title: String): TitleKey {
+internal fun matchTitleKey(title: String): TitleKey {
     var base = bracketed.replace(title) { match ->
         val inner = match.groupValues[1].ifEmpty { match.groupValues[2] }
         if (isDecoration(inner)) " " else match.value
@@ -79,14 +79,14 @@ private fun titleKey(title: String): TitleKey {
     if (dash > 0 && isDecoration(base.substring(dash + 3))) base = base.substring(0, dash)
     base = base.replace(trailingFeature, "")
     return TitleKey(
-        base = fold(base).ifEmpty { fold(title) },
-        editions = editionWords.findAll(fold(title)).map { it.value }.toSet(),
+        base = foldMatchText(base).ifEmpty { foldMatchText(title) },
+        editions = editionWords.findAll(foldMatchText(title)).map { it.value }.toSet(),
     )
 }
 
-private fun artistKeys(artist: String): Set<String> {
+internal fun artistKeys(artist: String): Set<String> {
     val parts = artist.split(artistSplit) + artist
-    return parts.map { fold(it).removeSuffix(" topic").removePrefix("the ") }
+    return parts.map { foldMatchText(it).removeSuffix(" topic").removePrefix("the ") }
         .filterTo(HashSet()) { it.isNotEmpty() && it != "unknown artist" }
 }
 
@@ -97,13 +97,13 @@ private fun artistKeys(artist: String): Set<String> {
 internal fun matchLinkedTracks(source: List<LibraryTrack>, library: List<LibraryTrack>): LinkMatch {
     val byTitle = HashMap<String, MutableList<Pair<LibraryTrack, TitleKey>>>()
     for (track in library) {
-        val key = titleKey(track.title)
+        val key = matchTitleKey(track.title)
         byTitle.getOrPut(key.base) { mutableListOf() }.add(track to key)
     }
     var matched = 0
     val misses = mutableListOf<LibraryTrack>()
     val entries = source.map { wanted ->
-        val key = titleKey(wanted.title)
+        val key = matchTitleKey(wanted.title)
         val artists = artistKeys(wanted.artist)
         val best = byTitle[key.base].orEmpty().mapNotNull { (candidate, candidateKey) ->
             if (candidateKey.editions != key.editions) return@mapNotNull null
@@ -119,7 +119,7 @@ internal fun matchLinkedTracks(source: List<LibraryTrack>, library: List<Library
                 if (artists.none { it in theirs }) return@mapNotNull null
             }
             var score = 0
-            if (wanted.album.isNotBlank() && fold(wanted.album) == fold(candidate.album)) score += 100
+            if (wanted.album.isNotBlank() && foldMatchText(wanted.album) == foldMatchText(candidate.album)) score += 100
             if (delta != null) score += 20 - (delta / 1_000L).toInt()
             candidate to score
         }.maxByOrNull { it.second }?.first
@@ -305,7 +305,7 @@ internal object YoutubeMusicLinkPlaylist {
         while (rows != null && pages < MAX_PAGES && tracks.size <= maxTracks) {
             ensureActive()
             val before = tracks.size
-            parseTrackNodes(rows, limit = maxTracks + 1).forEach { tracks.putIfAbsent(it.id, it) }
+            parseTrackNodes(rows, limit = maxTracks + 1, episodes = true).forEach { tracks.putIfAbsent(it.id, it) }
             token = continuationToken(rows)
             if (token == null || tracks.size == before) break
             pages++

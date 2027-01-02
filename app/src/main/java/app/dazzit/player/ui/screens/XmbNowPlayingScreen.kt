@@ -90,6 +90,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -176,15 +179,19 @@ fun XmbNowPlayingScreen(
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
+    /** Drawn where the cover would be. Everything else on the player stays the same. */
+    hero: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
-    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
-    val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
-    app.dazzit.player.core.KeepScreenOnEffect(
-        enabled = ksoRules.preventSleepInPlayer ||
-            (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
-    )
+    if (LocalStudioPreview.current == null) {
+        val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+        val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
+        app.dazzit.player.core.KeepScreenOnEffect(
+            enabled = ksoRules.preventSleepInPlayer ||
+                (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
+        )
+    }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showAbCompareSheet by remember { mutableStateOf(false) }
@@ -243,6 +250,7 @@ fun XmbNowPlayingScreen(
         )
     }
 
+    val tool = playerToolHandler(uiState, extraActions)
     fun executeDockActionId(actionId: String) {
         when (actionId) {
             "info" -> showInfoSheet = true
@@ -269,7 +277,9 @@ fun XmbNowPlayingScreen(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
-            "dac_it" -> extraActions.onOpenDacIt()
+            "mixxit" -> showDixxitSheet = true
+            "trip_playlist" -> onViewLocalMetadata?.invoke(LibraryCategory.PLAYLISTS, "")
+            "dac_it", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor" -> tool(actionId)
             "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
@@ -293,6 +303,11 @@ fun XmbNowPlayingScreen(
     }
 
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
+    androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
+    if (LocalStudioPreview.current == null) {
+        androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
+    }
     val artworkScale by animateFloatAsState(
         targetValue = if (uiState.isPlaying || !heroRevealStarted || isSharedTransitionActive) 1.0f else 0.85f,
         animationSpec = motion.smoothSpringSpec(),
@@ -310,7 +325,9 @@ fun XmbNowPlayingScreen(
             app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val sideLyrics = isSplitLandscape && uiState.showSideLyrics(controlsVisible)
-        val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
+        val lowerLyrics = !isSplitLandscape && uiState.showLowerLyrics(controlsVisible)
+        val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape && hero == null
+        val deckInsets = if (uiState.showLyrics) Modifier else Modifier.playerSideInsets()
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
             if (!perfActive) AmbientAlbumMeshBackdrop(
                 trackUri = activeTrack?.uri,
@@ -330,7 +347,7 @@ fun XmbNowPlayingScreen(
                 settings.spotifyCanvasEnabled && !settings.canvasOnNowPlayingPoster && !uiState.showLyrics && !perfActive,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (defaultCfg.showArtworkWaveOverlay) {
+            if (defaultCfg.showArtworkWaveOverlay && settings.playerUiStyle != app.dazzit.player.data.PlayerUiStyle.SPECTRUM) {
                 XmbSilkWaveBackdrop(
                     modifier = Modifier.fillMaxSize(),
                     alpha = 0.28f,
@@ -352,7 +369,7 @@ fun XmbNowPlayingScreen(
             }
 
         }
-        val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
+        val isCompactVertical = adaptive.isShortWindow || adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
                 modifier = stageMod
@@ -419,6 +436,13 @@ fun XmbNowPlayingScreen(
                 ) { showingLyrics ->
                     if (!showingLyrics) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            // The mini lyrics sit under a hero, never on it. Keep the tallest line's room for the song.
+                            var captionPx by remember(activeTrack?.id) { mutableIntStateOf(0) }
+                            val heroBottom by animateDpAsState(
+                                if (hero == null) 0.dp else with(LocalDensity.current) { captionPx.toDp() } + 8.dp,
+                                motion.smoothSpringSpec(),
+                                label = "heroBottom",
+                            )
                             val artworkSharedModifier = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
                                 sharedCtx = sharedCtx,
                                 animatedVisibilityScope = sharedVisibilityScope,
@@ -429,19 +453,21 @@ fun XmbNowPlayingScreen(
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .then(if (hero == null && !showBleedArtwork) Modifier.statusBarsPadding() else Modifier)
                                     .clipToBounds()
                                     .then(artworkSharedModifier)
                                     .clickable { showInfoSheet = true }
                                     .testTag("now_playing_hero_artwork"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val stageW = maxWidth * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
-                                val stageH = maxHeight * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                val stageFraction = if (hero != null) 1f else defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                val stageW = maxWidth * stageFraction
+                                val stageH = maxHeight * stageFraction
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
                                     PaintDropletArtworkSplashReveal(
                                         transitionState = sharedCtx?.paintDropletState,
                                         isCircular = false,
-                                        cornerRadius = defaultCfg.artworkCornerDp.dp,
+                                        cornerRadius = if (hero != null) 0.dp else defaultCfg.artworkCornerDp.dp,
                                         artworkAlpha = 1f,
                                         modifier = Modifier
                                             .size(width = stageW, height = stageH)
@@ -452,12 +478,19 @@ fun XmbNowPlayingScreen(
                                                 }
                                             }
                                             .graphicsLayer {
-                                                val effectiveScale = artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
+                                                val effectiveScale = if (hero != null) 1f else artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
                                                 scaleX = effectiveScale
                                                 scaleY = effectiveScale
                                             },
                                     ) {
-                                        if (!showBleedArtwork) {
+                                        if (hero != null) {
+                                            hero(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .statusBarsPadding()
+                                                    .padding(start = hPad, end = hPad, top = 52.dp, bottom = heroBottom),
+                                            )
+                                        } else if (!showBleedArtwork) {
                                             AnimatedContent(
                                                 targetState = activeTrack,
                                                 contentKey = { it?.id },
@@ -481,7 +514,9 @@ fun XmbNowPlayingScreen(
                                             }
                                         }
                                         // Keep one poster video outside the outgoing/incoming artwork pair.
-                                        if (app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt != null) {
+                                        if (hero != null) {
+                                            // The hero draws its own video layer.
+                                        } else if (app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt != null) {
                                             if (!showBleedArtwork) {
                                                 app.dazzit.player.ui.components.ArtworkVideoLayer(corner = defaultCfg.artworkCornerDp.dp)
                                             }
@@ -519,24 +554,30 @@ fun XmbNowPlayingScreen(
 
 
                             // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
-                            BottomLyricsCaptionStrip(
-                                lyrics = uiState.activeLyrics,
-                                positionMs = uiState.positionMs,
-                                isLoading = uiState.isLoadingLyrics,
-                                visible = !sideLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
-                                autoRomanize = settings.autoRomanizeLyrics,
-                                swapRomanizationAsMain = settings.swapRomanizationAsMain,
-                                miniLyricsStyle = settings.miniLyricsStyle,
-                                lyricsOffsetMs = settings.lyricsOffsetMs,
-                                trackTitle = activeTrack?.title.orEmpty(),
-                                trackArtist = activeTrack?.artist.orEmpty(),
-                                trackAlbum = activeTrack?.album.orEmpty(),
-                                durationMs = uiState.durationMs,
-                                onOpenFullLyrics = onToggleLyrics,
-                                modifier = Modifier
-                                    .align(if (isSplitLandscape) Alignment.Center else Alignment.BottomCenter)
-                                    .padding(horizontal = hPad, vertical = 10.dp),
-                            )
+                            Box(
+                                Modifier
+                                    .align(if (isSplitLandscape && hero == null) Alignment.Center else Alignment.BottomCenter)
+                                    .onSizeChanged { captionPx = if (it.height == 0) 0 else maxOf(captionPx, it.height) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BottomLyricsCaptionStrip(
+                                    lyrics = uiState.activeLyrics,
+                                    positionMs = uiState.positionMs,
+                                    isLoading = uiState.isLoadingLyrics,
+                                    visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                    autoRomanize = settings.autoRomanizeLyrics,
+                                    swapRomanizationAsMain = settings.swapRomanizationAsMain,
+                                    miniLyricsStyle = settings.miniLyricsStyle,
+                                    miniLayout = settings.lyricsBehavior.miniLayout,
+                                    lyricsOffsetMs = settings.lyricsOffsetMs,
+                                    trackTitle = activeTrack?.title.orEmpty(),
+                                    trackArtist = activeTrack?.artist.orEmpty(),
+                                    trackAlbum = activeTrack?.album.orEmpty(),
+                                    durationMs = uiState.durationMs,
+                                    onOpenFullLyrics = onToggleLyrics,
+                                    modifier = Modifier.padding(horizontal = hPad, vertical = 10.dp),
+                                )
+                            }
                         }
                     } else {
                         CanvasLyricsStage(
@@ -596,32 +637,6 @@ fun XmbNowPlayingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
                 ) {
-                    if (uiState.smartDjActive) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                                .clickable { showSmartDjSheet = true }
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .testTag("player_smart_dj_pill"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = "Open Smart DJ",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = uiState.smartDjChapterTitle ?: "Live",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                     AnimatedContent(
                         targetState = activeTrack?.id,
                         transitionSpec = {
@@ -698,6 +713,7 @@ fun XmbNowPlayingScreen(
                         items = dockItems,
                         selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
                         onIndexChange = onDockIndexChange,
+                        onMore = { showMoreSheet = true },
                         onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
                     )
 
@@ -716,6 +732,7 @@ fun XmbNowPlayingScreen(
                 Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                     SeekbarWithVolumeHud(
                         mixStatus = uiState.automixStatus,
+                        isPlaying = uiState.isPlaying,
                         positionMs = uiState.positionMs,
                         durationMs = uiState.durationMs,
                         volume = uiState.volume,
@@ -773,6 +790,7 @@ fun XmbNowPlayingScreen(
                     .fillMaxSize()
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
             ) {
                 val stageW = maxWidth * stageWidthFraction
@@ -804,6 +822,7 @@ fun XmbNowPlayingScreen(
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -817,7 +836,10 @@ fun XmbNowPlayingScreen(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    controlsColumnBlock(Modifier.fillMaxWidth())
+                    LyricsTransportSlot(
+                        uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, lowerLyrics = lowerLyrics,
+                        lyrics = { SideLyrics(uiState, onSeekTo, it) }, controls = controlsColumnBlock,
+                    )
                 }
             }
         }
@@ -955,8 +977,7 @@ fun XmbNowPlayingScreen(
 
     if (showDixxitSheet) {
         DixxitMixerSheet(
-            song1 = activeTrack,
-            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }

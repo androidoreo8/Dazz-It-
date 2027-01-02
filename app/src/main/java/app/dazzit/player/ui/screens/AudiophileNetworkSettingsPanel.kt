@@ -23,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,11 +60,11 @@ import kotlin.math.roundToInt
 private val networkServersJson = Json { ignoreUnknownKeys = true }
 
 /**
- * Audiophile Playback Controls: True Gapless Pre-buffering & ReplayGain / LUFS Normalization
+ * Volume matching
  * with automatic Bit-Perfect bypass notice (enforced in Rust `fidelity.rs`).
  */
 @Composable
-fun GaplessAndReplayGainCard(
+fun ReplayGainCard(
     vm: DazzitViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -73,64 +72,20 @@ fun GaplessAndReplayGainCard(
     val settings = uiState.settings
     val rgModes = listOf("OFF" to "Off", "TRACK" to "Track", "ALBUM" to "Album", "AUTO" to "Auto")
 
-    OutlinedCard(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_gapless_replaygain_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = "Gapless and ReplayGain",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Gapless & ReplayGain / LUFS",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = "Continuous USB DAC lock & lossless volume normalization",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("True Gapless Pre-Buffering", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "Pre-decode upcoming track & keep sample rate / USB DAC locked across live albums and .cue splits",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                app.dazzit.player.ui.hig.HigSwitch(
-                    checked = settings.gaplessPlaybackEnabled,
-                    onCheckedChange = vm::setGaplessPlaybackEnabled,
-                    modifier = Modifier.searchTarget("settings_gapless_toggle").testTag("settings_gapless_toggle"),
-                )
-            }
-
-            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            Text("ReplayGain / LUFS Normalization", style = MaterialTheme.typography.titleSmall)
+            Text("ReplayGain", style = MaterialTheme.typography.titleSmall)
             Text(
                 text = if (settings.replayGainMode == "OFF") {
-                    "Off · Bit-Perfect output eligible"
+                    "Off"
                 } else {
-                    "Active (${settings.replayGainMode}) · Bit-Perfect badge automatically bypassed in fidelity engine"
+                    "On (${settings.replayGainMode}). Changes the signal, so Bit-Perfect is not shown."
                 },
                 style = MonoSmStyle,
                 color = if (settings.replayGainMode == "OFF") {
@@ -188,7 +143,7 @@ fun GaplessAndReplayGainCard(
                     Column(Modifier.weight(1f)) {
                         Text("Prevent Peak Clipping", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "Clamp gain using track/album true peak tags",
+                            text = "Clamp gain using track or album true peak tags",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -205,7 +160,6 @@ fun GaplessAndReplayGainCard(
                     )
                 }
             }
-        }
     }
 }
 
@@ -248,15 +202,14 @@ fun AudiophileNetworkServersCard(
     var shareStatus by remember { mutableStateOf<String?>(null) }
     var shareItems by remember { mutableStateOf<List<NetworkShareEntry>>(emptyList()) }
 
-    OutlinedCard(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .searchTarget("settings_network_servers_card").testTag("settings_network_servers_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -286,7 +239,7 @@ fun AudiophileNetworkServersCard(
             // ---- 2. UPnP / DLNA ----
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.CastConnected, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("UPnP / DLNA Media Servers", style = MaterialTheme.typography.titleSmall)
+                Text("DLNA media servers", style = MaterialTheme.typography.titleSmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -297,7 +250,7 @@ fun AudiophileNetworkServersCard(
                             val found = withContext(Dispatchers.IO) { UpnpDlnaClient.discoverMediaServers(timeoutMs = 2_500) }
                             upnpServers = found
                             upnpStatus = if (found.isEmpty()) {
-                                "No UPnP / DLNA servers found on LAN"
+                                "No DLNA servers found on this network"
                             } else {
                                 "Found ${found.size} server(s)"
                             }
@@ -356,10 +309,10 @@ fun AudiophileNetworkServersCard(
 
             HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-            // ---- 3. SMB / NFS / WebDAV NAS ----
+            // ---- 3. Network storage ----
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.FolderShared, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("SMB / NFS / WebDAV NAS", style = MaterialTheme.typography.titleSmall)
+                Text("Network storage", style = MaterialTheme.typography.titleSmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 NetworkShareProtocol.entries.forEach { proto ->
@@ -375,7 +328,7 @@ fun AudiophileNetworkServersCard(
                 OutlinedTextField(
                     value = shareHost,
                     onValueChange = { shareHost = it },
-                    label = { Text("Host / IP") },
+                    label = { Text("Host address") },
                     placeholder = { Text("192.168.1.10") },
                     singleLine = true,
                     modifier = Modifier
@@ -429,7 +382,7 @@ fun AudiophileNetworkServersCard(
                             val res = withContext(Dispatchers.IO) { NetworkShareClient.listEntries(cfg) }
                             res.onSuccess { list ->
                                 shareItems = list
-                                shareStatus = "WebDAV OK · ${list.size} entries"
+                                shareStatus = "WebDAV works, ${list.size} entries"
                             }.onFailure { err ->
                                 shareStatus = err.message ?: "WebDAV browse failed"
                             }
@@ -468,6 +421,5 @@ fun AudiophileNetworkServersCard(
                     }
                 }
             }
-        }
     }
 }

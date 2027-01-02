@@ -15,9 +15,9 @@ import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.Uac2VolumeRange
 import app.dazzit.player.core.UsbDacInfo
 import app.dazzit.player.core.dsp.CrossfeedLevel
+import app.dazzit.player.core.dsp.Dazzmosphere
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.PeqEngine
-import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DazzWazzItSummary
 import app.dazzit.player.data.ListeningStatsData
@@ -66,6 +66,7 @@ data class LibraryTrack(
     val streamUnavailable: Boolean = false,
     val genres: List<String> = emptyList(),
     val releaseDate: String = "",
+    val musicVideoType: String = "",
 )
 
 data class AppUpdateState(
@@ -87,12 +88,23 @@ data class BatchEnrichProgress(
     val summaryMessage: String? = null,
 )
 
+// Each refusal owns one action, even if two tracks produce the same message.
+class YouTubeOffer internal constructor(val videoId: String, val message: String)
+
+// Identity is intentional. Even two consecutive posts of the same string are distinct events.
+// Ordinary state copies keep the event, including its optional action, intact.
+// A note is routine news nobody asked for, so it only shows when Playback Notes is on.
+class StatusEvent internal constructor(val text: String, val offer: YouTubeOffer? = null, val note: Boolean = false)
+
+internal fun statusMessage(text: String?): StatusEvent? = text?.let { StatusEvent(it) }
+
+internal fun playbackNote(text: String?): StatusEvent? = text?.let { StatusEvent(it, note = true) }
+
 data class DazzitUiState(
     val streaming: StreamSettings = StreamSettings(),
     val opusReport: String = "Awaiting playback",
     val activeTrack: LibraryTrack? = null,
     val queue: List<LibraryTrack> = emptyList(),
-    val homePlaylists: List<SmartPlaylist> = emptyList(),
     val playbackState: PlaybackState = PlaybackState.Stopped,
     val outputStatus: OutputStatus = OutputStatus.IDLE,
     val outputFacts: OutputFacts? = null,
@@ -103,11 +115,15 @@ data class DazzitUiState(
     val playbackMode: PlaybackMode = PlaybackMode.SMART_SHUFFLE,
     val showLyrics: Boolean = false,
     val xmbDockIndex: Int = 2,
-    val transientStatus: String? = null,
+    val statusEvent: StatusEvent? = null,
     val eqEnabled: Boolean = false,
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */
     val eqAudition: PeqPreset? = null,
+    val roomPreview: Dazzmosphere? = null,
+    val noiseSession: app.dazzit.player.core.dsp.DazzhhhLive? = null,
+    val headphoneKey: String? = null,
+    val casting: Boolean = false,
     val eqError: String? = null,
     val earmagination: EarmaginationState = EarmaginationState(),
     val settings: UserSettings = UserSettings(),
@@ -117,6 +133,9 @@ data class DazzitUiState(
     val smartDjNote: String? = null,
     val smartDjUpcoming: List<LibraryTrack> = emptyList(),
     val upNextQueue: List<LibraryTrack> = emptyList(),
+    val playOrder: List<LibraryTrack> = emptyList(),
+    /** The whole library is the queue: Shuffle all, or playback carried on by itself after a queue ended. */
+    val libraryRun: Boolean = false,
     val customPlaylists: List<CustomPlaylist> = emptyList(),
     val activeLyrics: TrackLyrics? = null,
     val activeTrackLyricsOffsetMs: Int = 0,
@@ -159,6 +178,8 @@ data class DazzitUiState(
     val senderIdle: Boolean = false,
     val senderHasNext: Boolean = false,
     val offlineRoom: String? = null,
+    val widditPlayback: WidditPlayback = WidditPlayback.SOLO,
+    val widditNext: WidditNext? = null,
     val muteHost: Boolean = false,
     val guestControl: Boolean = false,
     val dacItStatus: String? = null,
@@ -208,6 +229,12 @@ data class DazzitUiState(
     val automixStatus: app.dazzit.player.core.AutomixStatus = app.dazzit.player.core.AutomixStatus(),
     val stopAfterTrackId: String? = null,
 ) {
+    val transientStatus: String? get() = statusEvent?.takeIf { !it.note || settings.showPlaybackNotes }?.text
+    val currentYouTubeOffer: YouTubeOffer? get() = statusEvent?.offer
+
+    internal fun clearStatusIfCurrent(expected: StatusEvent): DazzitUiState =
+        if (statusEvent === expected) copy(statusEvent = null) else this
+
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.
      * Strictly empty whenever Spotify is disabled.
@@ -239,8 +266,27 @@ data class DazzitUiState(
     fun dspExtras(): DspToneAndGraphicState =
         dspExtras(if (eqAudition != null) settings.withoutEffects() else settings)
 
-    internal fun dspExtras(saved: UserSettings): DspToneAndGraphicState {
+    val roomKey: String get() = headphoneKey ?: activeOutputDeviceType.name
+
+    fun roomAvailable(track: LibraryTrack? = activeTrack): Boolean =
+        rustFidelityActive && !casting && track?.codec?.isDsd() != true && track?.format?.bitDepth != 1 &&
+            (track?.format?.channels ?: 2) in 1..2 &&
+            (activeOutputDeviceType == OutputDeviceType.HEADSET ||
+                activeOutputDeviceType == OutputDeviceType.BLUETOOTH ||
+                activeOutputDeviceType == OutputDeviceType.USB_DAC)
+
+    internal fun noiseRoute(): String? {
+        if (!isPlaying || activeTrack == null || !roomAvailable() || settings.pureMode || eqAudition != null ||
+            outputFacts?.deviceType != activeOutputDeviceType || !settings.headphoneRooms[roomKey].compensation.enabled
+        ) return null
+        return roomKey
+    }
+
+    internal fun dspExtras(saved: UserSettings, track: LibraryTrack? = activeTrack): DspToneAndGraphicState {
         val settings = saved.audible()
+        val room = if (!settings.pureMode && eqAudition == null && roomAvailable(track)) {
+            roomPreview ?: settings.headphoneRooms[roomKey]
+        } else Dazzmosphere.Off
         return DspToneAndGraphicState(
             graphicEqEnabled = settings.graphicEqEnabled,
             graphicEqBandsDb = settings.graphicEqBandsDb,
@@ -249,11 +295,15 @@ data class DazzitUiState(
             trebleDb = settings.trebleDb,
             ditherMode = settings.ditherMode,
             ditherSettings = settings.ditherSettings,
-            tuning432 = settings.tuning432,
+            tuning432 = widditPlayback.tuning(settings.tuning432),
             tubeAmp = settings.tubeAmp,
             r2rDac = settings.r2rDac,
             replayGain = settings.replayGainProfile(),
-            crossfeed = crossfeedFor(settings),
+            dazzmosphere = room,
+            dazzhhh = noiseSession?.takeIf {
+                it.key == noiseRoute() && roomAvailable(track) && settings.headphoneRooms[it.key].compensation.enabled
+            },
+            crossfeed = if (room.enabled) CrossfeedLevel.OFF else crossfeedFor(settings),
             impulseActive = settings.impulseEnabled && settings.impulseName.isNotEmpty(),
         )
     }

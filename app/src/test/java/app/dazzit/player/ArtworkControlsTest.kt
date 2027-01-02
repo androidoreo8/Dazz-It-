@@ -3,6 +3,7 @@ package app.dazzit.player
 import app.dazzit.player.ui.components.artworkDragDismisses
 import app.dazzit.player.ui.components.artworkFadeMillis
 import app.dazzit.player.ui.components.artworkTapReveals
+import app.dazzit.player.ui.components.rotateTarget
 import org.junit.Test
 
 class ArtworkControlsTest {
@@ -27,5 +28,13 @@ class ArtworkControlsTest {
             check(artworkDragDismisses(height * .25f, height))
         }
         check(!artworkDragDismisses(100f, 0f))
+    }
+
+    @Test fun swipeTurnsTheScreenAndBack() {
+        check(rotateTarget(landscape = false, up = true) == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+        check(rotateTarget(landscape = false, up = false) == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE)
+        for (up in listOf(true, false)) {
+            check(rotateTarget(landscape = true, up = up) == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        }
     }
 }

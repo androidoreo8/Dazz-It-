@@ -53,9 +53,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.stream.HomeRecommendationPage
 import app.dazzit.player.stream.InnerTubeSessionExpiredException
@@ -73,12 +77,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+// The Home NavBackStackEntry owns this holder, independently of the activity player.
+internal class HomeEntryModel(private val saved: SavedStateHandle) : ViewModel() {
+    // Only the search text outlives the process. Feed rows are loaded again.
+    val feeds = HomeReturn { MusicHomeFeedState(saved.get<String>(KEY_QUERY).orEmpty()) }
+
+    fun rememberQuery(query: String) { saved[KEY_QUERY] = query }
+
+    private companion object { const val KEY_QUERY = "home_query" }
+}
+
 @Stable
 internal class MusicHomeFeedState(
     initialInput: String = "",
 ) {
+    val requests = HomeRequests()
+    var dialTiles = emptyList<SpeedDialTile>()
     var input by mutableStateOf(initialInput)
-    var query by mutableStateOf("")
+    var query by mutableStateOf(initialInput.trim())
     var results by mutableStateOf(emptyList<LibraryTrack>())
     var youtubeRewind by mutableStateOf<HomeRecommendationPage?>(null)
     var youtubePages by mutableStateOf<List<HomeRecommendationPage>>(emptyList())
@@ -93,9 +109,44 @@ internal class MusicHomeFeedState(
     fun shouldShowModeSwitchLoading(mode: HomeFeedMode): Boolean =
         mode != HomeFeedMode.LOCAL && (busy || !youtubeSettled)
 
+    private var homeRows: HomeRows? = null
+
+    private class HomeRows(
+        val results: List<LibraryTrack>,
+        val rewind: HomeRecommendationPage?,
+        val continuation: String?,
+        val message: String,
+    )
+
     fun triggerSearch() {
-        query = input.trim()
+        val next = input.trim()
+        if (next.isBlank() && query.isNotBlank()) {
+            clearSearch()
+            return
+        }
+        search(next)
         reload++
+    }
+
+    fun search(text: String) {
+        // Keep the loaded Home rows so leaving the search needs no new fetch.
+        if (query.isBlank() && text.isNotBlank()) {
+            homeRows = if (requests.needsLoad(query to reload)) null
+            else HomeRows(results, youtubeRewind, youtubeContinuation, message)
+        }
+        query = text
+    }
+
+    fun clearSearch() {
+        input = ""
+        query = ""
+        val rows = homeRows ?: return
+        homeRows = null
+        results = rows.results
+        youtubeRewind = rows.rewind
+        youtubeContinuation = rows.continuation
+        message = rows.message
+        requests.complete(query to reload)
     }
 
     fun requestMorePages() {
@@ -110,21 +161,30 @@ internal class MusicHomeFeedState(
 
 @Composable
 internal fun rememberMusicHomeFeedState(
-    vm: DazzitViewModel = playerModel(),
+    vm: DazzitViewModel,
+    uiState: DazzitUiState,
 ): MusicHomeFeedState {
-    val uiState by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
-    val feedState = remember { MusicHomeFeedState() }
+    val entry = viewModel<HomeEntryModel>()
     val session = if (uiState.localOnly) null else vm.musicLogin.session
+    // Changes on sign-in, sign-out and account switch. A profile refresh only copies the session.
+    val account = if (uiState.localOnly) null else vm.musicLogin.playbackGeneration
     val authError = if (uiState.localOnly) null else vm.musicLogin.error
     val mode = uiState.settings.homeFeedMode
 
-    LaunchedEffect(authError) {
+    val feedState = remember(entry, mode, account) { entry.feeds.current(mode, account) }
+    LaunchedEffect(entry, feedState.query) { entry.rememberQuery(feedState.query) }
+    LaunchedEffect(feedState, authError) {
         if (!authError.isNullOrBlank()) {
             feedState.message = authError
         }
     }
 
-    LaunchedEffect(mode, feedState.query, session?.sapisid, session?.pageId, feedState.reload) {
+    val revision = feedState.query to feedState.reload
+    LaunchedEffect(feedState, revision) {
+        if (!feedState.requests.needsLoad(revision)) return@LaunchedEffect
+        // An explicit refresh supersedes continuation requests from the old feed.
+        feedState.requests.completeMore(feedState.loadMoreNonce)
+        feedState.youtubeContinuation = null
         feedState.busy = true
         feedState.youtubeSettled = false
         feedState.message = ""
@@ -136,10 +196,11 @@ internal fun rememberMusicHomeFeedState(
             feedState.results = emptyList()
             feedState.youtubeSettled = true
             feedState.busy = false
+            feedState.requests.complete(revision)
             return@LaunchedEffect
         }
         try {
-            val query = feedState.query
+            val query = revision.first
             val (effectiveRewind, browse, tracks) = withContext(Dispatchers.IO) {
                 val rewind = fetchYouTubeRewind(session)
                 ensureActive()
@@ -171,15 +232,19 @@ internal fun rememberMusicHomeFeedState(
             if (feedState.results.isEmpty() && mode == HomeFeedMode.ONLINE) {
                 feedState.message = "No songs found"
             }
+            feedState.requests.complete(revision)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: InnerTubeSessionExpiredException) {
             ensureActive()
             if (vm.uiState.value.localOnly) return@LaunchedEffect
+            if (session == null || vm.musicLogin.playbackGeneration !== account) return@LaunchedEffect
             vm.musicLogin.handleSessionExpired()
             vm.clearYoutubeLikedTracks()
             feedState.message = "Session expired — sign in again"
         } catch (_: Exception) {
+            ensureActive()
+            feedState.requests.complete(revision)
             if (mode == HomeFeedMode.ONLINE) {
                 feedState.message = "Music unavailable"
             }
@@ -189,23 +254,29 @@ internal fun rememberMusicHomeFeedState(
         }
     }
 
-    LaunchedEffect(feedState.loadMoreNonce, mode, session?.sapisid) {
+    val nonce = feedState.loadMoreNonce
+    LaunchedEffect(feedState, revision, nonce) {
+        if (!feedState.requests.needsMore(nonce) || feedState.requests.needsLoad(revision)) return@LaunchedEffect
         val token = feedState.youtubeContinuation
-        if (feedState.loadMoreNonce > 0 && mode != HomeFeedMode.LOCAL && !token.isNullOrBlank()) {
-            runCatching {
+        if (mode != HomeFeedMode.LOCAL && !token.isNullOrBlank()) {
+            val more = try {
                 withContext(Dispatchers.IO) {
                     fetchYouTubeHomeShelves(session, continuation = token)
                 }
-            }.onSuccess { more ->
-                if (vm.uiState.value.localOnly) return@onSuccess
-                val existingIds = feedState.youtubePages.map { it.id }.toSet()
-                val fresh = more.pages.filterNot { it.id in existingIds }
-                if (fresh.isNotEmpty()) {
-                    feedState.youtubePages = feedState.youtubePages + fresh
-                }
-                feedState.youtubeContinuation = more.nextContinuation
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@LaunchedEffect
             }
+            ensureActive()
+            if (vm.uiState.value.localOnly || vm.musicLogin.playbackGeneration !== account ||
+                feedState.youtubeContinuation != token) return@LaunchedEffect
+            val existingIds = feedState.youtubePages.map { it.id }.toSet()
+            val fresh = more.pages.filterNot { it.id in existingIds }
+            if (fresh.isNotEmpty()) feedState.youtubePages = feedState.youtubePages + fresh
+            feedState.youtubeContinuation = more.nextContinuation
         }
+        feedState.requests.completeMore(nonce)
     }
 
     return feedState
@@ -320,22 +391,30 @@ internal fun MusicHomeBottomThumbDock(
                 .width(width).height(diameter),
             shape = CircleShape,
             contentAlignment = Alignment.CenterStart,
+            coverTinted = true,
         ) {
             if (!expanded) {
                 IconButton(
                     onClick = { expanded = true },
                     modifier = Modifier
                         .size(diameter)
-                        .navMorphElement(NavMorphKeys.SEARCH_ACTION)
                         .testTag("home_search_toggle"),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())
                 }
             } else {
             LaunchedEffect(Unit) { requester.requestFocus() }
+            // The last search opens selected, so typing replaces it instead of adding to it.
+            var field by remember {
+                mutableStateOf(TextFieldValue(feedState.input, TextRange(0, feedState.input.length)))
+            }
             OutlinedTextField(
-                value = feedState.input,
-                onValueChange = { feedState.input = it },
+                value = if (field.text == feedState.input) field
+                    else TextFieldValue(feedState.input, TextRange(feedState.input.length)),
+                onValueChange = {
+                    field = it
+                    feedState.input = it.text
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(requester)

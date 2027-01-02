@@ -8,26 +8,36 @@ import app.dazzit.player.core.BackupPreference
 import app.dazzit.player.core.BackupSection
 import app.dazzit.player.core.BackupThemeSnapshot
 import app.dazzit.player.core.EasyEqState
+import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.SpeakerEqProfileState
+import app.dazzit.player.core.UpdateChannel
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProfiles
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DeclarativeThemePack
+import app.dazzit.player.data.DefaultLibraryStyle
+import app.dazzit.player.data.DixxitMixStore
 import app.dazzit.player.data.LinkedTrack
 import app.dazzit.player.data.LinkedTrackStore
 import app.dazzit.player.data.ListeningSessionEntry
 import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.SpeedDial
 import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.SpeedDialState
+import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.TrackStatEntry
 import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.data.mergeBackupPlaylists
 import app.dazzit.player.data.mergeListeningStats
+import app.dazzit.player.sync.ProfilePlan
+import app.dazzit.player.sync.ProfileState
+import app.dazzit.player.sync.ProfileStore
 import app.dazzit.player.ui.AppearanceCommands
 import app.dazzit.player.ui.BackupActions
 import app.dazzit.player.ui.DazzitUiState
@@ -58,6 +68,7 @@ class BackupRoundTripTest {
             "last_played_track", "last_position_ms", "install_time", "seen_version",
             "updater_snoozed_until_ms", "updater_never_remind_version", "r2r_dac_json",
             "tier_b_usb_exclusive_enabled", "usb_prompt", "device_eq_bindings_json", "graphic_eq_enabled",
+            "startup_volume_enabled", "startup_volume_percent",
         )) assertFalse(key, isPortableSetting(key))
         for (key in listOf("player_ui_style", "lyrics_offset_ms", "animation_speed", "download_folders")) {
             assertTrue(key, isPortableSetting(key))
@@ -147,6 +158,136 @@ class BackupRoundTripTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BackupRepositoryRoundTripTest {
+    // Pins are shared by the whole process and restoring adds to them, so each test starts without any.
+    @org.junit.Before fun clearSpeedDial() {
+        val app = RuntimeEnvironment.getApplication()
+        SpeedDial.load(app).pins.forEach { SpeedDial.unpin(app, it.kind, it.id) }
+        SpeedDial.clearQuickAdd(app)
+    }
+
+    @Test fun artworkVideoRestoresLegacyClipsAndKeepsOffSeparateFromTheNewChoice() = runBlocking {
+        val repo = SettingsRepository(RuntimeEnvironment.getApplication())
+        val legacy = "track_artwork_video_enabled"
+        repo.setArtworkVideo(true, true)
+        val saved = repo.backupPreferences(false)
+        assertEquals(BackupPreference("boolean", "true"), saved[legacy])
+        assertEquals(BackupPreference("boolean", "true"), saved["prefer_music_video"])
+        repo.restorePreferences(mapOf(legacy to BackupPreference("boolean", "true")), false)
+        assertTrue(repo.settingsFlow.first().trackArtworkVideoEnabled)
+        assertFalse(repo.settingsFlow.first().preferMusicVideo)
+        repo.restorePreferences(saved, false)
+        assertTrue(repo.settingsFlow.first().preferMusicVideo)
+        repo.restorePreferences(mapOf(legacy to BackupPreference("boolean", "false")), false)
+        assertFalse(repo.settingsFlow.first().trackArtworkVideoEnabled)
+        assertFalse(repo.settingsFlow.first().preferMusicVideo)
+        assertFalse("prefer_music_video" in repo.backupPreferences(true))
+    }
+
+    @Test fun privateLinkNeverReachesThePendingFile() {
+        val store = ProfileStore(RuntimeEnvironment.getApplication())
+        val unsafe = CustomPlaylist("p", "List", listOf("https://example.invalid/song?sig=private"))
+        val plan = ProfilePlan(putPlaylists = listOf(unsafe))
+        assertTrue(runCatching { store.save(ProfileState(pending = plan)) }.isFailure)
+        assertFalse(store.interrupted)
+        assertFalse(store.exists)
+    }
+
+    @Test fun retryingProfileApplyAndUndoPreservesLaterPlaysAndUnsetPreferences() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        val stats = ListeningStatsRepository(app)
+        val state = MutableStateFlow(DazzitUiState())
+        val actions = BackupActions(app, this, state, settings, stats,
+            PlaylistRepository(app), Mutex(), LinkedTrackStore(File(app.filesDir, "sync-links.json")),
+            PeqLibrary(app, { PeqOutput("output", "Wired") }, {}), AppearanceCommands(state, this, settings, app) {}) { _, _ -> }
+        val start = stats.backup().totalPlays
+        val plan = ProfilePlan(
+            settings = mapOf("dark_theme" to BackupPreference("boolean", "false")),
+            history = ListeningStatsData(totalPlays = start + 7),
+        )
+        repeat(2) { actions.applyProfile(plan) }
+        assertEquals(start + 7, stats.backup().totalPlays)
+        assertEquals("false", settings.backupPreferences(false)["dark_theme"]?.value)
+        stats.restore(ListeningStatsData(totalPlays = start + 8), profile = true)
+        repeat(2) {
+            actions.forgetPlays(ListeningStatsData(totalPlays = 7), "undo-test")
+            actions.applyProfile(ProfilePlan(clearSettings = setOf("dark_theme")))
+        }
+        assertEquals(start + 1, stats.backup().totalPlays)
+        assertFalse("dark_theme" in settings.backupPreferences(false))
+    }
+
+    @Test fun appDataAcceptsOldFilesAndMergesOnlyValidRatings() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        val state = MutableStateFlow(DazzitUiState())
+        val actions = BackupActions(app, this, state, settings, ListeningStatsRepository(app),
+            PlaylistRepository(app), Mutex(), LinkedTrackStore(File(app.filesDir, "rating-links.json")),
+            PeqLibrary(app, { PeqOutput("output", "Wired") }, {}), AppearanceCommands(state, this, settings, app) {}) { _, _ -> }
+        val sections = setOf(BackupSection.APP_DATA)
+        val old = """{"schemaVersion":2,"appData":{"artists":[],"speedDial":{"pins":[],"quickAddId":null},"likedTrackIds":[]}}"""
+        StarRatingsStore.importJson(app, """{"old":4}""", merge = false)
+        try {
+            actions.applyBackupJson(old, sections)
+            assertEquals(4f, StarRatingsStore.ratingOf("old"), 0f)
+            fun file(values: Map<String, Float>) = BackupBundleCodec.encode(BackupBundle(2,
+                appData = BackupAppData(emptySet(), SpeedDialState(), emptySet(), values)))
+            val bad = actions.applyBackupJson(file(mapOf("old" to 0f, "invalid" to 6f)), sections)
+            assertEquals(listOf(BackupSection.APP_DATA), bad.failedSections)
+            assertEquals(4f, StarRatingsStore.ratingOf("old"), 0f)
+            val restored = actions.applyBackupJson(file(mapOf("new" to 3.25f)), sections)
+            assertEquals(listOf(BackupSection.APP_DATA), restored.restoredSections)
+            StarRatingsStore.setRating(app, "new", 3.25f)
+            assertEquals(3.25f, StarRatingsStore.ratingOf("new"), 0f)
+            assertEquals(4f, StarRatingsStore.ratingOf("old"), 0f)
+        } finally {
+            StarRatingsStore.importJson(app, "{}", merge = false)
+        }
+    }
+
+    @Test fun appDataOnlyKeepsQuickAddUntilPlaylistExists() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        val state = MutableStateFlow(DazzitUiState(customPlaylists = listOf(CustomPlaylist("old", "Old"))))
+        val actions = BackupActions(app, this, state, settings, ListeningStatsRepository(app),
+            PlaylistRepository(app), Mutex(), LinkedTrackStore(File(app.filesDir, "quick-add-links.json")),
+            PeqLibrary(app, { PeqOutput("output", "Wired") }, {}), AppearanceCommands(state, this, settings, app) {}) { _, _ -> }
+        val sections = setOf(BackupSection.APP_DATA)
+        fun backup(id: String): String {
+            val dial = SpeedDialState(listOf(SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_$id", id)), id)
+            return BackupBundleCodec.encode(BackupBundle(2, appData = BackupAppData(emptySet(), dial, emptySet())))
+        }
+        actions.applyBackupJson(backup("old"), sections)
+        val result = actions.applyBackupJson(backup("new"), sections)
+        assertTrue(result.message().contains("Quick Add unchanged"))
+        assertEquals(1, result.missingPlaylistPins)
+        assertEquals("old", SpeedDial.state.value.quickAddId)
+        state.value = state.value.copy(customPlaylists = state.value.customPlaylists + CustomPlaylist("new", "New"))
+        val retry = actions.applyBackupJson(backup("new"), sections)
+        assertFalse(retry.missingQuickAdd)
+        assertEquals(0, retry.missingPlaylistPins)
+        assertEquals("new", SpeedDial.state.value.quickAddId)
+    }
+
+    @Test fun oldWheelAndTraySelectionsSurviveChangingViews() = runBlocking {
+        val repo = SettingsRepository(RuntimeEnvironment.getApplication())
+        repo.restorePreferences(mapOf(
+            "library_theme" to BackupPreference("string", "WHEEL"),
+            "player_ui_style" to BackupPreference("string", "CD_TRAY"),
+            "cd_player_config_json" to BackupPreference("string", """{"showLaserBeam":false}"""),
+        ), eq = false)
+        assertEquals(DefaultLibraryStyle.WHEEL, repo.settingsFlow.first().defaultLibraryStyle)
+        assertTrue(repo.settingsFlow.first().cdPlayerConfig.tray)
+        repo.setDefaultLibraryStyle(DefaultLibraryStyle.RIGHT_ARC)
+        repo.setPlayerUiStyle(PlayerUiStyle.VINYL)
+        val changed = repo.settingsFlow.first()
+        assertEquals(DefaultLibraryStyle.RIGHT_ARC, changed.defaultLibraryStyle)
+        assertTrue(changed.cdPlayerConfig.tray)
+        assertFalse(changed.cdPlayerConfig.showLaserBeam)
+        repo.setPlayerUiStyle(PlayerUiStyle.CD_PLAYER)
+        assertFalse(repo.settingsFlow.first().cdPlayerConfig.tray)
+    }
+
     @Test fun validatesDeclaredTypesEvenWhenNoValueExistsYet() = runBlocking {
         val repo = SettingsRepository(RuntimeEnvironment.getApplication())
         val invalid = mapOf("deep_performance_mode" to BackupPreference("string", "true"))
@@ -180,8 +321,10 @@ class BackupRepositoryRoundTripTest {
             mapOf("bass_db" to BackupPreference("float", "2.5")), EasyEqState(autoSwitchByDevice = false),
             SpeakerEqProfileState(speakerProfileEnabled = true))
         val appData = BackupAppData(setOf("Singer"), SpeedDialState(listOf(
-            SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_p", "Mix")), "p"), setOf("missing"))
-        val theme = DeclarativeThemePack(name = "Night", darkTheme = false)
+            SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_p", "Mix")), "p"), setOf("missing"),
+            starRatings = mapOf("yt:abc" to 3.25f, "missing" to 5f))
+        val theme = DeclarativeThemePack(name = "Night", darkTheme = false, playerDockActionIds = listOf("video"))
+        settings.setArtworkVideo(false, true)
         val input = BackupBundle(2, history = ListeningStatsData(totalPlays = 7), appData = appData,
             preferences = mapOf("lyrics_offset_ms" to BackupPreference("int", "300")),
             playlists = listOf(CustomPlaylist("p", "Mix", listOf("missing", "yt:abc"), 123)),
@@ -200,9 +343,13 @@ class BackupRepositoryRoundTripTest {
         assertEquals(input.history, stats.backup())
         assertEquals(input.history, output.history)
         assertEquals(input.appData, output.appData)
+        assertEquals(3.25f, StarRatingsStore.ratingOf("yt:abc"), 0f)
         assertEquals(input.preferences?.get("lyrics_offset_ms"), output.preferences?.get("lyrics_offset_ms"))
         assertEquals("Night", output.themes?.activeThemePackName)
         assertFalse(settings.settingsFlow.first().darkTheme)
+        assertFalse(settings.settingsFlow.first().trackArtworkVideoEnabled)
+        assertTrue(settings.settingsFlow.first().preferMusicVideo)
+        assertEquals(listOf("video"), settings.settingsFlow.first().playerDockActionIds)
         val reloaded = PeqLibrary(app, { PeqOutput("output", "Wired") }, {})
         reloaded.start()
         assertEquals(true to preset, reloaded.current())
@@ -212,7 +359,35 @@ class BackupRepositoryRoundTripTest {
         assertEquals(eq.easy, output.eq?.easy)
         assertEquals(eq.speaker, output.eq?.speaker)
         assertEquals(2.5f, settings.settingsFlow.first().bassDb, 0f)
+        val controls = app.getSharedPreferences("player_controls", 0)
+        controls.edit().putString("slot0", "queue").putString("slot1", "").putInt("min_anchor", 2)
+            .putInt("bottom", 37).putString("private", "never export").commit()
+        DixxitMixStore.setAutoEnabled(app, true)
+        DixxitMixStore.setAutoSkipSilence(app, false)
+        GitHubReleaseUpdater.saveChannel(app, UpdateChannel.BETA)
         val only = BackupBundleCodec.decode(actions.buildBackupJson(setOf(BackupSection.SETTINGS))).getOrThrow()
+        DixxitMixStore.setAutoEnabled(app, false)
+        DixxitMixStore.setAutoSkipSilence(app, true)
+        GitHubReleaseUpdater.saveChannel(app, UpdateChannel.NIGHTLY)
+        val malformed = only.copy(preferences = only.preferences.orEmpty() +
+            ("deep_performance_mode" to BackupPreference("string", "true")))
+        val failed = actions.applyBackupJson(BackupBundleCodec.encode(malformed), setOf(BackupSection.SETTINGS))
+        assertEquals(listOf(BackupSection.SETTINGS), failed.failedSections)
+        assertFalse(DixxitMixStore.isAutoEnabled(app))
+        assertEquals(UpdateChannel.NIGHTLY, GitHubReleaseUpdater.loadChannel(app))
+        assertFalse("player_controls.private" in only.preferences.orEmpty())
+        controls.edit().putString("slot0", "lyrics").putString("slot1", "like")
+            .putInt("min_anchor", 0).putInt("bottom", 0).commit()
+        actions.applyBackupJson(BackupBundleCodec.encode(only), setOf(BackupSection.SETTINGS))
+        assertTrue(DixxitMixStore.isAutoEnabled(app))
+        assertFalse(DixxitMixStore.isAutoSkipSilence(app))
+        assertEquals(UpdateChannel.BETA, GitHubReleaseUpdater.loadChannel(app))
+        DixxitMixStore.setAutoEnabled(app, false)
+        DixxitMixStore.setAutoSkipSilence(app, true)
+        assertEquals("queue", controls.getString("slot0", null))
+        assertEquals("", controls.getString("slot1", null))
+        assertEquals(2, controls.getInt("min_anchor", -1))
+        assertEquals(37, controls.getInt("bottom", -1))
         assertEquals(setOf(BackupSection.SETTINGS), BackupBundleCodec.availableSections(only))
         assertFalse("bass_db" in only.preferences.orEmpty())
         assertTrue(only.linkedTracks.isEmpty())

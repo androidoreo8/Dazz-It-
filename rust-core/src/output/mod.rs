@@ -4,6 +4,7 @@
 //! stream; only `fidelity.rs` may translate facts into `OutputStatus`.
 
 pub mod aaudio;
+pub(crate) mod dual_probe;
 pub mod ring;
 pub mod usb_sink;
 
@@ -150,6 +151,11 @@ impl MockAudioSink {
     /// Simulates an audio device unplug event.
     pub fn set_disconnected(&self, disconnected: bool) {
         self.disconnected.store(disconnected, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset_render_clock(&self) {
+        self.frames_played.store(0, Ordering::Relaxed);
     }
 
     /// Simulates the audio hardware callback draining `num_frames` from the ring.

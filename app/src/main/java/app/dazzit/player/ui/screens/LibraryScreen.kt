@@ -6,6 +6,10 @@ import app.dazzit.player.core.PlaylistSortOption
 import app.dazzit.player.core.PlaylistSorter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.ui.components.navMorphElement
+import app.dazzit.player.ui.components.NavActionRow
+import app.dazzit.player.ui.components.NavMorphKeys
+import app.dazzit.player.ui.components.navDockWidthDp
+import app.dazzit.player.ui.components.NavDockActions
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,6 +59,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Image
@@ -104,6 +109,8 @@ import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.ui.components.speedDialActions
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.shownTrack
+import app.dazzit.player.ui.allowsPlayback
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSheet
@@ -126,6 +133,8 @@ import app.dazzit.player.ui.components.StitchPrimaryNavRail
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
+import app.dazzit.player.ui.components.libraryCardArtPx
+import app.dazzit.player.ui.components.stitchArtworkMaxPx
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.dapCollection
@@ -137,7 +146,6 @@ import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
@@ -158,6 +166,36 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
+
+// The page always runs behind the bottom buttons. The portrait arcs and wheel only keep their
+// focused card centered above them; their other cards still carry on underneath.
+internal fun libraryStageUnderlapsDock(theme: LibraryTheme, landscape: Boolean): Boolean =
+    landscape || theme == LibraryTheme.CLUSTER || theme == LibraryTheme.DOOR_FLIP || theme == LibraryTheme.WALL_3D
+
+/** Height of the bottom buttons over a stage that draws behind them. Its focus sits midway above them. */
+internal val LocalStageDock = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/** Centres the stage on the screen, with the letter strip over its edge, or keeps it beside the strip. */
+@Composable
+private fun LibraryStageWithRail(
+    centered: Boolean,
+    modifier: Modifier,
+    stage: @Composable () -> Unit,
+    rail: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(contents = listOf(stage, rail), modifier = modifier) { (stages, rails), constraints ->
+        val strip = rails.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val stripWidth = strip.maxOfOrNull { it.width } ?: 0
+        val width = (constraints.maxWidth - if (centered) 0 else stripWidth).coerceAtLeast(0)
+        val body = stages.map {
+            it.measure(androidx.compose.ui.unit.Constraints.fixed(width, constraints.maxHeight))
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            body.forEach { it.placeRelative(0, 0) }
+            strip.forEach { it.placeRelative(constraints.maxWidth - it.width, 0) }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -213,7 +251,8 @@ fun LibraryScreen(
             StarRatingsStore.ensureLoaded(filterContext)
         }
     }
-    val filteredQueue = remember(uiState.queue, activeFilterQuery, starRatings, uiState.settings.likedTrackIds) {
+    val mediaPaths by app.dazzit.player.hardware.MediaFolders.paths.collectAsStateWithLifecycle()
+    val filteredQueue = remember(uiState.queue, activeFilterQuery, starRatings, mediaPaths.takeIf { activeFilterQuery.folderContains.isNotBlank() }, uiState.settings.likedTrackIds) {
         if (!isFilterActive) uiState.queue
         else filterTracks(uiState.queue, activeFilterQuery, starRatings, uiState.settings.likedTrackIds)
     }
@@ -288,7 +327,8 @@ fun LibraryScreen(
         (localLiked + uiState.youtubeLikedTracks + spotifyLiked).distinctBy { it.videoId ?: it.id }
     }
 
-    val (headerTitle, items) = remember(
+    val visibleSource = visibleLibrarySource(uiState.settings.homeFeedMode, uiState.settings.librarySourceFilter)
+    val buildResults = remember(
         filteredQueue,
         uiState.customPlaylists,
         uiState.spotifyPlaylists,
@@ -304,15 +344,19 @@ fun LibraryScreen(
         selectedCategory,
         sortDescending,
         localSortBy,
-        searchQuery,
+        mediaPaths.takeIf { selectedCategory == LibraryCategory.FOLDERS },
     ) {
-        buildCategoryItems(
+        // Capture the category and sort before handing the immutable inputs to a worker.
+        val category = selectedCategory
+        val descending = sortDescending
+        val sort = localSortBy
+        fun build(query: String) = buildCategoryItems(
             queue = filteredQueue,
-            category = selectedCategory,
-            sortDescending = sortDescending,
-            sortBy = localSortBy,
+            category = category,
+            sortDescending = descending,
+            sortBy = sort,
             customPlaylists = uiState.customPlaylists,
-            query = searchQuery,
+            query = query,
             savedTracks = uiState.savedTracks,
             localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
             streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
@@ -321,17 +365,32 @@ fun LibraryScreen(
             youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
             playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
             homeFeedMode = uiState.settings.homeFeedMode,
-            sourceFilter = uiState.settings.librarySourceFilter,
+            sourceFilter = visibleSource,
             linkedTracks = uiState.linkedTracks,
         )
+        val builder: (String) -> Pair<String, List<LibraryBrowserItem>> = { build(it) }
+        builder
     }
+    // A source or category change invalidates old rows immediately. Only typing retains them.
+    var results by remember(buildResults) { mutableStateOf(searchQuery to buildResults(searchQuery)) }
+    LaunchedEffect(buildResults, searchQuery) {
+        val requested = searchQuery
+        if (requested != results.first) {
+            val updated = librarySearch(requested, buildResults)
+            if (searchQuery == requested) {
+                results = requested to updated
+                activeIndex = 0
+            }
+        }
+    }
+    val (headerTitle, items) = results.second
 
     val activeDrillDownItem = remember(items, activeDrillDownId) {
         activeDrillDownId?.let { id -> items.firstOrNull { it.id == id } }
     }
 
-    LaunchedEffect(activeDrillDownId, items) {
-        if (activeDrillDownId != null && activeDrillDownItem == null) {
+    LaunchedEffect(activeDrillDownId, items, uiState.isStartupReady) {
+        if (uiState.isStartupReady && activeDrillDownId != null && activeDrillDownItem == null) {
             activeDrillDownId = null
         }
     }
@@ -356,7 +415,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(items.size) {
+    LaunchedEffect(items.size, uiState.isStartupReady) {
+        if (!uiState.isStartupReady) return@LaunchedEffect
         if (items.isEmpty()) {
             activeIndex = 0
         } else if (activeIndex !in items.indices) {
@@ -377,9 +437,16 @@ fun LibraryScreen(
 
     app.dazzit.player.dap.DapPlace(activeDrillDownId, restore = activeDrillDownId == null)
 
-    val currentTheme = uiState.settings.libraryTheme
+    // A tape is made of songs. Albums, artists and search results still need a view to browse.
+    val currentTheme = uiState.settings.libraryTheme.let {
+        val songs = selectedCategory == LibraryCategory.SONGS || selectedCategory == LibraryCategory.SAVED ||
+            selectedCategory == LibraryCategory.LIKED
+        if (it == LibraryTheme.MIXTAPE && (!songs || searchQuery.isNotBlank())) LibraryTheme.DEFAULT else it
+    }
     val scrollMode = uiState.settings.libraryScrollMode
-    val autoPlayOnSelect = uiState.settings.autoPlayOnLibrarySelect
+    val wheelStyle = currentTheme == LibraryTheme.DEFAULT &&
+        uiState.settings.defaultLibraryStyle == app.dazzit.player.data.DefaultLibraryStyle.WHEEL
+    val autoPlayOnSelect = !wheelStyle && uiState.settings.autoPlayOnLibrarySelect
     val motion = LocalDazzitMotion.current
 
     val isSingleTrackCategory = selectedCategory == LibraryCategory.SONGS ||
@@ -481,7 +548,7 @@ fun LibraryScreen(
         SpotifyEditSheet(target, vm, onDismiss = { editingSpotify = null })
     }
 
-    val openSpotlightForTrack: (LibraryTrack, String?, String?, String?) -> Unit = { track, titleOverride, subtitleOverride, badge ->
+    val openSpotlightForTrack: (LibraryTrack, String?, String?, String?, String?) -> Unit = { track, titleOverride, subtitleOverride, badge, occurrence ->
         val spotifyList = if (!uiState.localOnly && vm.spotify.isSignedIn) {
             uiState.spotifyPlaylists.singleOrNull { pl ->
                 !pl.isLikedSongs && (activeDrillDownItem?.customPlaylistId == "spotify_${pl.id}" ||
@@ -503,7 +570,7 @@ fun LibraryScreen(
                 onAddToQueue = onEnqueueTrack,
                 onAddToPlaylist = { t -> playlistPickerTrack = t },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
+                onPlayNow = if (isSingleTrackCategory || activeDrillDownItem != null) null else onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = extraActions.onOpenArtist,
                 onOpenAlbum = extraActions.onOpenAlbum,
@@ -515,7 +582,10 @@ fun LibraryScreen(
                 app.dazzit.player.ui.components.SpotlightMenuAction(
                     "remove_from_playlist", if (playlistId.startsWith("spotify_")) "Remove from local copy" else "Remove from playlist",
                     Icons.Outlined.DeleteOutline, true,
-                ) { onRemoveTrackFromPlaylist(playlistId, track.id) }
+                ) {
+                    if (occurrence != null) vm.playlists.removeOccurrence(playlistId, occurrence)
+                    else onRemoveTrackFromPlaylist(playlistId, track.id)
+                }
             }),
         )
     }
@@ -526,6 +596,7 @@ fun LibraryScreen(
             item.title,
             item.subtitle,
             item.codecLabel,
+            null,
         )
         val kind = when (selectedCategory) {
             LibraryCategory.PLAYLISTS -> PinKind.PLAYLIST
@@ -537,11 +608,19 @@ fun LibraryScreen(
             val pinActions = speedDialActions(
                 context, SpeedDialPin(kind, item.id, item.title, item.subtitle), item.customPlaylistId,
             )
-            menu.copy(actions = pinActions + menu.actions)
+            // The song actions here act on the first song, so "Remove" would take that song out of the library.
+            val delete = item.customPlaylistId?.takeIf { kind == PinKind.PLAYLIST }?.let { id ->
+                app.dazzit.player.ui.components.SpotlightMenuAction(
+                    "delete_playlist", "Delete playlist", Icons.Outlined.DeleteOutline, true,
+                ) { deletingPlaylistId = id }
+            }
+            menu.copy(actions = pinActions + menu.actions.filterNot { it.id == "remove" } + listOfNotNull(delete))
         }
     }
 
+    val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
     SpotlightContextMenuHost(
+        dockHeightPx = measuredDockHeight.intValue,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -560,14 +639,18 @@ fun LibraryScreen(
         }
 
         val density = LocalDensity.current
-        val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
         // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
-        val floatingDock = (adaptive.isLandscape || dockUnderlapsPage()) &&
-            activeDrillDownItem == null && selectedCategory != LibraryCategory.FOLDERS &&
-            items.isNotEmpty() && !searchExpanded
+        val floatingDock = libraryStageUnderlapsDock(currentTheme, adaptive.isLandscape) && !searchExpanded
         val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
+        // On a phone held sideways the buttons fill the lower right corner, so the stage keeps to their left.
+        val stageEnd = if (adaptive.isLandscape && adaptive.heightDp < 520.dp && !searchExpanded &&
+            currentTheme != LibraryTheme.CLUSTER && currentTheme != LibraryTheme.WALL_3D
+        ) {
+            val taken = if (uiState.isMiniplayerVisible) app.dazzit.player.ui.components.SideMiniplayerWidth else 150.dp
+            (taken + rememberPortraitPlaySwipeCornerMargins().end + HigSpacing.x1).coerceAtMost(adaptive.widthDp * .42f)
+        } else 0.dp
 
         Box(
             modifier = Modifier
@@ -575,7 +658,7 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            if (currentTheme == LibraryTheme.DEFAULT &&
+            if (currentTheme == LibraryTheme.DEFAULT && !wheelStyle &&
                 activeDrillDownItem == null &&
                 uiState.settings.arcConfig.showBackgroundGuideArcs
             ) {
@@ -641,7 +724,7 @@ fun LibraryScreen(
                                 modifier = Modifier.testTag("drilldown_header_title"),
                             )
                             Text(
-                                text = "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"} · ${activeDrillDownItem.durationLabel}",
+                                text = if (activeDrillDownItem.playlistRows.isNotEmpty()) activeDrillDownItem.subtitle else "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"}, ${activeDrillDownItem.durationLabel}",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -777,7 +860,7 @@ fun LibraryScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Filtered · ${filteredQueue.size} tracks",
+                                    text = "${filteredQueue.size} tracks match",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
@@ -934,6 +1017,7 @@ fun LibraryScreen(
                             activeTrackId = uiState.activeTrack?.id,
                             showExportButton = selectedCategory == LibraryCategory.PLAYLISTS && drillItem.tracks.isNotEmpty(),
                             collapseState = collapseState,
+                            bottomInset = dockInset,
                             onPlayAll = { onPlayTrackList(drillItem.tracks, 0, false) },
                             onShuffleAll = { onPlayTrackList(drillItem.tracks, 0, true) },
                             onDownloadPlaylist = if (uiState.localOnly) null else {
@@ -943,18 +1027,18 @@ fun LibraryScreen(
                                 exportingPlaylistPair = drillItem.title to drillItem.tracks
                             },
                             onPlayTrackAt = { idx ->
-                                onPlayTrackList(drillItem.tracks, idx, false)
+                                val selected = drillItem.tracks.getOrNull(idx)
+                                if (selected != null && uiState.allowsPlayback(selected)) onPlayTrackList(drillItem.tracks, idx, false)
+                                else vm.setTransientStatus("This track isn’t available offline.")
                             },
-                            onMoveTrack = { fromIdx, toIdx ->
-                                drillItem.customPlaylistId?.let { plId ->
-                                    val ids = uiState.customPlaylists.firstOrNull { it.id == plId }?.trackIds.orEmpty()
-                                    val from = ids.indexOf(drillItem.tracks.getOrNull(fromIdx)?.id)
-                                    val to = ids.indexOf(drillItem.tracks.getOrNull(toIdx)?.id)
-                                    if (from >= 0 && to >= 0) onMoveTrackInPlaylist(plId, from, to)
-                                }
+                            onMoveTrack = { from, to ->
+                                drillItem.customPlaylistId?.let { onMoveTrackInPlaylist(it, from, to) }
                             },
-                            onMoreTrack = { track ->
-                                openSpotlightForTrack(track, null, null, null)
+                            onRemoveMissing = { key ->
+                                drillItem.customPlaylistId?.let { vm.playlists.removeOccurrence(it, key) }
+                            },
+                            onMoreTrack = { track, key ->
+                                openSpotlightForTrack(track, null, null, null, key)
                             },
                         )
                     } else {
@@ -985,51 +1069,21 @@ fun LibraryScreen(
                             },
                             label = "libraryCategoryTransition",
                         ) { categoryState ->
-                            val (catItems) = remember(
-                                filteredQueue,
-                                uiState.customPlaylists,
-                                uiState.spotifyPlaylists,
-                                uiState.youtubeMusicPlaylists,
-                                uiState.linkedTracks,
-                                uiState.settings.playlistCoverOverrides,
-                                uiState.settings.homeFeedMode,
-                                uiState.settings.librarySourceFilter,
-                                uiState.savedTracks,
-                                mergedLikedTracks,
-                                uiState.settings.localRecentlyAddedLimit,
-                                uiState.settings.streamingRecentlyAddedLimit,
-                                categoryState,
-                                sortDescending,
-                                localSortBy,
-                                searchQuery,
-                            ) {
-                                buildCategoryItems(
-                                    queue = filteredQueue,
-                                    category = categoryState,
-                                    sortDescending = sortDescending,
-                                    sortBy = localSortBy,
-                                    customPlaylists = uiState.customPlaylists,
-                                    query = searchQuery,
-                                    savedTracks = uiState.savedTracks,
-                                    localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
-                                    streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
-                                    likedTracks = mergedLikedTracks,
-                                    spotifyPlaylists = uiState.spotifyPlaylists,
-                                    youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
-                                    playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
-                                    homeFeedMode = uiState.settings.homeFeedMode,
-                                    sourceFilter = uiState.settings.librarySourceFilter,
-                                    linkedTracks = uiState.linkedTracks,
-                                ).let { (_, list) -> list to Unit }
-                            }
+                            // Keep the outgoing animation's last rows, never run a second search.
+                            var previous by remember(categoryState) { mutableStateOf(items) }
+                            val catItems = if (categoryState == selectedCategory) items else previous
+                            androidx.compose.runtime.SideEffect { previous = catItems }
                             if (categoryState == LibraryCategory.FOLDERS) {
                                 app.dazzit.player.ui.components.FolderFileManagerBrowser(
                                     tracks = filteredQueue,
                                     activeTrackId = uiState.activeTrack?.id,
-                                    searchQuery = searchQuery,
+                                    searchQuery = results.first,
+                                    bottomInset = dockInset,
                                     youtubeSignedIn = uiState.youtubeMusicPlaylists.isNotEmpty() || uiState.settings.youtubeMusicAutoSyncPlaylists,
                                     spotifyReady = uiState.settings.spotifyUnofficialEnabled,
                                     onPlayTracks = { list, idx -> onPlayTrackList(list, idx, false) },
+                                    canPlayFile = uiState::allowsPlayback,
+                                    onFileUnavailable = { vm.setTransientStatus("This track isn’t available offline.") },
                                     onCreateSmartPlaylist = { name, tracks ->
                                         onCreatePlaylist(name, tracks)
                                     },
@@ -1046,12 +1100,29 @@ fun LibraryScreen(
                                     },
                                 )
                             } else if (catItems.isEmpty() && !uiState.isScanningLibrary) {
-                                EmptyLibraryStage(
-                                    hasSearchFilter = searchQuery.isNotBlank() || isFilterActive,
-                                    onClearFilter = {
-                                        searchQuery = ""
-                                        activeFilterQuery = LibraryFilterQuery()
-                                    },
+                                Box(Modifier.padding(bottom = dockInset)) {
+                                    EmptyLibraryStage(
+                                        hasSearchFilter = searchQuery.isNotBlank() || isFilterActive,
+                                        onClearFilter = {
+                                            searchQuery = ""
+                                            activeFilterQuery = LibraryFilterQuery()
+                                        },
+                                    )
+                                }
+                            } else if (catItems.isNotEmpty() && currentTheme == LibraryTheme.MIXTAPE && categoryState == selectedCategory) {
+                                LaunchedEffect(Unit) { headerReadout = null }
+                                val visible = remember(catItems) { catItems.map { it.primaryTrack } }
+                                MixtapeStage(
+                                    vm = vm,
+                                    category = categoryState,
+                                    library = uiState.queue,
+                                    visible = visible,
+                                    playing = uiState.activeTrack,
+                                    isPlaying = uiState.isPlaying,
+                                    bottom = dockInset,
+                                    onPlay = { list, at -> onPlayTrackList(list, at, false) },
+                                    onSave = onCreatePlaylist,
+                                    onMenu = { openSpotlightForTrack(it, null, null, null, null) },
                                 )
                             } else if (catItems.isNotEmpty()) {
                                 val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
@@ -1061,14 +1132,17 @@ fun LibraryScreen(
                                 val wheel = app.dazzit.player.dap.usingDapKeys()
                                 val itemLetters = remember(catItems) { catItems.map { it.letter } }
                                 val latestCatItems by rememberUpdatedState(catItems)
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                LibraryStageWithRail(
+                                    // A narrow screen has no spare width, so its wide arc cards stay beside the strip.
+                                    centered = !wheelStyle &&
+                                        (currentTheme != LibraryTheme.DEFAULT && currentTheme != LibraryTheme.BOOK || adaptive.widthDp >= 480.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                        .padding(bottom = if (floatingDock) 0.dp else dockInset),
+                                    stage = {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
+                                            .fillMaxSize()
+                                            .padding(end = stageEnd)
                                             .dapCollection(
                                                 count = catItems.size,
                                                 index = safeIdx,
@@ -1086,16 +1160,21 @@ fun LibraryScreen(
                                             ),
                                     ) {
                                         val prewarmDim = when (currentTheme) {
-                                            LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
-                                            LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
+                                            LibraryTheme.BOOK -> 720
+                                            LibraryTheme.MIXTAPE -> null
+                                            LibraryTheme.DEFAULT -> if (wheelStyle) null else {
+                                                val arc = uiState.settings.arcConfig
+                                                stitchArtworkMaxPx(libraryCardArtPx(arc.gradientStyle, arc.artResolution.maxDimPx))
+                                            }
+                                            LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.cardPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
-                                            LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.maxDimPx
+                                            LibraryTheme.DOOR_FLIP -> uiState.settings.doorFlipConfig.artResolution.cardPx
                                             LibraryTheme.WALL_3D -> uiState.settings.wall3DConfig.artResolution.maxDimPx
                                             LibraryTheme.COVER_FLOW -> uiState.settings.coverFlowConfig.artResolution.maxDimPx
                                         }
 
                                         LaunchedEffect(currentTheme, categoryState, safeIdx, catItems.size, prewarmDim) {
-                                            if (catItems.isNotEmpty()) {
+                                            if (prewarmDim != null && catItems.isNotEmpty()) {
                                                 val windowUris = (-3..5).map { offset ->
                                                     val idx = ((safeIdx + offset) % catItems.size + catItems.size) % catItems.size
                                                     catItems[idx].primaryTrack.uri
@@ -1107,8 +1186,22 @@ fun LibraryScreen(
                                         // Use the renderers' existing snap paths during key navigation.
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             LocalDazzitMotion provides if (wheel) motion.copy(enabled = false) else motion,
+                                            LocalStageDock provides if (floatingDock && !adaptive.isLandscape) dockInset else 0.dp,
                                         ) {
                                         when (currentTheme) {
+                                            LibraryTheme.MIXTAPE -> Unit
+                                            LibraryTheme.BOOK -> {
+                                                LaunchedEffect(Unit) { headerReadout = null }
+                                                BookLibraryStage(
+                                                    items = catItems,
+                                                    activeIndex = safeIdx,
+                                                    scrollMode = scrollMode,
+                                                    onSelect = handleSelectionChanged,
+                                                    onActivate = handleItemActivated,
+                                                    onLongPress = openSpotlightForItem,
+                                                    onPosition = { liveScrollPos = it },
+                                                )
+                                            }
                                             LibraryTheme.DEFAULT -> DefaultLibraryView(
                                                 style = uiState.settings.defaultLibraryStyle,
                                                 config = uiState.settings.arcConfig,
@@ -1194,10 +1287,10 @@ fun LibraryScreen(
                                         }
                                         }
                                     }
-
+                                    },
+                                    rail = {
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.Top)
                                             .padding(start = 2.dp, end = 6.dp, bottom = if (floatingDock) dockInset else 0.dp),
                                     ) {
                                         LiveScrollRail(
@@ -1214,7 +1307,8 @@ fun LibraryScreen(
                                             onLongPressSort = { showSortOptionsDialog = true },
                                         )
                                     }
-                                }
+                                    },
+                                )
                             }
                         }
                         }
@@ -1222,37 +1316,27 @@ fun LibraryScreen(
                 }
             }
 
-                if (!floatingDock) Spacer(modifier = Modifier.height(dockInset))
             }
 
-            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+            val activeOrFirst = uiState.shownTrack
             val showFloatingPill = activeDrillDownItem == null && !isEmptyUnfilteredLibrary
-            var pillWidthPx by remember { mutableIntStateOf(0) }
-            var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty(), isSingleTrackCategory) {
-                val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
-                    (isSingleTrackCategory && items.isNotEmpty())
-                if (hasMiddleButton) 156.dp else 106.dp
-            }
-            val measuredPillWidthDp = if (pillWidthPx > 0) {
-                with(density) { pillWidthPx.toDp() }
-            } else {
-                fallbackPillWidthDp
-            }
+            val playlistDock = selectedCategory == LibraryCategory.PLAYLISTS
+            val showItemActions = currentTheme != LibraryTheme.MIXTAPE && items.isNotEmpty() && (!playlistDock || wheelNavActive)
+            val dockActions = NavDockActions(playlistDock, showItemActions)
             val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (showFloatingPill && !searchExpanded) measuredPillWidthDp + 8.dp else 0.dp,
-                animationSpec = motion.smoothSpringSpec(),
-                label = "libraryPillReserveWidth",
+                targetValue = if (showFloatingPill && !searchExpanded) {
+                    navDockWidthDp(adaptive.isShortWindow, dockActions).dp + HigSpacing.x1
+                } else 0.dp,
+                animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
+                    androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
+                label = "actionReserve",
             )
 
             val librarySearchFocusRequester = remember { FocusRequester() }
-            LaunchedEffect(searchExpanded) {
-                if (searchExpanded) {
-                    runCatching { librarySearchFocusRequester.requestFocus() }
-                }
-            }
+            // Save the query and results, never the user's one-time intent to open the IME.
+            var focusSearchOnOpen by remember { mutableStateOf(false) }
 
             val categoryBar: @Composable (Modifier) -> Unit = { placement ->
                 LibraryCategoryTabs(
@@ -1282,6 +1366,7 @@ fun LibraryScreen(
                     onSeekTo = onSeekTo,
                     ownerTab = PrimaryNavTab.LIBRARY,
                     shareTransitionEnabled = shareMiniplayer,
+                    minHeight = navDockWidthDp(adaptive.isShortWindow, null).dp,
                 )
             }
             val addToLibrary: @Composable () -> Unit = {
@@ -1310,43 +1395,20 @@ fun LibraryScreen(
                 NavigationGlass(
                     shape = CircleShape,
                     hazeState = dockBackdrop,
+                    coverTinted = true,
                     modifier = placement
-                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("library_bottom_action_dock"),
                 ) {
                     val pillBtnSize = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp
-                    Row(
-                        modifier = Modifier.padding(if (adaptive.isShortWindow) 0.dp else 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    NavActionRow(
+                        short = adaptive.isShortWindow,
+                        actions = dockActions,
+                        onSearch = {
+                            focusSearchOnOpen = true
+                            searchExpanded = true
+                        },
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (searchExpanded) {
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                } else {
-                                    searchExpanded = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(pillBtnSize)
-                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .testTag("library_search_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                modifier = Modifier.glassIconShadow(),
-                                contentDescription = if (searchExpanded) "Close search" else "Search library",
-                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
                         if (selectedCategory == LibraryCategory.PLAYLISTS) {
                             var showTripDialog by remember { mutableStateOf(false) }
                             IconButton(
@@ -1358,7 +1420,7 @@ fun LibraryScreen(
                                     .testTag("library_trip_playlist_button"),
                             ) {
                                 Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    imageVector = Icons.Outlined.DirectionsCar,
                                     contentDescription = "Trip Playlist",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
@@ -1384,7 +1446,7 @@ fun LibraryScreen(
                                     ) {
                                         Text("Trip Playlist", style = MaterialTheme.typography.titleMedium)
                                         Text(
-                                            "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
+                                            "Enter a route (free OpenStreetMap) or set minutes manually.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -1411,16 +1473,7 @@ fun LibraryScreen(
                                             onValueChange = { manualMinutes = it },
                                             valueRange = 10f..180f,
                                         )
-                                        app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
-                    onClick = {
-                        showSortOptionsDialog = false
-                        showFilterSheet = true
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                             app.dazzit.player.ui.hig.HigButton(
                                                 text = "Cancel",
                                                 onClick = { showTripDialog = false },
@@ -1451,7 +1504,7 @@ fun LibraryScreen(
                                                         showTripDialog = false
                                                         android.widget.Toast.makeText(
                                                             tripCtx,
-                                                            "Created $label · ${tracks.size} tracks",
+                                                            "Created $label, ${tracks.size} tracks",
                                                             android.widget.Toast.LENGTH_SHORT,
                                                         ).show()
                                                     }
@@ -1496,7 +1549,7 @@ fun LibraryScreen(
                                     }
                                 }
                             }
-                        } else if (items.isNotEmpty()) {
+                        } else if (showItemActions) {
                             val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
                             if (focusedItem != null) {
                                 IconButton(
@@ -1568,6 +1621,12 @@ fun LibraryScreen(
                         enter = motion.expandVerticalEnter(220),
                         exit = motion.shrinkVerticalExit(180),
                     ) {
+                        LaunchedEffect(focusSearchOnOpen, searchExpanded) {
+                            if (focusSearchOnOpen && searchExpanded) {
+                                focusSearchOnOpen = false
+                                librarySearchFocusRequester.requestFocus()
+                            }
+                        }
                         val liquidSearch = liquidSurfaceActive()
                         val searchShape = CircleShape
                         val reveal = searchReveal()
@@ -1588,7 +1647,6 @@ fun LibraryScreen(
                                 value = searchQuery,
                                 onValueChange = {
                                     searchQuery = it
-                                    activeIndex = 0
                                 },
                                 singleLine = true,
                                 textStyle = searchText,
@@ -1667,7 +1725,7 @@ fun LibraryScreen(
                                             if (pillReserveWidthDp > 0.dp) {
                                                 Spacer(modifier = Modifier.width(pillReserveWidthDp))
                                             }
-                                            Box(modifier = Modifier.weight(1f)) {
+                                            Box(modifier = Modifier.weight(1f).navMorphElement(NavMorphKeys.PLAYER)) {
                                                 miniplayer()
                                             }
                                         }
@@ -1685,7 +1743,7 @@ fun LibraryScreen(
                             .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        categoryBar(Modifier.fillMaxWidth())
+                        categoryBar(Modifier.fillMaxWidth().navMorphElement(NavMorphKeys.CATEGORY))
 
                         if (!adaptive.useNavigationRail) {
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -1732,34 +1790,25 @@ fun LibraryScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
+                            // The dock it rests on sits above the system bar, so this must too.
+                            .navigationBarsPadding()
                             .padding(horizontal = hPad),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        if (lowerChromeHeightPx > 0) {
-                            val anchor = with(density) {
+                        // Measure and place alongside the other slots on the very first frame.
+                        actionDock(
+                            Modifier.offset {
                                 stitchActionPillOffset(
                                     lowerHeight = lowerChromeHeightPx,
                                     slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
-                                    pillHeight = pillHeightPx,
+                                    pillHeight = navDockWidthDp(adaptive.isShortWindow, null).dp.roundToPx(),
                                     footerSpacing = adaptive.footerSpacing,
                                     compact = isCompactVertical,
                                     short = adaptive.isShortWindow,
                                     fraction = collapseFraction.value,
                                 )
-                            }
-                            val placement = androidx.compose.animation.core.animateIntOffsetAsState(
-                                targetValue = anchor,
-                                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-                                label = "searchDockAnchor",
-                            )
-                            actionDock(
-                                Modifier.offset { placement.value }
-                                .onSizeChanged {
-                                    pillWidthPx = it.width
-                                    pillHeightPx = it.height
-                                },
-                            )
-                        }
+                            },
+                        )
                     }
                 }
             }
@@ -1805,8 +1854,6 @@ fun LibraryScreen(
         LibraryPlaylistPickerSheet(
             track = pickTrack,
             customPlaylists = uiState.customPlaylists,
-            isFilterActive = isFilterActive,
-            filteredCount = filteredQueue.size,
             onAddTrackToPlaylist = { plId, t ->
                 onAddTrackToPlaylist(plId, t)
                 playlistPickerTrack = null
@@ -1814,10 +1861,6 @@ fun LibraryScreen(
             onCreatePlaylist = { name, tracks ->
                 onCreatePlaylist(name, tracks)
                 playlistPickerTrack = null
-            },
-            onOpenFilters = {
-                showSortOptionsDialog = false
-                showFilterSheet = true
             },
             onDismiss = { playlistPickerTrack = null },
         )
@@ -1946,12 +1989,6 @@ fun LibraryScreen(
     val deleteId = deletingPlaylistId
     if (deleteId != null) {
         LibraryDeletePlaylistSheet(
-            isFilterActive = isFilterActive,
-            filteredCount = filteredQueue.size,
-            onOpenFilters = {
-                showSortOptionsDialog = false
-                showFilterSheet = true
-            },
             onConfirmDelete = {
                 deletingPlaylistId = null
                 activeDrillDownId = null

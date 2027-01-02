@@ -18,7 +18,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -66,12 +69,16 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.PlayerNavButtonTarget
@@ -132,6 +139,7 @@ internal fun XmbSettingsCategoryBar(
         selectedIndex = selectedIndex,
         label = { SettingsCategory.entries[it].label },
         tag = { idx -> "settings_cat_$idx" },
+        usePrimarySlots = false,
         modifier = modifier,
         dockBackdrop = dockBackdrop,
         onSelect = onSelect,
@@ -254,8 +262,7 @@ internal fun AnimationSpeedSliderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(HigRadius.group))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .animateContentSize(animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f))
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .alpha(contentAlpha),
@@ -274,7 +281,7 @@ internal fun AnimationSpeedSliderCard(
             )
             Text(
                 text = "Animation Speed",
-                style = MaterialTheme.typography.titleMedium,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -309,24 +316,26 @@ internal fun SelectableOptionCard(
     selected: Boolean,
     tag: String,
     subtitle: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val higColors = rememberHigColors()
     val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-        else MaterialTheme.colorScheme.surfaceContainerLow,
+        targetValue = if (selected) higColors.tertiaryGroupedBackground
+        else higColors.secondaryGroupedBackground,
         animationSpec = motion.tweenSpec(200),
         label = "selectableCardBg",
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        else Color.Transparent,
         animationSpec = motion.tweenSpec(200),
         label = "selectableCardBorder",
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        else higColors.secondaryLabel,
         animationSpec = motion.tweenSpec(200),
         label = "selectableCardTint",
     )
@@ -335,15 +344,18 @@ internal fun SelectableOptionCard(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .applePressScale(0.985f)
-            .clip(RoundedCornerShape(HigRadius.group))
-            .background(bgColor)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(HigRadius.group),
+            .then(
+                if (LocalGroupedRows.current) Modifier
+                else Modifier
+                    .clip(SettingsCardShape)
+                    .background(bgColor, SettingsCardShape)
+                    .then(
+                        if (selected) Modifier.border(1.5.dp, borderColor, SettingsCardShape)
+                        else Modifier,
+                    ),
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -358,22 +370,17 @@ internal fun SelectableOptionCard(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Text(
+                text = title,
+                style = HigType.body,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (badge != null) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = badge.uppercase(),
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-                if (badge != null) {
-                    Text(
-                        text = badge.uppercase(),
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
             }
             if (subtitle != null) {
                 Text(
@@ -398,31 +405,25 @@ internal fun FadeTargetChip(
     onToggle: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val higColors = rememberHigColors()
     val bgColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else MaterialTheme.colorScheme.surfaceContainerLow,
+        else higColors.tertiaryGroupedBackground,
         animationSpec = motion.tweenSpec(180),
         label = "fadeChipBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        animationSpec = motion.tweenSpec(180),
-        label = "fadeChipBorder",
     )
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = HigSpacing.minTouch)
             .applePressScale(0.95f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bgColor)
-            .border(
-                width = 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(12.dp),
+            .clip(SettingsControlShape)
+            .background(bgColor, SettingsControlShape)
+            .then(
+                if (checked) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                else Modifier,
             )
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .toggleable(value = checked, role = Role.Checkbox) { onToggle() }
+            .padding(horizontal = if (LocalDazzitAdaptive.current.isShortWindow) 8.dp else 12.dp, vertical = 8.dp)
             .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -449,35 +450,33 @@ internal fun SettingsSwitchRow(
     title: String,
     checked: Boolean,
     tag: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
     onToggle: (Boolean) -> Unit,
 ) {
     val higColors = rememberHigColors()
     val sound = LocalInterfaceSound.current
-    val rowShape = remember { ContinuousRoundedShape(HigRadius.group) }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .higPressable(onClick = {
                 onToggle(!checked)
                 sound(toggleSound(!checked))
             }, pressedScale = 0.99f)
-            .then(
-                if (LocalGroupedRows.current) Modifier
-                else Modifier.clip(rowShape).background(higColors.secondaryGroupedBackground, rowShape),
-            )
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = higColors.accent, modifier = Modifier.size(22.dp).higIconMorph(checked))
-        Text(
-            text = title,
-            style = HigType.body,
-            color = higColors.label,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(text = title, style = HigType.body, color = higColors.label)
+            if (subtitle != null) {
+                Text(text = subtitle, style = HigType.caption1, color = higColors.secondaryLabel)
+            }
+        }
         HigSwitch(checked = checked, onCheckedChange = onToggle)
     }
 }
@@ -485,22 +484,40 @@ internal fun SettingsSwitchRow(
 /** True inside [SettingsGroup], where the group draws the card and its rows stay plain. */
 internal val LocalGroupedRows = androidx.compose.runtime.compositionLocalOf { false }
 
+internal val SettingsCardShape: Shape = ContinuousRoundedShape(HigRadius.group)
+internal val SettingsControlShape: Shape = ContinuousRoundedShape(HigRadius.control)
+
+/**
+ * Shared card surface for settings pages: opaque `secondaryGroupedBackground` with
+ * `ContinuousRoundedShape(HigRadius.group)` and no border. Inside [SettingsGroup]
+ * rows stay plain so they never draw a second card. Pass `nested = true` for
+ * controls or sub-panels placed inside a card (`tertiaryGroupedBackground`).
+ */
+@Composable
+internal fun Modifier.settingsRowSurface(
+    nested: Boolean = false,
+    shape: Shape = SettingsCardShape,
+): Modifier = when {
+    nested -> clip(shape).background(rememberHigColors().tertiaryGroupedBackground, shape)
+    LocalGroupedRows.current -> this
+    else -> clip(shape).background(rememberHigColors().secondaryGroupedBackground, shape)
+}
+
 /** Rows that belong together share one card, with a hairline between them. */
 @Composable
-internal fun SettingsGroup(header: String?, content: @Composable () -> Unit) {
+internal fun SettingsGroup(header: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val colors = rememberHigColors()
-    val shape = remember { ContinuousRoundedShape(HigRadius.group) }
     val hairline = app.dazzit.player.ui.hig.higHairline()
     var seams by remember { mutableStateOf(emptyList<Int>()) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         if (header != null) SectionHeader(header, Modifier.searchTarget(header))
         androidx.compose.runtime.CompositionLocalProvider(LocalGroupedRows provides true) {
             androidx.compose.ui.layout.Layout(
                 content = content,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.secondaryGroupedBackground)
+                    .clip(SettingsCardShape)
+                    .background(colors.secondaryGroupedBackground, SettingsCardShape)
                     .drawWithContent {
                         drawContent()
                         seams.forEach { y ->
@@ -539,6 +556,7 @@ internal fun SettingsSubmenuGroupCard(
     expanded: Boolean,
     tag: String,
     onClick: () -> Unit,
+    groupRows: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     SettingsNavRow(icon = icon, title = title, value = valueBadge, onClick = onClick, tag = tag)
@@ -567,7 +585,7 @@ internal fun SettingsSubmenuGroupCard(
                     color = rememberHigColors().label,
                     modifier = Modifier.searchTarget("sheet:" + tag.removePrefix("settings_group_")).padding(horizontal = HigSpacing.half, vertical = HigSpacing.x1),
                 )
-                content()
+                if (groupRows) SettingsGroup(null) { content() } else content()
             }
         }
     }
@@ -588,14 +606,16 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun FactLine(label: String, value: String) {
-    if (value.length > 22) {
+    if (LocalGroupedRows.current || value.length > 22 || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(
+                if (LocalGroupedRows.current) Modifier.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier,
+            ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
@@ -612,7 +632,7 @@ internal fun FactLine(label: String, value: String) {
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp),
             )
@@ -636,20 +656,17 @@ internal fun SettingsNavRow(
     tag: String,
 ) {
     val higColors = rememberHigColors()
-    val rowShape = remember { ContinuousRoundedShape(HigRadius.group) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .higPressable(onClick = onClick, pressedScale = 0.99f)
-            .then(
-                if (LocalGroupedRows.current) Modifier
-                else Modifier.clip(rowShape).background(higColors.secondaryGroupedBackground, rowShape),
-            )
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .searchTarget(tag).testTag(tag),
     ) {
-        val stackVertically = maxWidth < 320.dp || (maxWidth < 410.dp && title.length + value.length > 22) || value.length > 16
+        val stackVertically = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f ||
+            maxWidth < 320.dp || (maxWidth < 410.dp && title.length + value.length > 22) || value.length > 16
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -670,24 +687,20 @@ internal fun SettingsNavRow(
                         text = title,
                         style = HigType.body,
                         color = higColors.label,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (value.isNotBlank()) {
                         Text(
                             text = value,
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             } else {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = HigType.body,
+                    color = higColors.label,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -718,8 +731,7 @@ internal fun PlayerNavTargetRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(HigRadius.group))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -737,8 +749,8 @@ internal fun PlayerNavTargetRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Home / Nav Button",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Home button",
+                    style = HigType.body,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
@@ -752,35 +764,30 @@ internal fun PlayerNavTargetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             PlayerNavButtonTarget.entries.forEach { target ->
                 val isSelected = target == selected
+                val higColors = rememberHigColors()
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
+                    else higColors.tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(180),
                     label = "playerNavChipBg",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    animationSpec = motion.tweenSpec(180),
-                    label = "playerNavChipBorder",
                 )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .applePressScale(0.95f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(SettingsControlShape)
+                        .background(bgColor, SettingsControlShape)
+                        .then(
+                            if (isSelected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                            else Modifier,
                         )
-                        .clickable { onSelect(target) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(target) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("settings_player_nav_${target.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
@@ -809,8 +816,7 @@ internal fun UiSoundOutputChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
-            .clip(RoundedCornerShape(HigRadius.group))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -826,7 +832,7 @@ internal fun UiSoundOutputChannelRow(
             )
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -837,22 +843,17 @@ internal fun UiSoundOutputChannelRow(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             UiSoundOutputChannel.entries.forEach { channel ->
                 val isSelected = channel == selected
+                val higColors = rememberHigColors()
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
+                    else higColors.tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(180),
                     label = "${tagPrefix}_bg_${channel.name}",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    animationSpec = motion.tweenSpec(180),
-                    label = "${tagPrefix}_border_${channel.name}",
                 )
                 Box(
                     modifier = Modifier
@@ -860,14 +861,13 @@ internal fun UiSoundOutputChannelRow(
                         .minimumInteractiveComponentSize()
                         .defaultMinSize(minHeight = 48.dp)
                         .applePressScale(0.95f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(SettingsControlShape)
+                        .background(bgColor, SettingsControlShape)
+                        .then(
+                            if (isSelected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                            else Modifier,
                         )
-                        .clickable { onSelect(channel) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(channel) }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("${tagPrefix}_${channel.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
@@ -897,8 +897,7 @@ internal fun StartupPageRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(HigRadius.group))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -913,43 +912,37 @@ internal fun StartupPageRow(
                 modifier = Modifier.size(22.dp),
             )
             Text(
-                text = "Startup Page",
-                style = MaterialTheme.typography.titleMedium,
+                text = "Start page",
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
         }
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StartupPageMode.entries.forEach { mode ->
                 val isSelected = mode == selected
+                val higColors = rememberHigColors()
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
+                    else higColors.tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(180),
                     label = "startupChipBg_${mode.name}",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    animationSpec = motion.tweenSpec(180),
-                    label = "startupChipBorder_${mode.name}",
                 )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = HigSpacing.minTouch)
                         .applePressScale(0.95f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(SettingsControlShape)
+                        .background(bgColor, SettingsControlShape)
+                        .then(
+                            if (isSelected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                            else Modifier,
                         )
-                        .clickable { onSelect(mode) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(mode) }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("settings_startup_page_${mode.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
@@ -999,7 +992,6 @@ internal fun SettingsRightEdgeScrollRail(
         animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
         label = "settingsRightEdgeScrollAlpha",
     )
-    if (pillAlpha <= 0.01f) return
 
     Box(
         modifier = modifier
@@ -1012,7 +1004,8 @@ internal fun SettingsRightEdgeScrollRail(
                 .width(3.dp)
                 .height(64.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = pillAlpha)),
+                .graphicsLayer { alpha = pillAlpha }
+                .background(MaterialTheme.colorScheme.onSurface),
         )
     }
 }

@@ -76,6 +76,9 @@ internal object MixCueCache {
             arrayOf(uri.toString(), stamp.toString(), durationMs.toString()),
         ).use {
             if (!it.moveToFirst()) return null
+            // The old lag search returned its first candidate even on silence.
+            // Preserve v3 rows with measured tempos, including real 90.9 BPM.
+            if (it.getFloat(0) == 90.9f && it.getFloat(22) == 0f) return null
             val key = it.getString(3)?.let { label -> CamelotKey(label.dropLast(1).toInt(), label.last()) }
             TrackMixProfile(it.getFloat(0), key, it.getFloat(1), it.getLong(2), it.getLong(4), it.getLong(5),
                 introImmediate = it.getInt(6) != 0,

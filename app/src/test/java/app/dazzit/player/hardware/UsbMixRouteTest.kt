@@ -15,9 +15,9 @@ import org.junit.Test
 import java.nio.ByteBuffer
 
 class UsbMixRouteTest {
-    private class FakeDac(override val clockLockedRateHz: Int) : UsbDirectStreamSink {
+    private class FakeDac(override val clockLockedRateHz: Int, bits: Int = 32) : UsbDirectStreamSink {
         override val activeAltSetting = UsbAudioAltSetting(
-            interfaceNumber = 1, altSetting = 1, channels = 2, subslotBytes = 4, bitResolution = 32,
+            interfaceNumber = 1, altSetting = 1, channels = 2, subslotBytes = 4, bitResolution = bits,
             isPcm = true, isRawDsd = false, endpointAddress = 1, maxPacketSize = 512, interval = 1,
             sync = UsbSyncType.ASYNC, feedbackEndpoint = null, feedbackMaxPacket = 0,
         )
@@ -35,6 +35,29 @@ class UsbMixRouteTest {
     }
 
     private val cd = AudioFormat(44_100, 16, 2)
+
+    @Test
+    fun completionsMustReachTheCurrentTrackAndPassProcessedAudio() {
+        val frames = UsbFrameDelivery()
+        frames.accepted("a", 4, false)
+        assertTrue(frames.delivered(2))
+        frames.accepted("b", 2, false)
+        assertFalse(frames.delivered(2))
+        assertFalse(frames.delivered(4))
+        assertTrue(frames.delivered(5))
+        frames.accepted("b", 2, true)
+        frames.accepted(null, 2, true) // converter tail
+        frames.accepted("b", 4, false)
+        assertTrue(frames.processing(10))
+        assertFalse(frames.delivered(10))
+        assertFalse(frames.processing(11))
+        assertTrue(frames.delivered(11))
+        frames.discontinuity()
+        frames.accepted("b", 2, false)
+        assertFalse(frames.delivered(14))
+        assertTrue(frames.delivered(15))
+        assertFalse(frames.delivered(17))
+    }
 
     @Test
     fun onlyAnOverlapMayHoldAnotherClock() {
@@ -81,6 +104,29 @@ class UsbMixRouteTest {
         // Once on its own clock, seeking leaves the connection alone.
         assertTrue(route.seek(hiRes))
         assertFalse(second.closed)
+    }
+
+    @Test
+    fun widerSongReopensAtTheBoundaryEvenWithTheSameClock() {
+        val first = FakeDac(44_100, 16)
+        val second = FakeDac(44_100, 24)
+        val opened = mutableListOf<AudioFormat>()
+        val route = UsbMixRoute(first, { opened += it; second }) { _, _ -> }
+        assertTrue(route.handoff(44_100, 2, mixed = true, strict = false))
+        val wide = cd.copy(bitDepth = 24)
+        route.ensureDepth(wide, 44_100, 2)
+        assertTrue(first.closed)
+        assertSame(second, route.sink)
+        assertEquals(24, route.sink?.activeAltSetting?.bitResolution)
+        route.ensureDepth(cd, 44_100, 2)
+        assertEquals(listOf(wide), opened)
+        assertFalse(second.closed)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun narrowReplacementCannotSilentlyTruncateTheNextSong() {
+        val route = UsbMixRoute(FakeDac(44_100, 16), { FakeDac(44_100, 16) }) { _, _ -> }
+        route.ensureDepth(cd.copy(bitDepth = 24), 44_100, 2)
     }
 
     @Test

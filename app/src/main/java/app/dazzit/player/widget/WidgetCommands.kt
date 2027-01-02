@@ -88,6 +88,8 @@ internal object WidgetCommands {
     private suspend fun player(context: Context, command: WidgetCommand) {
         val player = PlaybackOwner.player(context as? Application ?: return)
         withTimeoutOrNull(7_000L) {
+            // The saved song shows before the settings are read. Stay awake until Play can really start.
+            player.settingsLoaded.await()
             player.uiState.first { if (command.needsSong) it.activeTrack != null else it.isStartupReady }
         } ?: return
         val transport = player.sessionTransport

@@ -110,10 +110,16 @@ class CrateDiggingAndPolishTest {
 
     @Test
     fun playerDockActionsNormalizationAndComplementaryMorePartitionCleanly() {
-        assertEquals(10, PlayerDockAction.DEFAULT_IDS.size)
-        assertEquals(24, PlayerDockAction.entries.size)
+        assertEquals(listOf("lyrics", "queue", "like", "add_to_playlist", "equalizer", "output", "pipeline", "info"),
+            PlayerDockAction.DEFAULT_IDS)
+        assertEquals(PlayerDockAction.entries.size, PlayerDockAction.entries.map { it.id }.distinct().size)
         assertEquals(listOf("speed_pitch"), PlayerDockAction.normalizeDockIds(listOf("speed_pitch")))
-        assertTrue(PlayerDockAction.SPEED_PITCH.id in PlayerDockAction.DEFAULT_IDS)
+        assertEquals(listOf("video"), PlayerDockAction.normalizeDockIds(listOf("video", "video")))
+        assertTrue(PlayerDockAction.VIDEO in PlayerDockAction.complementaryMoreActions(PlayerDockAction.DEFAULT_IDS))
+        assertTrue(PlayerDockAction.VIDEO !in PlayerDockAction.complementaryMoreActions(listOf("video")))
+        val custom = listOf("dac_it", "mixxit", "sound_profile", "lyrics_style", "quick_add", "metadata_editor")
+        assertEquals(custom, PlayerDockAction.normalizeDockIds(custom))
+        assertTrue(PlayerDockAction.complementaryMoreActions(custom).none { it.id in custom || it.id == "more" })
 
         val normalized = PlayerDockAction.normalizeDockIds(listOf("share", "unknown_id", "share", "lyrics"))
         assertEquals(listOf("share", "lyrics"), normalized)

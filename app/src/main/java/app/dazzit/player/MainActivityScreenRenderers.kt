@@ -59,12 +59,11 @@ internal fun applyPreferredRefreshRate(
         it.physicalWidth == currentMode.physicalWidth &&
             it.physicalHeight == currentMode.physicalHeight
     }
-    val bestMode = candidates
-        .filter { it.refreshRate <= desiredHz + 1.5f }
-        .maxByOrNull { it.refreshRate }
-        ?: candidates.minByOrNull { kotlin.math.abs(it.refreshRate - desiredHz) }
-    if (bestMode != null && params.preferredDisplayModeId != bestMode.modeId) {
-        params.preferredDisplayModeId = bestMode.modeId
+    val preferred = app.dazzit.player.data.preferredModeId(
+        desiredHz, candidates.map { it.modeId to it.refreshRate },
+    )
+    if (params.preferredDisplayModeId != preferred) {
+        params.preferredDisplayModeId = preferred
         window.attributes = params
     }
 }
@@ -169,6 +168,7 @@ private class DisplayActions(vm: DazzitViewModel) {
     val setHudFadeSeconds = vm::setHudFadeSeconds
     val setFadeGhostOpacity = vm::setFadeGhostOpacity
     val setShowRemainingTime = vm::setShowRemainingTime
+    val setShowPlaybackNotes = vm::setShowPlaybackNotes
     val setShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay
     val setShowAudioCodecBadge = vm::setShowAudioCodecBadge
     val setPlayerNavButtonTarget = vm::setPlayerNavButtonTarget
@@ -221,6 +221,7 @@ internal fun renderSettingsScreen(
         onSetHudFadeSeconds = displayActions.setHudFadeSeconds,
         onSetFadeGhostOpacity = displayActions.setFadeGhostOpacity,
         onSetShowRemainingTime = displayActions.setShowRemainingTime,
+        onSetShowPlaybackNotes = displayActions.setShowPlaybackNotes,
         onSetShowArtworkWaveOverlay = displayActions.setShowArtworkWaveOverlay,
         onSetShowAudioCodecBadge = displayActions.setShowAudioCodecBadge,
         onSetPlayerNavButtonTarget = displayActions.setPlayerNavButtonTarget,
@@ -268,7 +269,7 @@ internal fun renderSettingsScreen(
         onPickCustomUiSound = onPickCustomUiSound,
         onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
         onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
-        onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
+        onSetArtworkVideo = vm::setArtworkVideo,
         onSetArtworkVideoNetworks = vm::setArtworkVideoNetworks,
         onSetPlayAlongsideOtherApps = vm::setPlayAlongsideOtherApps,
         onSetStreamQualityWifi = vm::setStreamQualityWifi,
@@ -310,6 +311,8 @@ internal fun renderSettingsScreen(
         onSetTubeAmp = vm::setTubeAmp,
         onSetR2rDac = vm::setR2rDac,
         onSelectXmbColorTheme = vm::setXmbColorTheme,
+        onSelectCustomAccent = vm::setCustomAccent,
+        onSetCoverColoursEnabled = vm::setCoverColoursEnabled,
         onSelectXmbGradientVariant = vm::setXmbGradientVariant,
         onSelectAppUiShell = vm::setAppUiShell,
         onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
@@ -353,6 +356,11 @@ internal fun renderSettingsScreen(
         onSetWoodTint = vm::setWoodTint,
         onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
         onSetGlassTransparency = vm::setGlassTransparency,
+        onSetWaveStrength = vm::setWaveStrength,
+        onSetWavesFollowMusic = vm::setWavesFollowMusic,
+        onSetPlayerWaves = { on ->
+            vm.setDefaultPlayerConfig(vm.uiState.value.settings.defaultPlayerConfig.copy(showArtworkWaveOverlay = on))
+        },
         onSetCardTransparency = vm::setCardTransparency,
         onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
         onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,

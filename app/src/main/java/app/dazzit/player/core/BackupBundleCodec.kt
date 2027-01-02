@@ -60,6 +60,7 @@ data class BackupAppData(
     val artists: Set<String>,
     val speedDial: SpeedDialState,
     val likedTrackIds: Set<String>,
+    val starRatings: Map<String, Float> = emptyMap(),
 )
 
 @Serializable
@@ -78,6 +79,8 @@ data class BackupBundle(
     // The other schema 1 fields were display strings or counts. Never import them.
     val settings: BackupSettingsSnapshot? = null,
     val pinnedArtistsJson: String? = null,
+    // Optional for older backups. Only the listening history section may consume it.
+    val historyProfile: String? = null,
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2
@@ -91,6 +94,8 @@ data class BackupRestoreSummary(
     val legacy: Boolean,
     val unusedSections: List<BackupSection> = emptyList(),
     val hasServerReferences: Boolean = false,
+    val missingQuickAdd: Boolean = false,
+    val missingPlaylistPins: Int = 0,
 ) {
     fun message(): String = buildList {
         if (restoredSections.isNotEmpty()) add("Restored: " + restoredSections.joinToString { section ->
@@ -102,6 +107,8 @@ data class BackupRestoreSummary(
         })
         if (skippedSections.isNotEmpty()) add("Not in file: " + skippedSections.joinToString { it.label })
         if (unusedSections.isNotEmpty()) add("Nothing to import: " + unusedSections.joinToString { it.label })
+        if (missingQuickAdd) add("Quick Add unchanged. Playlist missing.")
+        if (missingPlaylistPins > 0) add("$missingPlaylistPins pinned playlists missing")
         if (hasServerReferences) add("After changing apps, add server songs again to play them.")
         if (failedSections.isNotEmpty()) add("Failed: " + failedSections.joinToString { it.label })
     }.joinToString("\n")
@@ -114,7 +121,7 @@ data class BackupRestoreSummary(
 object BackupBundleCodec {
     const val MAX_BYTES = 8 * 1024 * 1024
     private const val TOO_LARGE = "Backup exceeds 8 MB."
-    private val privateLink = Regex("""(?i)://[^\s/"<>]*@|[?&](?:cookie|session|credential|secret|auth|signature)=""")
+    private val privateLink = Regex("""(?i)://[^\s/"<>]*@|[?&](?:cookie|session|credential|secret|auth|signature|sig|x-amz-signature|x-goog-signature)=""")
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -132,11 +139,14 @@ object BackupBundleCodec {
         return bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)
     }
 
+    internal fun hasPrivateLink(text: String): Boolean =
+        privateLink.containsMatchIn(text) || ServerLinks.redact(text) != text
+
     fun encode(bundle: BackupBundle): String {
         val raw = json.encodeToString(bundle)
         require(raw.length <= MAX_BYTES && raw.toByteArray().size <= MAX_BYTES) { TOO_LARGE }
         // Also guard legacy track references and metadata containing signed server links.
-        require(ServerLinks.redact(raw) == raw && !privateLink.containsMatchIn(raw)) {
+        require(!hasPrivateLink(raw)) {
             "Remove private links before exporting."
         }
         checkStructure(raw)
@@ -216,14 +226,15 @@ object BackupBundleCodec {
         }
         val serverPlaylists = BackupSection.PLAYLISTS in restored &&
             bundle.playlists.orEmpty().any { it.trackIds.any(ServerLinks::isServerTrack) }
-        val serverPinsOrLikes = BackupSection.APP_DATA in restored && bundle.appData?.let { data ->
+        val serverAppData = BackupSection.APP_DATA in restored && bundle.appData?.let { data ->
             data.likedTrackIds.any(ServerLinks::isServerTrack) ||
+                data.starRatings.keys.any(ServerLinks::isServerTrack) ||
                 data.speedDial.pins.any { ServerLinks.isServerTrack(it.id) }
         } == true
         return BackupRestoreSummary(
             restored, requested.filterNot { it in present }, failed, bundle.schemaVersion == 1,
             unusedSections = requested.filter { it in present && it !in restored && it !in failed },
-            hasServerReferences = serverPlaylists || serverPinsOrLikes,
+            hasServerReferences = serverPlaylists || serverAppData,
         )
     }
 }

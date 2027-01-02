@@ -251,7 +251,6 @@ internal class IzSfxPlayer(context: Context, initialMuted: Boolean) {
         if (sp != null) {
             val resList = listOf(
                 R.raw.sfx_iz_tap,
-                R.raw.sfx_iz_orb,
                 R.raw.sfx_iz_skip,
                 R.raw.sfx_iz_wrong,
                 R.raw.sfx_iz_win_god,
@@ -284,7 +283,6 @@ internal class IzSfxPlayer(context: Context, initialMuted: Boolean) {
     }
 
     fun playTap() = play(R.raw.sfx_iz_tap, 0.55f)
-    fun playOrb() = play(R.raw.sfx_iz_orb, 0.65f)
     fun playSkip() = play(R.raw.sfx_iz_skip, 0.68f)
     fun playWrong() = play(R.raw.sfx_iz_wrong, 0.78f)
 
@@ -367,7 +365,14 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
     var lastWinningTier by mutableStateOf(IzCelebrationTier.MID)
     var sessionComplete by mutableStateOf(false)
     var isNewDailyBest by mutableStateOf(false)
-    var previewClipMode by mutableStateOf(prefs.getBoolean(KEY_PREVIEW_CLIP_MODE, true))
+    private var savedClipMode by mutableStateOf(prefs.getBoolean(KEY_PREVIEW_CLIP_MODE, true))
+    internal var challengeHook by mutableStateOf<Boolean?>(null)
+        private set
+    val previewClipMode: Boolean get() = challengeHook ?: savedClipMode
+
+    /** The accepted challenge being played. Its songs, order and starting point stay fixed. */
+    internal var rival by mutableStateOf<app.dazzit.player.share.SongChallenge?>(null)
+        private set
 
     // Audio & loading state
     var isLoadingPool by mutableStateOf(false)
@@ -589,6 +594,8 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
             dailyIsScoredRun = false
         }
 
+        challengeHook = null
+        rival = null
         isDailyMode = true
         selectedMode = IzDazzItMode.LOCAL
         resetRoundAndSessionState()
@@ -611,8 +618,14 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         localOnly: Boolean,
         innerTubeSession: app.dazzit.player.stream.InnerTubeSession?,
         onStopLibrary: () -> Unit,
+        localChallengeHook: Boolean? = null,
+        challenge: app.dazzit.player.share.SongChallenge? = null,
+        challengeSongs: List<LibraryTrack> = emptyList(),
     ) {
         if (mode !in availableQuizModes(localOnly)) return
+        rival = challenge.takeIf { mode == IzDazzItMode.LOCAL && challengeSongs.isNotEmpty() }
+        val fixedSongs = challengeSongs.takeIf { rival != null }
+        challengeHook = (rival?.hook ?: localChallengeHook).takeIf { mode == IzDazzItMode.LOCAL }
         stopLibraryCallback = onStopLibrary
         stopSnippet(onStopLibrary)
         loadToken += 1L
@@ -674,8 +687,9 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
             if (!isActive || token != loadToken || selectedMode != mode || isDailyMode) {
                 return@launch
             }
-            pool = resolved.take(IZ_ROUNDS_PER_GAME)
-            reservePool = resolved.drop(IZ_ROUNDS_PER_GAME).take(20)
+            pool = fixedSongs?.map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
+                ?: resolved.take(IZ_ROUNDS_PER_GAME)
+            reservePool = if (fixedSongs != null) emptyList() else resolved.drop(IZ_ROUNDS_PER_GAME).take(20)
             suggestionPool = resolved
             isLoadingPool = false
             loadModeJob = null
@@ -702,6 +716,8 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         isLoadingPool = false
         refreshDailyState(LocalDate.now().toString())
         selectedMode = null
+        challengeHook = null
+        rival = null
         isDailyMode = false
         dailyIsScoredRun = false
         sessionComplete = false
@@ -733,8 +749,13 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun togglePreviewClipMode(onStopLibrary: () -> Unit) {
-        previewClipMode = !previewClipMode
-        prefs.edit().putBoolean(KEY_PREVIEW_CLIP_MODE, previewClipMode).apply()
+        if (rival != null) return
+        if (challengeHook != null) {
+            challengeHook = !previewClipMode
+        } else {
+            savedClipMode = !savedClipMode
+            prefs.edit().putBoolean(KEY_PREVIEW_CLIP_MODE, savedClipMode).apply()
+        }
         stopSnippet(onStopLibrary)
         preparedInfo = null
         isRoundAudioReady = false

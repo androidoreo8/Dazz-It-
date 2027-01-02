@@ -1,9 +1,7 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.cardVeil
-import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,14 +32,11 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +45,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +59,9 @@ import app.dazzit.player.data.computeRangeSummary
 import app.dazzit.player.data.formatWrappedDuration
 import app.dazzit.player.data.groupTimelineByDate
 import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.ShareStatCardExporter
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.time.LocalDate
@@ -81,8 +74,8 @@ internal fun JournalRangeSelector(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         JournalRange.entries.forEach { range ->
             val isSelected = range == selected
@@ -104,7 +97,7 @@ internal fun JournalRangeSelector(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 56.dp, minHeight = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Text(
                         text = range.label,
@@ -181,7 +174,7 @@ internal fun JournalTimelineView(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "${entries.size} ${if (entries.size == 1) "play" else "plays"} · ${formatWrappedDuration(totalDayMs)}",
+                        text = "${entries.size} ${if (entries.size == 1) "play" else "plays"}, ${formatWrappedDuration(totalDayMs)}",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -220,6 +213,7 @@ private fun TimelineEntryRow(
     ) {
         StitchTrackArtwork(
             uri = matchingTrack?.uri,
+            coverUrl = matchingTrack?.coverUrl.orEmpty(),
             contentDescription = "${entry.title} artwork",
             maxDimPx = 336,
             modifier = Modifier
@@ -235,7 +229,7 @@ private fun TimelineEntryRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${entry.artist} · ${entry.codecName} · ${formatHourShort(entry.hourOfDay)}",
+                text = "${entry.artist}, ${entry.codecName}, ${formatHourShort(entry.hourOfDay)}",
                 style = MonoSmStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -430,7 +424,7 @@ internal fun JournalHeatmapView(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "24-Hour Rhythm · ${summary.peakHourLabel}",
+                    text = "24-Hour Rhythm, ${summary.peakHourLabel}",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -542,7 +536,7 @@ internal fun JournalTrendsView(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(bars.firstOrNull()?.label.orEmpty(), style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${summary.totalPlays} plays · ${summary.losslessPercent}% lossless", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${playCountLabel(summary.totalPlays)}, ${summary.losslessPercent}% lossless", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(bars.lastOrNull()?.label.orEmpty(), style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -575,7 +569,7 @@ internal fun JournalTrendsView(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "${artist.plays}p · ${formatWrappedDuration(artist.listenMs)}",
+                                text = "${artist.plays}p, ${formatWrappedDuration(artist.listenMs)}",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -646,61 +640,22 @@ internal fun JournalTrendsView(
 
 @Composable
 internal fun JournalStatCardView(
-    stats: ListeningStatsData,
+    summary: app.dazzit.player.data.DazzWazzItSummary,
+    uiState: DazzitUiState,
     range: JournalRange,
     onSelectRange: (JournalRange) -> Unit,
-    onFallbackShareText: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val previewBitmap: Bitmap = remember(stats, range) {
-        ShareStatCardExporter.renderCardBitmap(stats, range)
-    }
-    DisposableEffect(previewBitmap) {
-        onDispose {
-            if (!previewBitmap.isRecycled) previewBitmap.recycle()
-        }
-    }
-
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding, vertical = HigSpacing.x1)
             .testTag("journal_card_view"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        JournalRangeSelector(selected = range, onSelect = onSelectRange)
-
-        Image(
-            bitmap = previewBitmap.asImageBitmap(),
-            contentDescription = "Shareable listening stat card preview for ${range.label}",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1080f / 1350f)
-                .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
-        )
-
-        Button(
-            onClick = {
-                val ok = ShareStatCardExporter.exportAndShareCard(context, stats, range)
-                if (!ok) onFallbackShareText()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .testTag("journal_share_png_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Share,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text("Share PNG Card (${range.label})")
-        }
+        PressingCard(
+            range, summary, uiState.queue,
+            listOfNotNull(android.os.Build.MODEL, uiState.activeOutputDeviceName, uiState.usbDacName,
+                uiState.receiverSnapshot.connectedPeerName),
+        ) { JournalRangeSelector(selected = range, onSelect = onSelectRange) }
     }
 }
 

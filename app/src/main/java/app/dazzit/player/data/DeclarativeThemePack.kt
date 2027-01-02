@@ -19,6 +19,7 @@ data class DeclarativeThemePack(
     val description: String = "",
     val darkTheme: Boolean = true,
     val xmbColorTheme: String = XmbColorTheme.DEFAULT.name,
+    val customAccent: Long = 0L,
     val xmbGradientVariant: String = XmbGradientVariant.PS3_SILK_HORIZON.name,
     val appUiShell: String = AppUiShell.XROSS_MEDIA_BAR.name,
     val libraryTheme: String = LibraryTheme.DEFAULT.name,
@@ -39,11 +40,11 @@ data class DeclarativeThemePack(
     fun summary(): String = buildString {
         append(name.trim().ifBlank { "Untitled Theme" })
         if (author.isNotBlank()) append(" by ${author.trim()}")
-        append(" · Player: ${PlayerUiStyle.fromStoredName(playerUiStyle).title}")
-        append(" · Library: ${LibraryTheme.fromStoredName(libraryTheme).title}")
-        append(" · BG: ${PlayerBackgroundStyle.fromStoredName(playerBackgroundStyle).title}")
-        append(" · Controls: ${PlayerElementColorStyle.fromStoredName(playerElementColorStyle).title}")
-        append(" · Dock: ${PlayerDockAction.normalizeDockIds(playerDockActionIds).size} actions")
+        append(", player ${PlayerUiStyle.fromStoredName(playerUiStyle).title}")
+        append(", library ${LibraryTheme.fromStoredName(libraryTheme).title}")
+        append(", background ${PlayerBackgroundStyle.fromStoredName(playerBackgroundStyle).title}")
+        append(", controls ${PlayerElementColorStyle.fromStoredName(playerElementColorStyle).title}")
+        append(", dock ${PlayerDockAction.normalizeDockIds(playerDockActionIds).size} actions")
     }
 
     companion object {
@@ -63,6 +64,7 @@ data class DeclarativeThemePack(
             author = author.trim().take(40),
             darkTheme = settings.darkTheme,
             xmbColorTheme = settings.xmbColorTheme.name,
+            customAccent = settings.customAccent,
             xmbGradientVariant = settings.xmbGradientVariant.name,
             appUiShell = settings.appUiShell.name,
             libraryTheme = settings.libraryTheme.name,
@@ -106,13 +108,14 @@ data class DeclarativeThemePack(
                 animationSpeed = decoded.animationSpeed.coerceIn(0.4f, 2.0f),
                 playerUiStyle = PlayerUiStyle.fromStoredName(decoded.playerUiStyle).name,
                 libraryTheme = LibraryTheme.fromStoredName(decoded.libraryTheme).name,
-                defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(decoded.defaultLibraryStyle).name,
+                defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(decoded.defaultLibraryStyle, decoded.libraryTheme).name,
                 playerElementColorStyle = PlayerElementColorStyle.fromStoredName(decoded.playerElementColorStyle).name,
                 playerBackgroundStyle = PlayerBackgroundStyle.fromStoredName(decoded.playerBackgroundStyle).name,
                 miniLyricsStyle = MiniLyricsStyle.fromStoredName(decoded.miniLyricsStyle).name,
                 lyricsWindowStyle = LyricsWindowStyle.fromStoredName(decoded.lyricsWindowStyle).name,
                 lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(decoded.lyricsAnimationStyle).name,
                 xmbColorTheme = XmbColorTheme.fromStoredName(decoded.xmbColorTheme).name,
+                customAccent = decoded.customAccent.let { if (it == 0L) 0L else 0xFF000000L or (it and 0xFFFFFFL) },
                 xmbGradientVariant = XmbGradientVariant.fromStoredName(decoded.xmbGradientVariant).name,
                 appUiShell = AppUiShell.fromStoredName(decoded.appUiShell).name,
             )

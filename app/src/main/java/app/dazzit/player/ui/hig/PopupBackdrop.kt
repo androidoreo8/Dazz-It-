@@ -30,8 +30,11 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
@@ -50,7 +53,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
-import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** The window that popups open over. Each sheet provides its own, so a menu inside a sheet frosts that sheet. */
 internal val LocalPopupHost = staticCompositionLocalOf<View?> { null }
@@ -106,7 +110,7 @@ internal fun PopupGlass(
     val lens = if (optics && finish == SurfaceFinish.LIQUID && Build.VERSION.SDK_INT >= 33) {
         remember { createLiquidLensShader() }
     } else null
-    val tint = popupTintForFinish(finish, dark, policy.cardTransparency, finishColors, lens != null)
+    val tint = popupTintForFinish(finish, dark, policy.cardTransparency, finishColors)
     val style = LiquidGlassStyle.Overlay
     val rim = when (finish) {
         SurfaceFinish.LIQUID -> Modifier.border(1.dp, liquidRimBrush(dark), shape)
@@ -131,8 +135,9 @@ internal fun PopupGlass(
             val configuration = LocalConfiguration.current
             val shrink = popupCaptureShrink(weakChip)
             val blurPx = with(LocalDensity.current) { popupBlurRadiusDp(finish).toPx() / shrink }
-            val backdrop by produceState<PopupBackdrop?>(null, host, configuration, shrink, blurPx) {
-                value = host?.let { runCatching { capture(it, shrink, blurPx) }.getOrNull() }
+            val saturation = popupSaturation(finish, lens != null)
+            val backdrop by produceState<PopupBackdrop?>(null, host, configuration, shrink, blurPx, dark, saturation) {
+                value = host?.let { runCatching { capture(it, shrink, blurPx, dark, saturation) }.getOrNull() }
             }
             val base = glassSceneColor()
             val quality = if (weakChip) FilterQuality.Low else FilterQuality.Medium
@@ -143,8 +148,6 @@ internal fun PopupGlass(
                     transparency = 0.7f,
                     lightVelocity = lightVelocity,
                 )
-                Build.VERSION.SDK_INT >= 31 && optics &&
-                    (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM) -> layer.vibrantBackdrop()
                 else -> layer.graphicsLayer()
             }
             Box(sceneLayer.drawBehind {
@@ -189,35 +192,43 @@ internal fun popupCustomSurfaceActive(): Boolean =
     popupGlassActive() ||
         (!LocalDeepPerformanceMode.current && LocalLiquidGlassEnabled.current && !LocalSurfaceFinish.current.isSolid)
 
-/** Strong enough to read plain text over bright artwork, so popups need no text shadows. */
+/** [tonePixels] already keeps the picture readable, so this tint can let its colour through. */
 internal fun popupTint(dark: Boolean, transparency: Float): Color =
-    if (dark) Color(0xFF121216).copy(alpha = cardOpacity(0.55f, transparency).coerceAtLeast(0.45f))
-    else Color(0xFFF7F7FC).copy(alpha = cardOpacity(0.64f, transparency).coerceAtLeast(0.5f))
+    (if (dark) Color(0xFF121216) else Color(0xFFF7F7FC)).copy(alpha = popupCover(dark, transparency))
 
-private fun popupVeilAlpha(designed: Float, transparency: Float, minimum: Float): Float =
-    cardOpacity(designed, transparency).coerceAtLeast(ceil(minimum * 255f) / 255f)
+/** Shifts a status colour just enough to read as text on popup glass, whatever cover is behind it. */
+internal fun popupReadable(color: Color, dark: Boolean, transparency: Float): Color {
+    val grey = if (dark) POPUP_MAX_LIGHT else 1f - POPUP_MAX_LIGHT
+    val plate = popupTint(dark, transparency).compositeOver(Color(grey, grey, grey))
+    val behind = popupInnerCardColor(dark).compositeOver(plate).luminance() + 0.05f
+    val ink = if (dark) Color.White else Color.Black
+    return (0..20).firstNotNullOfOrNull { step ->
+        lerp(color, ink, step / 20f).takeIf {
+            val text = it.luminance() + 0.05f
+            maxOf(text, behind) / minOf(text, behind) >= 4.5f
+        }
+    } ?: ink
+}
+
+/** Solid at 0, about half at the default setting, and mostly picture from the middle up. */
+private fun popupCover(dark: Boolean, transparency: Float): Float {
+    val solid = 1f - transparency.coerceIn(0f, MAX_CARD_TRANSPARENCY) / MAX_CARD_TRANSPARENCY
+    val least = if (dark) 0.22f else 0.30f
+    return least + (1f - least) * solid * solid * solid * solid
+}
 
 internal fun popupTintForFinish(
     finish: SurfaceFinish,
     dark: Boolean,
     transparency: Float,
     colors: FinishColors,
-    agslLensActive: Boolean,
 ): Color = when (finish) {
-    SurfaceFinish.LIQUID -> when {
-        !agslLensActive -> popupTint(dark, transparency)
-        dark -> Color(0xFF121216).copy(alpha = cardOpacity(0.42f, transparency).coerceAtLeast(0.34f))
-        else -> Color(0xFFF7F7FC).copy(alpha = cardOpacity(0.48f, transparency).coerceAtLeast(0.40f))
-    }
-    SurfaceFinish.ACRYLIC -> finishTint(finish, colors, 1f).copy(
-        alpha = popupVeilAlpha(if (dark) 0.52f else 0.60f, transparency, if (dark) 0.42f else 0.48f),
-    )
-    SurfaceFinish.FROST -> finishTint(finish, colors, 1f).copy(
-        alpha = popupVeilAlpha(if (dark) 0.60f else 0.68f, transparency, if (dark) 0.48f else 0.54f),
-    )
-    SurfaceFinish.PRISM -> finishTint(finish, colors, 1f).copy(
-        alpha = popupVeilAlpha(if (dark) 0.48f else 0.56f, transparency, if (dark) 0.42f else 0.48f),
-    )
+    SurfaceFinish.LIQUID -> popupTint(dark, transparency)
+    SurfaceFinish.ACRYLIC, SurfaceFinish.PRISM ->
+        finishTint(finish, colors, popupCover(dark, transparency))
+    // Frost is milky, so it hides more than clear glass.
+    SurfaceFinish.FROST ->
+        finishTint(finish, colors, (popupCover(dark, transparency) + 0.12f).coerceAtMost(1f))
     SurfaceFinish.TRANSLUCENT -> finishTint(finish, colors, cardOpacity(0.72f, transparency))
     SurfaceFinish.BRUSHED, SurfaceFinish.Y2K -> finishTint(
         finish, colors, cardOpacity(if (dark) 0.78f else 0.84f, transparency).coerceAtLeast(0.55f),
@@ -226,7 +237,21 @@ internal fun popupTintForFinish(
     SurfaceFinish.TONAL, SurfaceFinish.MATTE -> finishTint(finish, colors, 1f).copy(alpha = 1f)
 }
 
-private suspend fun capture(host: View, shrink: Int, blurPx: Float): PopupBackdrop? {
+/** The Liquid lens adds its own colour boost, so its picture needs none. */
+private fun popupSaturation(finish: SurfaceFinish, hasLens: Boolean): Float = when (finish) {
+    SurfaceFinish.LIQUID -> if (hasLens) 1f else 1.25f
+    SurfaceFinish.PRISM -> 1.5f
+    SurfaceFinish.ACRYLIC -> 1.3f
+    else -> 1f
+}
+
+private suspend fun capture(
+    host: View,
+    shrink: Int,
+    blurPx: Float,
+    dark: Boolean,
+    saturation: Float,
+): PopupBackdrop? {
     val window = host.hostWindow() ?: return null
     val decor = window.decorView
     val size = IntSize(decor.width, decor.height)
@@ -235,8 +260,11 @@ private suspend fun capture(host: View, shrink: Int, blurPx: Float): PopupBackdr
     val bitmap = withContext(Dispatchers.Default) {
         Bitmap.createBitmap(size.width / shrink, size.height / shrink, Bitmap.Config.ARGB_8888)
     }
-    val copied = suspendCancellableCoroutine { continuation ->
-        PixelCopy.request(window, bitmap, { continuation.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+    // Before Android 14 the request itself waits for the copy, so it must not run on the main thread.
+    val copied = withContext(Dispatchers.Default) {
+        suspendCancellableCoroutine { continuation ->
+            PixelCopy.request(window, bitmap, { continuation.resume(it == PixelCopy.SUCCESS) }, Handler(Looper.getMainLooper()))
+        }
     }
     if (!copied) {
         bitmap.recycle()
@@ -246,12 +274,13 @@ private suspend fun capture(host: View, shrink: Int, blurPx: Float): PopupBackdr
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         softenPixels(pixels, bitmap.width, bitmap.height, blurPx.toInt().coerceAtLeast(1))
+        tonePixels(pixels, dark, saturation)
         bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     }
     return PopupBackdrop(bitmap.asImageBitmap(), at[0], at[1], size)
 }
 
-private fun View.hostWindow(): Window? {
+internal fun View.hostWindow(): Window? {
     (parent as? DialogWindowProvider)?.let { return it.window }
     var context = context
     while (context is ContextWrapper) {
@@ -259,6 +288,33 @@ private fun View.hostWindow(): Window? {
         context = context.baseContext
     }
     return null
+}
+
+/** The lightest grey a white picture may become behind dark-theme text. The light theme mirrors it. */
+private const val POPUP_MAX_LIGHT = 0.36f
+
+/**
+ * Deepens the colours, then presses highlights down (or lifts shadows in the light theme). Any cover can then
+ * sit behind plain text without a heavy tint greying it out.
+ */
+internal fun tonePixels(pixels: IntArray, dark: Boolean, saturation: Float) {
+    val press = 1f / (POPUP_MAX_LIGHT * POPUP_MAX_LIGHT) - 1f
+    for (i in pixels.indices) {
+        val color = if (dark) pixels[i] else pixels[i] xor 0xFFFFFF
+        var r = ((color shr 16) and 0xFF) / 255f
+        var g = ((color shr 8) and 0xFF) / 255f
+        var b = (color and 0xFF) / 255f
+        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        r = (luma + (r - luma) * saturation).coerceIn(0f, 1f)
+        g = (luma + (g - luma) * saturation).coerceIn(0f, 1f)
+        b = (luma + (b - luma) * saturation).coerceIn(0f, 1f)
+        // Squared channels are close enough to real light, so strong blues and reds keep more of their colour.
+        val light = 0.2126f * r * r + 0.7152f * g * g + 0.0722f * b * b
+        val keep = 255f / sqrt(1f + light * press)
+        val toned = (color and 0xFF000000.toInt()) or
+            ((r * keep).roundToInt() shl 16) or ((g * keep).roundToInt() shl 8) or (b * keep).roundToInt()
+        pixels[i] = if (dark) toned else toned xor 0xFFFFFF
+    }
 }
 
 /** Three box-blur rounds, close to a Gaussian. The picture is tiny, so this takes a few milliseconds. */

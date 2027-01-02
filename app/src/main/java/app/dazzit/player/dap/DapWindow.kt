@@ -41,6 +41,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
+import app.dazzit.player.ui.wheel.WheelText
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.window.DialogWindowProvider
@@ -167,12 +171,40 @@ internal class DapWindow(
         }
     }
 
+    private fun focused(merged: Boolean, wanted: (SemanticsNode) -> Boolean = { true }): SemanticsNode? {
+        val owner = (view as? RootForTest)?.semanticsOwner ?: return null
+        return owner.getAllSemanticsNodes(mergingEnabled = merged)
+            .firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true && wanted(it) }
+    }
+
+    /** The text field the ring is on, if any, for the wheel letter picker. */
+    fun textField(): WheelText? {
+        if (view.isInTouchMode) return null
+        val typable = { node: SemanticsNode -> SemanticsActions.SetText in node.config }
+        val node = focused(false, typable) ?: focused(true, typable) ?: return null
+        val set = node.config.getOrNull(SemanticsActions.SetText)?.action ?: return null
+        val secret = SemanticsProperties.Password in node.config
+        val text = if (secret) "" else node.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+        val done = node.config.getOrNull(SemanticsActions.OnImeAction)?.action
+        return WheelText(text, secret, set = { set(AnnotatedString(it)) }, done = { done?.invoke() })
+    }
+
+    /** Opens what a long press would: the control's own menu. False when it has none. */
+    fun itemMenu(): Boolean {
+        turns++
+        if (target?.invoke(Action.ITEM_MENU) == true || target?.invoke(Action.RADIAL_MENU) == true) return true
+        if (view.isInTouchMode) return false
+        val held = { node: SemanticsNode -> SemanticsActions.OnLongClick in node.config }
+        val node = focused(true, held) ?: return false
+        return node.config.getOrNull(SemanticsActions.OnLongClick)?.action?.invoke() == true
+    }
+
     fun forward(event: KeyEvent): Boolean {
         forwarding = true
         return try { view.dispatchKeyEvent(event) } finally { forwarding = false }
     }
 
-    fun navigate(action: Action, back: () -> Unit) {
+    fun navigate(action: Action, steps: Int = 1, back: () -> Unit) {
         turns++
         if (action == Action.BACK) {
             if (target?.invoke(action) == true) return
@@ -188,10 +220,12 @@ internal class DapWindow(
             hushKeyboard()
             return
         }
-        if (target?.invoke(action) == true) return
+        // Forward leaves the collection's virtual cursor alone. Traverse
+        // actual Compose focus stops inside the current window instead.
+        if (action != Action.NEXT_REGION && target?.invoke(action) == true) return
         when (action) {
-            Action.EARLIER, Action.LATER -> {
-                focus.moveFocus(first)
+            Action.EARLIER, Action.LATER, Action.NEXT_REGION -> {
+                repeat(steps.coerceAtLeast(1)) { focus.moveFocus(first) }
                 hushKeyboard()
             }
             Action.SELECT -> if (view.onCheckIsTextEditor()) keyboard?.show() else {

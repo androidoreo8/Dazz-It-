@@ -58,7 +58,7 @@ internal object DiscoveryFilter {
         prefs = context.getSharedPreferences("discovery_filter", Context.MODE_PRIVATE)
     }
     var enabled: Boolean
-        get() = prefs?.getBoolean("enabled", false) == true
+        get() = prefs?.getBoolean("enabled", true) == true
         set(value) { prefs?.edit()?.putBoolean("enabled", value)?.apply() }
     private val allowed get() = prefs?.getStringSet("allowed", emptySet()).orEmpty()
     fun allow(artist: String) {

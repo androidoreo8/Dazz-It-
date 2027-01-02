@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.ui.screens.playCountLabel
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -18,6 +19,8 @@ import app.dazzit.player.data.buildCalendarHeatmap
 import app.dazzit.player.data.computeRangeSummary
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Generates a crisp 1080×1350 shareable PNG stat card into cacheDir/share_cards/
@@ -56,36 +59,59 @@ object ShareStatCardExporter {
             val fit = android.text.TextUtils.ellipsize(clean, text, 920f, android.text.TextUtils.TruncateAt.END)
             canvas.drawText(fit.toString(), 80f, baseline, text)
         }
-        line("DAZZ WAZZ IT!    /    " + period.uppercase(), 106f, 34f, bright)
+        line("DAZZ WAZZ IT!  " + period.uppercase(), 106f, 34f, bright)
         line("%,d".format(summary.totalMinutes), 382f, 246f)
         line("minutes of music", 460f, 64f, bright)
         line(summary.listenerPersona, 620f, 90f)
-        line("01    /    TOP ARTIST", 750f, 32f, bright)
+        line("TOP ARTIST", 750f, 32f, bright)
         line(summary.topArtists.firstOrNull()?.artist ?: "Unrecorded", 850f, 86f)
-        line("02    /    TOP TRACK", 967f, 32f, bright)
+        line("TOP TRACK", 967f, 32f, bright)
         line(summary.topTracks.firstOrNull()?.title ?: "Unrecorded", 1067f, 86f)
         paint.color = bright
         canvas.drawRect(80f, 1160f, 1000f, 1164f, paint)
-        line("${summary.totalPlays} plays    /    ${summary.uniqueArtistsCount} artists    /    ${summary.activeDaysCount} active days", 1250f, 40f)
+        line("${playCountLabel(summary.totalPlays)}, ${summary.uniqueArtistsCount} artists, ${summary.activeDaysCount} active days", 1250f, 40f)
         return image
     }
 
+    private fun cachedPng(dir: File, label: String, bitmap: Bitmap): File {
+        val file = File.createTempFile("dazz_wazz_it_${label}_", ".png", dir)
+        check(writeRecapPng(
+            open = { FileOutputStream(file) },
+            encode = { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) },
+            discard = { file.delete() },
+        ))
+        return file
+    }
+
     fun sharePageBitmap(context: Context, bitmap: Bitmap, label: String = "recap") {
+        context.startActivity(pageIntent(context, bitmap, label))
+    }
+
+    internal suspend fun sharePressing(context: Context, preview: Bitmap) {
+        val chooser = withContext(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+            File(context.cacheDir, "share_cards").listFiles()?.filter {
+                it.name.startsWith("dazz_wazz_it_record_") && it.lastModified() < cutoff
+            }?.forEach { it.delete() }
+            pageIntent(context, preview, "record")
+        }
+        context.startActivity(chooser)
+    }
+
+    private fun pageIntent(context: Context, bitmap: Bitmap, label: String): Intent {
         val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
         val safeLabel = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "recap" }
-        val outFile = File(dir, "dazz_wazz_it_${safeLabel}_${System.currentTimeMillis()}.png")
-        FileOutputStream(outFile).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val outFile = cachedPng(dir, safeLabel, bitmap)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "My Dazz Wazzit! listening recap")
+            if (label != "record") putExtra(Intent.EXTRA_TEXT, "My Dazz Wazzit! listening recap")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(intent, "Share Dazz Wazzit! page").apply {
+        return Intent.createChooser(intent, "Share Dazz Wazzit! page").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(chooser)
     }
 
     fun savePageBitmapToGallery(context: Context, bitmap: Bitmap, label: String = "recap"): Boolean {
@@ -103,15 +129,18 @@ object ShareStatCardExporter {
             val resolver = context.contentResolver
             val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return false
-            resolver.openOutputStream(uri)?.use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            } ?: return false
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
-            true
+            writeRecapPng(
+                open = { resolver.openOutputStream(uri) },
+                encode = { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) },
+                publish = {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        values.clear()
+                        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null) == 1
+                    } else true
+                },
+                discard = { resolver.delete(uri, null, null) },
+            )
         }.getOrDefault(false)
     }
 
@@ -162,7 +191,7 @@ object ShareStatCardExporter {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             letterSpacing = 0.14f
         }
-        canvas.drawText("DAZZ WAZZIT! · ${range.label.uppercase()}", 92f, 128f, monoPaint)
+        canvas.drawText("DAZZ WAZZIT! ${range.label.uppercase()}", 92f, 128f, monoPaint)
 
         val personaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#CBD5E1")
@@ -189,7 +218,7 @@ object ShareStatCardExporter {
             textSize = 34f
         }
         canvas.drawText(
-            "${summary.totalPlays} plays · ${summary.currentStreakDays}d streak · ${summary.losslessPercent}% lossless",
+            "${playCountLabel(summary.totalPlays)}, ${summary.currentStreakDays}d streak, ${summary.losslessPercent}% lossless",
             92f,
             406f,
             subPaint,
@@ -249,7 +278,7 @@ object ShareStatCardExporter {
             entryTitle,
         )
         canvas.drawText(
-            if (topArtist != null) "${topArtist.plays} plays" else "Play local tracks to build your journal",
+            if (topArtist != null) playCountLabel(topArtist.plays) else "Play local tracks to build your journal",
             92f,
             784f,
             entryMeta,
@@ -307,7 +336,7 @@ object ShareStatCardExporter {
             textSize = 24f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
         }
-        canvas.drawText("Local-first listening journal · Dazz It!", 92f, 1286f, footerPaint)
+        canvas.drawText("Dazz It!", 92f, 1286f, footerPaint)
 
         return bitmap
     }
@@ -319,12 +348,12 @@ object ShareStatCardExporter {
     ): Boolean {
         return runCatching {
             val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
-            val file = File(dir, "dazz_wazz_it_${range.name.lowercase()}.png")
             val bitmap = renderCardBitmap(stats, range)
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            val file = try {
+                cachedPng(dir, range.name.lowercase(), bitmap)
+            } finally {
+                bitmap.recycle()
             }
-            bitmap.recycle()
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",

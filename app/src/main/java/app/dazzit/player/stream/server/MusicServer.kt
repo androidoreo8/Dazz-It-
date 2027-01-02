@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 
 internal enum class ServerKind(val prefix: String, val label: String) {
-    SUBSONIC("subsonic", "Subsonic / Navidrome"),
+    SUBSONIC("subsonic", "Subsonic or Navidrome"),
     JELLYFIN("jellyfin", "Jellyfin"),
 }
 
@@ -60,6 +60,7 @@ data class ServerSong(
     val contentType: String = "",
     val replayGainTrackDb: Float? = null,
     val replayGainAlbumDb: Float? = null,
+    val genres: List<String> = emptyList(),
 )
 
 /** Artists, albums and songs together: search results and starred items. */
@@ -113,6 +114,7 @@ internal interface MusicServer {
         bitrateKbps = song.bitrateKbps,
         replayGainTrackDb = song.replayGainTrackDb,
         replayGainAlbumDb = song.replayGainAlbumDb,
+        genres = song.genres,
     )
 }
 

@@ -87,7 +87,7 @@ object AudioAnalysisEngine {
                     breakdown += "Hi-Res Managed Pipeline w/ Processing (+7 base)"
                     7
                 } else {
-                    breakdown += "OS Resampling / Float DSP Processing (+6 base)"
+                    breakdown += "Resampled or processed (+6 base)"
                     6
                 }
             }
@@ -128,10 +128,10 @@ object AudioAnalysisEngine {
             } else if (isLossless) {
                 if (rateHz >= 88_200 && bits >= 24 && status == OutputStatus.BIT_PERFECT && score < 10) {
                     score += 1
-                    breakdown += "Hi-Res ${bits}-bit / ${formatKhz(rateHz)} Bit-Exact (+1)"
+                    breakdown += "Hi-Res ${bits}-bit, ${formatKhz(rateHz)} Bit-Exact (+1)"
                 } else if (rateHz >= 88_200 && bits >= 24 && status == OutputStatus.PROCESSING) {
                     score += 1
-                    breakdown += "Hi-Res ${bits}-bit / ${formatKhz(rateHz)} Headroom (+1)"
+                    breakdown += "Hi-Res ${bits}-bit, ${formatKhz(rateHz)} Headroom (+1)"
                 }
             } else {
                 val bitrate = track.bitrateKbps
@@ -156,7 +156,7 @@ object AudioAnalysisEngine {
                 score -= 1
                 breakdown += "Software DSP Modifying Bitstream (-1)"
             } else {
-                breakdown += "64-Bit Float PEQ / Dither Active"
+                breakdown += "64-bit EQ or dither active"
             }
         } else if (track != null) {
             breakdown += "DSP Bypassed (Clean Gain Staging)"
@@ -196,7 +196,7 @@ object AudioAnalysisEngine {
             finalScore >= 6 -> "High Fidelity"
             finalScore >= 4 -> "Standard Mixer"
             finalScore >= 2 -> "Constrained Path"
-            else -> "Low-Bitrate / Degraded"
+            else -> "Low bitrate"
         }
         val summary = when (finalScore) {
             10 -> "Exact bit-for-bit delivery verified with exclusive hardware path."
@@ -360,7 +360,7 @@ object AudioAnalysisEngine {
                 val md5Slice = headerBytes.copyOfRange(sOff + 18, sOff + 34)
                 md5NonZero = md5Slice.any { it != 0.toByte() }
                 details += "STREAMINFO Magic: Valid fLaC (block ${minBlock}..${maxBlock})"
-                details += "Header Stream: ${bps}-bit / ${formatKhz(sr)} / ${ch}ch"
+                details += "Header Stream: ${bps}-bit, ${formatKhz(sr)}, ${ch}ch"
                 details += if (md5NonZero == true) {
                     "Audio MD5 Signature: Present (Verified Encoder)"
                 } else {
@@ -396,12 +396,12 @@ object AudioAnalysisEngine {
         val genuine: Boolean
         when {
             headerBytes.isNotEmpty() && flacOffset < 0 -> {
-                verdict = "Non-Standard / Wrapped Container"
+                verdict = "Non-standard container"
                 genuine = false
                 details += "Decoder reports FLAC, but container lacks native fLaC STREAMINFO header."
             }
             suspiciousUpsample -> {
-                verdict = "Suspected Upsampled / Transcoded Hi-Res"
+                verdict = "Suspected upsampled Hi-Res"
                 genuine = false
                 details += "Compression ratio (${ratioPct}%) is unusually sparse for genuine ${formatKhz(sr)} PCM."
             }
@@ -540,7 +540,7 @@ object AudioAnalysisEngine {
             effectiveRate >= 2_500_000 -> "DSD64 (${String.format(Locale.US, "%.2f", effectiveRate / 1_000_000f)} MHz)"
             else -> "${formatKhz(effectiveRate)} (Decimated)"
         }
-        val path = directDsdPath ?: dsdReport ?: "PCM Decimation / Software"
+        val path = directDsdPath ?: dsdReport ?: "Software PCM conversion"
         details += "PDM Tier: $rateTier"
         details += "Active Output Path: $path"
 
@@ -549,7 +549,7 @@ object AudioAnalysisEngine {
             (isDsf || isDff) && bitsPerSample == 1 -> "Verified Genuine 1-Bit $rateTier"
             isDsf || isDff -> "Verified $container ($rateTier)"
             effectiveRate >= 2_822_400 -> "Native DSD Bitstream ($rateTier)"
-            else -> "Converted / Non-Native PDM"
+            else -> "Converted, not native DSD"
         }
 
         return DsdGenuinenessReport(
@@ -618,18 +618,18 @@ object AudioAnalysisEngine {
             OutputStatus.BIT_PERFECT ->
                 "Bit-Accurate Master Preservation"
             OutputStatus.PROCESSING ->
-                "Managed Mixer / Float DSP Processing"
+                "Android mixer or sound processing"
             OutputStatus.LOSSY ->
-                "Lossy Compression / Bluetooth Path"
+                "Lossy file or Bluetooth"
             OutputStatus.IDLE ->
                 if (track.codec.isLossless()) "Lossless Source Ready" else "Lossy Source (${track.bitrateKbps} kbps)"
         }
 
         val details = listOf(
             "Quantization Floor: ${String.format(Locale.US, "%.1f", dynamicFloor)} dBFS (${bits}-bit)",
-            "Nyquist Ceiling: ${String.format(Locale.US, "%.2f", nyquistKhz)} kHz · $bandwidthProfile",
+            "Nyquist Ceiling: ${String.format(Locale.US, "%.2f", nyquistKhz)} kHz, $bandwidthProfile",
             "DSP Headroom: $clippingRisk (Dither: ${dspExtras.ditherMode.name})",
-            "Stream Stability: ${uiState.streamBufferMs} ms buffer · ${uiState.streamUnderruns} underruns",
+            "Stream Stability: ${uiState.streamBufferMs} ms buffer, ${uiState.streamUnderruns} underruns",
         )
 
         return MasteringAnalysisReport(

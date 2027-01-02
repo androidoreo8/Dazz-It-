@@ -52,7 +52,7 @@ internal fun LibrarySortOptionsSheet(
             ) {
                 Text("Sort Library By", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${sortBy.title} · ${if (sortDescending) "Descending" else "Ascending"}",
+                    text = "${sortBy.title}, ${if (sortDescending) "Descending" else "Ascending"}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -133,11 +133,8 @@ internal fun LibrarySortOptionsSheet(
 internal fun LibraryPlaylistPickerSheet(
     track: LibraryTrack,
     customPlaylists: List<app.dazzit.player.data.CustomPlaylist>,
-    isFilterActive: Boolean,
-    filteredCount: Int,
     onAddTrackToPlaylist: (String, LibraryTrack) -> Unit,
     onCreatePlaylist: (String, List<LibraryTrack>) -> Unit,
-    onOpenFilters: () -> Unit,
     onDismiss: () -> Unit,
 ) {
         app.dazzit.player.ui.hig.HigSheet(
@@ -189,14 +186,6 @@ internal fun LibraryPlaylistPickerSheet(
                         }
                     }
                 }
-                app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredCount})" else "Filters & Saved Views",
-                    onClick = {
-                        onOpenFilters()
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     app.dazzit.player.ui.hig.HigButton(
                         text = "Cancel",
@@ -221,9 +210,6 @@ internal fun LibraryPlaylistPickerSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryDeletePlaylistSheet(
-    isFilterActive: Boolean,
-    filteredCount: Int,
-    onOpenFilters: () -> Unit,
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -235,15 +221,7 @@ internal fun LibraryDeletePlaylistSheet(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Delete Playlist", style = MaterialTheme.typography.titleMedium)
-                Text("Remove playlist only?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredCount})" else "Filters & Saved Views",
-                    onClick = {
-                        onOpenFilters()
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
+                Text("Its songs stay in your library.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     app.dazzit.player.ui.hig.HigButton(
                         text = "Cancel",

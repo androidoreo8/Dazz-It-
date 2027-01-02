@@ -213,7 +213,7 @@ fun ProbeScreen(
                 item {
                     val volRange = uiState.usbHardwareVolumeRange
                     val minDb = volRange?.minDb ?: -60f
-                    val maxDb = (volRange?.maxDb ?: 0f).coerceAtLeast(minDb + 1f)
+                    val maxDb = minOf(0f, volRange?.maxDb ?: 0f).coerceAtLeast(minDb + 0.001f)
                     var draftDb by remember(uiState.usbHardwareVolumeDb, minDb, maxDb) {
                         mutableFloatStateOf(uiState.usbHardwareVolumeDb.coerceIn(minDb, maxDb))
                     }
@@ -269,8 +269,8 @@ fun ProbeScreen(
                                 val chDesc = if (dacInfo.volumeChannels.isEmpty()) "Master (ch 0)"
                                 else "ch ${dacInfo.volumeChannels.joinToString(", ")}"
                                 Text(
-                                    text = "UAC ${dacInfo.uacVersion}.0 · FU ${dacInfo.featureUnitId ?: "-"} · $chDesc · " +
-                                        "HW Vol=${dacInfo.hasHardwareVolume} · Mute=${dacInfo.hasHardwareMute}",
+                                    text = "UAC ${dacInfo.uacVersion}.0, FU ${dacInfo.featureUnitId ?: "-"}, $chDesc, " +
+                                        "hardware volume ${if (dacInfo.hasHardwareVolume) "yes" else "no"}, mute ${if (dacInfo.hasHardwareMute) "yes" else "no"}",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -283,7 +283,7 @@ fun ProbeScreen(
                                     } else {
                                         append("Native DSD: none")
                                     }
-                                    append(" · ")
+                                    append(", ")
                                     append(if (dopReady) "DoP carrier available" else "DoP unconfirmed")
                                 }
                                 Text(
@@ -311,9 +311,9 @@ fun ProbeScreen(
                                 ) {
                                     Text(
                                         text = buildString {
-                                            append("Buf ${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
-                                            uiState.usbSelectedAltSummary?.let { append(" · $it") }
-                                            uiState.usbLockedRateHz?.let { append(" · ${it / 1000.0} kHz") }
+                                            append("Buffer ${uiState.streamBufferMs} ms, ${uiState.streamUnderruns} underruns")
+                                            uiState.usbSelectedAltSummary?.let { append(", $it") }
+                                            uiState.usbLockedRateHz?.let { append(", ${it / 1000.0} kHz") }
                                         },
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.primary,
@@ -424,7 +424,7 @@ fun ProbeScreen(
                                     app.dazzit.player.ui.hig.HigSwitch(
                                         checked = uiState.usbHardwareMuted,
                                         onCheckedChange = onSetUsbHardwareMute,
-                                        enabled = hasRealUsbConnected && (dacInfo?.hasHardwareMute != false),
+                                        enabled = hasRealUsbConnected && dacInfo?.hasHardwareMute == true && uiState.usbLockedRateHz == null,
                                         modifier = Modifier.testTag("probe_usb_mute_switch"),
                                     )
                                 }
@@ -435,7 +435,7 @@ fun ProbeScreen(
                                 onValueChange = { draftDb = it },
                                 onValueChangeFinished = { onSetUsbHardwareVolumeDb(draftDb) },
                                 valueRange = minDb..maxDb,
-                                enabled = hasRealUsbConnected && (dacInfo?.hasHardwareVolume != false),
+                                enabled = hasRealUsbConnected && volRange != null && dacInfo?.hasHardwareVolume == true && uiState.usbLockedRateHz == null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("probe_usb_vol_slider"),

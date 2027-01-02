@@ -58,16 +58,21 @@ data class LiveAudioTelemetrySnapshot(
 object LiveAudioTelemetryBus {
 
     internal const val FFT_SIZE = 2048
-    private const val RING_MASK = FFT_SIZE - 1
+    /** Long enough for a hi-res song to be measured over the same stretch of time as a CD-rate one. */
+    private const val RING_SIZE = FFT_SIZE * 4
+    private const val RING_MASK = RING_SIZE - 1
     private const val CLIP_THRESHOLD = 0.998f
     private const val STALE_TIMEOUT_MS = 450L
     private const val READER_TIMEOUT_NANOS = 3_000_000_000L
 
-    private val leftRing = FloatArray(FFT_SIZE)
-    private val rightRing = FloatArray(FFT_SIZE)
+    private val leftRing = FloatArray(RING_SIZE)
+    private val rightRing = FloatArray(RING_SIZE)
     // Only readers take fftLock. Different analyzer widths share one FFT of the PCM block.
-    private class Spectrum(val count: Int, val rate: Int) {
-        val edges = BinEdges(rate, count, LiveAudioTelemetrySnapshot.MIN_FREQ_HZ, rate / 2f, FFT_SIZE, FFT_SIZE / 2)
+    private class Spectrum(val count: Int, val rate: Int, val topHz: Float) {
+        /** An audible-range view joins neighbouring hi-res samples, which keeps the bass bars separate. */
+        val step = if (topHz <= 24_000f) (rate / 48_000).coerceIn(1, RING_SIZE / FFT_SIZE) else 1
+        val high = min(rate / 2f, topHz)
+        val edges = BinEdges(rate / step, count, LiveAudioTelemetrySnapshot.MIN_FREQ_HZ, high, FFT_SIZE, FFT_SIZE / 2)
         val bins = FloatArray(count)
         val view = bins.asList()
         var atMs = 0L
@@ -78,16 +83,33 @@ object LiveAudioTelemetryBus {
     private val spectra = ArrayList<Spectrum>(4)
     private var spectrumEnd = 0
     private var spectrumRate = 0
+    private var spectrumStep = 1
     private var spectrumAtMs = 0L
     private var cutoff: Float? = null
     private val writeIndex = AtomicInteger(0)
+    // A new stream may start with less than a full FFT window. Zero-pad on the
+    // reader side and invalidate all cached widths, even during throttling.
+    @Volatile private var windowFrames = 0
+    @Volatile private var streamGeneration = 0L
+    private var sampledGeneration = 0L
 
     private val sampleRateHzRef = AtomicInteger(48_000)
     private val lastPushEpochMs = AtomicLong(0L)
     private val activeFlag = AtomicBoolean(false)
 
     /** When a meter or visualizer last asked. With nobody looking, playback skips all measuring. */
-    @Volatile private var lastReadNanos = System.nanoTime()
+    @Volatile private var lastReadNanos = System.nanoTime() - READER_TIMEOUT_NANOS
+
+    internal fun hasReaders() = watched()
+
+    // Poll thread only. The engine supplies a copy of new frames in its opened format.
+    internal fun pushNativePcm(bytes: ByteArray, rate: Int, channels: Int) {
+        if (bytes.isEmpty() || channels !in 1..2 || bytes.size % (4 * channels) != 0) return
+        pushPcmByteBuffer(
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), 0, bytes.size,
+            AndroidFormat.ENCODING_PCM_FLOAT, rate, channels,
+        )
+    }
 
     private fun watched() = AppPowerPolicy.isUiActivelyVisible() && System.nanoTime() - lastReadNanos < READER_TIMEOUT_NANOS
 
@@ -333,14 +355,15 @@ object LiveAudioTelemetryBus {
         binCount: Int = LiveAudioTelemetrySnapshot.SPECTRUM_BIN_COUNT,
         nowEpochMs: Long = System.currentTimeMillis(),
         minIntervalMs: Long = AppPowerPolicy.visualizerMinIntervalMs(false),
+        topHz: Float = Float.MAX_VALUE,
     ): LiveAudioTelemetrySnapshot = synchronized(fftLock) {
-        val cache = sample(binCount, nowEpochMs, minIntervalMs)
+        val cache = sample(binCount, nowEpochMs, minIntervalMs, topHz)
         // Retained snapshots (e.g. reduced motion) must survive later frames.
         cache.retained ?: checkNotNull(cache.frame).copy(spectrumBinsDb = cache.bins.copyOf().asList())
             .also { cache.retained = it }
     }
 
-    internal class Display(count: Int) {
+    internal class Display(count: Int, val topHz: Float = Float.MAX_VALUE) {
         val bins = FloatArray(count)
         val view = bins.asList()
     }
@@ -348,24 +371,33 @@ object LiveAudioTelemetryBus {
     /** Hot visualizers own the display buffer. No shared mutable bins escape the lock. */
     internal fun readFrame(display: Display): LiveAudioTelemetrySnapshot =
         synchronized(fftLock) {
-            val cache = sample(display.bins.size, System.currentTimeMillis(), AppPowerPolicy.visualizerMinIntervalMs(false))
+            val cache = sample(display.bins.size, System.currentTimeMillis(), AppPowerPolicy.visualizerMinIntervalMs(false), display.topHz)
             cache.bins.copyInto(display.bins)
             checkNotNull(cache.frame).copy(spectrumBinsDb = display.view)
         }
 
-    private fun cachedSpectrum(count: Int, rate: Int): Spectrum? {
+    private fun cachedSpectrum(count: Int, rate: Int, topHz: Float): Spectrum? {
         for (i in spectra.indices) {
             val item = spectra[i]
-            if (item.count == count && item.rate == rate) return item
+            if (item.count == count && item.rate == rate && item.topHz == topHz) return item
         }
         return null
     }
 
-    private fun sample(binCount: Int, now: Long, interval: Long): Spectrum {
+    private fun sample(binCount: Int, now: Long, interval: Long, topHz: Float): Spectrum {
         val visible = AppPowerPolicy.isUiActivelyVisible()
         if (visible) lastReadNanos = System.nanoTime()
         val sr = sampleRateHzRef.get().coerceAtLeast(8_000)
-        val cache = cachedSpectrum(binCount, sr) ?: Spectrum(binCount, sr).also {
+        val generation = streamGeneration
+        if (sampledGeneration != generation) {
+            for (i in spectra.indices) {
+                spectra[i].frame = null
+                spectra[i].retained = null
+            }
+            spectrumRate = 0
+            sampledGeneration = generation
+        }
+        val cache = cachedSpectrum(binCount, sr, topHz) ?: Spectrum(binCount, sr, topHz).also {
             if (spectra.size == 8) spectra.removeAt(0)
             spectra.add(it)
         }
@@ -384,8 +416,8 @@ object LiveAudioTelemetryBus {
             return cache
         }
         if (active) {
-            if (sr != spectrumRate || (end != spectrumEnd && now - spectrumAtMs !in 0L until interval)) {
-                transform(end, sr)
+            if (sr != spectrumRate || cache.step != spectrumStep || (end != spectrumEnd && now - spectrumAtMs !in 0L until interval)) {
+                transform(end, sr, cache.step)
                 spectrumAtMs = now
             }
             fillLogBins(magDbBuf, cache.edges, cache.bins)
@@ -401,16 +433,24 @@ object LiveAudioTelemetryBus {
             leftPeakDb = db(leftPeakBits), rightPeakDb = db(rightPeakBits),
             leftRmsDb = db(leftRmsBits), rightRmsDb = db(rightRmsBits),
             leftClipped = leftClip, rightClipped = rightClip,
-            spectrumBinsDb = cache.view, maxFreqHz = sr / 2f,
+            spectrumBinsDb = cache.view, maxFreqHz = cache.high,
             estimatedCutoffHz = if (active) cutoff else null,
         )
         return cache
     }
 
-    private fun transform(end: Int, rate: Int) {
-        for (i in 0 until FFT_SIZE) {
-            val pos = (end - FFT_SIZE + i) and RING_MASK
-            fftReal[i] = 0.5f * (leftRing[pos] + rightRing[pos]) * hannWindow[i]
+    private fun transform(end: Int, rate: Int, step: Int) {
+        val padding = FFT_SIZE - minOf(FFT_SIZE, windowFrames / step)
+        fftReal.fill(0f, 0, padding)
+        fftImag.fill(0f, 0, padding)
+        for (i in padding until FFT_SIZE) {
+            val start = end - (FFT_SIZE - i) * step
+            var sum = 0f
+            for (j in 0 until step) {
+                val pos = (start + j) and RING_MASK
+                sum += leftRing[pos] + rightRing[pos]
+            }
+            fftReal[i] = 0.5f * sum / step * hannWindow[i]
             fftImag[i] = 0f
         }
         fftRadix2(fftReal, fftImag)
@@ -419,9 +459,10 @@ object LiveAudioTelemetryBus {
             val mag = hypot(fftReal[k].toDouble(), fftImag[k].toDouble()).toFloat() / norm
             magDbBuf[k] = linearToDb(mag, LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
         }
-        cutoff = estimateHighFrequencyCutoff(magDbBuf, rate)
+        cutoff = estimateHighFrequencyCutoff(magDbBuf, rate / step)
         spectrumEnd = end
         spectrumRate = rate
+        spectrumStep = step
     }
 
     internal fun linearToDb(amplitude: Float, floorDb: Float = LiveAudioTelemetrySnapshot.MIN_DB): Float {
@@ -438,15 +479,21 @@ object LiveAudioTelemetryBus {
         rmsL: Float,
         rmsR: Float,
     ) {
-        writeIndex.lazySet(newWriteIndex)
+        val now = System.currentTimeMillis()
+        val restart = !activeFlag.get() || now - lastPushEpochMs.get() > STALE_TIMEOUT_MS ||
+            (sampleRateHz > 0 && sampleRateHz != sampleRateHzRef.get())
+        val added = (newWriteIndex - writeIndex.get()).coerceIn(0, RING_SIZE)
+        windowFrames = if (restart) added else minOf(RING_SIZE, windowFrames + added)
         if (sampleRateHz > 0) sampleRateHzRef.lazySet(sampleRateHz)
+        writeIndex.lazySet(newWriteIndex)
         leftPeakBits.lazySet(peakL.toRawBits())
         rightPeakBits.lazySet(peakR.toRawBits())
         leftRmsBits.lazySet(rmsL.toRawBits())
         rightRmsBits.lazySet(rmsR.toRawBits())
         if (peakL >= CLIP_THRESHOLD) leftClippedLatch.set(true)
         if (peakR >= CLIP_THRESHOLD) rightClippedLatch.set(true)
-        lastPushEpochMs.lazySet(System.currentTimeMillis())
+        lastPushEpochMs.lazySet(now)
+        if (restart) streamGeneration++
         activeFlag.lazySet(true)
     }
 

@@ -155,6 +155,17 @@ object DapDirectOutput {
         return true
     }
 
+    /** Routes media AudioTrack directly to a USB/Bluetooth output and clears any stale jack/speaker override. */
+    @Synchronized
+    fun selectMediaDevice(context: Context, port: AudioDeviceInfo): Boolean {
+        selectedPort = null
+        AudioUiEnhancementPrefs.update(context) { it.copy(headphoneJackOverride = HeadphoneJackOverride.AUTO) }
+        val track = mainTrack?.get()?.takeIf { it.state == AudioTrack.STATE_INITIALIZED } ?: return false
+        val accepted = runCatching { track.setPreferredDevice(port) }.getOrDefault(false)
+        if (accepted) currentTrack = null
+        return accepted
+    }
+
     @Synchronized
     fun refreshRoute(context: Context, manager: AudioManager, reset: Boolean = false) {
         if (reset || manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.id == selectedPort }) {
@@ -217,17 +228,12 @@ object DapDirectOutput {
     fun readEs9018HardwareVolume(): Int? =
         readSysProp("persist.vendor.audiohal.es9018_volume").toIntOrNull()
 
-    fun hasEs9018HardwareVolume(): Boolean = readEs9018HardwareVolume() != null
-
     fun readEs9018Gain(): Int? =
         readSysProp("persist.vendor.audio.es9018.gain").toIntOrNull()
             ?: readSysProp("persist.sys.audio.es9018.gain").toIntOrNull()
 
     fun isBesLoudnessEnabled(): Boolean =
         readSysProp("persist.vendor.audiohal.besloudness_state") == "1"
-
-    fun readWiredDirectFocusUid(): String =
-        readSysProp("sys.audio.wired_direct_focus_uid")
 
     @android.annotation.SuppressLint("PrivateApi")
     private fun readSysProp(key: String): String =
@@ -274,16 +280,6 @@ object DapDirectOutput {
         return accepted
     }
 
-    /**
-     * Selects the highest-fidelity PCM encoding supported by Android's AudioTrack for a source depth.
-     */
-    fun preferredPcmEncoding(bitDepth: Int): Int = when {
-        bitDepth >= 32 -> AndroidFormat.ENCODING_PCM_32BIT
-        bitDepth >= 24 && Build.VERSION.SDK_INT >= 31 -> AndroidFormat.ENCODING_PCM_24BIT_PACKED
-        bitDepth >= 24 -> AndroidFormat.ENCODING_PCM_FLOAT
-        else -> AndroidFormat.ENCODING_PCM_16BIT
-    }
-
     fun buildReport(context: Context, audioManager: AudioManager): DapDirectReport {
         val cfg = loadConfig(context)
         val internalDev = routedDevice() ?: findPreferredInternalDapDevice(audioManager, context)
@@ -301,16 +297,16 @@ object DapDirectOutput {
         val summary = buildString {
             append(if (cfg.enabled) "Rate-match routing ON" else "Rate-match routing OFF")
             if (esVol != null) {
-                append(" · ES9018 HW Vol $esVol")
+                append(", ES9018 HW Vol $esVol")
                 if (esGain != null) append(" (gain $esGain)")
-                if (besLoudness) append(" · Note: BesLoudness ON")
+                if (besLoudness) append(", BesLoudness on")
             }
             if (fiio.dsdNativeSupported) {
-                append(" · DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
+                append(", DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
             }
-            append(" · ")
+            append(", ")
             append(if (api34) "Android 14+ Bit-Perfect Mixer API available" else "Android ${Build.VERSION.RELEASE} (no mixer bit-perfect API)")
-            append(" · Status stays Unverified unless HAL/USB confirms passthrough.")
+            append(". Stays Unverified until the device confirms passthrough.")
         }
         return DapDirectReport(
             deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
@@ -326,6 +322,9 @@ object DapDirectOutput {
 
 internal fun isWiredPort(type: Int): Boolean =
     AudioOutputController.classifyDeviceType(type) == OutputEndpointKind.WIRED
+
+/** Only force a USB preferredDevice when an exclusive/direct Android output requires it. */
+internal fun shouldPreferUsbOutput(requireUsb: Boolean): Boolean = requireUsb
 
 internal fun preferredPortId(
     mode: HeadphoneJackOverride,
@@ -384,7 +383,7 @@ fun resolveWiredRouteTruth(
             else -> "System Auto"
         }
         val note = buildString {
-            append("Firmware exposes 1 logical wired port (physical 3.5 mm / 4.4 mm jack cannot be confirmed by Android)")
+            append("Firmware exposes 1 logical wired port (physical 3.5 mm or 4.4 mm jack cannot be confirmed by Android)")
             when {
                 requestedMissing -> append(". Requested port #$requestedPortId is unavailable.")
                 actualRoutedPort != null && actualRoutedPort.id != onlyPort.id ->

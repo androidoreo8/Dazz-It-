@@ -3,6 +3,12 @@ package app.dazzit.player.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import app.dazzit.player.ui.transportLocked
 import app.dazzit.player.data.WoodFinishConfig
 import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.ui.DazzitUiState
@@ -13,6 +19,12 @@ import app.dazzit.player.ui.hig.LocalLiquidGlassEnabled
 import app.dazzit.player.ui.hig.LocalSurfaceFinish
 import app.dazzit.player.ui.hig.LocalWoodFinish
 import app.dazzit.player.ui.screens.LocalAudioTools
+
+internal val LocalTransportLocked = compositionLocalOf { false }
+
+@Composable
+internal fun Modifier.roomTransport(locked: Boolean = LocalTransportLocked.current): Modifier =
+    if (locked) alpha(0.45f).semantics { disabled() } else this
 
 /** Everything a player reads from its surroundings. The app and the lock screen both use this. */
 @Composable
@@ -29,8 +41,11 @@ internal fun ProvidePlayerSurroundings(
             settings.lyricLanguage,
         ),
         LocalTranslationOnTop provides (settings.translateLyrics && settings.translationOnTop),
+        app.dazzit.player.ui.screens.LocalPlayerDockScale provides settings.playerDockButtonScale,
         LocalAudioTools provides vm,
+        LocalTransportLocked provides uiState.transportLocked,
         LocalVideoLight provides remember { VideoLight() },
+        LocalRatingWindow provides rememberRatingWindow(uiState.activeTrack, vm),
         LocalInterfaceSound provides remember(vm) { vm::playInterfaceSound },
         LocalDeepPerformanceMode provides settings.deepPerformanceMode,
         LocalSurfaceFinish provides settings.surfaceFinish,
@@ -41,6 +56,8 @@ internal fun ProvidePlayerSurroundings(
         ),
         LocalLiquidGlassEnabled provides settings.liquidGlassEnabled,
         LocalGlassTransparency provides settings.glassTransparency,
+        LocalWaveStrength provides if (settings.showArtworkWaveOverlay) settings.waveStrength else 0f,
+        LocalWavesFollowMusic provides (settings.wavesFollowMusic && uiState.isPlaying),
         LocalCardTransparency provides settings.cardTransparency,
         LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
         LocalPidazzItTrigger provides vm::triggerPidazzIt,

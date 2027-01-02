@@ -231,7 +231,7 @@ class RustFidelityBridgeTest {
             usbSupportedRatesHz = listOf(44_100, 96_000, 176_400, 384_000),
             usbHasRawDsdAlt = true,
             usbHasHardwareVolume = true,
-            opusReport = "Decoded · 48000 Hz",
+            opusReport = "Decoded, 48000 Hz",
             oauthSignedIn = false,
             oauthModeLabel = "Play Services",
             savedSongCount = 3,
@@ -269,7 +269,7 @@ class RustFidelityBridgeTest {
         )
         assertTrue(report.contains("Lenovo TB321FU"))
         assertTrue(report.contains("Rust `fidelity.rs`"))
-        assertTrue(report.contains("1 passed · 1 failed"))
+        assertTrue(report.contains("1 passed, 1 failed"))
         assertTrue(report.contains("[x] **Opus PCM decode verification** (Passed)"))
         assertTrue(report.contains("[!] **Physical Native DSD64 playback** (Failed)"))
     }

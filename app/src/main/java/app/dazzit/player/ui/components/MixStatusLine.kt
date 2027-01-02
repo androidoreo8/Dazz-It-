@@ -42,29 +42,29 @@ internal fun AutomixStatus.mixNotice(positionMs: Long = 0L): String? {
         inMix -> {
             val left = mixLengthMs?.let { ((it * (1f - progress.coerceIn(0f, 1f))) / 1000f).roundToInt() }
             val phase = phaseLabel.ifBlank { if (preset == DixxitPreset.SMOOTH_BLEND) "crossfading" else mixName }
-            if (left != null && left > 0) "$phase · $left s left" else phase
+            if (left != null && left > 0) "$phase, $left s left" else phase
         }
-        phaseLabel == "Mix Skipped (Native Rate)" -> "skipped · keeps native rate"
-        nextAnalyzing -> listOfNotNull(from?.let { "$it BPM" }, "next: analyzing…").joinToString(" · ")
+        phaseLabel == "Mix Skipped (Native Rate)" -> "skipped, keeps native rate"
+        nextAnalyzing -> listOfNotNull(from?.let { "$it BPM" }, "analyzing next…").joinToString(", ")
         untilMs != null && untilMs > 0L -> {
             val seconds = (untilMs + 999L) / 1000L
             val speed = nextSpeed?.takeIf { abs(it - 1f) >= 0.005f }
             val bars = mixLengthMs?.let { length -> bpmFrom?.let { (length * it / 240_000f).roundToInt() } }?.takeIf { it > 0 }
             val extra = when {
-                buffering -> "next: loading…"
+                buffering -> "loading next…"
                 seconds <= 12L && from != null && to != null -> "$from → $to BPM"
                 speed != null -> String.format(Locale.US, "next at %.3f×", speed)
                 bars != null -> if (bars == 1) "1 bar" else "$bars bars"
                 else -> null
             }
-            listOfNotNull("$mixName in $seconds s", extra).joinToString(" · ")
+            listOfNotNull("$mixName in $seconds s", extra).joinToString(", ")
         }
-        buffering -> "next: loading…"
-        from != null && to != null -> "ready · $from → $to BPM"
-        from != null -> "$from BPM · next: waiting"
+        buffering -> "loading next…"
+        from != null && to != null -> "ready, $from → $to BPM"
+        from != null -> "$from BPM, waiting for next"
         else -> return null
     }
-    return "MixxIt! · $detail"
+    return "MixxIt! $detail"
 }
 
 /** Plain small text, so it can stay on screen without covering the artwork. */

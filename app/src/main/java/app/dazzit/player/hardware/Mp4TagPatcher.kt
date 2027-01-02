@@ -238,7 +238,28 @@ internal object Mp4TagPatcher {
         text("\u00A9day", edit.year)
         if (edit.comment != null) userComment(data, items)
         text(COMMENT, edit.comment)
-        text("\u00A9lyr", edit.lyrics)
+        edit.lyrics?.let { lyrics ->
+            val type = "\u00A9lyr"
+            replaced += type
+            var found = false
+            val replacement = if (lyrics.isBlank()) ByteArray(0)
+                else box("data", int32Be(TEXT) + ByteArray(4) + lyrics.toByteArray())
+            for (entry in items.filter { it.type == type }) {
+                val kept = ByteArrayOutputStream()
+                val parts = boxes(data, entry.body, entry.end)
+                if (parts.lastOrNull()?.end != entry.end) unsafeTags("Can't safely copy these lyrics")
+                for (part in parts) {
+                    // Replace only the default locale. Other languages may share the same item.
+                    if (part.type == "data" && part.end - part.body >= 8 && readInt32Be(data, part.body + 4) == 0) {
+                        if (found || readInt32Be(data, part.body) !in 1..2) unsafeTags("Can't safely replace these lyrics")
+                        found = true
+                        kept.write(replacement)
+                    } else kept.write(data, part.start, part.end - part.start)
+                }
+                if (kept.size() > 0) added.write(box(type, kept.toByteArray()))
+            }
+            if (!found && replacement.isNotEmpty()) added.write(box(type, replacement))
+        }
         numbering("trkn", 8, edit.track, edit.trackTotal)
         numbering("disk", 6, edit.disc, edit.discTotal)
         edit.cover?.let {

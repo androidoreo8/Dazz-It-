@@ -8,12 +8,16 @@ import kotlinx.coroutines.*
 
 internal data class RouteChoice(val options: DacItOptions, val send: Boolean)
 
+// Legacy streaming records carry an address, never a verified app identity.
+// USB still requires the matching physical role and current platform grant.
+internal fun DacLink.canRestoreStream() = this == DacLink.USB
+
 internal fun retryDelay(attempt: Int) = minOf(30_000L, 1500L shl attempt.coerceIn(0, 5))
 
 internal fun usbType(accessory: Boolean, audioStreaming: Boolean, androidInterface: Boolean) = when {
-    accessory -> "Android · USB accessory"
+    accessory -> "Android, USB accessory"
     audioStreaming -> "USB DAC"
-    androidInterface -> "Android · Set up USB"
+    androidInterface -> "Android, Set up USB"
     else -> "USB device"
 }
 
@@ -75,7 +79,8 @@ internal class DacItReconnect(
             if (prefs.getBoolean("attachAndroid", false) && attached()) return@launch
             if (prefs.getBoolean("start", false)) {
                 val route = saved() ?: return@launch
-                if (!launchRoute(route)) notice("Last DAC It! connection unavailable")
+                if (!route.options.link.canRestoreStream()) notice("Choose a wireless device in DAC It!")
+                else if (!launchRoute(route)) notice("Last DAC It! connection unavailable")
             }
         }
     }
@@ -123,6 +128,11 @@ internal class DacItReconnect(
         activeUsb = false
         if (disposed || route.options.room != null || !prefs.getBoolean("retry", false) ||
             (!connected && attempt == 0)) { cancel(); return }
+        if (!route.options.link.canRestoreStream()) {
+            cancel()
+            notice("Select the wireless device again in DAC It!")
+            return
+        }
         pending = route.copy(options = route.options.copy(device = null))
         job?.cancel()
         job = scope.launch {
@@ -179,7 +189,7 @@ internal class DacItReconnect(
     }
 
     private fun launchRoute(route: RouteChoice): Boolean {
-        if (!idle() || disposed) return false
+        if (!idle() || disposed || !route.options.link.canRestoreStream()) return false
         var o = route.options
         if (o.link == DacLink.USB) {
             val usb = manager ?: return false
@@ -192,7 +202,7 @@ internal class DacItReconnect(
                 val phone = usb.accessoryList?.singleOrNull() ?: return false
                 if (!usb.hasPermission(phone)) return false
             }
-        } else if (o.address.isBlank() && (route.send || o.link != DacLink.TCP || (!o.session && !o.pc))) return false
+        }
         return connect(route.copy(options = o))
     }
 }

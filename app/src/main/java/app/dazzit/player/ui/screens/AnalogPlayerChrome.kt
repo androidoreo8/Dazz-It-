@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -76,6 +77,8 @@ import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -120,11 +123,19 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.layout.onPlaced
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal val LocalPlayerControlsVisible = compositionLocalOf { true }
+
+/**
+ * Reflections turn at a fraction of the disc's speed (0.12, 0.35 and 0.45), so wrapping after one turn makes them
+ * jump. After 100 turns every one of them is back where it started.
+ */
+internal const val SPIN_WRAP_DEGREES = 36_000f
 
 /** Read the angle while drawing. Reading it in composition would rebuild the whole deck every frame. */
 @Composable
@@ -142,7 +153,7 @@ internal fun rememberContinuousSpinAngle(
             withFrameNanos { frameNs ->
                 if (lastNs != 0L) {
                     val dt = ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    angle.floatValue = (angle.floatValue + degreesPerSecond * motionSpeed * dt) % 360f
+                    angle.floatValue = (angle.floatValue + degreesPerSecond * motionSpeed * dt) % SPIN_WRAP_DEGREES
                 }
                 lastNs = frameNs
             }
@@ -195,8 +206,18 @@ internal fun AnalogNowPlayingShell(
     onSheetDragCancel: (() -> Unit)?,
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
+    playRequested: Boolean = uiState.isPlaying,
+    onStageSwipe: ((Int) -> Unit)? = null,
     fullScreenWhenControlsFade: Boolean = false,
     unclippedFullScreenStage: Boolean = false,
+    /** Space kept free on both sides of the title when the deck reaches down beside it. */
+    titleSideRoom: androidx.compose.ui.unit.Dp = 0.dp,
+    /** The deck registers an [ImmersiveTarget]: once the controls fade, its machine takes the screen. */
+    immersiveDeck: Boolean = false,
+    /** The machine also takes the screen in landscape, beside the lyrics when there are any. */
+    immersiveInLandscape: Boolean = false,
+    /** Give a self-positioning deck the full drawing and touch area while it grows past the split. */
+    expandSplitStage: Boolean = false,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -205,12 +226,14 @@ internal fun AnalogNowPlayingShell(
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
-    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
-    val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
-    app.dazzit.player.core.KeepScreenOnEffect(
-        enabled = ksoRules.preventSleepInPlayer ||
-            (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
-    )
+    if (LocalStudioPreview.current == null) {
+        val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+        val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
+        app.dazzit.player.core.KeepScreenOnEffect(
+            enabled = ksoRules.preventSleepInPlayer ||
+                (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
+        )
+    }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showAbCompareSheet by remember { mutableStateOf(false) }
@@ -229,6 +252,27 @@ internal fun AnalogNowPlayingShell(
     val adaptive = LocalDazzitAdaptive.current
     val hPad = adaptive.horizontalPadding
 
+    val immersiveStage = remember { ImmersiveStage() }
+    var touching by remember { mutableStateOf(false) }
+    val immersiveEligible = immersiveDeck && activeTrack != null && !uiState.showLyrics &&
+        (immersiveInLandscape || !adaptive.isLandscape && !adaptive.useSplitLandscapeLayout) &&
+        settings.controlsFadeSeconds > 0 &&
+        settings.fadeActionDock && settings.fadeSeekbar && settings.fadeBottomButtons
+    val immersive = immersiveStage.active && immersiveEligible
+    fun wakeFromImmersive() {
+        immersiveStage.active = false
+        controlsVisible = true
+        interactionEpoch++
+    }
+    // Waits for the finger to lift, so a held gesture never has the deck move under it.
+    LaunchedEffect(immersiveEligible, controlsVisible, touching) {
+        if (!immersiveEligible) {
+            if (immersiveStage.active) wakeFromImmersive()
+        } else if (!controlsVisible && !touching) {
+            immersiveStage.active = true
+        }
+    }
+
     LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
         interactionEpoch++
     }
@@ -244,6 +288,8 @@ internal fun AnalogNowPlayingShell(
         showPlaylistSheet,
         uiState.isPlaying,
     ) {
+        // Only the deck's way out brings the controls back from the immersive view.
+        if (immersiveStage.active) return@LaunchedEffect
         controlsVisible = true
         if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
@@ -303,6 +349,7 @@ internal fun AnalogNowPlayingShell(
         )
     }
 
+    val tool = playerToolHandler(uiState, extraActions)
     fun executeDockActionId(actionId: String) {
         when (actionId) {
             "info" -> showInfoSheet = true
@@ -329,7 +376,9 @@ internal fun AnalogNowPlayingShell(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
-            "dac_it" -> extraActions.onOpenDacIt()
+            "mixxit" -> showDixxitSheet = true
+            "trip_playlist" -> onViewLocalMetadata?.invoke(LibraryCategory.PLAYLISTS, "")
+            "dac_it", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor" -> tool(actionId)
             "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
@@ -347,20 +396,46 @@ internal fun AnalogNowPlayingShell(
     val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val isSplitLandscape = adaptive.useSplitLandscapeLayout
-    val sideLyrics = isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
-    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
+    // A lifted arm can pause the Edge Deck without changing the lyrics layout.
+    val keepSideLyrics = isSplitLandscape && expandSplitStage && immersive
+    val besideLyrics = (uiState.isPlaying || keepSideLyrics) && !uiState.activeLyrics?.lines.isNullOrEmpty()
+    val sideLyrics = if (keepSideLyrics) besideLyrics else
+        isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
+    val lowerLyrics = !immersiveDeck && !isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showLowerLyrics(controlsVisible)
+    val isCompactVertical = adaptive.isShortWindow || adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
     val progress = remember(uiState.positionMs, uiState.durationMs) {
         if (uiState.durationMs > 0L) (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     }
 
+    val hidden = if (immersiveDeck) Modifier.immersiveHidden(immersiveStage) else Modifier
+    val captionOn = settings.showBottomLyricsCaption && !uiState.activeLyrics?.lines.isNullOrEmpty()
+    val reserveCaption = settings.showBottomLyricsCaption && (!immersiveDeck || captionOn || uiState.isLoadingLyrics)
+    val deckInsets = if (immersiveDeck && !uiState.showLyrics) Modifier.playerSideInsets() else Modifier
+    immersiveStage.split = isSplitLandscape
+    val readingLyrics by rememberUpdatedState(
+        !controlsVisible && uiState.isPlaying && (uiState.showLyrics || sideLyrics || lowerLyrics),
+    )
+    // Back first returns the controls, then closes the player.
+    if (LocalStudioPreview.current == null) {
+        androidx.activity.compose.BackHandler(enabled = immersive || readingLyrics) {
+            if (immersive) wakeFromImmersive() else interactionEpoch++
+        }
+    }
+
+    CompositionLocalProvider(LocalImmersiveStage provides immersiveStage.takeIf { immersiveDeck }) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(backdropTint)
+            .onPlaced { immersiveStage.shell = it }
+            .immersiveExit(immersiveStage, ::wakeFromImmersive)
             .pointerInput(Unit) {
+                val lyrics = ReadingTouch(viewConfiguration.touchSlop, { readingLyrics }) { interactionEpoch++ }
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (lyrics.keeps(event)) continue
+                        touching = event.changes.any { it.pressed }
                         if (event.changes.any { it.changedToDownIgnoreConsumed() || it.positionChanged() }) {
                             interactionEpoch++
                         }
@@ -383,14 +458,26 @@ internal fun AnalogNowPlayingShell(
             modifier = Modifier.fillMaxSize(),
         )
 
+        // Under the deck: these lyrics are only to read, so the deck's gestures come first.
+        if (immersiveDeck && !isSplitLandscape) {
+            val mounted by remember { derivedStateOf { immersiveStage.move.value > 0.01f } }
+            if (captionOn && (immersive || mounted)) {
+                SideLyrics(
+                    uiState, onSeekTo,
+                    Modifier.fillMaxSize().immersiveLyrics(immersiveStage).navigationBarsPadding(),
+                )
+            }
+        }
+
         val stageSwipeGate = LocalStageHorizontalSwipeGate.current
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
                 modifier = stageMod
+                    .then(if (immersiveDeck) Modifier.immersiveMachine(immersiveStage) else Modifier)
                     .horizontalTrackSkipSwipe(
                         enabled = stageSwipeGate && !uiState.showLyrics,
-                        onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext,
+                        onSkipPrevious = { onStageSwipe?.invoke(-1) ?: onSkipPrevious() },
+                        onSkipNext = { onStageSwipe?.invoke(1) ?: onSkipNext() },
                     )
                     .pointerInput(Unit) {
                         var stageDragY = 0f
@@ -456,7 +543,8 @@ internal fun AnalogNowPlayingShell(
                                     .fillMaxWidth()
                                     .align(Alignment.TopCenter)
                                     .padding(horizontal = hPad, vertical = 6.dp)
-                                    .zIndex(2f),
+                                    .zIndex(2f)
+                                    .then(hidden),
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.Top,
                             ) {
@@ -479,19 +567,26 @@ internal fun AnalogNowPlayingShell(
                                 unclippedFullScreenStage -> 0.dp
                                 fullScreenWhenControlsFade && !controlsVisible -> 0.dp
                                 adaptive.isTinyScreen && uiState.activeLyrics?.lines.isNullOrEmpty() -> 4.dp
-                                settings.showBottomLyricsCaption && !isSplitLandscape -> 44.dp
+                                reserveCaption && !isSplitLandscape -> 44.dp
                                 else -> if (isSplitLandscape) 6.dp else 10.dp
                             }
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = stageTopPad, bottom = stageBottomPad)
-                                    .then(if (unclippedFullScreenStage) Modifier else Modifier.clipToBounds().shrinkToFit(220.dp)),
+                                    .then(
+                                        when {
+                                            unclippedFullScreenStage -> Modifier
+                                            // A record larger than the column runs off the screen, not off a straight line.
+                                            expandSplitStage -> Modifier.clipSides().shrinkToFit(220.dp)
+                                            else -> Modifier.clipToBounds().shrinkToFit(220.dp)
+                                        },
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
                                     CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
-                                        stageVisual(activeTrack, progress) { showInfoSheet = true }
+                                        stageVisual(activeTrack, progress) { if (!immersiveStage.active) showInfoSheet = true }
                                     }
                                 }
                             }
@@ -500,10 +595,11 @@ internal fun AnalogNowPlayingShell(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = !sideLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
+                                miniLayout = settings.lyricsBehavior.miniLayout,
                                 lyricsOffsetMs = settings.lyricsOffsetMs,
                                 trackTitle = activeTrack?.title.orEmpty(),
                                 trackArtist = activeTrack?.artist.orEmpty(),
@@ -512,7 +608,8 @@ internal fun AnalogNowPlayingShell(
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
                                     .align(if (isSplitLandscape) Alignment.Center else Alignment.BottomCenter)
-                                    .padding(horizontal = hPad, vertical = 6.dp),
+                                    .padding(horizontal = hPad, vertical = 6.dp)
+                                    .then(hidden),
                             )
                         }
                     } else {
@@ -559,7 +656,7 @@ internal fun AnalogNowPlayingShell(
 
         val controlsColumnBlock: @Composable (Modifier) -> Unit = { ctrlMod ->
             Column(
-                modifier = ctrlMod,
+                modifier = ctrlMod.then(hidden),
                 verticalArrangement = if (isSplitLandscape) Arrangement.Center else Arrangement.Bottom,
             ) {
                 FreeformEditableModule(id = FreeformModuleId.TITLE) {
@@ -567,35 +664,10 @@ internal fun AnalogNowPlayingShell(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = textAlpha }
-                        .padding(horizontal = hPad, vertical = if (isCompactVertical) 2.dp else 4.dp),
+                        .padding(horizontal = maxOf(hPad, titleSideRoom), vertical = if (isCompactVertical) 2.dp else 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 2.dp else 4.dp),
                 ) {
-                    if (uiState.smartDjActive) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                                .clickable { showSmartDjSheet = true }
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = "Open Smart DJ",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = uiState.smartDjChapterTitle ?: "Live",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -619,6 +691,10 @@ internal fun AnalogNowPlayingShell(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
+                            // Less room here, so a long title scrolls past a few times instead of being cut short.
+                            modifier = if (titleSideRoom > 0.dp && motion.enabled &&
+                                !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+                            ) Modifier.basicMarquee() else Modifier,
                         )
                         Text(
                             text = activeTrack?.let {
@@ -648,6 +724,7 @@ internal fun AnalogNowPlayingShell(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onPlaced(immersiveStage::placeDock)
                             .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -656,6 +733,7 @@ internal fun AnalogNowPlayingShell(
                             items = dockItems,
                             selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
                             onIndexChange = onDockIndexChange,
+                            onMore = { showMoreSheet = true },
                             onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
                         )
                         Box(
@@ -672,6 +750,7 @@ internal fun AnalogNowPlayingShell(
                     Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                         SeekbarWithVolumeHud(
                             mixStatus = uiState.automixStatus,
+                            isPlaying = uiState.isPlaying,
                             positionMs = uiState.positionMs,
                             durationMs = uiState.durationMs,
                             volume = uiState.volume,
@@ -694,6 +773,7 @@ internal fun AnalogNowPlayingShell(
 
                     FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                         PlayerTransportBar(
+                            playRequested = playRequested,
                             uiState = uiState,
                             faded = !controlsVisible && settings.fadeBottomButtons,
                             barAlpha = { bottomButtonsAlpha },
@@ -740,12 +820,12 @@ internal fun AnalogNowPlayingShell(
                         .fillMaxSize()
                         .horizontalTrackSkipSwipe(
                             enabled = stageSwipeGate && !uiState.showLyrics,
-                            onSkipPrevious = onSkipPrevious,
-                            onSkipNext = onSkipNext,
+                            onSkipPrevious = { onStageSwipe?.invoke(-1) ?: onSkipPrevious() },
+                            onSkipNext = { onStageSwipe?.invoke(1) ?: onSkipNext() },
                         ),
                 ) {
                     CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
-                        stageVisual(activeTrack, progress) { showInfoSheet = true }
+                        stageVisual(activeTrack, progress) { if (!immersiveStage.active) showInfoSheet = true }
                     }
                 }
                 Row(
@@ -754,7 +834,8 @@ internal fun AnalogNowPlayingShell(
                         .statusBarsPadding()
                         .align(Alignment.TopCenter)
                         .padding(horizontal = hPad, vertical = 6.dp)
-                        .zIndex(2f),
+                        .zIndex(2f)
+                        .then(hidden),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.Top,
                 ) {
@@ -781,13 +862,14 @@ internal fun AnalogNowPlayingShell(
                         autoRomanize = settings.autoRomanizeLyrics,
                         swapRomanizationAsMain = settings.swapRomanizationAsMain,
                         miniLyricsStyle = settings.miniLyricsStyle,
+                                miniLayout = settings.lyricsBehavior.miniLayout,
                         lyricsOffsetMs = settings.lyricsOffsetMs,
                         trackTitle = activeTrack?.title.orEmpty(),
                         trackArtist = activeTrack?.artist.orEmpty(),
                         trackAlbum = activeTrack?.album.orEmpty(),
                         durationMs = uiState.durationMs,
                         onOpenFullLyrics = onToggleLyrics,
-                        modifier = Modifier.padding(horizontal = hPad, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = hPad, vertical = 4.dp).then(hidden),
                     )
                     controlsColumnBlock(Modifier.fillMaxWidth())
                 }
@@ -813,6 +895,7 @@ internal fun AnalogNowPlayingShell(
                     .fillMaxSize()
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
             ) {
                 val stageW = maxWidth * stageWidthFraction
@@ -820,7 +903,7 @@ internal fun AnalogNowPlayingShell(
                 stageContent(
                     Modifier
                         .align(Alignment.CenterStart)
-                        .width(stageW)
+                        .width(if (expandSplitStage && immersiveStage.spansBothColumns) maxWidth else stageW)
                         .fillMaxHeight(),
                 )
                 if (sideLyrics) {
@@ -844,6 +927,7 @@ internal fun AnalogNowPlayingShell(
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -853,15 +937,23 @@ internal fun AnalogNowPlayingShell(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    controlsColumnBlock(Modifier.fillMaxWidth())
+                    LyricsTransportSlot(
+                        uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, lowerLyrics = lowerLyrics,
+                        lyrics = { SideLyrics(uiState, onSeekTo, it) }, controls = controlsColumnBlock,
+                    )
                 }
             }
         }
 
-        app.dazzit.player.ui.components.LocalRhythmArtworkEntry.current?.let { entry ->
-            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { entry() }
+        if (immersiveDeck) {
+            // In landscape the lyrics are the ones that take the controls' column.
+            ImmersiveMotion(immersiveStage, immersive, if (isSplitLandscape) besideLyrics else captionOn)
+            if (immersive) ImmersiveExitKey(::wakeFromImmersive)
+            if (settings.hintHighlights) ImmersiveHint(immersiveStage)
         }
-        if (!isImmersiveLyricsFullscreen) {
+
+        // Beside the lyrics it would cover their own bar, which has a close button. Back still minimizes.
+        if (!isImmersiveLyricsFullscreen && !immersive && !(isSplitLandscape && uiState.showLyrics)) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,
                 isLandscape = isSplitLandscape,
@@ -873,6 +965,7 @@ internal fun AnalogNowPlayingShell(
                 testTag = "analog_player_minimize",
             )
         }
+    }
     }
 
     if (showInfoSheet) {
@@ -982,8 +1075,7 @@ internal fun AnalogNowPlayingShell(
 
     if (showDixxitSheet) {
         DixxitMixerSheet(
-            song1 = activeTrack,
-            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }
@@ -1007,4 +1099,10 @@ private fun Modifier.shrinkToFit(minHeight: Dp): Modifier = layout { measurable,
             }
         }
     }
+}
+
+/** Keeps a wide stage off the controls beside it and leaves it open above and below. */
+private fun Modifier.clipSides() = drawWithContent {
+    val open = size.height
+    clipRect(top = -open, bottom = size.height + open) { this@drawWithContent.drawContent() }
 }

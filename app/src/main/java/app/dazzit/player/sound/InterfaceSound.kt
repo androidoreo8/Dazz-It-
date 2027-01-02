@@ -1,6 +1,7 @@
 package app.dazzit.player.sound
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.dazzit.player.R
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputDeviceType
@@ -9,9 +10,15 @@ import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.stream.cast.CastUiState
 import app.dazzit.player.ui.DazzitUiState
 
-/** Small pitch differences on the bundled UI tick. No extra sound pool or queued previews. */
-internal enum class InterfaceSound(val rate: Float) {
+/** Ordinary controls pitch the bundled tick. Draw loads its one-shots only while open. */
+internal enum class InterfaceSound(val rate: Float = 1f, val clip: Int = 0) {
     TOGGLE_ON(1.12f), TOGGLE_OFF(0.90f), SELECT(1f), CONFIRM(1.05f),
+    ENTRY(clip = R.raw.draw_entry), DETENT(clip = R.raw.draw_tick), FLIP(clip = R.raw.draw_flip),
+    RISE_INK(clip = R.raw.draw_rise_0), RISE_BLUE(clip = R.raw.draw_rise_1),
+    RISE_VIOLET(clip = R.raw.draw_rise_2), RISE_GOLD(clip = R.raw.draw_rise_3),
+    INK(clip = R.raw.draw_ink), BLUE(clip = R.raw.draw_blue), VIOLET(clip = R.raw.draw_violet),
+    GOLD(clip = R.raw.draw_gold), HIT(clip = R.raw.draw_hit), SLAM(clip = R.raw.draw_slam),
+    CARD(clip = R.raw.draw_card), DEAL(clip = R.raw.draw_deal), LEAVE(clip = R.raw.draw_close),
 }
 
 internal val LocalInterfaceSound = staticCompositionLocalOf<(InterfaceSound) -> Unit> { {} }

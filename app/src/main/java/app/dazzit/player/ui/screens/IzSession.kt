@@ -201,7 +201,7 @@ internal fun classifyIzRecap(session: IzSession): IzRecapDescriptor {
         )
         allSolved && sniperCount > 0 -> IzRecapDescriptor(
             tier = IzRecapTier.PERFECT_SNIPER,
-            title = "PERFECT · SNIPER",
+            title = "PERFECT SNIPER",
             subtitle = "Clean sweep with surgical sub-second reads.",
             callout = sniperCallout,
         )

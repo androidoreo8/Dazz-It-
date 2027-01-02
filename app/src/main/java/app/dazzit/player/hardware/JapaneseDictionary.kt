@@ -1,7 +1,6 @@
 package app.dazzit.player.hardware
 
 import android.content.Context
-import android.os.SystemClock
 import app.dazzit.player.net.openHttp
 import app.dazzit.player.net.withCancellableHttp
 import com.atilika.kuromoji.dict.CharacterDefinitions
@@ -37,7 +36,7 @@ import java.util.zip.ZipFile
 internal object JapaneseDictionary {
 
     sealed interface State {
-        /** Not here yet: not needed so far, or waiting for a connection that may be used. */
+        data object Checking : State
         data object Missing : State
         data class Downloading(val percent: Int) : State
         data object Ready : State
@@ -50,7 +49,6 @@ internal object JapaneseDictionary {
     private const val JAR_BYTES = 13_343_016L
     internal const val ENTRY_PREFIX = "com/atilika/kuromoji/ipadic/"
     private const val FREE_BYTES_NEEDED = 60L * 1024 * 1024
-    private const val RETRY_AFTER_MS = 60_000L
 
     /** Unpacked name to unpacked size. */
     internal val FILES: Map<String, Long> = mapOf(
@@ -65,7 +63,7 @@ internal object JapaneseDictionary {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mutableState = MutableStateFlow<State>(State.Missing)
+    private val mutableState = MutableStateFlow<State>(State.Checking)
     val state: StateFlow<State> = mutableState.asStateFlow()
 
     @Volatile private var appContext: Context? = null
@@ -73,7 +71,6 @@ internal object JapaneseDictionary {
     // Closed until the settings have been read, so Local mode is never missed.
     @Volatile private var online = false
     private var download: Job? = null
-    @Volatile private var failedAt: Long? = null
 
     /** True where the jar on the classpath still holds the dictionary, as in unit tests. */
     private val bundled: Boolean by lazy { Tokenizer::class.java.getResource("unknownDictionary.bin") != null }
@@ -84,6 +81,7 @@ internal object JapaneseDictionary {
         appContext = app
         directory = target
         if (bundled || isComplete(target)) mutableState.value = State.Ready
+        else mutableState.compareAndSet(State.Checking, State.Missing)
     }
 
     /** False in Local mode, which also stops a running download. */
@@ -93,22 +91,21 @@ internal object JapaneseDictionary {
         if (!allowed) download?.cancel()
     }
 
-    /**
-     * Starts the download if it is missing and the connection may be used. On its own it waits for
-     * unmetered Wi-Fi. [userAsked] is a tap on Download, which may use any connection.
-     */
+    internal fun needsDownload(state: State): Boolean =
+        state == State.Missing || state is State.Failed
+
+    /** Only an explicit Download action may use the network, including metered connections. */
     @Synchronized
-    fun request(userAsked: Boolean = false) {
+    fun request(userAsked: Boolean) {
+        if (!userAsked || !needsDownload(mutableState.value) || download?.isCompleted == false) return
         val context = appContext ?: return
         val target = directory ?: return
-        // Cancellation can still be unwinding the previous job and deleting its .part file.
-        if (mutableState.value == State.Ready || download?.isCompleted == false) return
-        val last = failedAt
-        if (!userAsked && last != null && SystemClock.elapsedRealtime() - last < RETRY_AFTER_MS) return
         download = scope.launch {
-            val allowed = { mayDownload(online, ArtworkVideo.network(context), userAsked) }
+            val allowed = {
+                mayDownload(online, runCatching { ArtworkVideo.network(context) }.getOrDefault(VideoNetwork.NONE), userAsked)
+            }
             if (!allowed()) {
-                if (userAsked) mutableState.value = State.Failed("No connection. Try again when online.")
+                mutableState.value = State.Failed("No connection. Try again when online.")
                 return@launch
             }
             val jar = File(target.path + ".jar.part")
@@ -126,7 +123,6 @@ internal object JapaneseDictionary {
                 }
                 ensureActive()
                 unpack(jar, target) { ensureActive() }
-                failedAt = null
                 mutableState.value = State.Ready
             } catch (e: CancellationException) {
                 mutableState.value = State.Missing
@@ -135,7 +131,6 @@ internal object JapaneseDictionary {
                 // Cancelling a blocked HTTP read can surface as an IOException.
                 mutableState.value = State.Missing
                 ensureActive()
-                failedAt = SystemClock.elapsedRealtime()
                 mutableState.value = State.Failed(
                     e.message?.takeIf { it.startsWith("Free up") } ?: "Download failed. Try again.",
                 )
@@ -146,7 +141,7 @@ internal object JapaneseDictionary {
     }
 
     internal fun mayDownload(online: Boolean, network: VideoNetwork, userAsked: Boolean): Boolean =
-        online && if (userAsked) network != VideoNetwork.NONE else network == VideoNetwork.WIFI
+        online && userAsked && network != VideoNetwork.NONE
 
     private fun fetch(jar: File, progress: (Int) -> Unit) {
         val connection = openHttp(URL(JAR_URL))
@@ -221,7 +216,6 @@ internal object JapaneseDictionary {
         } catch (_: RuntimeException) {
             // Damaged files are removed, so the next request fetches them again.
             target.deleteRecursively()
-            failedAt = SystemClock.elapsedRealtime()
             mutableState.value = State.Failed("Dictionary was damaged. Download it again.")
             null
         }

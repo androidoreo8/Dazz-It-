@@ -50,11 +50,6 @@ data class ActiveDownloadItem(
 object DownloadingQueueBus {
     val items = mutableStateListOf<ActiveDownloadItem>()
 
-    fun upsert(item: ActiveDownloadItem) {
-        val idx = items.indexOfFirst { it.id == item.id }
-        if (idx >= 0) items[idx] = item else items.add(item)
-    }
-
     fun remove(id: String) {
         items.removeAll { it.id == id }
     }
@@ -180,10 +175,10 @@ fun DownloadingQueueCard(
                     contentDescription = "Cancel ${item.title}",
                     tint = colors.secondaryLabel,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .clickable { onCancelOne(item.id) }
-                        .padding(2.dp),
+                        .padding(13.dp),
                 )
             }
         }

@@ -688,6 +688,28 @@ class PlayerOverhaulAndLyricsTest {
     }
 
     @Test
+    fun stoppedReceiverCannotResumeFromItsLastDisplayedTrack() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext<Application>())
+        vm._uiState.value = vm.uiState.value.copy(
+            activeTrack = sampleTrack("peer:fixture", "Synthetic"),
+            usbLockedRateHz = 44100, usbSelectedAltSummary = "alt 1", streamBufferMs = 60,
+        )
+        vm.receiverListener.onStop()
+        val stopped = vm.uiState.value
+        assertEquals(null, stopped.usbLockedRateHz)
+        assertEquals(null, stopped.usbSelectedAltSummary)
+        assertEquals(0, stopped.streamBufferMs)
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        assertFalse(vm.uiState.value.isPlaying)
+        vm._uiState.value = stopped.copy(isMechanicalGatePending = true, mechanicalGateKind = MechanicalGateKind.RESUME)
+        vm.commitMechanicalPlayback()
+        assertFalse(vm.uiState.value.isPlaying)
+        vm.receiverListener.onResume()
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(app.dazzit.player.core.PlaybackState.Stopped, vm.uiState.value.playbackState)
+    }
+
+    @Test
     fun viewModelMechanicalGateBlocksImmediatePlayForMechanicalStylesAndAllowsHardwareBypass() {
         assertTrue(PlayerUiStyle.VINYL.isMechanicalGateStyle)
         assertTrue(PlayerUiStyle.CASSETTE.isMechanicalGateStyle)
@@ -731,64 +753,82 @@ class PlayerOverhaulAndLyricsTest {
         assertFalse(vm.uiState.value.isPlaying)
         assertTrue(vm.uiState.value.isMechanicalGatePending)
 
-        // Matching token starts playback
-        vm.commitMechanicalPlayback(gatedState.mechanicalGateToken)
-        assertTrue(vm.uiState.value.isPlaying)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
-        assertEquals(MechanicalGateKind.NONE, vm.uiState.value.mechanicalGateKind)
+        // A metadata-only row has no resumable engine. Hold a real, paused request
+        // at a synthetic opener so this transport test never touches USB or a decoder.
+        assertFalse(vm.localEngine.tryResume(track.id))
+        val finish = java.util.concurrent.CountDownLatch(1)
+        vm.localEngine.playUri(
+            uri = Uri.parse("content://test/silent"), trackId = track.id, startPaused = true,
+            usbDirectOpener = {
+                finish.await(30L, TimeUnit.SECONDS)
+                error("End of synthetic output session")
+            },
+            onPosition = { _, _ -> }, onCompleted = {}, onError = {},
+        )
+        try {
+            assertFalse(vm.localEngine.tryResume("different-request"))
+            // Matching token starts playback
+            vm.commitMechanicalPlayback(gatedState.mechanicalGateToken)
+            assertTrue(vm.uiState.value.isPlaying)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
+            assertEquals(MechanicalGateKind.NONE, vm.uiState.value.mechanicalGateKind)
 
-        // Pause cleanly, then tap Miniplayer-style resume (no bypass): stages RESUME gate, second tap cancels
-        vm.togglePlayPause(bypassMechanicalGate = true)
-        assertFalse(vm.uiState.value.isPlaying)
-        vm.togglePlayPause(bypassMechanicalGate = false)
-        assertFalse(vm.uiState.value.isPlaying)
-        assertTrue(vm.uiState.value.isMechanicalGatePending)
-        assertEquals(MechanicalGateKind.RESUME, vm.uiState.value.mechanicalGateKind)
-        vm.togglePlayPause(bypassMechanicalGate = false)
-        assertFalse(vm.uiState.value.isPlaying)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
+            // Pause cleanly, then tap Miniplayer-style resume (no bypass): stages RESUME gate, second tap cancels
+            vm.togglePlayPause(bypassMechanicalGate = true)
+            assertFalse(vm.uiState.value.isPlaying)
+            vm.togglePlayPause(bypassMechanicalGate = false)
+            assertFalse(vm.uiState.value.isPlaying)
+            assertTrue(vm.uiState.value.isMechanicalGatePending)
+            assertEquals(MechanicalGateKind.RESUME, vm.uiState.value.mechanicalGateKind)
+            vm.togglePlayPause(bypassMechanicalGate = false)
+            assertFalse(vm.uiState.value.isPlaying)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
 
-        // Hardware/media button bypass commits immediately on Cassette
-        vm.setPlayerUiStyle(PlayerUiStyle.CASSETTE)
-        vm.togglePlayPause(bypassMechanicalGate = true)
-        assertTrue(vm.uiState.value.isPlaying)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
+            // Hardware/media button bypass commits immediately on Cassette
+            vm.setPlayerUiStyle(PlayerUiStyle.CASSETTE)
+            vm.togglePlayPause(bypassMechanicalGate = true)
+            assertTrue(vm.uiState.value.isPlaying)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
 
-        // Collapsed Miniplayer on CD Tray delays playback by mechanicalMiniplayerLeadInMs()
-        vm.togglePlayPause(bypassMechanicalGate = true)
-        vm.setPlayerExpanded(false)
-        vm.setPlayerUiStyle(PlayerUiStyle.CD_TRAY)
-        vm.togglePlayPause(bypassMechanicalGate = false)
-        assertFalse(vm.uiState.value.isPlaying)
-        assertTrue(vm.uiState.value.isMechanicalGatePending)
-        ShadowLooper.idleMainLooper(120L, TimeUnit.MILLISECONDS)
-        assertFalse("CD Tray Miniplayer gate must still be waiting at 120ms", vm.uiState.value.isPlaying)
-        ShadowLooper.idleMainLooper(240L, TimeUnit.MILLISECONDS)
-        assertTrue("CD Tray Miniplayer gate should commit after lead-in elapses", vm.uiState.value.isPlaying)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
+            // Collapsed Miniplayer on CD Tray delays playback by mechanicalMiniplayerLeadInMs()
+            vm.togglePlayPause(bypassMechanicalGate = true)
+            vm.setPlayerExpanded(false)
+            vm.setPlayerUiStyle(PlayerUiStyle.CD_TRAY)
+            vm.togglePlayPause(bypassMechanicalGate = false)
+            assertFalse(vm.uiState.value.isPlaying)
+            assertTrue(vm.uiState.value.isMechanicalGatePending)
+            ShadowLooper.idleMainLooper(120L, TimeUnit.MILLISECONDS)
+            assertFalse("CD Tray Miniplayer gate must still be waiting at 120ms", vm.uiState.value.isPlaying)
+            ShadowLooper.idleMainLooper(240L, TimeUnit.MILLISECONDS)
+            assertTrue("CD Tray Miniplayer gate should commit after lead-in elapses", vm.uiState.value.isPlaying)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
 
-        // DEFAULT & COVERFLOW never gate playback
-        vm.setPlayerUiStyle(PlayerUiStyle.DEFAULT)
-        vm.togglePlayPause(bypassMechanicalGate = true) // pause
-        vm.togglePlayPause(bypassMechanicalGate = false)
-        assertTrue(vm.uiState.value.isPlaying)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
+            // DEFAULT & COVERFLOW never gate playback
+            vm.setPlayerUiStyle(PlayerUiStyle.DEFAULT)
+            vm.togglePlayPause(bypassMechanicalGate = true) // pause
+            vm.togglePlayPause(bypassMechanicalGate = false)
+            assertTrue(vm.uiState.value.isPlaying)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
 
-        // Home leaves Cassette expanded but no animation callback can arrive.
-        vm.togglePlayPause(bypassMechanicalGate = true)
-        vm.setPlayerExpanded(true)
-        vm.setPlayerUiStyle(PlayerUiStyle.CASSETTE)
-        vm.togglePlayPause(bypassMechanicalGate = false)
-        assertTrue(vm.uiState.value.isMechanicalGatePending)
-        vm.setAppVisible(false)
-        ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
-        assertTrue(vm.uiState.value.isPlaying)
-        vm.selectTrackAndPlay(track.copy(id = "background-next"))
-        assertEquals("background-next", vm.uiState.value.activeTrack?.id)
-        assertFalse(vm.uiState.value.isMechanicalGatePending)
+            // Home leaves Cassette expanded but no animation callback can arrive.
+            vm.togglePlayPause(bypassMechanicalGate = true)
+            vm.setPlayerExpanded(true)
+            vm.setPlayerUiStyle(PlayerUiStyle.CASSETTE)
+            vm.togglePlayPause(bypassMechanicalGate = false)
+            assertTrue(vm.uiState.value.isMechanicalGatePending)
+            vm.setAppVisible(false)
+            ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
+            assertTrue(vm.uiState.value.isPlaying)
+            vm.selectTrackAndPlay(track.copy(id = "background-next"))
+            assertEquals("background-next", vm.uiState.value.activeTrack?.id)
+            assertFalse(vm.uiState.value.isMechanicalGatePending)
 
-        vm.stopAndReset()
+        } finally {
+            vm.localEngine.invalidateOutput()
+            finish.countDown()
+            vm.stopAndReset()
+        }
     }
 
     @Test

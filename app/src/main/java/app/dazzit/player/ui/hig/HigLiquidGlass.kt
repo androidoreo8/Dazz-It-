@@ -35,6 +35,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -366,7 +367,8 @@ object LiquidGlassAgsl {
         }
 
         half4 main(float2 xy) {
-            float2 halfSize = resolution * 0.5;
+            // A sheet meets the screen edge, so its rim continues past the bottom instead of bending there.
+            float2 halfSize = (resolution + float2(0.0, topOnly > 0.5 ? rimWidth : 0.0)) * 0.5;
             float2 p = xy - halfSize;
             float r = (topOnly > 0.5 && p.y > 0.0) ? 0.0 : cornerRadius;
             float sdf = sdRoundBox(p, halfSize, r);
@@ -466,6 +468,17 @@ internal val LocalInsideHazeSurface = staticCompositionLocalOf { false }
 @OptIn(ExperimentalHazeApi::class)
 internal val HalfHazeInputScale: HazeInputScale = HazeInputScale.Fixed(0.5f)
 
+internal val LocalDockScrolling = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>?> { null }
+
+@OptIn(ExperimentalHazeApi::class)
+private val movingDockScale = HazeInputScale.Fixed(1f / 3f)
+
+// Only blurred pixels change resolution. Read the flag here, not in the list or its parent.
+@Composable
+@OptIn(ExperimentalHazeApi::class)
+internal fun dockBlurScale(): HazeInputScale =
+    if (LocalDockScrolling.current?.value == true) movingDockScale else HalfHazeInputScale
+
 // Pages are transparent over the shell. Fill gaps in the captured scene with the same
 // color as the host so blurring text never exposes an unrelated gray surface behind it.
 @Composable
@@ -558,28 +571,6 @@ internal val GlassRimLight = Brush.linearGradient(
 internal fun liquidRimBrush(isDark: Boolean): Brush = if (isDark) GlassRim else GlassRimLight
 
 /**
- * Alias matching DESIGN.md §12 naming. Delegates directly to [higLiquidGlass] so
- * both call styles share one optical refraction/fallback path.
- */
-fun Modifier.liquidGlass(
-    style: LiquidGlassStyle = LiquidGlassStyle.NavPill,
-    shape: Shape,
-    hazeState: HazeState? = null,
-    corner: Dp? = null,
-    tintOverride: Color? = null,
-    glintBoost: Float = 0f,
-    lightVelocity: () -> Offset = { Offset.Zero },
-): Modifier = higLiquidGlass(
-    style = style,
-    shape = shape,
-    hazeState = hazeState,
-    tintOverride = tintOverride,
-    glintBoost = glintBoost,
-    corner = corner,
-    lightVelocity = lightVelocity,
-)
-
-/**
  * Applies a layered, cached surface material compatible with both `Daxx` and `Obby` shells:
  * - Optical modes (`Liquid Glass`, `Acrylic`, `Frosted`, `Prism`): real Haze backdrop blur + tailored depth/glints/rim.
  * - `Translucent`: clean alpha-scaled tint driven by the transparency slider, zero blur and zero gloss.
@@ -648,8 +639,9 @@ fun Modifier.higLiquidGlass(
                 val blurDp = blurRadiusForFinish(finish, style, isOverlay)
                 val faceTints = remember(face) { listOf(HazeTint(face)) }
                 val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
+                val scale = dockBlurScale()
                 clipped.hazeEffect(state = activeHaze) {
-                    inputScale = HalfHazeInputScale
+                    inputScale = scale
                     backgroundColor = scene
                     blurRadius = blurDp
                     noiseFactor = 0f
@@ -730,11 +722,12 @@ fun Modifier.higLiquidGlass(
     val flatRim = palette.onSurface.copy(alpha = if (finish == SurfaceFinish.TRANSLUCENT) 0.16f else 0.12f)
 
     val baseLayer = if (canBlur && activeHaze != null) {
+        val scale = dockBlurScale()
         val resolvedTints = remember(resolvedTint) { listOf(HazeTint(resolvedTint)) }
         this
             .clip(shape)
             .hazeEffect(state = activeHaze) {
-                inputScale = HalfHazeInputScale
+                inputScale = scale
                 backgroundColor = base
                 blurRadius = radius
                 noiseFactor = noise
@@ -842,8 +835,10 @@ internal fun NavigationGlass(
     contentAlignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.TopStart,
     fallback: Modifier? = null,
     lightVelocity: () -> Offset = { Offset.Zero },
+    coverTinted: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val tint = if (coverTinted && !LocalDeepPerformanceMode.current) LocalCoverTint.current else null
     val liquid = liquidSurfaceActive()
     val colors = rememberHigColors()
     val nestedInBlur = LocalInsideHazeSurface.current || LocalInPopupGlass.current
@@ -856,6 +851,15 @@ internal fun NavigationGlass(
     Box(shell, contentAlignment = contentAlignment) {
         if (live && hazeState != null) {
             GlassBackdrop(Modifier.matchParentSize(), hazeState, shape, corner, style, lightVelocity)
+        }
+        // Over the finish, under the glyphs. The shell clips it to the bar's shape.
+        if (tint != null) {
+            Box(
+                Modifier.matchParentSize().drawBehind {
+                    val color = tint.wash.value
+                    if (color.alpha > 0f) drawRect(color)
+                },
+            )
         }
         when {
             live && liquid -> CompositionLocalProvider(
@@ -916,10 +920,10 @@ private fun GlassBackdrop(
     }
     val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
     val blurDp = blurRadiusForFinish(SurfaceFinish.LIQUID, style, overlay)
+    val scale = dockBlurScale()
     Box(layer.hazeEffect(state = source) {
-        // Downsample the blurred scene to half-res (4x less GPU fillrate during scroll).
         // The AGSL lens, rim and foreground content remain at native resolution.
-        inputScale = HalfHazeInputScale
+        inputScale = scale
         backgroundColor = base
         blurRadius = blurDp
         noiseFactor = 0f

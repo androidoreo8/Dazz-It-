@@ -16,8 +16,8 @@ private fun Action.directionCode(): Int? = when (this) {
 }
 
 internal fun buttonFor(code: Int): Button? = when (code) {
-    KEYCODE_VOLUME_UP -> Button.UP
-    KEYCODE_VOLUME_DOWN -> Button.DOWN
+    KEYCODE_VOLUME_UP, KEYCODE_DPAD_UP -> Button.UP
+    KEYCODE_VOLUME_DOWN, KEYCODE_DPAD_DOWN -> Button.DOWN
     KEYCODE_CAMERA, KEYCODE_DPAD_CENTER, KEYCODE_BUTTON_SELECT, KEYCODE_BUTTON_A,
     KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER -> Button.CENTER
     KEYCODE_MEDIA_PLAY_PAUSE, KEYCODE_MEDIA_PLAY, KEYCODE_MEDIA_PAUSE, KEYCODE_HEADSETHOOK -> Button.PLAY
@@ -30,6 +30,7 @@ internal fun buttonFor(code: Int): Button? = when (code) {
 
 internal fun Context.dapPrefs() = getSharedPreferences("dap_keys", Context.MODE_PRIVATE)
 
+internal const val REVERSE_WHEEL = "reverse_nav_wheel"
 internal const val F20 = "f20"
 internal const val NAV = "surfi_nav_mode"
 internal const val MIGRATED = "mapping_v2"
@@ -48,6 +49,8 @@ internal class DapControls(private val context: Context) {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private class Press(val action: Action, val hold: Action?, var timer: Runnable? = null)
     private val held = mutableMapOf<Long, Press>()
+    /** True while the wheel layout is shown. */
+    var wheelLayout: () -> Boolean = { false }
 
     init {
         // Older builds wrote six literal overrides when the user chose the preset. Look once:
@@ -88,7 +91,13 @@ internal class DapControls(private val context: Context) {
         dispatch(event, false, forward, perform)
 
     fun dispatch(event: KeyEvent, menu: Boolean, forward: (KeyEvent) -> Boolean, perform: (Action) -> Unit): Boolean {
-        val key = buttonFor(event.keyCode) ?: return false
+        val wheel = enabled() && wheelLayout()
+        val key = buttonFor(event.keyCode)
+        // The Back key is handled here only in the wheel layout, for its hold.
+        if (key == null && event.keyCode != KEYCODE_BACK) return false
+        if (wheel && (event.keyCode == KEYCODE_DPAD_UP || event.keyCode == KEYCODE_DPAD_DOWN) &&
+            !prefs.getBoolean(WHEEL_IS_DPAD, false)
+        ) prefs.edit().putBoolean(WHEEL_IS_DPAD, true).apply()
         val id = (event.deviceId.toLong() shl 32) or event.keyCode.toLong()
         fun send(code: Int, kind: Int) {
             // Deliver only to the originating view, never the system input queue.
@@ -112,7 +121,7 @@ internal class DapControls(private val context: Context) {
 
         // A hold can open another window before release. Don't let the tail of
         // that press activate its first button or reach the Android media session.
-        fun mappedTail() = enabled() && event.hasNoModifiers() &&
+        fun mappedTail() = if (key == null) wheel else enabled() && event.hasNoModifiers() &&
             resolveAction(key, context.mapping(key), true, menu || isNavMode()) != Action.SYSTEM
         if (event.action == ACTION_UP) {
             val press = held.remove(id) ?: return mappedTail()
@@ -135,11 +144,21 @@ internal class DapControls(private val context: Context) {
         }
         held.remove(id)?.timer?.let { handler.removeCallbacks(it) }
         if (!event.hasNoModifiers() || event.isCanceled) return false
-        val mapping = context.mapping(key)
-        val nav = menu || isNavMode()
-        val action = resolveAction(key, mapping, enabled(), nav)
-        if (action == Action.SYSTEM) return false
-        val press = Press(action, holdAction(key, mapping, enabled(), nav))
+        val press = if (key == null) {
+            if (!wheel) return false
+            Press(Action.BACK, Action.PLAYER_HOME)
+        } else {
+            val mapping = context.mapping(key)
+            // A wheel that sends D-pad keys leaves the volume keys to volume.
+            if (wheel && mapping == Action.MODE && prefs.getBoolean(WHEEL_IS_DPAD, false) &&
+                (event.keyCode == KEYCODE_VOLUME_UP || event.keyCode == KEYCODE_VOLUME_DOWN)
+            ) return false
+            val nav = menu || isNavMode()
+            val action = resolveAction(key, mapping, enabled(), nav, prefs.getBoolean(REVERSE_WHEEL, false), wheel)
+            if (action == Action.SYSTEM) return false
+            Press(action, holdAction(key, mapping, enabled(), nav, wheel))
+        }
+        val action = press.action
         held[id] = press
         // Defer only keys with a hold action. A wheel detent is one fresh DOWN, even
         // when several presses have the same timestamp.

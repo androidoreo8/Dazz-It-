@@ -5,6 +5,8 @@ import android.media.MediaFormat
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
+import kotlin.coroutines.cancellation.CancellationException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -12,8 +14,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
+internal typealias StreamConnection = (String) -> HttpURLConnection
+
 internal fun connect(url: String): HttpURLConnection {
-    require(URL(url).protocol == "https")
+    require(URL(url).protocol == "https" || YoutubeAddOn.owns(url))
     return app.dazzit.player.net.openHttp(URL(url)).apply {
         connectTimeout = 4500
         readTimeout = 10000
@@ -53,26 +57,45 @@ private fun fetch(
     body: JSONObject? = null,
     session: InnerTubeSession? = null,
     origin: String = InnerTubeAuthInterceptor.MUSIC_ORIGIN,
+    open: StreamConnection,
 ): JSONObject {
-    val c = connect(url)
+    val c = open(url)
     try {
+        (open as? StreamAttempt)?.checkCurrent()
+        // The Cookie header is set by hand, so a redirect must not carry it to another host.
+        if (session?.hasValidAuth == true) c.instanceFollowRedirects = false
         InnerTubeAuthInterceptor.apply(c, session, origin = origin)
         if (body != null) {
             c.setRequestProperty("Content-Type", "application/json")
             c.doOutput = true
+            (open as? StreamAttempt)?.checkCurrent()
             c.outputStream.use { it.write(body.toString().toByteArray()) }
         }
+        (open as? StreamAttempt)?.checkCurrent()
         val code = c.responseCode
-        if ((code == 401 || code == 403) && session != null) {
-            throw InnerTubeSessionExpiredException(code)
-        }
-        if (code >= 400) {
+        if (code == 401 && session?.hasValidAuth == true) throw InnerTubeSessionExpiredException(code)
+        if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, session?.hasValidAuth == true)
+        if (code >= 300) {
             throw IOException("InnerTube HTTP $code")
         }
-        return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        if (session?.hasValidAuth == true) {
+            val setCookies = c.headerFields.orEmpty()
+                .filterKeys { "Set-Cookie".equals(it, ignoreCase = true) }.values.flatten()
+            session.rotated.accept(session.cookieHeader, setCookies)
+        }
+        val response = providerResponse(c.inputStream.bufferedReader().use { it.readText() })
+        (open as? StreamAttempt)?.checkCurrent()
+        return response
     } finally {
         c.disconnect()
     }
+}
+
+// Some JSON parsers include the input in the exception text.
+private fun providerResponse(raw: String): JSONObject = try {
+    JSONObject(raw)
+} catch (_: org.json.JSONException) {
+    throw IOException("Invalid YouTube response")
 }
 
 private val WEB_REMIX_VERSIONS = listOf("1.20250915.01.00", "1.20241118.01.00")
@@ -83,10 +106,11 @@ internal fun request(
     endpoint: String,
     args: JSONObject,
     session: InnerTubeSession? = null,
+    open: StreamConnection = ::connect,
 ): JSONObject {
     val (hl, gl) = InnerTubeLocaleContext.resolve()
     val url = "https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false"
-    val isReadOnly = endpoint == "search" || endpoint == "browse" || endpoint == "player"
+    val isReadOnly = endpoint in setOf("search", "browse", "player", "next")
     val attempts = mutableListOf<Triple<InnerTubeSession?, String, String>>()
     if (session != null && session.hasValidAuth) {
         attempts += Triple(session, InnerTubeAuthInterceptor.MUSIC_ORIGIN, WEB_REMIX_VERSIONS[0])
@@ -109,15 +133,16 @@ internal fun request(
             .put("gl", gl)
         val payload = cloneArgs(args).put("context", JSONObject().put("client", client))
         try {
-            return fetch(url = url, body = payload, session = attemptSession, origin = origin)
-        } catch (e: InnerTubeSessionExpiredException) {
-            lastError = e
-            continue
+            val response = fetch(url, payload, attemptSession, origin, open)
+            if (endpoint == "player") {
+                playerPlayabilityError(response, attemptSession?.hasValidAuth == true)?.let { throw it }
+            }
+            return response
         } catch (e: IOException) {
+            if (e.isTerminalProviderRefusal()) throw e
             lastError = e
             val msg = e.message.orEmpty()
-            val retryable = msg.contains("HTTP 400") || msg.contains("HTTP 401") ||
-                msg.contains("HTTP 403") || msg.contains("HTTP 429") || msg.contains("HTTP 5")
+            val retryable = msg.contains("HTTP 400") || msg.contains("HTTP 5")
             if (!retryable) throw e
         }
     }
@@ -150,8 +175,9 @@ private fun JSONObject.runs() = optJSONArray("runs")?.optJSONObject(0)?.optStrin
 private fun duration(text: String): Long = if (text.matches(Regex("(?:[0-9]+:){1,2}[0-9]{2}")))
     text.split(':').fold(0L) { a, b -> a * 60 + b.toLong() } * 1000 else 0L
 
-private fun song(id: String, title: String, artist: String, album: String, ms: Long, art: String): LibraryTrack? {
+private fun song(id: String, title: String, artist: String, album: String, ms: Long, art: String, videoType: String = ""): LibraryTrack? {
     if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || title.isBlank()) return null
+    if (videoType.isNotEmpty()) VideoKinds.remember(id, videoType)
     val highResArt = upgradeYouTubeArtworkUrl(art)
     return LibraryTrack(
         id = "yt:$id",
@@ -164,31 +190,104 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
         bitrateKbps = 0,
         videoId = id,
         coverUrl = highResArt,
+        musicVideoType = videoType,
     )
 }
 
-internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTrack> {
+private val playCount = Regex("""[\d.,]+\s?[KMB]? (?:plays|views)""")
+
+private val ROW_KINDS = setOf("Song", "Video", "Episode")
+
+/** The album's own link text. Menu rows link to the album too, but hold their text in an object. */
+private fun JSONObject.albumName(): String? = objects(this).firstOrNull {
+    it.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
+        ?.startsWith("MPRE") == true && (it.opt("text") as? String)?.isNotBlank() == true
+}?.optString("text")
+
+/** YouTube's own station for a song, without the song itself. */
+internal fun stationTracks(
+    videoId: String, session: InnerTubeSession? = null, open: StreamConnection = ::connect,
+    forDraw: Boolean = false,
+): List<LibraryTrack> = parseStation(
+    request(
+        "next",
+        JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true),
+        session, open,
+    ),
+    forDraw,
+).filter { it.videoId != videoId && DiscoveryFilter.visible(it) }
+
+internal fun parseStation(data: JSONObject, forDraw: Boolean = false): List<LibraryTrack> = objects(data).mapNotNull { node ->
+    val row = node.optJSONObject("playlistPanelVideoRenderer") ?: return@mapNotNull null
+    if (forDraw && !row.allowedForDraw()) return@mapNotNull null
+    val byline = row.optJSONObject("longBylineText")?.optJSONArray("runs")
+    // "Artist & Artist • Album • Year"
+    val artist = (0 until (byline?.length() ?: 0)).map { byline?.optJSONObject(it)?.optString("text").orEmpty() }
+        .takeWhile { it.trim() != "•" }.joinToString("")
+    val art = row.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+    song(
+        id = row.optString("videoId"),
+        title = row.optJSONObject("title")?.runs().orEmpty(),
+        artist = artist,
+        album = row.albumName().orEmpty(),
+        ms = duration(row.optJSONObject("lengthText")?.runs().orEmpty()),
+        art = art?.optJSONObject(art.length() - 1)?.optString("url").orEmpty(),
+        videoType = row.videoType(),
+    )
+}.distinctBy { it.id }.toList()
+
+private fun JSONObject.videoType(): String =
+    objects(this).firstOrNull { it.has("musicVideoType") }?.optString("musicVideoType").orEmpty()
+
+/** [episodes] keeps podcast rows, which only a playlist's own contents should show. */
+internal fun parseTrackNodes(
+    data: JSONObject, limit: Int = 50, episodes: Boolean = false, forDraw: Boolean = false,
+): List<LibraryTrack> {
+    // Songs inside an artist's top card leave the name out, because the card already shows it.
+    val cardArtists = java.util.IdentityHashMap<JSONObject, String>()
+    for (card in objects(data).mapNotNull { it.optJSONObject("musicCardShelfRenderer") }) {
+        val title = card.optJSONObject("title")
+        if (objects(title).none { it.optString("browseId").startsWith("UC") }) continue
+        for (item in objects(card)) {
+            item.optJSONObject("musicResponsiveListItemRenderer")?.let { cardArtists[it] = title?.runs().orEmpty() }
+        }
+    }
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
+        if (forDraw && !row.allowedForDraw()) return@mapNotNull null
         fun column(i: Int) = row.optJSONArray("flexColumns")?.optJSONObject(i)
-            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")?.runs().orEmpty()
+            ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")
         val id = row.optJSONObject("playlistItemData")?.optString("videoId").orEmpty().ifBlank {
             objects(row).mapNotNull { it.optJSONObject("watchEndpoint")?.optString("videoId") }.firstOrNull().orEmpty()
         }
-        val subtitle = row.optJSONObject("subtitle")?.optJSONArray("runs")
-        val artist = column(1).ifBlank {
-            val first = subtitle?.optJSONObject(0)?.optString("text").orEmpty()
-            if (first in listOf("Song", "Video")) subtitle?.optJSONObject(2)?.optString("text").orEmpty() else first
+        // Mixed results lead with the kind of row: "Song • Artist • Album • 3:21". The linked name is
+        // the artist in any language. An upload without a link falls back to its plain text.
+        fun JSONObject.maker(): String {
+            val runs = optJSONArray("runs")
+            val parts = (0 until (runs?.length() ?: 0)).mapNotNull { runs?.optJSONObject(it) }
+            parts.firstOrNull {
+                it.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")
+                    ?.optString("browseId")?.startsWith("UC") == true
+            }?.let { return it.optString("text") }
+            val words = parts.map { it.optString("text").trim() }.filter { it.isNotEmpty() && it != "•" && it != "·" }
+            return words.dropWhile { it in ROW_KINDS }
+                .firstOrNull { duration(it) == 0L && !it.matches(playCount) }.orEmpty()
         }
+        if (!episodes && (objects(row).any { it.optString("musicVideoType").endsWith("PODCAST_EPISODE") } ||
+                (column(1) ?: row.optJSONObject("subtitle"))?.runs()?.trim() == "Episode")
+        ) return@mapNotNull null
+        val artist = column(1)?.maker().orEmpty().ifBlank { row.optJSONObject("subtitle")?.maker().orEmpty() }
+            .ifBlank { cardArtists[row].orEmpty() }
         val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
         song(
             id = id,
-            title = column(0).ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
+            title = column(0)?.runs().orEmpty().ifBlank { row.optJSONObject("title")?.runs().orEmpty() },
             artist = artist,
-            album = column(2),
+            album = row.albumName() ?: column(2)?.runs().orEmpty().takeUnless { it.matches(playCount) }.orEmpty(),
             ms = objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0,
             art = art,
+            videoType = row.videoType(),
         )
     }.distinctBy { it.id }.take(limit).toList()
 }
@@ -273,10 +372,13 @@ internal fun searchCatalogueRanked(
     query: String,
     session: InnerTubeSession? = null,
     failures: MatchFailures? = null,
+    open: StreamConnection = ::connect,
 ): YoutubeSearchResult {
+    val attempts = failures ?: MatchFailures()
     val clean = query.trim()
     if (clean.isBlank()) {
-        return YoutubeSearchResult(tracks = catalogue("", session))
+        val home = request("browse", JSONObject().put("browseId", "FEmusic_home"), session, open)
+        return YoutubeSearchResult(tracks = parseTrackNodes(home).filter(DiscoveryFilter::visible))
     }
 
     fun attemptUnfiltered(): YoutubeSearchResult {
@@ -284,6 +386,7 @@ internal fun searchCatalogueRanked(
             endpoint = "search",
             args = JSONObject().put("query", clean),
             session = session,
+            open = open,
         )
         return YoutubeSearchResult(
             primaryArtist = parsePrimaryArtist(clean, data),
@@ -291,7 +394,7 @@ internal fun searchCatalogueRanked(
         )
     }
 
-    var result = runCatching { attemptUnfiltered() }.onFailure { failures?.record(it) }.getOrElse { YoutubeSearchResult() }
+    var result = runCatching { attemptUnfiltered() }.onFailure(attempts::record).getOrElse { YoutubeSearchResult() }
     if (result.tracks.isEmpty()) {
         // Cold-launch retry: fall back to songs-filtered search once (and unauthenticated if needed)
         val filtered = runCatching {
@@ -299,9 +402,10 @@ internal fun searchCatalogueRanked(
                 endpoint = "search",
                 args = JSONObject().put("query", clean).put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
                 session = session,
+                open = open,
             )
             parseTrackNodes(data)
-        }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
+        }.onFailure(attempts::record).getOrDefault(emptyList())
         if (filtered.isNotEmpty()) {
             result = result.copy(tracks = filtered)
         } else if (session != null) {
@@ -310,12 +414,13 @@ internal fun searchCatalogueRanked(
                     endpoint = "search",
                     args = JSONObject().put("query", clean),
                     session = null,
+                    open = open,
                 )
                 YoutubeSearchResult(
                     primaryArtist = parsePrimaryArtist(clean, data),
                     tracks = parseTrackNodes(data),
                 )
-            }.onFailure { failures?.record(it) }.getOrNull()
+            }.onFailure(attempts::record).getOrNull()
             if (anonTracks != null && (anonTracks.tracks.isNotEmpty() || anonTracks.primaryArtist != null)) {
                 result = anonTracks
             }
@@ -325,9 +430,9 @@ internal fun searchCatalogueRanked(
     // Final fallback: search broader YouTube Music / video uploads without music-only params
     if (result.tracks.isEmpty()) {
         val ytVideos = runCatching {
-            val data = request("search", JSONObject().put("query", clean))
+            val data = request("search", JSONObject().put("query", clean), open = open)
             parseTrackNodes(data, limit = 8)
-        }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
+        }.onFailure(attempts::record).getOrDefault(emptyList())
         if (ytVideos.isNotEmpty()) {
             result = result.copy(tracks = ytVideos)
         }
@@ -335,17 +440,11 @@ internal fun searchCatalogueRanked(
     return result.copy(tracks = result.tracks.filter(DiscoveryFilter::visible))
 }
 
-internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> {
-    return if (query.isBlank()) {
-        val data = request("browse", JSONObject().put("browseId", "FEmusic_home"), session)
-        parseTrackNodes(data).filter(DiscoveryFilter::visible)
-    } else {
-        searchCatalogueRanked(query, session).tracks
-    }
-}
+internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> =
+    searchCatalogueRanked(query, session).tracks
 
-internal fun likedMusic(session: InnerTubeSession): List<LibraryTrack> {
-    val data = request("browse", JSONObject().put("browseId", "FEmusic_liked_videos"), session)
+internal fun likedMusic(session: InnerTubeSession, open: StreamConnection = ::connect): List<LibraryTrack> {
+    val data = request("browse", JSONObject().put("browseId", "FEmusic_liked_videos"), session, open)
     return parseTrackNodes(data)
 }
 
@@ -412,12 +511,11 @@ internal fun fetchYouTubeRewind(session: InnerTubeSession? = null): HomeRecommen
         } else {
             fetchYouTubeHomeShelves(session = session).pages.firstOrNull { it.isYouTubeRewind }
         }
-    } catch (e: InnerTubeSessionExpiredException) {
-        throw e
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        e.throwIfCancelledOrRefused()
         runCatching {
             fetchYouTubeHomeShelves(session = session).pages.firstOrNull { it.isYouTubeRewind }
-        }.getOrNull()
+        }.onFailure { it.throwIfCancelledOrRefused() }.getOrNull()
     }
 }
 
@@ -426,16 +524,56 @@ internal fun fetchAccountProfile(session: InnerTubeSession): InnerTubeAccountPro
     return InnerTubeCookieParser.extractAccountProfile(menuJson)
 }
 
-data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rate: Int)
+data class Stream(
+    val url: String, val codec: LocalCodec, val kbps: Int, val rate: Int,
+    val itag: Int = 0, val length: Long = 0,
+) {
+    override fun toString() = "Stream(codec=$codec, kbps=$kbps, rate=$rate)"
+}
 
-private object InnerTubeMedia {
+// Round up for selection so a stream just above a whole-kbps limit cannot slip under it.
+private fun cappedKbps(bps: Int) = ((bps.coerceAtLeast(0) + 999L) / 1000L).toInt()
+
+internal object InnerTubeMedia {
     private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
+    private const val GUEST_MS = 6 * 60 * 60 * 1000L
 
-    private fun postRustSpec(id: String, client: String): String {
-        val spec = JSONObject(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client))
+    /** YouTube's ID for an anonymous visitor. Kept in memory only and never tied to an account. */
+    private class Guest(val id: String, val at: Long)
+    @Volatile private var guest: Guest? = null
+
+    private fun guestId(open: StreamConnection): String {
+        val now = System.currentTimeMillis()
+        guest?.takeIf { now - it.at in 0 until GUEST_MS }?.let { return it.id }
+        val id = newGuest(open)
+        guest = Guest(id, now)
+        return id
+    }
+
+    private fun newGuest(open: StreamConnection): String =
+        uniffi.dazzit_core.rustYtParseVisitor(post(uniffi.dazzit_core.rustYtBuildVisitorRequest(), open))
+            ?: throw IOException("YouTube gave no guest ID")
+
+    /** The next request asks for a new guest ID. */
+    fun forgetGuest() { guest = null }
+
+    /** The player answer for a guest. One refused as a robot is asked again with a new guest ID. */
+    fun guestAnswer(id: String, open: StreamConnection, retry: Boolean = true): String {
+        val spec = { uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", guestId(open)) }
+        val raw = post(spec(), open)
+        if (!retry || playerPlayabilityError(providerResponse(raw), false)?.message?.endsWith("Not a bot") != true) return raw
+        guest = null
+        return post(spec(), open)
+    }
+
+    private fun postRustSpec(id: String, client: String, open: StreamConnection): String =
+        post(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client, null), open)
+
+    private fun post(request: String, open: StreamConnection): String {
+        val spec = JSONObject(request)
         val url = spec.getString("url")
         val body = spec.getString("body_json")
-        val c = connect(url)
+        val c = open(url)
         try {
             c.requestMethod = "POST"
             val headers = spec.optJSONArray("headers")
@@ -448,8 +586,11 @@ private object InnerTubeMedia {
                 }
             }
             c.doOutput = true
+            (open as? StreamAttempt)?.checkCurrent()
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
+            // This resolver sends no saved session; refusals are guest refusals.
+            if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
             if (code >= 400) throw IOException("InnerTube player HTTP $code")
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -457,33 +598,43 @@ private object InnerTubeMedia {
         }
     }
 
-    /** Not synchronized: a slow picture must never hold up the sound. */
-    fun pictureUrl(id: String): String? {
-        for (client in CLIENTS) {
-            val raw = runCatching { postRustSpec(id, client) }.getOrNull() ?: continue
-            val adaptive = runCatching {
-                JSONObject(raw).optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
-            }.getOrNull() ?: continue
-            val byItag = mutableMapOf<Int, String>()
-            for (i in 0 until adaptive.length()) {
-                val f = adaptive.optJSONObject(i) ?: continue
-                val u = f.optString("url")
-                if (u.startsWith("https://")) {
-                    byItag[f.optInt("itag")] = u
-                }
-            }
-            val found = listOf(135, 134, 133).firstNotNullOfOrNull { byItag[it] }
-            if (found != null) return found
-        }
-        return null
+    // Never publish a video visitor into the song or cast session.
+    fun pictureAnswer(id: String, open: StreamConnection, fresh: Boolean): String {
+        val visitor = guest?.takeIf { !fresh && System.currentTimeMillis() - it.at in 0 until GUEST_MS }?.id
+            ?: newGuest(open)
+        return post(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", visitor), open)
     }
 
-    fun formats(id: String, preferOpus: Boolean): List<Stream> {
+    /** Single guest answer. Refusals are terminal even if the response includes formats. */
+    suspend fun pictureUrl(
+        id: String,
+        awaitProbe: suspend () -> Boolean,
+        post: (String, String) -> String = { video, _ -> pictureAnswer(video, ::connect, fresh = false) },
+    ): PictureFormats? {
+        if (!awaitProbe()) return null
+        return try {
+            pictureFormats(id, post(id, "VISIONOS"))
+        } catch (_: LinkageError) {
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun formats(
+        id: String, preferOpus: Boolean, open: StreamConnection = ::connect,
+        direct: Boolean = false, maxKbps: Int = 0,
+    ): List<Stream> {
         var lastErr: Exception? = null
-        for (client in CLIENTS) {
+        for (client in if (direct) listOf("VISIONOS") else CLIENTS) {
             try {
-                val raw = postRustSpec(id, client)
-                val parsed = JSONObject(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, 0u))
+                val raw = if (direct) guestAnswer(id, open) else postRustSpec(id, client, open)
+                // A playability refusal is terminal across clients; this
+                // resolver sends no saved session, so it is a guest refusal.
+                playerPlayabilityError(providerResponse(raw), false)?.let { throw it }
+                val parsed = providerResponse(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, maxKbps.toUInt() * 1000u))
                 val arr = parsed.optJSONArray("streams") ?: continue
                 val out = mutableListOf<Stream>()
                 for (i in 0 until arr.length()) {
@@ -499,15 +650,24 @@ private object InnerTubeMedia {
                     val rate = s.optInt("sample_rate_hz", if (codec == LocalCodec.OPUS) 48000 else 44100)
                     out += Stream(
                         url = u,
+                        itag = s.optInt("itag"),
+                        length = s.optLong("content_length"),
                         codec = codec,
-                        kbps = s.optInt("bitrate_bps") / 1000,
+                        kbps = cappedKbps(s.optInt("bitrate_bps")),
                         rate = rate.takeIf { it > 0 } ?: if (codec == LocalCodec.OPUS) 48000 else 44100,
                     )
                 }
                 if (out.isNotEmpty()) return out
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: LinkageError) {
                 throw IOException("Rust InnerTube resolver unavailable", e)
             } catch (e: Exception) {
+                // Explicit refusals (typed, or a sign-in/age refusal the Rust
+                // parser reports) stop here; no other client is tried.
+                if (e.isTerminalProviderRefusal()) throw e
+                if (streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED)
+                    throw PlayerRefusal("YouTube player: LOGIN_REQUIRED", usedSavedSession = false)
                 lastErr = e
             }
         }
@@ -515,36 +675,47 @@ private object InnerTubeMedia {
     }
 }
 
-/** A small, silent picture stream of the artist's own upload, or null. */
-internal fun youtubeMusicVideoUrl(title: String, artist: String): String? {
-    if (title.isBlank() || artist.isBlank()) return null
-    val found = request(
+/** Songs only, as a guest. The general search mixes in live videos and albums, which can push the song itself out. */
+internal fun songSearch(title: String, artist: String, open: StreamConnection): List<LibraryTrack> =
+    parseTrackNodes(request(
+        endpoint = "search",
+        args = JSONObject().put("query", "$title $artist").put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+        open = open,
+    ), limit = 20)
+
+internal fun musicVideoSearch(title: String, artist: String, open: StreamConnection): List<LibraryTrack> =
+    parseTrackNodes(request(
         endpoint = "search",
         args = JSONObject().put("query", "$artist $title").put("params", "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D"),
-    )
-    val id = parseTrackNodes(found, limit = 12).firstOrNull { video ->
-        app.dazzit.player.hardware.sameVersion(title, video.title) &&
-            app.dazzit.player.hardware.LyricsResolver.evaluateMetadataMatch(
-                expectedTitle = app.dazzit.player.hardware.plainVideoTitle(title),
-                expectedArtist = artist,
-                expectedDurationSec = null,
-                candidateTitle = app.dazzit.player.hardware.plainVideoTitle(video.title),
-                candidateArtist = video.artist,
-                candidateDurationSec = null,
-            ).matched
-    }?.videoId ?: return null
-    return InnerTubeMedia.pictureUrl(id)?.takeIf { url ->
-        url.startsWith("https://") && URL(url).host.endsWith(".googlevideo.com")
-    }
-}
+        open = open,
+    ), limit = 12)
 
-private data class CachedResolvedStream(
+internal fun Int.isYouTubeDenial() = this == 401 || this == 403 || this == 429
+
+internal class YouTubeAccessDenied(
+    val statusCode: Int = 403,
+    /** True when the failing request sent a saved session, false for guest, null when unknown. */
+    val usedSavedSession: Boolean? = null,
+) : IOException("YouTube access denied (HTTP $statusCode)")
+
+internal class PlayerRefusal(
+    message: String,
+    val usedSavedSession: Boolean? = null,
+) : IOException(message)
+
+private class CachedResolvedStream(
+    val scope: Any?,
     val stream: Stream,
     val expiresAtMs: Long,
 )
 
 private const val STREAM_URL_CACHE_TTL_MS = 12 * 60 * 1000L
-private val resolvedStreamCache = ConcurrentHashMap<String, CachedResolvedStream>()
+@Volatile private var resolvedStreamCache = ConcurrentHashMap<String, CachedResolvedStream>()
+
+internal fun resetResolvedStreams() {
+    // A request that finishes after sign-out can only publish into its old map.
+    resolvedStreamCache = ConcurrentHashMap()
+}
 
 private val deviceSupportsOpus: Boolean by lazy {
     runCatching {
@@ -553,26 +724,80 @@ private val deviceSupportsOpus: Boolean by lazy {
     }.getOrDefault(true)
 }
 
-internal fun invalidateResolvedStreamCache(id: String) {
-    resolvedStreamCache.keys.filter { it.startsWith("$id:") }.forEach { resolvedStreamCache.remove(it) }
+internal fun invalidateResolvedStreamCache(id: String, stream: Stream? = null) {
+    val cache = resolvedStreamCache
+    for ((key, value) in cache) {
+        if (key.startsWith("$id:") && (stream == null || value.stream === stream)) cache.remove(key, value)
+    }
 }
 
-internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSession? = null): Stream {
-    require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
-    val cacheKey = "$id:${resolver.name}:${session?.hasValidAuth == true}"
-    val now = System.currentTimeMillis()
-    resolvedStreamCache[cacheKey]?.let { cached ->
-        if (cached.expiresAtMs > now) return cached.stream
-        resolvedStreamCache.remove(cacheKey)
+/** Map untrusted provider text to fixed labels. Never include the raw response in an exception. */
+internal fun playerPlayabilityError(response: JSONObject, usedSavedSession: Boolean? = null): PlayerRefusal? {
+    val playability = response.optJSONObject("playabilityStatus") ?: return null
+    val status = playability.optString("status").trim().uppercase()
+    if (status.isEmpty() || status == "OK") return null
+    val label = when (status) {
+        "LOGIN_REQUIRED", "UNPLAYABLE", "AGE_RESTRICTED", "ERROR", "CONTENT_CHECK_REQUIRED" -> status
+        else -> "UNPLAYABLE"
     }
-    val formats = if (resolver == Resolver.InnerTubeAlt) {
-        InnerTubeMedia.formats(id, deviceSupportsOpus)
+    val reason = playability.optString("reason").lowercase()
+    val detail = when {
+        "confirm your age" in reason || "age verification" in reason || "age-restricted" in reason -> "Age verification"
+        "not a bot" in reason || "automated" in reason && "traffic" in reason -> "Not a bot"
+        "video is private" in reason -> "Video is private"
+        "sign in" in reason || "sign-in required" in reason -> "Please sign in"
+        "video unavailable" in reason -> "Video unavailable"
+        else -> ""
+    }
+    return PlayerRefusal("YouTube player: $label $detail".trimEnd(), usedSavedSession)
+}
+
+internal fun Stream.expired(nowMs: Long): Boolean =
+    (url.toHttpUrlOrNull()?.linkExpiryMs() ?: 0L) <= nowMs
+
+internal fun okhttp3.HttpUrl.linkExpiryMs(): Long {
+    return queryParameterValues("expire").mapNotNull { it?.toLongOrNull() }
+        .minOrNull()?.coerceIn(0L, Long.MAX_VALUE / 1000L)?.times(1000L) ?: Long.MAX_VALUE
+}
+
+internal fun resolveStream(
+    id: String,
+    resolver: Resolver,
+    session: InnerTubeSession? = null,
+    open: StreamConnection = ::connect,
+    maxKbps: Int = 0,
+    nowMs: () -> Long = System::currentTimeMillis,
+): Stream {
+    require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+    // The add-on keeps its own songs, and its addresses end with its process. Nothing to cache here.
+    if (resolver == Resolver.AddOn) return YoutubeAddOn.open(id)
+    val cache = resolvedStreamCache
+    (open as? StreamAttempt)?.checkCache()
+    val cacheKey = "$id:${resolver.name}:$maxKbps"
+    val scope = session?.playbackScope
+    val now = nowMs()
+    cache[cacheKey]?.let { cached ->
+        if (cached.scope === scope && cached.expiresAtMs > now) return cached.stream
+        cache.remove(cacheKey, cached)
+    }
+    var sawCipherOnly = false
+    val formats = if (resolver == Resolver.InnerTubeAlt || resolver == Resolver.Direct) {
+        InnerTubeMedia.formats(id, deviceSupportsOpus, open, direct = resolver == Resolver.Direct, maxKbps = maxKbps)
     } else {
-        val response = request("player", JSONObject().put("videoId", id), session)
-        val list = response.getJSONObject("streamingData").getJSONArray("adaptiveFormats")
+        val response = request("player", JSONObject().put("videoId", id), session, open)
+        val streamingData = response.optJSONObject("streamingData")
+            ?: throw IOException("No playable stream (no streamingData)")
+        val list = streamingData.optJSONArray("adaptiveFormats") ?: throw IOException("No playable stream")
         (0 until list.length()).mapNotNull {
-            val f = list.getJSONObject(it)
+            val f = list.optJSONObject(it) ?: return@mapNotNull null
             val mime = f.optString("mimeType")
+            if (f.optString("url").isBlank() &&
+                (f.optString("signatureCipher").isNotBlank() || f.optString("cipher").isNotBlank()) &&
+                mime.startsWith("audio/")
+            ) {
+                // Remembered for the error below; captured var, single-threaded map.
+                sawCipherOnly = true
+            }
             val codec = when {
                 mime.startsWith("audio/webm") && mime.contains("opus") -> LocalCodec.OPUS
                 mime.startsWith("audio/mp4") -> LocalCodec.AAC
@@ -580,21 +805,35 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
             }
             Stream(
                 url = f.optString("url"),
+                itag = f.optInt("itag"),
+                length = f.optLong("contentLength"),
                 codec = codec,
-                kbps = f.optInt("bitrate") / 1000,
+                kbps = cappedKbps(f.optInt("bitrate")),
                 rate = f.optInt("audioSampleRate", if (codec == LocalCodec.OPUS) 48000 else 44100),
             )
         }
     }
     val opus = deviceSupportsOpus
-    val selected = formats.filter {
-        it.url.startsWith("https://") &&
-            URL(it.url).host.endsWith(".googlevideo.com") &&
-            (opus || it.codec != LocalCodec.OPUS)
-    }.maxByOrNull { it.kbps } ?: throw IOException("No playable stream")
-    if (resolvedStreamCache.size > 48) {
-        resolvedStreamCache.entries.removeIf { it.value.expiresAtMs <= now }
+    val resolvedAt = nowMs()
+    val eligible = formats.mapNotNull { stream ->
+        if (!opus && stream.codec == LocalCodec.OPUS) return@mapNotNull null
+        val link = stream.url.toHttpUrlOrNull() ?: return@mapNotNull null
+        if (!link.isHttps || !link.host.endsWith(".googlevideo.com")) return@mapNotNull null
+        val expires = minOf(link.linkExpiryMs(), resolvedAt + STREAM_URL_CACHE_TTL_MS)
+        if (expires <= resolvedAt) return@mapNotNull null
+        CachedResolvedStream(scope, stream, expires)
     }
-    resolvedStreamCache[cacheKey] = CachedResolvedStream(selected, now + STREAM_URL_CACHE_TTL_MS)
-    return selected
+    // As in Rust, use the lowest available bitrate when none fits the requested limit.
+    val selected = eligible.filter { maxKbps <= 0 || it.stream.kbps in 1..maxKbps }
+        .maxByOrNull { it.stream.kbps }
+        ?: eligible.minByOrNull { it.stream.kbps.takeIf { rate -> rate > 0 } ?: Int.MAX_VALUE }
+        ?: throw IOException(
+            if (sawCipherOnly) "No playable stream (cipher-protected formats only)" else "No playable stream",
+        )
+    if (cache.size > 48) {
+        cache.entries.removeIf { it.value.expiresAtMs <= now }
+    }
+    (open as? StreamAttempt)?.checkCache()
+    cache[cacheKey] = selected
+    return selected.stream
 }

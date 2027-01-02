@@ -29,6 +29,7 @@ import java.util.Locale
 
 @Composable
 internal fun LyricsBottomActionBar(
+    offerSource: TrackLyrics?,
     panel: LyricsPanel?,
     onPanel: (LyricsPanel?) -> Unit,
     showReturn: Boolean,
@@ -42,6 +43,7 @@ internal fun LyricsBottomActionBar(
     autoScrollLockedOff: Boolean,
     unsyncedHoldingIntro: Boolean,
     onToggleAutoScrollLock: () -> Unit,
+    onChosenStyle: (() -> Unit)?,
     onCloseLyrics: (() -> Unit)?,
     onToggleAutoRomanize: (() -> Unit)?,
     onAdjustLyricsOffsetMs: ((Int) -> Unit)?,
@@ -49,6 +51,8 @@ internal fun LyricsBottomActionBar(
     onRefreshLyrics: () -> Unit,
     onOpenEditTags: (() -> Unit)?,
     onSharePoster: (() -> Unit)?,
+    compactPane: Boolean = false,
+    extraTools: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val hasLines = !lyrics?.lines.isNullOrEmpty()
@@ -62,16 +66,15 @@ internal fun LyricsBottomActionBar(
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (track?.needsTagFix == true) {
-            Text(
-                "Fix tags · Online lookup skipped",
+        if (!compactPane && track?.needsTagFix == true) {
+            FloatingStatusPill(
+                "Fix tags to look up lyrics",
                 Modifier.testTag("lyrics_fix_tags_banner")
                     .higPressable(onClick = { onOpenEditTags?.invoke() }, enabled = onOpenEditTags != null, role = Role.Button)
-                    .heightIn(min = HigSpacing.minTouch).wrapContentHeight()
                     .semantics { contentDescription = "Fix missing or garbled tags. Online lyrics lookup skipped." },
-                style = HigType.footnote, color = colors.primary,
             )
         }
+        if (!compactPane) BetterLyricsOffer(track, offerSource)
         BoxWithConstraints(
             Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 .higMaterial(HigMaterial.Thin, ContinuousRoundedShape(HigRadius.menu)),
@@ -130,6 +133,11 @@ internal fun LyricsBottomActionBar(
                         onPanel(LyricsPanel.Tools)
                     }
                     HigPopoverMenu(panel == LyricsPanel.Tools, dismiss, alignEnd = true) {
+                        extraTools?.invoke()
+                        if (compactPane && track?.needsTagFix == true) {
+                            Text("Fix tags to look up lyrics", Modifier.padding(12.dp),
+                                style = HigType.footnote, color = colors.primary)
+                        }
                         var details by remember(lyrics) { mutableStateOf(false) }
                         if (lyrics != null) {
                             val timing = when {
@@ -138,7 +146,7 @@ internal fun LyricsBottomActionBar(
                                 lyrics.isSynced && lyrics.originalTiming?.isSynced != false -> "Synced"
                                 else -> null
                             }
-                            Text(listOfNotNull(lyrics.sourceLabel, timing).joinToString(" · "),
+                            Text(listOfNotNull(lyrics.sourceLabel, timing).joinToString(", "),
                                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 style = HigType.caption1, color = colors.onSurfaceVariant)
                         }
@@ -146,6 +154,9 @@ internal fun LyricsBottomActionBar(
                             LyricsTool(lyricsFollowLabel(isSmartSynced, autoScrollLockedOff),
                                 if (autoScrollLockedOff) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
                                 "lyrics_stop_auto_scroll_button", dismiss, onToggleAutoScrollLock)
+                            if (onChosenStyle != null) {
+                                LyricsTool("Back to my lyric style", Icons.Outlined.Refresh, "lyrics_chosen_style_button", dismiss, onChosenStyle)
+                            }
                             if (onSharePoster != null) {
                                 LyricsTool("Share lyrics", Icons.Outlined.Share, "lyrics_share_poster_button", dismiss, onSharePoster)
                             }
@@ -162,7 +173,7 @@ internal fun LyricsBottomActionBar(
                                 "lyrics_why_these_lyrics_row", {}) { details = !details }
                             if (details) {
                                 Text(lyrics.matchExplanation?.formatSummary()
-                                    ?: "${lyrics.sourceLabel} · ${track?.title.orEmpty()} — ${track?.artist.orEmpty()}",
+                                    ?: "${lyrics.sourceLabel}, ${track?.title.orEmpty()} — ${track?.artist.orEmpty()}",
                                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("lyrics_why_these_lyrics_detail"),
                                     style = HigType.footnote, color = colors.onSurfaceVariant)
                             }
@@ -171,6 +182,40 @@ internal fun LyricsBottomActionBar(
                 }
             }
         }
+    }
+}
+
+/** Better timed lyrics stand in for the song's own. Saying nothing keeps both as they are. */
+@Composable
+private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
+    val actions = app.dazzit.player.ui.screens.LocalPlayerExtraActions.current
+    val replace = actions.onReplaceOwnLyrics ?: return
+    val keep = actions.onKeepOwnLyrics ?: return
+    if (track == null || lyrics?.insteadOf == null) return
+    var asking by remember(track.id, track.uri, lyrics) { mutableStateOf(false) }
+    FloatingStatusPill(
+        "Better lyrics found. Replace yours?",
+        Modifier.testTag("lyrics_better_found")
+            .higPressable(onClick = { asking = true }, role = Role.Button),
+    )
+    if (asking) {
+        val colors = rememberHigColors()
+        HigAlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Replace your lyrics?", style = HigType.headline, color = colors.label) },
+            text = {
+                Text(
+                    "The ones found follow the song more closely.",
+                    style = HigType.subheadline, color = colors.secondaryLabel,
+                )
+            },
+            dismissButton = {
+                HigButton("Keep mine", { asking = false; keep(track, lyrics) }, style = HigButtonStyle.Gray)
+            },
+            confirmButton = {
+                HigButton("Replace", { asking = false; replace(track, lyrics) }, style = HigButtonStyle.Filled)
+            },
+        )
     }
 }
 

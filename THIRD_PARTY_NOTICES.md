@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Dazz It! includes the following third-party components. This file lists components, versions, licences, copyright holders and project links; full licence texts are bundled in the app at `app/src/main/assets/licenses/third-party.txt` and shown under **Settings -> Open-source licences**.
+Dazz It! includes the following third-party components. This file lists components, versions, licences, copyright holders and project links; full licence texts are bundled in the app at `app/src/main/assets/licenses/third-party.txt` and shown under **Settings → Advanced → Open-source licences**.
 
 Proprietary components are governed by the linked terms and are not open source.
 
@@ -24,6 +24,7 @@ Proprietary components are governed by the linked terms and are not open source.
 - kotlinx.coroutines (coroutines-core, coroutines-play-services 1.10.1) - Apache License 2.0 - Copyright JetBrains s.r.o. and Kotlin Programming Language contributors - https://github.com/Kotlin/kotlinx.coroutines
 - Haze 1.6.10 - Apache License 2.0 - Copyright Chris Banes and contributors - https://github.com/chrisbanes/haze
 - Coil Compose 2.7.0 - Apache License 2.0 - Copyright Coil Contributors - https://github.com/coil-kt/coil
+- ZXing Core (`com.google.zxing:core`) 3.5.3 - Apache License 2.0 - Copyright ZXing authors - https://github.com/zxing/zxing
 - Firebase Firestore and Firebase Auth (Firebase BoM 34.0.0) - Apache License 2.0 - Copyright Google LLC - https://github.com/firebase/firebase-android-sdk
 - Firebase BoM 34.0.0 - Apache License 2.0 - Copyright Google LLC - https://github.com/firebase/firebase-android-sdk
 - Google Play Services Auth 21.3.0 - Android Software Development Kit License (proprietary) - Copyright Google LLC - https://developers.google.com/android/guides/setup
@@ -52,11 +53,25 @@ Proprietary components are governed by the linked terms and are not open source.
 - audiopus_sys 0.2.2 - ISC License - Copyright (c) 2019 Lakelezz - https://github.com/lakelezz/audiopus_sys
 - Opus 1.6.1 (bundled C library built by audiopus_sys) - BSD 3-Clause License; also subject to the royalty-free patent licenses at https://datatracker.ietf.org/ipr/1524/, https://datatracker.ietf.org/ipr/1914/ and https://datatracker.ietf.org/ipr/1526/ - Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon - https://opus-codec.org/ (full notice also in assets/licenses/opus.txt)
 - rustfft 6.4.1 - MIT OR Apache License 2.0 - Copyright (c) 2015 The RustFFT Developers - https://github.com/ejmahler/RustFFT
+- YouTube.js (client values only) - MIT License - Copyright (c) 2021 LuanRT - https://github.com/LuanRT/YouTube.js
 - realfft 3.5.1 - MIT License - Copyright (c) 2020 Henrik Enquist - https://github.com/HEnquist/realfft
+- snow 0.10.3 - MIT OR Apache License 2.0 - Copyright (c) 2021 Jake McGinty - https://github.com/mcginty/snow
+- getrandom 0.4.4 - MIT OR Apache License 2.0 - The Rust Random Project Developers - https://github.com/rust-random/getrandom
+- zeroize 1.9.2 - MIT OR Apache License 2.0 - RustCrypto contributors - https://github.com/RustCrypto/utils
+- curve25519-dalek 5.1.0 - BSD 3-Clause License - Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved. Copyright (c) 2016-2021 Henry de Valence. All rights reserved. Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved. - https://github.com/dalek-cryptography/curve25519-dalek
+- subtle 2.6.1 - BSD 3-Clause License - Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved. Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved. - https://github.com/dalek-cryptography/subtle
+- ChaCha20Poly1305 0.11.0, chacha20 0.10.2, poly1305 0.9.1 and sha2 0.11.0 - MIT OR Apache License 2.0 - RustCrypto contributors - https://github.com/RustCrypto
 - rand_chacha 0.3.1 - MIT OR Apache License 2.0 - Copyright 2018 Developers of the Rand project, Copyright (c) 2014 The Rust Project Developers - https://github.com/rust-random/rand
 - whisper-rs 0.16.0 and whisper-rs-sys 0.15.0 (optional ai-whisper feature) - Unlicense - Copyright tazz4843 and whisper-rs contributors - https://codeberg.org/tazz4843/whisper-rs
 - whisper.cpp (bundled by whisper-rs-sys, optional ai-whisper feature) - MIT License - Copyright (c) 2023-2024 The ggml authors - https://github.com/ggml-org/whisper.cpp
 - ort 2.0.0-rc.15 (optional ai-onnx feature) - MIT OR Apache License 2.0 - Copyright (c) 2023-2026 pyke.io, Copyright (c) 2020 Nicolas Bigaouette - https://github.com/pykeio/ort
+
+## Separate optional YouTube add-on (`youtube-addon/`)
+
+Built and distributed as a separate APK (`DazzIt.-YouTube-AddOn-v0.2.0.apk`) under GPL-3.0 (see [youtube-addon/LICENSE](youtube-addon/LICENSE) and [youtube-addon/README.md](youtube-addon/README.md)). Shares no code with the main player app.
+
+- InnerTubeX (commit `a5c34e83c0`) - GNU General Public License v3.0 - Copyright MetrolistGroup / InnerTubeX contributors - https://github.com/MetrolistGroup/innertubex
+- Ktor client OkHttp 3.6.2 - Apache License 2.0 - Copyright JetBrains s.r.o. and Ktor contributors - https://github.com/ktorio/ktor
 
 ## Bundled fonts
 
@@ -73,3 +88,4 @@ Included once in `app/src/main/assets/licenses/third-party.txt`: Apache License 
 
 ## Items to verify
 
+- `ZXing Core 3.5.3` should also be synced into `app/src/main/assets/licenses/third-party.txt` in a code change (docs-only update here).

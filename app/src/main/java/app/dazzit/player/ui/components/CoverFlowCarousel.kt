@@ -76,6 +76,7 @@ fun CoverFlowCarousel(
     enableUiSoundTick: Boolean = true,
     onLiveScrollPos: ((Float) -> Unit)? = null,
     onItemLongPress: ((Int, LibraryBrowserItem) -> Unit)? = null,
+    centerCover: Boolean = false,
     centerOverlay: (@Composable () -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
@@ -148,6 +149,11 @@ fun CoverFlowCarousel(
             min(maxWidth.value * 0.56f, maxHeight.value * 0.64f),
         ).coerceAtLeast(108f).dp
         val reflectionHeightDp = adaptiveSizeDp * 0.34f
+        val showReflection = safeConfig.showReflection && safeConfig.reflectionAlpha > 0.01f
+        // Only the player centres the sleeve itself. The library centres the whole column.
+        val offsetY = if (centerCover && showReflection) {
+            minOf(reflectionHeightDp + 2.dp, (maxHeight - adaptiveSizeDp).coerceAtLeast(0.dp)) / 2
+        } else 0.dp
         val coverPx = with(density) { adaptiveSizeDp.toPx() }
         val stepPx = (coverPx * 0.54f * safeConfig.sideSpacing).coerceAtLeast(48f)
 
@@ -238,7 +244,7 @@ fun CoverFlowCarousel(
                             isDragging = false
                             latestOnChange(target)
                             val initialSlotVel = (-vx / stepPx).coerceIn(-18f, 18f)
-                            scope.launch {
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                 animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled && !latestDeepPerf) {
                                     animIdx.animateTo(
@@ -258,7 +264,7 @@ fun CoverFlowCarousel(
                             settlingTarget = target
                             isDragging = false
                             latestOnChange(target)
-                            scope.launch {
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                 animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled && !latestDeepPerf) {
                                     animIdx.animateTo(
@@ -306,7 +312,7 @@ fun CoverFlowCarousel(
 
                 Column(
                     modifier = Modifier
-                        .offset { IntOffset(offsetX.roundToInt(), 0) }
+                        .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToPx()) }
                         .zIndex(zOrder)
                         .graphicsLayer {
                             rotationY = if (absRel < 0.01f) 0f else tiltDeg
@@ -332,6 +338,7 @@ fun CoverFlowCarousel(
                                 },
                                 shape = shape,
                             )
+                            .spotlightAnchorBounds(item.primaryTrack.id)
                             .combinedClickable(
                                 onClick = { onItemClick(idx, item) },
                                 onLongClick = onItemLongPress?.let { cb -> { cb(idx, item) } },
@@ -341,6 +348,7 @@ fun CoverFlowCarousel(
                         if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
                             StitchTrackArtwork(
                                 uri = item.primaryTrack.uri,
+                                coverUrl = item.primaryTrack.coverUrl,
                                 contentDescription = "${item.title} artwork",
                                 maxDimPx = safeConfig.artResolution.maxDimPx,
                                 modifier = Modifier.fillMaxSize(),
@@ -362,7 +370,7 @@ fun CoverFlowCarousel(
                         if (idx == safeActive) centerOverlay?.invoke()
                     }
 
-                    if (safeConfig.showReflection && safeConfig.reflectionAlpha > 0.01f) {
+                    if (showReflection) {
                         val bgSurface = MaterialTheme.colorScheme.surface
                         Box(
                             modifier = Modifier
@@ -380,6 +388,7 @@ fun CoverFlowCarousel(
                             ) {
                                 StitchTrackArtwork(
                                     uri = item.primaryTrack.uri,
+                                    coverUrl = item.primaryTrack.coverUrl,
                                     contentDescription = null,
                                     maxDimPx = min(180, if (safeConfig.artResolution.maxDimPx == 0) 180 else safeConfig.artResolution.maxDimPx),
                                     modifier = Modifier.fillMaxSize(),

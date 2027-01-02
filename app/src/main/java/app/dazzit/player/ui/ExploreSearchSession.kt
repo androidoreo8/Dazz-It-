@@ -21,6 +21,22 @@ data class ExploreSearchSessionState(
 )
 
 /**
+ * The query an Explore page must load as it appears, or null to leave the session alone.
+ * A page adopts its route query once, so Back from an artist or album changes nothing.
+ * [savedQuery] brings the search back only when the process, and the session with it, was lost.
+ */
+internal fun exploreEntryQuery(
+    adopted: Boolean,
+    routeQuery: String,
+    savedQuery: String,
+    session: ExploreSearchSessionState,
+): String? {
+    if (!adopted) return routeQuery
+    val lost = session.activeQuery.isBlank() && session.draft.isBlank() && session.lastConsumedInitialQuery == null
+    return savedQuery.takeIf { lost && it.isNotBlank() }
+}
+
+/**
  * ViewModel-owned persistent session holder for [ExploreSearchScreen].
  *
  * Preserves draft text, active query, loaded remote results, and list scroll offset
@@ -35,9 +51,8 @@ class ExploreSearchSessionController(
     private fun cacheKey(query: String): String = query.trim().lowercase(Locale.US)
 
     /**
-     * Adopts a navigation route's [initialQuery] only when it represents a new, non-blank query.
-     * Returning to Explore Search via Back with an empty or already-consumed [initialQuery]
-     * preserves the current results and scroll position untouched.
+     * Adopts a newly opened page's [initialQuery]. The caller decides, through [exploreEntryQuery],
+     * that the page is new; Back to an existing page never reaches here.
      *
      * @return the normalized query string if a network fetch is needed, or null if satisfied
      *         immediately from memory/cache or blank.
@@ -46,9 +61,6 @@ class ExploreSearchSessionController(
         val clean = initialQuery.trim()
         val current = _state.value
         if (clean.isBlank()) {
-            return null
-        }
-        if (clean == current.lastConsumedInitialQuery) {
             return null
         }
         if (clean.equals(current.activeQuery, ignoreCase = true) && current.remoteResults.isNotEmpty()) {

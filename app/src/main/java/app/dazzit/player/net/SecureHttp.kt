@@ -31,6 +31,10 @@ private val secureClient by lazy { OkHttpClient.Builder().dns(SecureDns).build()
 // changes without changing the connection policy of callers outside this block.
 private val httpCancellation = ThreadLocal<Job?>()
 
+/** Receiver HTTP workers run outside the loading coroutine. Tie each call to its track. */
+internal fun openTrackHttp(url: URL, signal: Job): HttpURLConnection =
+    OkHttpUrlConnection(url, secureClient, signal)
+
 internal suspend fun <T> withCancellableHttp(block: suspend CoroutineScope.() -> T): T {
     // A child with no work completes immediately on cancellation, even while the parent is
     // blocked reading a response. Waiting for the parent's completion would be too late.
@@ -72,13 +76,13 @@ internal fun openHttp(url: URL): HttpURLConnection {
 internal class OkHttpUrlConnection(
     url: URL,
     private val client: OkHttpClient,
+    private val cancellation: Job? = httpCancellation.get(),
 ) : HttpURLConnection(url) {
     private val requestHeaders = TreeMap<String, MutableList<String>>(String.CASE_INSENSITIVE_ORDER)
     private var verb = "GET"
     private var upload: ByteArrayOutputStream? = null
     private var response: Response? = null
     private var failure: IOException? = null
-    private val cancellation = httpCancellation.get()
     private var registration: DisposableHandle? = null
 
     override fun setRequestMethod(method: String) {

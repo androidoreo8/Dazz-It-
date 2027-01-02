@@ -12,10 +12,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 data class TagWriteResult(
     val succeeded: Boolean,
@@ -39,6 +42,7 @@ object AudioTagWriter {
         context: Context,
         audioUri: Uri,
         lrcText: String,
+        trackId: String = audioUri.toString(),
     ): TagWriteResult = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) {
             return@withContext TagWriteResult(succeeded = false, message = "Lyrics text empty")
@@ -53,14 +57,14 @@ object AudioTagWriter {
                 val baseName = audioFile.nameWithoutExtension.ifBlank { "lyrics" }
                 val lrcFile = File(parent, "$baseName.lrc")
                 return@withContext try {
-                    lrcFile.writeBytes(lrcBytes)
+                    writeLocalBytes(lrcFile, lrcBytes)
                     TagWriteResult(
                         succeeded = true,
                         writtenSidecarUri = Uri.fromFile(lrcFile).toString(),
                         message = "Saved ${lrcFile.name}",
                     )
                 } catch (e: Exception) {
-                    writeLrcAppFallback(context, baseName, lrcBytes)
+                    writeLrcAppFallback(context, baseName, trackId, lrcBytes)
                 }
             }
         }
@@ -82,51 +86,59 @@ object AudioTagWriter {
                     val existingSib = runCatching {
                         DocumentsContract.buildDocumentUriUsingTree(audioUri, "$folderDocId/$targetName")
                     }.getOrNull()
-                    val writtenUri = if (existingSib != null && canOpenWrite(context, existingSib)) {
+                    val resolver = context.contentResolver
+                    val existing = existingSib?.takeIf { sibling ->
                         runCatching {
-                            context.contentResolver.openOutputStream(existingSib, "wt")?.use { it.write(lrcBytes) }
-                            existingSib
-                        }.getOrNull()
-                    } else {
-                        runCatching {
-                            val created = DocumentsContract.createDocument(
-                                context.contentResolver,
-                                parentUri,
-                                "application/octet-stream",
-                                targetName,
-                            )
-                            if (created != null) {
-                                context.contentResolver.openOutputStream(created, "wt")?.use { it.write(lrcBytes) }
-                            }
-                            created
-                        }.getOrNull()
+                            resolver.query(sibling, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                                ?.use { it.moveToFirst() && it.getString(0) == targetName } == true
+                        }.getOrDefault(false)
                     }
-                    if (writtenUri != null) {
-                        return@withContext TagWriteResult(
-                            succeeded = true,
-                            writtenSidecarUri = writtenUri.toString(),
-                            message = "Saved $targetName beside track",
-                        )
+                    val target = existing ?: runCatching {
+                        DocumentsContract.createDocument(resolver, parentUri, "application/octet-stream", targetName)
+                    }.getOrNull()
+                    if (target != null && target != audioUri) {
+                        try {
+                            writeDocument(context, target, lrcBytes)
+                            return@withContext TagWriteResult(true, writtenSidecarUri = target.toString(),
+                                message = "Saved $targetName beside track")
+                        } catch (e: RecoveryRequired) {
+                            return@withContext TagWriteResult(false, recoveryPath = e.original.path,
+                                message = "Restore lyrics from ${e.original.path}")
+                        } catch (e: Exception) {
+                            if (existing == null) {
+                                runCatching { DocumentsContract.deleteDocument(resolver, target) }
+                            }
+                            if (e !is SecurityException) {
+                                return@withContext TagWriteResult(false, message = "Couldn’t save separate lyrics")
+                            }
+                        }
                     }
                 }
             }
         }
 
         // 3. Fallback to app-specific external Lyrics directory + customLrcUris binding
-        writeLrcAppFallback(context, baseName, lrcBytes)
+        writeLrcAppFallback(context, baseName, trackId, lrcBytes)
+    }
+
+    // Old bindings still point to their original files until a new save succeeds.
+    internal fun fallbackLyricsName(baseName: String, trackId: String): String {
+        val safeName = baseName.replace(Regex("""[\\/:*?"<>|]"""), "_").take(70).ifBlank { "lyrics" }
+        val suffix = MetadataAndArtResolver.sha256Hex(trackId).take(24)
+        return "$safeName-$suffix.lrc"
     }
 
     private fun writeLrcAppFallback(
         context: Context,
         baseName: String,
+        trackId: String,
         lrcBytes: ByteArray,
     ): TagWriteResult {
         val dir = context.getExternalFilesDir("Lyrics") ?: File(context.filesDir, "lyrics_sidecars")
         if (!dir.exists()) dir.mkdirs()
-        val safeName = baseName.replace(Regex("""[\\/:*?"<>|]"""), "_").take(80).ifBlank { "lyrics" }
-        val outFile = File(dir, "$safeName.lrc")
+        val outFile = File(dir, fallbackLyricsName(baseName, trackId))
         return try {
-            outFile.writeBytes(lrcBytes)
+            writeLocalBytes(outFile, lrcBytes)
             TagWriteResult(
                 succeeded = true,
                 writtenSidecarUri = Uri.fromFile(outFile).toString(),
@@ -160,13 +172,8 @@ object AudioTagWriter {
         if (edit.isEmpty) return@withContext TagWriteResult(succeeded = false, message = "No tag changes requested")
         val localFile = audioUri.takeIf { it.scheme.equals("file", ignoreCase = true) }?.path?.let(::File)
         val scratch = mutableListOf<File>()
-        fun backupFile(): File {
-            val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "Tag recovery")
-            dir.mkdirs()
-            return File.createTempFile("original_", ".bak", dir).also(scratch::add)
-        }
         try {
-            val original = localFile ?: backupFile().also { copy ->
+            val original = localFile ?: backupFile(context).also(scratch::add).also { copy ->
                 val input = context.contentResolver.openInputStream(audioUri)
                     ?: return@withContext TagWriteResult(succeeded = false, message = "Can't open this file")
                 input.use { src -> copy.outputStream().use(src::copyTo) }
@@ -177,14 +184,10 @@ object AudioTagWriter {
                 if (!canReplace()) throw IOException("This song is loaded in the player")
             }
             if (localFile != null) {
-                replaceLocalFile(localFile, patched, ::backupFile, ::checkTarget)
+                replaceLocalFile(localFile, patched::inputStream, ::checkTarget)
             } else {
                 checkTarget()
-                overwrite(patched, original, {
-                    context.contentResolver.openInputStream(audioUri) ?: throw IOException("Can't verify the saved file")
-                }) {
-                    context.contentResolver.openOutputStream(audioUri, "wt") ?: throw IOException("This file is read-only")
-                }
+                replaceDocument(context, audioUri, patched, original)
             }
             TagWriteResult(succeeded = true, writtenEmbedded = true, message = "Updated embedded audio tags")
         } catch (failure: RecoveryRequired) {
@@ -214,51 +217,117 @@ object AudioTagWriter {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) null
         else runCatching { MediaStore.createWriteRequest(context.contentResolver, uris).intentSender }.getOrNull()
 
-    private fun replaceLocalFile(target: File, patched: File, scratchFile: () -> File, checkTarget: () -> Unit) {
-        val sibling = runCatching { File.createTempFile(".dazzit_swap_", ".tmp", target.parentFile) }.getOrNull()
-        if (sibling != null) {
-            try {
-                patched.copyTo(sibling, overwrite = true)
-                checkTarget()
-                if (sibling.renameTo(target)) return
-            } finally {
-                sibling.delete()
+    private fun backupFile(context: Context): File {
+        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "Tag recovery")
+        dir.mkdirs()
+        return File.createTempFile("original_", ".bak", dir)
+    }
+
+    internal fun writeLocalBytes(target: File, bytes: ByteArray) =
+        replaceLocalFile(target, { bytes.inputStream() }) {}
+
+    internal fun replaceLocalFile(target: File, source: () -> InputStream, checkTarget: () -> Unit) {
+        val sibling = File.createTempFile(".dazzit_swap_", ".tmp", target.absoluteFile.parentFile)
+        try {
+            sibling.outputStream().use { out ->
+                source().use { it.copyTo(out) }
+                out.fd.sync()
             }
+            verify(source, sibling::inputStream)
+            checkTarget()
+            Files.move(sibling.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            sibling.delete()
         }
-        val backup = scratchFile()
-        target.inputStream().use { input -> backup.outputStream().use { input.copyTo(it) } }
-        checkTarget()
-        overwrite(patched, backup, { target.inputStream() }) { target.outputStream() }
+    }
+
+    internal fun writeDocument(context: Context, uri: Uri, bytes: ByteArray) {
+        if (uri.scheme == "file") return writeLocalBytes(File(requireNotNull(uri.path)), bytes)
+        val staged = File.createTempFile("export_", ".tmp", context.cacheDir)
+        var backup: File? = null
+        try {
+            staged.writeBytes(bytes)
+            verify({ bytes.inputStream() }, staged::inputStream)
+            val original = backupFile(context).also { backup = it }
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Can't read this file")
+            input.use { src -> original.outputStream().use(src::copyTo) }
+            replaceDocument(context, uri, staged, original)
+        } catch (failure: RecoveryRequired) {
+            backup = null
+            throw failure
+        } finally {
+            backup?.delete()
+            staged.delete()
+        }
+    }
+
+    private fun replaceDocument(context: Context, uri: Uri, staged: File, original: File) {
+        val resolver = context.contentResolver
+        overwrite(staged, original, {
+            resolver.openInputStream(uri) ?: throw IOException("Can't verify the saved file")
+        }) {
+            // A provider must support seeking. Never open the original with w or wt.
+            val stream = resolver.openOutputStream(uri, "rw") ?: throw IOException("Can't open this file")
+            if (stream !is FileOutputStream) {
+                stream.close()
+                throw IOException("Can't safely replace this file")
+            }
+            stream
+        }
     }
 
     /** Writes over the song in place, putting the original back if that fails part way. */
     internal class RecoveryRequired(val original: File, cause: Exception) : IOException(cause)
 
-    internal fun overwrite(patched: File, backup: File, read: () -> InputStream, open: () -> OutputStream) {
-        fun verify(expected: File) {
-            expected.inputStream().use { src ->
-                java.io.DataInputStream(read().buffered()).use { dst ->
-                    val a = ByteArray(65536)
-                    val b = ByteArray(a.size)
-                    while (true) {
-                        val n = src.read(a)
-                        if (n < 0) break
-                        dst.readFully(b, 0, n)
-                        if (!a.contentEquals(b)) throw IOException("Saved file differs from original data")
-                    }
-                    if (dst.read() != -1) throw IOException("Unexpected trailing audio data")
+    private fun verify(source: () -> InputStream, read: () -> InputStream, prefixOnly: Boolean = false) {
+        source().use { src ->
+            java.io.DataInputStream(read().buffered()).use { dst ->
+                val a = ByteArray(65536)
+                val b = ByteArray(a.size)
+                while (true) {
+                    val n = src.read(a)
+                    if (n < 0) break
+                    dst.readFully(b, 0, n)
+                    if (!a.contentEquals(b)) throw IOException("Saved file differs from staged data")
                 }
+                if (!prefixOnly && dst.read() != -1) throw IOException("Unexpected trailing data")
             }
         }
-        // Permission denial on open must still go through Android's permission flow.
-        val out = open()
+    }
+
+    internal fun overwrite(patched: File, backup: File, read: () -> InputStream, open: () -> OutputStream?) {
+        fun output() = open() ?: throw IOException("Can't open this file")
+        fun write(file: File, stream: OutputStream) {
+            stream.use { dst ->
+                val channel = (dst as? FileOutputStream)?.channel
+                channel?.position(0)
+                file.inputStream().use { it.copyTo(dst) }
+                dst.flush()
+                if (channel != null) {
+                    channel.force(true)
+                    // Do not shorten the old file until all replacement bytes are readable.
+                    verify(file::inputStream, read, prefixOnly = true)
+                    if (channel.size() > file.length()) channel.truncate(file.length())
+                }
+            }
+            verify(file::inputStream, read)
+        }
+        // An open failure must not trigger a second attempt or a spurious recovery warning.
+        val out = output()
+        if (out is FileOutputStream) {
+            try {
+                if (out.channel.size() != backup.length()) throw IOException("File changed before saving")
+                verify(backup::inputStream, read)
+            } catch (failure: Exception) {
+                out.close()
+                throw failure
+            }
+        }
         try {
-            out.use { dst -> patched.inputStream().use { it.copyTo(dst) } }
-            verify(patched)
+            write(patched, out)
         } catch (e: Exception) {
             try {
-                open().use { dst -> backup.inputStream().use { it.copyTo(dst) } }
-                verify(backup)
+                write(backup, output())
             } catch (restore: Exception) {
                 throw RecoveryRequired(backup, restore)
             }
@@ -449,7 +518,12 @@ object AudioTagWriter {
             (head[1].toInt() and 0x18) != 0x08 && (head[1].toInt() and 6) != 0 &&
             (head[2].toInt() and 0xF0) != 0xF0 && (head[2].toInt() and 12) != 12
 
-    private class Id3Tag(val version: Int = 3, val frames: List<Pair<String, ByteArray>> = emptyList())
+    private class Id3Tag(
+        val version: Int = 3,
+        val frames: List<Pair<String, ByteArray>> = emptyList(),
+        val rawLyrics: Map<ByteArray, ByteArray> = emptyMap(),
+        val tagUnsynced: Boolean = false,
+    )
 
     internal fun readId3Comment(input: InputStream): String =
         plainComment(readId3(input, true).frames)?.second.orEmpty()
@@ -484,7 +558,9 @@ object AudioTagWriter {
                 !(3..9).all { footer[it] == header[it] }) unsafeTags("Damaged ID3 footer")
         }
         val body = if (version == 3 && (flags and 0x80) != 0) undoUnsync(raw) else raw
-        return Id3Tag(version, parseId3v2Frames(body, 0, body.size, version, flags))
+        val rawLyrics = mutableMapOf<ByteArray, ByteArray>()
+        val frames = parseId3v2Frames(body, 0, body.size, version, flags, rawLyrics)
+        return Id3Tag(version, frames, rawLyrics, (flags and 0x80) != 0)
     }
 
     /** Removes the zero byte that unsynchronised tags add after every 0xFF. */
@@ -523,7 +599,10 @@ object AudioTagWriter {
         numbering("TRCK", edit.track, edit.trackTotal)
         numbering("TPOS", edit.disc, edit.discTotal)
         if (edit.lyrics != null) {
-            replaced += listOf("USLT", "SYLT")
+            // The writer targets only English USLT with an empty description.
+            if (existing.count { (id, body) -> id == "USLT" && isDefaultLyric(body) } > 1) {
+                unsafeTags("This song has several matching lyrics")
+            }
             if (edit.lyrics.isNotBlank()) added += "USLT" to encodeId3UsltPayload(edit.lyrics)
         }
         val replacedComment = if (edit.comment != null) plainComment(existing)?.first else null
@@ -535,10 +614,30 @@ object AudioTagWriter {
         if (edit.cover != null) added += "APIC" to encodeId3ApicPayload(edit.cover)
         val kept = existing.filterNot { (id, body) ->
             id in replaced ||
+                (id == "USLT" && edit.lyrics != null && isDefaultLyric(body)) ||
                 (id == "COMM" && body === replacedComment) ||
                 (id == "APIC" && edit.cover != null && isMainId3Picture(body))
         }
-        return buildId3Tag(kept + added, tag.version)
+        // A tag-wide escape scheme cannot be copied into our unescaped header.
+        if (tag.tagUnsynced && kept.any { it.first == "USLT" || it.first == "SYLT" }) {
+            unsafeTags("Can't safely copy these lyrics")
+        }
+        return buildId3Tag(kept + added, tag)
+    }
+
+    private fun isDefaultLyric(body: ByteArray): Boolean {
+        if (body.size < 5 || String(body, 1, 3, Charsets.ISO_8859_1) != "eng") return false
+        return when (body[0].toInt()) {
+            0, 3 -> body[4] == 0.toByte()
+            1, 2 -> {
+                val bom = body.size >= 6 && body[0].toInt() == 1 &&
+                    ((body[4].toInt() == -1 && body[5].toInt() == -2) ||
+                        (body[4].toInt() == -2 && body[5].toInt() == -1))
+                val at = if (bom) 6 else 4
+                body.size >= at + 2 && body[at].toInt() == 0 && body[at + 1].toInt() == 0
+            }
+            else -> false
+        }
     }
 
     private fun isMainId3Picture(body: ByteArray): Boolean {
@@ -562,7 +661,8 @@ object AudioTagWriter {
         start: Int,
         end: Int,
         majorVersion: Int,
-        hasTagFlagsByte: Int = 0,
+        hasTagFlagsByte: Int,
+        rawLyrics: MutableMap<ByteArray, ByteArray>,
     ): List<Pair<String, ByteArray>> {
         if (majorVersion !in 3..4) return emptyList()
         val frames = mutableListOf<Pair<String, ByteArray>>()
@@ -603,15 +703,24 @@ object AudioTagWriter {
                 val utf8Text = decodeTagString(payload, 1, payload.size - 1, Charsets.UTF_8).trimEnd('\u0000')
                 payload = encodeId3TextPayload(utf8Text)
             }
+            if (id == "USLT" || id == "SYLT") {
+                if (flags2 != 0) rawLyrics[payload] = data.copyOfRange(payloadEnd - frameSize - 10, payloadEnd)
+            }
             frames += id to payload
         }
         if ((pos until end).any { data[it] != 0.toByte() }) unsafeTags("Damaged ID3 padding")
         return frames
     }
 
-    private fun buildId3Tag(frames: List<Pair<String, ByteArray>>, version: Int): ByteArray {
+    private fun buildId3Tag(frames: List<Pair<String, ByteArray>>, tag: Id3Tag): ByteArray {
+        val version = tag.version
         val body = ByteArrayOutputStream()
         for ((id, payload) in frames) {
+            val raw = tag.rawLyrics[payload]
+            if (raw != null) {
+                body.write(raw)
+                continue
+            }
             val fixedId = id.padEnd(4, ' ').take(4).toByteArray(Charsets.ISO_8859_1)
             body.write(fixedId)
             body.write(if (version == 4) ByteArray(4).also { writeSyncSafeInt(it, 0, payload.size) } else int32Be(payload.size))
@@ -682,7 +791,7 @@ object AudioTagWriter {
         buf[offset + 3] = (value and 0x7F).toByte()
     }
 
-    private fun queryDisplayName(context: Context, uri: Uri): String {
+    internal fun queryDisplayName(context: Context, uri: Uri): String {
         if (uri.scheme.equals("file", ignoreCase = true)) {
             return uri.path?.let { File(it).name } ?: "track"
         }
@@ -692,14 +801,6 @@ object AudioTagWriter {
             } ?: uri.lastPathSegment ?: "track"
         } catch (_: Exception) {
             uri.lastPathSegment ?: "track"
-        }
-    }
-
-    private fun canOpenWrite(context: Context, uri: Uri): Boolean {
-        return try {
-            context.contentResolver.openFileDescriptor(uri, "w")?.use { true } ?: false
-        } catch (_: Exception) {
-            false
         }
     }
 

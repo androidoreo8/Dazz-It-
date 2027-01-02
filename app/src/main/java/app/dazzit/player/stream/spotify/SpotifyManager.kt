@@ -161,6 +161,7 @@ internal class SpotifyManager(
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
                 generation++
+                clearCanvasCache()
                 isSyncing = false
                 playlists = emptyList()
                 clearPlaylistCache()
@@ -407,10 +408,21 @@ internal class SpotifyManager(
         title: String,
         artist: String,
         spotifyTrackId: String? = null,
+        awaitProbe: suspend () -> Boolean,
     ): String? {
         if (!isEnabled() || !isSignedIn) return null
+        val owner = generation
+        suspend fun allowed() = awaitProbe() && generation == owner && isSignedIn
         val cacheKey = spotifyTrackId?.takeIf { it.isNotBlank() }?.let { "id:$it" }
             ?: "q:${title.lowercase(Locale.US).trim()}|${artist.lowercase(Locale.US).trim()}"
+
+        // Serialize both positive and negative results with sign-out cache clearing.
+        fun cacheResult(url: String): String? = synchronized(canvasCache) {
+            if (owner != generation || !isSignedIn) return@synchronized null
+            canvasCache[cacheKey] = url
+            canvasCacheCount = canvasCache.size
+            url.takeIf { it.isNotEmpty() }
+        }
 
         canvasCache[cacheKey]?.let { cached ->
             return cached.takeIf { it.isNotEmpty() && SpotifyClient.isAllowedSpotifyCanvasUrl(it) }
@@ -418,25 +430,23 @@ internal class SpotifyManager(
 
         return withContext(Dispatchers.IO) {
             runCatching {
+                if (!allowed()) return@runCatching null
                 val authed = ensureValidTokens() ?: return@runCatching null
                 val access = authed.accessToken ?: return@runCatching null
+                if (!allowed()) return@runCatching null
                 val trackId = spotifyTrackId?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
                     ?: SpotifyClient.searchTrackId(access, authed.clientToken, title, artist)
-                    ?: run {
-                        canvasCache[cacheKey] = ""
-                        canvasCacheCount = canvasCache.size
-                        return@runCatching null
-                    }
+                    ?: return@runCatching cacheResult("")
+                if (!allowed()) return@runCatching null
                 val canvas = SpotifyClient.fetchCanvasForTrackId(access, authed.clientToken, trackId)
+                if (owner != generation || !isSignedIn) return@runCatching null
                 val validUrl = canvas?.canvasUrl?.takeIf { SpotifyClient.isAllowedSpotifyCanvasUrl(it) }.orEmpty()
-                canvasCache[cacheKey] = validUrl
-                canvasCacheCount = canvasCache.size
-                validUrl.takeIf { it.isNotEmpty() }
+                cacheResult(validUrl)
             }.getOrNull()
         }
     }
 
-    fun clearCanvasCache() {
+    fun clearCanvasCache() = synchronized(canvasCache) {
         canvasCache.clear()
         canvasCacheCount = 0
     }

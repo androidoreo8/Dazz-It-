@@ -242,13 +242,13 @@ enum class AbRouteTarget(val label: String) {
     WIRED("Wired"),
     USB_DAC("USB DAC"),
     BLUETOOTH("Bluetooth"),
-    WIFI_CAST("Wi-Fi / Cast"),
+    WIFI_CAST("Wi-Fi"),
 }
 
 enum class AbTestLength(val label: String, val trials: Int) {
-    SHORT("Short · 6", 6),
-    MEDIUM("Medium · 12", 12),
-    LONG("Long · 20", 20),
+    SHORT("Short, 6", 6),
+    MEDIUM("Medium, 12", 12),
+    LONG("Long, 20", 20),
 }
 
 enum class AbDifficulty(
@@ -258,10 +258,10 @@ enum class AbDifficulty(
     val randomSongEnabled: Boolean,
     val description: String,
 ) {
-    EASY("Easy", 0, false, false, "No timer · full playback control"),
-    NORMAL("Normal", 25, false, true, "25s timer · random song"),
-    HARD("Hard", 12, true, true, "12s timer · auto random clip, controls locked"),
-    PRO("Pro", 7, true, true, "7s blitz · auto random clip, random song"),
+    EASY("Easy", 0, false, false, "No timer, full playback control"),
+    NORMAL("Normal", 25, false, true, "25s timer, random song"),
+    HARD("Hard", 12, true, true, "12s timer, auto random clip, controls locked"),
+    PRO("Pro", 7, true, true, "7s blitz, auto random clip, random song"),
 }
 
 enum class AbAutoSwitchInterval(val label: String, val intervalMs: Long) {
@@ -274,41 +274,7 @@ enum class AbAutoSwitchInterval(val label: String, val intervalMs: Long) {
 enum class DualDacMode(val label: String, val subtitle: String) {
     OFF("Single DAC", "Standard single output"),
     AB_SWITCH("Dual-DAC A/B", "Bit-perfect switch between 2 USB DACs"),
-    SIMULTANEOUS("Dual-DAC Mirror", "DAC 1 bit-perfect · DAC 2 clock-locked"),
-}
-
-/**
- * Clean-room coordinator for seamless Dual-DAC master-clock handoff during playback.
- * Tracks which attached DAC holds the master clock and schedules glitch-free swaps
- * without altering [rust-core/src/fidelity.rs] honesty rules.
- */
-data class DualDacHandoffPlan(
-    val fromDacIndex: Int,
-    val toDacIndex: Int,
-    val crossfadeSamples: Int,
-    val clockLocked: Boolean,
-)
-
-object DualDacMasterClockCoordinator {
-    /** Computes a phase-aligned handoff plan between DAC 0 and DAC 1. */
-    fun planHandoff(
-        currentMasterIndex: Int,
-        sampleRateHz: Int,
-        mode: DualDacMode,
-    ): DualDacHandoffPlan {
-        val target = if (currentMasterIndex == 0) 1 else 0
-        val fadeSamples = if (mode == DualDacMode.SIMULTANEOUS) {
-            (sampleRateHz * 0.008f).toInt().coerceIn(128, 4096)
-        } else {
-            (sampleRateHz * 0.015f).toInt().coerceIn(256, 8192)
-        }
-        return DualDacHandoffPlan(
-            fromDacIndex = currentMasterIndex.coerceIn(0, 1),
-            toDacIndex = target,
-            crossfadeSamples = fadeSamples,
-            clockLocked = mode == DualDacMode.SIMULTANEOUS,
-        )
-    }
+    SIMULTANEOUS("Dual-DAC Mirror", "DAC 1 bit-perfect, DAC 2 clock-locked"),
 }
 
 data class AbCompareCandidate(
@@ -392,10 +358,10 @@ data class AbCompareState(
     val scoreVerdict: String
         get() = when {
             blindTrials < 4 -> "Keep going (4+ trials for verdict)"
-            guessingPValue < 0.01 -> "Statistically Proven · Golden Ears"
-            guessingPValue < 0.05 -> "Significant (p<0.05) · Real difference heard"
-            accuracyPercent >= 65 -> "Leaning real · Try a longer test"
-            else -> "Coin-flip territory · Hard to tell apart"
+            guessingPValue < 0.01 -> "Statistically proven, golden ears"
+            guessingPValue < 0.05 -> "Significant (p<0.05), real difference heard"
+            accuracyPercent >= 65 -> "Leaning real, try a longer test"
+            else -> "Coin-flip territory, hard to tell apart"
         }
     /** Honest display label — hides codec/sample-rate specs while Blind Mode is active and unrevealed. */
     fun displayLabelFor(slot: AbSlot): String {
@@ -436,8 +402,6 @@ data class AbCompareState(
         slot == AbSlot.B && !swappedForBlind -> slotB
         else -> slotA
     }
-
-    fun currentCandidate(): AbCompareCandidate? = effectiveCandidate(activeSlot)
 }
 
 /**
@@ -566,15 +530,6 @@ object AbCompareEngine {
             livesRemaining = if (!correct && state.difficulty.autoClipOnly) (state.livesRemaining - 1).coerceAtLeast(0) else state.livesRemaining,
             history = (state.history + record).takeLast(20),
         )
-    }
-
-    /** Picks a random chorus/mid-song clip offset (avoids dead intro/outro silence). */
-    fun pickRandomClipStartMs(durationMs: Long, clipLengthMs: Long = 10_000L, rng: Random = Random.Default): Long {
-        if (durationMs <= clipLengthMs + 8_000L) return 0L
-        val minStart = (durationMs * 0.12).toLong().coerceAtLeast(4_000L)
-        val maxStart = (durationMs * 0.85).toLong() - clipLengthMs
-        if (maxStart <= minStart) return minStart
-        return rng.nextLong(minStart, maxStart)
     }
 
     /** Exact one-tailed binomial probability P(X >= k | n, p=0.5). */

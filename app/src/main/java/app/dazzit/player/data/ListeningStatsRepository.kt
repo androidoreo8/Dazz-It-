@@ -251,6 +251,34 @@ fun recordListeningDurationInStats(
 private fun parseIsoDate(raw: String): LocalDate? =
     runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
 
+/** Counters only. The play log belongs to this device and is left alone. */
+internal fun ListeningStatsData.minus(other: ListeningStatsData): ListeningStatsData {
+    fun <T> Map<String, T>.less(more: Map<String, T>, zero: T, take: (T, T) -> T) =
+        mapValues { (key, value) -> more[key]?.let { take(value, it) } ?: value }.filterValues { it != zero }
+    val daily = dailyPlays.less(other.dailyPlays, 0) { a, b -> (a - b).coerceAtLeast(0) }
+    val dailyTime = dailyMs.less(other.dailyMs, 0L) { a, b -> (a - b).coerceAtLeast(0L) }
+    return copy(
+        totalListeningMs = (totalListeningMs - other.totalListeningMs).coerceAtLeast(0L),
+        totalPlays = (totalPlays - other.totalPlays).coerceAtLeast(0),
+        losslessListeningMs = (losslessListeningMs - other.losslessListeningMs).coerceAtLeast(0L),
+        tracks = tracks.mapValues { (id, old) ->
+            val extra = other.tracks[id] ?: return@mapValues old
+            old.copy(
+                plays = (old.plays - extra.plays).coerceAtLeast(0),
+                listenMs = (old.listenMs - extra.listenMs).coerceAtLeast(0L),
+            )
+        }.filterValues { it.plays > 0 || it.listenMs > 0L },
+        hourlyPlays = hourlyPlays.mapIndexed { hour, plays ->
+            (plays - other.hourlyPlays.getOrElse(hour) { 0 }).coerceAtLeast(0)
+        },
+        activeDates = activeDates.filterTo(linkedSetOf()) {
+            it !in other.activeDates || it in daily || it in dailyTime
+        },
+        dailyMs = dailyTime,
+        dailyPlays = daily,
+    )
+}
+
 fun computeCurrentStreak(activeDates: Set<String>, todayIso: String = LocalDate.now().toString()): Int {
     val parsed = activeDates.mapNotNull(::parseIsoDate).toSet()
     if (parsed.isEmpty()) return 0
@@ -506,7 +534,7 @@ fun computeDazzWazzItSummary(
         ?: 0
     val peakFormatLabel = if (peakRate > 0 && peakDepth > 0) {
         val kHz = if (peakRate % 1000 == 0) "${peakRate / 1000}" else String.format(java.util.Locale.US, "%.1f", peakRate / 1000f)
-        "$peakDepth-bit / $kHz kHz"
+        "$peakDepth-bit, $kHz kHz"
     } else {
         "—"
     }
@@ -579,13 +607,14 @@ private fun formatPeakHourLabel(hour: Int): String {
         in 17..20 -> "Evening"
         else -> "Late Night"
     }
-    return "$h12 $amPm · $mood"
+    return "$h12 $amPm, $mood"
 }
 
 class ListeningStatsRepository(private val context: Context) {
 
     private object Keys {
         val STATS_JSON = stringPreferencesKey("stats_json")
+        val PROFILE_UNDO = stringPreferencesKey("profile_undo")
     }
 
     private val json = Json {
@@ -632,21 +661,27 @@ class ListeningStatsRepository(private val context: Context) {
 
     internal suspend fun backup() = snapshot(context.listeningStatsDataStore.data.first())
 
-    internal suspend fun restore(incoming: ListeningStatsData) {
+    internal suspend fun restore(incoming: ListeningStatsData, profile: Boolean = false) {
         var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
-            latest = mergeListeningStats(snapshot(prefs), incoming)
+            latest = if (profile) mergeProfileHistory(snapshot(prefs), incoming)
+                else mergeListeningStats(snapshot(prefs), incoming)
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())
     }
 
-    suspend fun clearStats() {
-        val empty = ListeningStatsData()
+    /** Undo of a device sync. Anything played since stays counted. */
+    internal suspend fun subtract(extra: ListeningStatsData, undoId: String) {
+        var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
-            prefs[Keys.STATS_JSON] = json.encodeToString(empty)
+            latest = snapshot(prefs)
+            if (prefs[Keys.PROFILE_UNDO] == undoId) return@edit
+            latest = latest.minus(extra)
+            prefs[Keys.PROFILE_UNDO] = undoId
+            prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
-        DazzWazzItWidgetProvider.syncAndRefresh(context, empty, LocalDate.now().toString())
+        DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())
     }
 
     private fun decode(raw: String?): ListeningStatsData {

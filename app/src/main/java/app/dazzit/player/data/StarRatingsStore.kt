@@ -2,6 +2,7 @@ package app.dazzit.player.data
 
 import android.content.Context
 import app.dazzit.player.ui.LibraryTrack
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,8 +11,8 @@ import kotlinx.serialization.json.Json
 
 /** Load once on IO before observing ratings or exporting a backup. Zero is represented by absence. */
 object StarRatingsStore {
-    private val state = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val ratings: StateFlow<Map<String, Int>> = state.asStateFlow()
+    private val state = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val ratings: StateFlow<Map<String, Float>> = state.asStateFlow()
     private var loaded = false
 
     fun trackKey(track: LibraryTrack): String = track.id.trim().ifEmpty {
@@ -30,11 +31,11 @@ object StarRatingsStore {
         context.applicationContext.getSharedPreferences("dazzit_star_ratings", Context.MODE_PRIVATE)
 
     @Synchronized
-    fun ensureLoaded(context: Context): Map<String, Int> {
+    fun ensureLoaded(context: Context): Map<String, Float> {
         if (!loaded) {
             state.value = buildMap {
                 for ((id, value) in preferences(context).all) {
-                    if (id.isNotBlank() && value is Int && value > 0) put(id, value.coerceAtMost(5))
+                    if (id.isNotBlank()) storedRating(value)?.let { put(id, it) }
                 }
             }
             loaded = true
@@ -42,61 +43,80 @@ object StarRatingsStore {
         return state.value
     }
 
-    fun ratingOf(trackId: String): Int = state.value[trackId.trim()] ?: 0
+    internal fun nearestQuarter(value: Float): Float? =
+        if (value in 0f..5f) (value * 4).roundToInt() / 4f else null
 
-    internal fun afterTap(current: Int, stars: Int): Int =
-        if (current == stars) 0 else stars.coerceIn(0, 5)
+    // Preferences may contain whole stars (Int) and quarter stars (Float) side by side.
+    internal fun storedRating(value: Any?): Float? = when (value) {
+        is Int -> value.toFloat()
+        is Float -> value
+        else -> null
+    }?.let(::nearestQuarter)?.takeIf { it > 0f }
+
+    fun ratingOf(trackId: String): Float = state.value[trackId.trim()] ?: 0f
+
+    internal fun afterTap(current: Float, stars: Int): Float =
+        if (current == stars.toFloat()) 0f else stars.coerceIn(0, 5).toFloat()
 
     @Synchronized
-    fun setRating(context: Context, trackId: String, stars: Int) {
+    fun setRating(context: Context, trackId: String, stars: Float) {
         val id = trackId.trim()
         if (id.isEmpty()) return
+        val next = nearestQuarter(stars) ?: return
         val current = ensureLoaded(context)
-        val next = afterTap(current[id] ?: 0, stars)
-        if (next == 0 && id !in current) return
+        if ((current[id] ?: 0f) == next) return
         val editor = preferences(context).edit()
-        if (next == 0) editor.remove(id) else editor.putInt(id, next)
+        if (next == 0f) editor.remove(id) else editor.putFloat(id, next)
         editor.apply()
-        state.value = if (next == 0) current - id else current + (id to next)
+        state.value = if (next == 0f) current - id else current + (id to next)
+        app.dazzit.player.sync.profileEdited()
     }
 
     fun exportJson(): String = encodeRatings(state.value)
 
-    internal fun encodeRatings(ratings: Map<String, Int>): String = Json.encodeToString(ratings)
+    internal fun encodeRatings(ratings: Map<String, Float>): String = Json.encodeToString(ratings)
 
     // Decode the entire backup before editing preferences. A malformed replacement must never wipe ratings.
-    internal fun decodeRatings(json: String): Map<String, Int>? {
+    internal fun decodeRatings(json: String): Map<String, Float>? {
         val values = try {
-            Json.decodeFromString<Map<String, Int>>(json)
+            Json.decodeFromString<Map<String, Float>>(json)
         } catch (_: IllegalArgumentException) {
             return null
         }
-        return buildMap {
-            for ((id, stars) in values) {
-                if (id.isBlank()) return null
-                put(id.trim(), stars.coerceIn(0, 5))
-            }
-        }
+        return validateRatings(values)
     }
 
-    internal fun mergeRatings(current: Map<String, Int>, incoming: Map<String, Int>, merge: Boolean) =
+    internal fun validateRatings(values: Map<String, Float>): Map<String, Float>? =
+        buildMap {
+            for ((id, stars) in values) {
+                if (id.isBlank()) return null
+                put(id.trim(), nearestQuarter(stars) ?: return null)
+            }
+        }
+
+    internal fun mergeRatings(current: Map<String, Float>, incoming: Map<String, Float>, merge: Boolean) =
         buildMap {
             if (merge) putAll(current)
             for ((id, stars) in incoming) {
-                if (stars == 0) remove(id) else put(id, stars)
+                if (stars == 0f) remove(id) else put(id, stars)
             }
         }
 
     /** Returns the number of rated tracks in the import. Explicit zeros also clear entries when merging. */
-    @Synchronized
     fun importJson(context: Context, json: String, merge: Boolean): Int {
         val incoming = decodeRatings(json) ?: return 0
+        return restore(context, incoming, merge)
+    }
+
+    @Synchronized
+    internal fun restore(context: Context, incoming: Map<String, Float>, merge: Boolean, durable: Boolean = false): Int {
         val next = mergeRatings(ensureLoaded(context), incoming, merge)
         val editor = preferences(context).edit()
         editor.clear()
-        next.forEach { (id, stars) -> editor.putInt(id, stars) }
-        editor.apply()
+        next.forEach { (id, stars) -> editor.putFloat(id, stars) }
+        if (durable) check(editor.commit()) else editor.apply()
         state.value = next
+        app.dazzit.player.sync.profileEdited()
         return incoming.values.count { it > 0 }
     }
 }

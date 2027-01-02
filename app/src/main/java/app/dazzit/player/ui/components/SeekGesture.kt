@@ -130,40 +130,46 @@ internal fun Modifier.seekGesture(
     val step by rememberUpdatedState(onStep)
     val stepEnd by rememberUpdatedState(onStepEnd)
 
-    // Center picks up the bar, the wheel moves it, and Center or Reverse plays from there.
+    // Center picks up the bar, the wheel moves it, Center confirms and Reverse cancels.
     val dial = remember(scrub) { SliderAdjustment() }
     val finishDial = {
         scrub.held = false
         scrub.target?.let { seek((it * duration).toLong()) }
         Unit
     }
-    val wheel = usingDapKeys()
-    if (!wheel && dial.active) LaunchedEffect(dial) { dial.handle(Action.BACK, {}, finishDial) }
+    val locked = LocalTransportLocked.current
+    val wheel = usingDapKeys() && !locked
+    val cancelDial = {
+        scrub.target = null
+        scrub.held = false
+    }
+    if (!wheel && dial.active) LaunchedEffect(dial) { dial.handle(Action.BACK, {}, finishDial, cancelDial) }
     val keys = if (!wheel) Modifier else Modifier
         .dapTarget { action ->
             val handled = duration > 0L && dial.handle(action, { direction ->
                 val stride = maxOf(5_000f / duration, 0.02f)
                 scrub.target = (scrub.shown(live) + direction * stride).coerceIn(0f, 1f)
-            }, finishDial)
+            }, finishDial, cancelDial)
             scrub.held = dial.active
             handled
         }
-        .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, finishDial) }
+        .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, finishDial, cancelDial) }
         .focusable()
 
     return this
         .then(keys)
+        .roomTransport(locked)
         .semantics {
             contentDescription = "Seek bar"
             setProgress { wanted ->
-                if (duration <= 0L) return@setProgress false
+                if (locked || duration <= 0L) return@setProgress false
                 scrub.target = wanted.coerceIn(0f, 1f)
                 seek((wanted.coerceIn(0f, 1f) * duration).toLong())
                 true
             }
         }
         .progressSemantics(scrub.shown(progress).coerceIn(0f, 1f))
-        .pointerInput(scrub, centered) {
+        .pointerInput(scrub, centered, locked) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val width = size.width.toFloat()
@@ -179,7 +185,7 @@ internal fun Modifier.seekGesture(
                 var last = down.position
                 var heardVolume = level
                 var committed = false
-                scrub.held = gripped || centered
+                scrub.held = !locked && (gripped || centered)
                 try {
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -187,7 +193,7 @@ internal fun Modifier.seekGesture(
                         val position = change.position
                         if (!change.pressed) {
                             change.consume()
-                            if (axis == SeekAxis.UNDECIDED &&
+                            if (!locked && axis == SeekAxis.UNDECIDED &&
                                 change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
                             ) {
                                 val target = seekTapTarget(start, down.position.x, width, insetPx, centered)
@@ -195,7 +201,7 @@ internal fun Modifier.seekGesture(
                                 step?.invoke((target * duration).toLong(), 0f)
                                 stepEnd?.invoke()
                             }
-                            scrub.target?.takeIf { axis != SeekAxis.VOLUME }?.let {
+                            scrub.target?.takeIf { !locked && axis != SeekAxis.VOLUME }?.let {
                                 committed = true
                                 seek((it * duration).toLong())
                             }
@@ -206,6 +212,7 @@ internal fun Modifier.seekGesture(
                                 position.x - down.position.x, position.y - down.position.y,
                                 slop, volumeSlop, changeVolume != null,
                             )
+                            if (locked && axis == SeekAxis.SEEK) break
                             if (axis == SeekAxis.SEEK) scrub.held = true
                             if (axis == SeekAxis.VOLUME) {
                                 scrub.held = false

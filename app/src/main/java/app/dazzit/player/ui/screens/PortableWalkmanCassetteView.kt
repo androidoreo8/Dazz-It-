@@ -1,12 +1,13 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.rounded.Fullscreen
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,6 +126,8 @@ internal fun PortableWalkmanCassetteDeck(
     onToggleLyrics: () -> Unit,
     onMinimize: () -> Unit,
     modifier: Modifier = Modifier,
+    playRequested: Boolean = uiState.isPlaying,
+    swapping: Boolean = false,
 ) {
     val emitSfx = LocalPlayerUiSfx.current
     val colorScheme = MaterialTheme.colorScheme
@@ -143,9 +147,12 @@ internal fun PortableWalkmanCassetteDeck(
     val deckSilverTop = Color(0xFFA7ACB2)
     val deckSilverBottom = Color(0xFF81878F)
 
+    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val playGlowAlpha by animateFloatAsState(
-        targetValue = if (uiState.isPlaying) 0.92f else 0.35f,
-        animationSpec = tween(260),
+        targetValue = if (playRequested) 0.92f else 0.35f,
+        animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
         label = "walkmanPlayGlow",
     )
 
@@ -179,6 +186,9 @@ internal fun PortableWalkmanCassetteDeck(
     val shakeOffsetPx = remember { Animatable(0f) }
     val ejectProgress = remember { Animatable(0f) } // 0 = seated, 1 = ejected out
     val tapeSwapDir = remember { mutableFloatStateOf(1f) }
+    var shakeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var ejectJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val ejectGen = remember { object { var value = 0L } }
     var lastObservedTransitionId by remember { mutableLongStateOf(uiState.trackTransitionEvent.eventId) }
     var lastBoundarySfxMs by remember { mutableLongStateOf(0L) }
 
@@ -188,25 +198,37 @@ internal fun PortableWalkmanCassetteDeck(
             lastBoundarySfxMs = now
             emitSfx(PlayerUiSfx.CASSETTE_SEEK_RESIST)
         }
-        scope.launch {
-            shakeOffsetPx.stop()
-            val pulses = listOf(-12f, 11f, -8f, 6f, -3f, 0f)
-            pulses.forEach { target ->
-                shakeOffsetPx.animateTo(target, tween(34, easing = FastOutSlowInEasing))
-            }
+        if (!animateMotion) return
+        shakeJob?.cancel()
+        shakeJob = scope.launch {
+            shakeOffsetPx.knock(-12f)
         }
     }
 
-    suspend fun runEjectSwapAnimation(direction: Float) {
+    fun launchEjectSwapAnimation(direction: Float) {
+        ejectGen.value += 1L
+        val myGen = ejectGen.value
+        ejectJob?.cancel()
         tapeSwapDir.floatValue = direction
         emitSfx(PlayerUiSfx.CASSETTE_KEY_EJECT)
         emitSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
-        ejectProgress.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
-        emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
-        kotlinx.coroutines.delay(95L)
-        emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
-        ejectProgress.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
-        emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+        if (!animateMotion) {
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+            emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+            return
+        }
+        ejectJob = scope.launch {
+            ejectProgress.animateTo(1f, motion.microSpringSpec())
+            if (ejectGen.value != myGen) return@launch
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+            kotlinx.coroutines.delay(motion.duration(95).toLong())
+            if (ejectGen.value != myGen) return@launch
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+            ejectProgress.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+            if (ejectGen.value != myGen) return@launch
+            emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+        }
     }
 
     // Play eject/swap animation identically for manual skips, bottom UI switches, AND natural auto-advance.
@@ -214,7 +236,7 @@ internal fun PortableWalkmanCassetteDeck(
         val nextId = uiState.trackTransitionEvent.eventId
         if (nextId > lastObservedTransitionId) {
             lastObservedTransitionId = nextId
-            runEjectSwapAnimation(uiState.trackTransitionEvent.direction.toFloat().coerceIn(-1f, 1f))
+            launchEjectSwapAnimation(uiState.trackTransitionEvent.direction.toFloat().coerceIn(-1f, 1f))
         }
     }
 
@@ -232,6 +254,7 @@ internal fun PortableWalkmanCassetteDeck(
         modifier
             .fillMaxSize()
             .background(Color(0xFF0B0D10))
+            .playerSideInsets()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("portable_walkman_landscape_root")
@@ -239,6 +262,12 @@ internal fun PortableWalkmanCassetteDeck(
         modifier
             .fillMaxWidth()
             .aspectRatio(1.58f)
+            .then(
+                immersiveDevice { size ->
+                    val body = Rect(0f, 0f, size.width, size.height)
+                    ImmersiveDevice(body, { roundedRectOutline(body, 26.dp.toPx()) })
+                },
+            )
             .testTag("portable_walkman_deck_stage")
     }
 
@@ -272,21 +301,12 @@ internal fun PortableWalkmanCassetteDeck(
                                 colors = listOf(tealLight, baseTeal, tealDark),
                             )
                         )
+                        .softBody(0.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
-                    // Subtle brushed metal micro-grain & corner Phillips screws for skeuomorphic depth
+                    // Moulded grain, and corner screws when the setting asks for them
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        deckGrain(deckLight, brushed = true)
-                        val grainCount = 26
-                        for (i in 0 until grainCount) {
-                            val y = size.height * (i.toFloat() / grainCount)
-                            drawLine(
-                                color = if (i % 2 == 0) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.03f),
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 1f,
-                            )
-                        }
+                        deckGrain(deckLight)
                         if (cassetteCfg.showMicroScrews) {
                             val inset = 9.dp.toPx()
                             val r = 3.2.dp.toPx()
@@ -347,12 +367,10 @@ internal fun PortableWalkmanCassetteDeck(
                         Surface(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 32.dp)
+                                .then(immersiveButton())
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    scope.launch {
-                                        runEjectSwapAnimation(1f)
-                                        onSkipNext()
-                                    }
+                                    onSkipNext()
                                 }
                                 .testTag("walkman_eject_btn"),
                             shape = RoundedCornerShape(8.dp),
@@ -425,6 +443,7 @@ internal fun PortableWalkmanCassetteDeck(
                             ) {
                                 StitchTrackArtwork(
                                     uri = track?.uri,
+                                    coverUrl = track?.coverUrl.orEmpty(),
                                     contentDescription = null,
                                     maxDimPx = 420,
                                     modifier = Modifier
@@ -616,6 +635,7 @@ internal fun PortableWalkmanCassetteDeck(
                         Surface(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .then(immersiveButton())
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
@@ -664,6 +684,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 colors = listOf(deckSilverTop, deckSilverBottom),
                             )
                         )
+                        .softBody(0.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Column(
@@ -695,6 +716,7 @@ internal fun PortableWalkmanCassetteDeck(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(10.dp)
+                                        .then(immersiveButton())
                                         .onSizeChanged { volWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                                         .pointerInput(Unit) {
                                             detectTapGestures { offset ->
@@ -731,6 +753,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(28.dp)
+                                    .then(immersiveButton())
                                     .onSizeChanged { railWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                                     .pointerInput(durationMs) {
                                         detectTapGestures { pos ->
@@ -827,6 +850,18 @@ internal fun PortableWalkmanCassetteDeck(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // Sideways the deck fills the screen and has no dock to hold this button.
+                            val artwork = app.dazzit.player.ui.components.LocalArtworkEntry.current
+                            if (isFullscreenLandscape && artwork != null) {
+                                WalkmanTactileButton(
+                                    icon = Icons.Rounded.Fullscreen,
+                                    contentDescription = "Fullscreen artwork and lyrics",
+                                    testTag = "artwork_fullscreen",
+                                    onClick = artwork.open,
+                                    modifier = Modifier.focusRequester(artwork.focus).weight(1f)
+                                        .then(app.dazzit.player.ui.components.rememberRotateSwipe().modifier),
+                                )
+                            }
                             WalkmanTactileButton(
                                 icon = Icons.Filled.Settings,
                                 contentDescription = "Settings",
@@ -919,6 +954,9 @@ internal fun PortableWalkmanCassetteDeck(
                                 testTag = "walkman_btn_stop",
                                 onClick = {
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
+                                    ejectGen.value += 1L
+                                    ejectJob?.cancel()
+                                    scope.launch { ejectProgress.snapTo(0f) }
                                     onStopAndReset()
                                 },
                                 modifier = Modifier.weight(1f),
@@ -926,7 +964,7 @@ internal fun PortableWalkmanCassetteDeck(
                             // Signature Glowing Translucent Amber-Orange Play Key
                             WalkmanTactileButton(
                                 icon = Icons.Filled.PlayArrow,
-                                contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                                contentDescription = if (playRequested && !swapping) "Pause" else "Play",
                                 testTag = "walkman_btn_play",
                                 isAmberPlayKey = true,
                                 amberGlowAlpha = playGlowAlpha,
@@ -942,6 +980,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 modifier = Modifier
                                     .width(74.dp)
                                     .defaultMinSize(minHeight = 48.dp)
+                                    .then(immersiveButton())
                                     .clip(RoundedCornerShape(16.dp))
                                     .clickable {
                                         emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
@@ -1064,6 +1103,7 @@ private fun WalkmanTactileButton(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .then(immersiveButton())
             .shadow(4.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(bgBrush)

@@ -40,13 +40,5 @@ class PacketSizer(rate: Int) {
             val frames = (rate + MICROFRAMES_PER_SECOND.toInt() - 1) / MICROFRAMES_PER_SECOND.toInt() + 1
             return frames * channels * slotBytes
         }
-
-        fun parseFeedback(bytes: ByteArray): Long? {
-            if (bytes.size < 4) return null
-            return ((bytes[0].toInt() and 0xFF).toLong()) or
-                (((bytes[1].toInt() and 0xFF).toLong()) shl 8) or
-                (((bytes[2].toInt() and 0xFF).toLong()) shl 16) or
-                (((bytes[3].toInt() and 0xFF).toLong()) shl 24)
-        }
     }
 }

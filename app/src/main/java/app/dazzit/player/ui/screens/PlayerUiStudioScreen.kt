@@ -10,14 +10,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +85,7 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 /**
  * Dedicated Player UI Studio page accessible from Settings -> Player UI.
  * Hosts live interactive previews, UI sound controls, and per-UI customization settings
- * for every Player UI (Default, Cover Flow, Cassette, Vinyl, Vinyl Edge, CD Player, CD Tray, dazu!, dazhu).
+ * for every Player UI (Default, Cover Flow, Cassette, Vinyl, Vinyl Edge, CD Player, CD Tray, dazu!, Spectrum).
  */
 @Composable
 fun PlayerUiStudioScreen(
@@ -129,7 +131,7 @@ fun PlayerUiStudioScreen(
     val emitPlayerSfx = LocalPlayerUiSfx.current
 
     var previewPlaying by remember { mutableStateOf(true) }
-    var previewMechanismOpen by remember { mutableStateOf(false) }
+    var previewMechanismOpen by remember(activeStyle, settings.cassettePlayerConfig.deckLayout) { mutableStateOf(false) }
     var showThemePackTab by remember { mutableStateOf(false) }
 
     val resetActiveStyle: () -> Unit = {
@@ -151,8 +153,8 @@ fun PlayerUiStudioScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.90f))
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            // Keep the insets available to the full-size player inside the card.
+            .padding(WindowInsets.systemBars.asPaddingValues())
             .testTag("player_ui_studio_screen"),
     ) {
         Column(
@@ -201,22 +203,12 @@ fun PlayerUiStudioScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("player_ui_studio_edit_layout"),
                     ) {
-                        Text("Edit Layout")
+                        Text("Layout")
                     }
                 }
-                TextButton(
-                    onClick = resetActiveStyle,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("player_ui_studio_reset"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.RestartAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Reset")
+                // An icon leaves the title its full width on a phone.
+                IconButton(onClick = resetActiveStyle, modifier = Modifier.testTag("player_ui_studio_reset")) {
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = "Reset", tint = MaterialTheme.colorScheme.primary)
                 }
             }
 
@@ -225,8 +217,8 @@ fun PlayerUiStudioScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(PlayerUiStyle.entries, key = { it.name }) { style ->
-                    val selected = !showThemePackTab && style == activeStyle
+                items(PlayerUiStyle.buttons, key = { it.name }) { style ->
+                    val selected = !showThemePackTab && (style == activeStyle || style == PlayerUiStyle.CD_PLAYER && activeStyle == PlayerUiStyle.CD_TRAY)
                     Surface(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -235,7 +227,9 @@ fun PlayerUiStudioScreen(
                             .clickable {
                                 showThemePackTab = false
                                 previewMechanismOpen = false
-                                onSelectPlayerUiStyle(style)
+                                onSelectPlayerUiStyle(
+                                    if (style == PlayerUiStyle.CD_PLAYER && settings.cdPlayerConfig.tray) PlayerUiStyle.CD_TRAY else style,
+                                )
                                 emitPlayerSfx(PlayerUiSfx.UI_TICK)
                             }
                             .testTag("player_studio_style_${style.name.lowercase()}"),
@@ -321,10 +315,11 @@ fun PlayerUiStudioScreen(
             }
 
             // Scrollable Preview + Customization Sections
+            val list = androidx.compose.foundation.lazy.rememberLazyListState(
+                if (LocalSearchRow.current == "seekbar_style") 6 else 0,
+            )
             LazyColumn(
-                state = androidx.compose.foundation.lazy.rememberLazyListState(
-                    if (LocalSearchRow.current == "seekbar_style") 6 else 0,
-                ),
+                state = list,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -389,7 +384,7 @@ fun PlayerUiStudioScreen(
                                         onClick = { localCanvasLauncher.launch(arrayOf("video/mp4", "image/gif")) },
                                         modifier = Modifier.testTag("local_canvas_pick_button"),
                                     ) {
-                                        Text("Pick .mp4 / .gif")
+                                        Text("Pick a video or GIF")
                                     }
                                     if (activeTrack != null) {
                                         androidx.compose.material3.TextButton(
@@ -408,40 +403,21 @@ fun PlayerUiStudioScreen(
                     }
                     return@LazyColumn
                 }
-                // Live Interactive Player Preview Stage
                 item(key = "preview_card") {
+                    // LazyColumn may retain a prefetched or previously visible item.
+                    val visible by remember(list) {
+                        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "preview_card" } }
+                    }
                     PlayerUiLivePreviewCard(
-                        style = activeStyle,
-                        settings = settings,
-                        track = activeTrack,
+                        uiState = uiState,
+                        visible = visible,
                         isPlaying = previewPlaying,
                         isMechanismOpen = previewMechanismOpen,
                         onTogglePlay = {
-                            previewPlaying = !previewPlaying
-                            val cue = when (activeStyle) {
-                                PlayerUiStyle.CD_PLAYER, PlayerUiStyle.CD_TRAY ->
-                                    if (previewPlaying) PlayerUiSfx.CD_SPIN_UP else PlayerUiSfx.CD_SPIN_DOWN
-                                PlayerUiStyle.VINYL ->
-                                    if (previewPlaying) PlayerUiSfx.VINYL_ARM_DROP else PlayerUiSfx.VINYL_ARM_LIFT
-                                PlayerUiStyle.CASSETTE ->
-                                    if (previewPlaying) PlayerUiSfx.CASSETTE_KEY_PLAY else PlayerUiSfx.CASSETTE_KEY_STOP
-                                else -> PlayerUiSfx.UI_TICK
-                            }
-                            emitPlayerSfx(cue)
+                            previewPlaying = previewMechanismOpen || !previewPlaying
+                            previewMechanismOpen = false
                         },
-                        onToggleMechanism = {
-                            previewMechanismOpen = !previewMechanismOpen
-                            val cue = when (activeStyle) {
-                                PlayerUiStyle.CD_PLAYER ->
-                                    if (previewMechanismOpen) PlayerUiSfx.CD_LID_OPEN else PlayerUiSfx.CD_LID_CLOSE
-                                PlayerUiStyle.CD_TRAY ->
-                                    if (previewMechanismOpen) PlayerUiSfx.CD_TRAY_OUT else PlayerUiSfx.CD_TRAY_IN
-                                PlayerUiStyle.CASSETTE ->
-                                    if (previewMechanismOpen) PlayerUiSfx.CASSETTE_DOOR_UNLATCH else PlayerUiSfx.CASSETTE_DOOR_LATCH
-                                else -> PlayerUiSfx.UI_TICK
-                            }
-                            emitPlayerSfx(cue)
-                        },
+                        onToggleMechanism = { previewMechanismOpen = !previewMechanismOpen },
                     )
                 }
 
@@ -467,6 +443,10 @@ fun PlayerUiStudioScreen(
                         onUpdateCassettePlayerConfig = onUpdateCassettePlayerConfig,
                         onUpdateVinylPlayerConfig = onUpdateVinylPlayerConfig,
                         onUpdateCdPlayerConfig = onUpdateCdPlayerConfig,
+                        onSelectCdTray = { tray ->
+                            onUpdateCdPlayerConfig(settings.cdPlayerConfig.copy(tray = tray))
+                            onSelectPlayerUiStyle(if (tray) PlayerUiStyle.CD_TRAY else PlayerUiStyle.CD_PLAYER)
+                        },
                         onUpdateCdTrayPlayerConfig = onUpdateCdTrayPlayerConfig,
                         onUpdateDazuVisualizerConfig = onUpdateDazuVisualizerConfig,
                         onUpdateDazhuVisualizerConfig = onUpdateDazhuVisualizerConfig,

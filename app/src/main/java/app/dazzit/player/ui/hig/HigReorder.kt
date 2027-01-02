@@ -2,6 +2,12 @@ package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.focusable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import app.dazzit.player.dap.Action as DapAction
+import app.dazzit.player.dap.dapTarget
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -110,7 +116,27 @@ private fun Modifier.dragHandle(
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
+    // With keys: Select picks the row up, the wheel moves it, Select or Back puts it down.
+    val keys = app.dazzit.player.dap.usingDapKeys()
+    var grabbed by remember { mutableStateOf(false) }
+    val step by rememberUpdatedState(onStep)
+    val accent = MaterialTheme.colorScheme.primary
+    val wheel = if (!keys) Modifier else Modifier
+        .dapTarget { action ->
+            when {
+                action == DapAction.SELECT -> { grabbed = !grabbed; true }
+                !grabbed -> false
+                action == DapAction.BACK -> { grabbed = false; true }
+                action == DapAction.EARLIER -> { if (index > 0) step(-1); true }
+                action == DapAction.LATER -> { if (index < count - 1) step(1); true }
+                else -> false
+            }
+        }
+        .onFocusChanged { if (!it.isFocused) grabbed = false }
+        .drawBehind { if (grabbed) drawRect(accent.copy(alpha = 0.3f)) }
+        .focusable()
     return this
+        .then(wheel)
         .semantics {
             contentDescription = "Reorder $label"
             customActions = listOfNotNull(
@@ -327,7 +353,7 @@ class HigLazyReorder<T> internal constructor(
         val size = info(active)?.size ?: return 0f
         val top = startOffset + dragged
         val above = list.layoutInfo.viewportStartOffset + edge - top
-        val below = top + size - (list.layoutInfo.viewportEndOffset - edge)
+        val below = top + size - (list.layoutInfo.viewportEndOffset - list.layoutInfo.afterContentPadding - edge)
         return when {
             above > 0f -> -(above / edge).coerceAtMost(1.5f) * edge * 0.22f
             below > 0f -> (below / edge).coerceAtMost(1.5f) * edge * 0.22f

@@ -79,6 +79,7 @@ internal class WidgetContent(
     val volume: WidgetVolume = WidgetVolume(),
     val systemDark: Boolean = true,
     val appTheme: XmbColorTheme = XmbColorTheme.DEFAULT,
+    val appAccent: Long = 0L,
 ) {
     /** The cover that colours the widget: the song's, or the first on the shelf. */
     fun lead(kind: WidgetKind): ImageBitmap? = if (kind == WidgetKind.LIBRARY) shelf.firstOrNull()?.art ?: art else art
@@ -104,7 +105,7 @@ internal object WidgetRenderer {
         val lead = content.lead(kind)
         val palette = if (lead != null) extractArtworkPalette(lead.asAndroidBitmap())
         else fallbackPaletteForKey(content.state.title.ifBlank { null })
-        val look = widgetLook(config, palette, content.systemDark, content.appTheme)
+        val look = widgetLook(config, palette, content.systemDark, content.appTheme, content.appAccent)
         val soft = lead?.let(::softened)
         val fontScale = context.resources.configuration.fontScale.coerceIn(0.9f, 1.2f)
         val face = FacePainter(
@@ -196,7 +197,7 @@ private class FacePainter(
             if (config.showTime) timeLeft(state.positionMs, state.durationMs).takeIf { it.isNotBlank() }?.let(::add)
             if (config.showFileType && state.codec.isNotBlank() && state.codec != "UNKNOWN") add(state.codec)
         }
-        if (facts.isNotEmpty()) add(facts.joinToString(" · "))
+        if (facts.isNotEmpty()) add(facts.joinToString(", "))
     }
 
     private fun DrawScope.player(outline: Path, soft: ImageBitmap?) {
@@ -342,8 +343,13 @@ private class FacePainter(
         val active = button == WidgetButton.LIKE && state.liked ||
             button == WidgetButton.MUTE && content.volume.muted
         val main = button == WidgetButton.PLAY
+        val locked = state.transportLocked && when (button) {
+            WidgetButton.PLAY, WidgetButton.NEXT, WidgetButton.PREVIOUS, WidgetButton.MODE,
+            WidgetButton.RADIO, WidgetButton.SMART_DJ -> true
+            else -> false
+        }
         if (main) {
-            drawCircle(look.accent, side / 2f, at.center)
+            drawCircle(if (locked) look.softInk else look.accent, side / 2f, at.center)
             drawCircle(
                 Brush.verticalGradient(
                     listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
@@ -363,9 +369,9 @@ private class FacePainter(
             button.icon(state),
             at.center + optical,
             side * if (main) 0.60f else 0.52f,
-            if (main) look.onAccent else if (active) look.accent else look.ink,
+            if (main) look.onAccent else if (locked) look.softInk else if (active) look.accent else look.ink,
         )
-        touch(spot.frame, button.spoken(state), button.action(state.isPlaying))
+        if (!locked) touch(spot.frame, button.spoken(state), button.action(state.isPlaying))
         box(WidgetBoxKind.BUTTON, button.id, spot.frame)
     }
 

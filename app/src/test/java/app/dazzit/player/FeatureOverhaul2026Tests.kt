@@ -1,7 +1,6 @@
 package app.dazzit.player
 
 import app.dazzit.player.core.LiveAudioTelemetryBus
-import app.dazzit.player.core.TrackSpectrogramAnalyzer
 import app.dazzit.player.core.dsp.DitherBitDepth
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
@@ -230,35 +229,21 @@ class FeatureOverhaul2026Tests {
     }
 
     @Test
-    fun thermalLiveSpectrumAndStaticTrackSpectrogramComputeAccurateBinsAndCutoff() {
+    fun thermalLiveSpectrumComputesBinsAndCutoff() {
         LiveAudioTelemetryBus.resetAll()
         val sr = 48_000
         val frames = 4096
         val pcm = FloatArray(frames * 2)
-        val mono = FloatArray(frames)
         for (i in 0 until frames) {
             val v = (sin(2.0 * PI * 1_200.0 * i / sr) * 0.45 +
                 sin(2.0 * PI * 6_000.0 * i / sr) * 0.30).toFloat()
             pcm[i * 2] = v
             pcm[i * 2 + 1] = v
-            mono[i] = v
         }
         LiveAudioTelemetryBus.pushInterleavedFloat(pcm, frames, channels = 2, sampleRateHz = sr)
         val live = LiveAudioTelemetryBus.computeSnapshot(binCount = 160)
         assertEquals(160, live.spectrumBinsDb.size)
         assertTrue(live.isActive)
-
-        val spec = TrackSpectrogramAnalyzer.buildFromMonoPcm(
-            trackId = "test_tone",
-            samples = mono,
-            sampleRateHz = sr,
-            durationMs = 85L,
-            columns = 32,
-            freqBins = 48,
-        )
-        assertEquals(32, spec.columns)
-        assertEquals(48, spec.freqBins)
-        assertEquals(32 * 48, spec.matrixDb.size)
-        assertNotNull(spec.estimatedCutoffHz)
+        assertNotNull(live.estimatedCutoffHz)
     }
 }

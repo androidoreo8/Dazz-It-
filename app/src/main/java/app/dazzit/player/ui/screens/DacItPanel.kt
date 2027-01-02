@@ -1,6 +1,11 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.dacLabel
+
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.components.FloatingStatusPill
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
 import app.dazzit.player.ui.components.formatDurationMs
@@ -54,6 +59,7 @@ internal fun DacItPanel(
     var legacy by remember { mutableStateOf(recent.getBoolean("legacy", false)) }
 
     var peers by remember(link, legacy, pairedMode) { mutableStateOf(emptyMap<String, String>()) }
+    val labels = remember(peers) { app.dazzit.player.ui.dacPeerLabels(peers) }
     var queue by remember { mutableStateOf(recent.getBoolean("queue", true)) }
     var hint by remember(link, legacy, pairedMode) { mutableStateOf("") }
     var pc by remember { mutableStateOf(recent.getBoolean("pc", false)) }
@@ -70,9 +76,10 @@ internal fun DacItPanel(
     }
     val status = state.dacItStatus
     val busy = status != null || state.sendingTrack != null
+    var pairing by remember(busy, state.reconnectStatus) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy, lifecycle) {
-        if (busy || !sending || pairedMode || !options.network) return@LaunchedEffect
+    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy, lifecycle, pairing) {
+        if (pairing || busy || !sending || pairedMode || !options.network) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 peers = withContext(Dispatchers.IO) {
@@ -113,9 +120,8 @@ internal fun DacItPanel(
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             state.reconnectStatus?.let { label ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f))
-                    TextButton({ command(0) }) { Text("Cancel") }
+                FloatingStatusPill(text = label, icon = Icons.Outlined.Refresh) {
+                    HigButton("Cancel", { command(0) }, style = HigButtonStyle.Plain)
                 }
                 if (!busy) return@Column
             }
@@ -124,7 +130,7 @@ internal fun DacItPanel(
                     Text(if (state.dacItSending) "Sending" else "Receiving", Modifier.weight(1f))
                     OutlinedButton(onClick = { command(0) }) { Text("Stop") }
                 }
-                Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connecting…")
+                Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip $it ms" } ?: "Connecting…")
                 if (state.dacItSending) state.wireFormat?.let { Text(it) }
                 if ((state.dacItSending && !state.senderIdle) || (status != null && !status.startsWith("Visible") && !status.endsWith("Connected") && state.activeTrack?.id?.startsWith("peer:") == true)) {
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
@@ -136,7 +142,7 @@ internal fun DacItPanel(
                         val seconds = elapsed.coerceIn(0L, state.durationMs) / 1000L
                         NumericReadout(
                             text = remember(seconds, state.durationMs) {
-                                "${formatDurationMs(seconds * 1000L)} / ${formatDurationMs(state.durationMs)}"
+                                "${formatDurationMs(seconds * 1000L)} of ${formatDurationMs(state.durationMs)}"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -153,10 +159,10 @@ internal fun DacItPanel(
                             })
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("Prev" to CMD_PREV, "−5 s" to CMD_SEEK_BACK,
+                    listOf("Previous track" to CMD_PREV, "Back 5 seconds" to CMD_SEEK_BACK,
                         (if (state.isPlaying) "Pause" else "Play") to (if (state.isPlaying) CMD_PAUSE else CMD_PLAY),
-                        "+5 s" to CMD_SEEK_FWD, "Next" to CMD_NEXT,
-                        "Vol −" to CMD_VOL_DOWN, "Vol +" to CMD_VOL_UP).forEach { (label, code) ->
+                        "Forward 5 seconds" to CMD_SEEK_FWD, "Next track" to CMD_NEXT,
+                        "Volume down" to CMD_VOL_DOWN, "Volume up" to CMD_VOL_UP).forEach { (label, code) ->
                         IconButton(onClick = { command(code) }) {
                             val icon = when (code) {
                                 CMD_PREV -> Icons.Outlined.SkipPrevious
@@ -174,18 +180,22 @@ internal fun DacItPanel(
                 }
                 }
                 if (status != null && state.streamBufferMs > 0) {
-                    Text("Buffer ${state.streamBufferMs} ms · Underruns ${state.streamUnderruns}",
+                    Text("Buffer ${state.streamBufferMs} ms, Underruns ${state.streamUnderruns}",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 return@Column
             }
 
+            if (pairing && Build.VERSION.SDK_INT >= 33) {
+                DevicePairPanel { pairing = false }
+                return@Column
+            }
             val method = when {
-                pc -> "PC / OBS"
+                pc -> "PC or OBS"
                 pairedMode -> "BPA1"
                 link == DacLink.BLUETOOTH -> "Bluetooth"
                 quick -> "Wi-Fi"
-                legacy -> "DACIt · ${link.name}"
+                legacy -> "DACIt ${link.name}"
                 else -> link.name
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -193,10 +203,16 @@ internal fun DacItPanel(
                 IconButton(onClick = { advanced = !advanced }) { Icon(Icons.Outlined.Tune, "Connection settings") }
             }
             if (advanced) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Verify a device", onClick = { pairing = true },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    )
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = pc, onClick = {
                         pc = true; link = DacLink.TCP; legacy = false; pairedMode = false; sending = false
-                    }, label = { Text("PC / OBS") })
+                    }, label = { Text("PC or OBS") })
                     (DacLink.values().toList() + listOf(null)).forEach { choice ->
                         FilterChip(selected = !pc && (if (pairedMode) choice == null else choice == link),
                             onClick = {
@@ -220,11 +236,24 @@ internal fun DacItPanel(
                         TextButton(onClick = {
                             prefs = prefs.copy(sampleRate = 48000, buffer = BufferMode.LOW, codec = StreamCodec.PCM)
                             prefs.save(context)
-                        }) { Text("OBS preset · 48 kHz") }
+                        }) { Text("OBS preset, 48 kHz") }
                     }
                     LinkSettings(options) { prefs = it; it.save(context) }
                     if (options.session || options.network) Option("Continue queue", queue) { queue = it }
                     ConnectionAutomation(recent)
+                    if (link != DacLink.USB && !pairedMode && !pc && address.isNotBlank()) {
+                        TextButton(onClick = {
+                            val edit = recent.edit().remove(link.name)
+                                .remove("address.$link.true").remove("address.$link.false")
+                            if (recent.getString("lastLink", null) == link.name) {
+                                edit.remove("lastLink").remove("lastAddress")
+                            }
+                            edit.apply()
+                            address = ""
+                            selected = emptySet()
+                            hint = "Saved connection forgotten."
+                        }) { Text("Forget saved ${if (link == DacLink.BLUETOOTH) "Bluetooth" else "Wi-Fi"} connection") }
+                    }
                 }
             }
             if (pairedMode || options.network || link == DacLink.BLUETOOTH) {
@@ -258,13 +287,18 @@ internal fun DacItPanel(
                             size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                         )
                     }
-                    peers.forEach { (ip, name) ->
+                    labels.forEach { (ip, name) ->
                         FilterChip(selected = address == ip, onClick = { address = ip }, label = { Text(name) })
                     }
                 }
                 if (!pairedMode && options.network && (advanced || !quick)) {
-                    OutlinedTextField(address, { address = it }, singleLine = true,
-                        label = { Text(if (pc) "PC IP (optional)" else if (quick) "Receiver IPs" else "Peer IP") })
+                    var editing by remember(link, pc) { mutableStateOf(false) }
+                    TextButton(onClick = { editing = !editing }) {
+                        Text(if (editing) "Hide manual entry" else if (address.isBlank()) "Manual connection" else "Edit address")
+                    }
+                    if (editing) OutlinedTextField(address, { address = it }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        label = { Text(if (pc) "PC address (optional)" else if (quick) "Receiver addresses" else "Peer address") })
                 }
                 val valid = if (options.network) runCatching {
                     address.split(',').map(::trustedPeer).size in 1..4
@@ -306,19 +340,19 @@ internal fun DacItPanel(
                     group -> "Choose up to four receivers"
                     else -> "Choose a receiver"
                 })
-                        peers.forEach { (ip, name) ->
+                        labels.forEach { (ip, name) ->
                             if (group) FilterChip(ip in selected, {
                         selected = if (ip in selected) selected - ip else selected.intersect(peers.keys) + ip
-                    }, { Text("$name · $ip") }, enabled = ip in selected || selected.intersect(peers.keys).size < 4)
+                    }, { Text(name) }, enabled = ip in selected || selected.intersect(peers.keys).size < 4)
                     else OutlinedButton(onClick = { startSend(options.copy(address = ip)) },
-                                modifier = Modifier.fillMaxWidth()) { Text("$name · $ip") }
+                                modifier = Modifier.fillMaxWidth()) { Text(name) }
                         }
                         if (group) {
                     val members = selected.intersect(peers.keys)
                     Button({ startSend(options.copy(address = members.joinToString(","))) },
                         enabled = members.isNotEmpty()) { Text("Connect (${members.size})") }
                 } else if ((advanced || !quick) && valid) {
-                            TextButton(onClick = { startSend(options) }) { Text("Connect by IP") }
+                            TextButton(onClick = { startSend(options) }) { Text("Connect manually") }
                         }
                     }
                 }
@@ -331,7 +365,7 @@ internal fun DacItPanel(
                     key(version) {
                         if (usb != null) {
                     usb.deviceList.values.forEach { Text(usbLabel(it), style = MaterialTheme.typography.labelMedium) }
-                    if (usb.accessoryList?.any { it.manufacturer == "DapDac" && it.model == "DAC" } == true) Text("Android · USB host")
+                    if (usb.accessoryList?.any { it.manufacturer == "DapDac" && it.model == "DAC" } == true) Text("Android USB host")
                             usb.accessoryList?.singleOrNull()?.let { accessory ->
                                 Button(onClick = {
                                     if (usb.hasPermission(accessory)) startReceive()
@@ -353,7 +387,7 @@ internal fun DacItPanel(
                                                 .fold({ "Refresh USB on both devices." }, { "Accessory setup failed." })
                                         }
                                     }
-                                }) { Text((if (ready) "Send to " else "Set up ") + device.deviceName) }
+                                }) { Text((if (ready) "Send to " else "Set up ") + dacLabel(device.productName.orEmpty(), "USB device")) }
                             }
                         }
                     }
@@ -379,9 +413,11 @@ private fun ConnectionAutomation(prefs: android.content.SharedPreferences) {
     var role by remember { mutableStateOf(prefs.getString("attachRole", "Last")) }
     var mode by remember { mutableStateOf(prefs.getString("attachMode", "Last")) }
     HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline())
-    Text("Automatic connections", style = MaterialTheme.typography.titleSmall)
-    Option("Reconnect after a drop", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
-    Option("Restore last connection at launch", start) { start = it; prefs.edit().putBoolean("start", it).apply() }
+    Text("Automatic USB streaming", style = MaterialTheme.typography.titleSmall)
+    Text("Wireless streams require manual connection. Saved addresses cannot verify a device.",
+        style = MaterialTheme.typography.bodySmall)
+    Option("Reconnect USB after a drop", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
+    Option("Restore last USB connection at launch", start) { start = it; prefs.edit().putBoolean("start", it).apply() }
     Option("Connect on Android USB attach", attach) { attach = it; prefs.edit().putBoolean("attachAndroid", it).apply() }
     if (attach) {
         Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -393,10 +429,11 @@ private fun ConnectionAutomation(prefs: android.content.SharedPreferences) {
                 }
             }
             Text("Mode", style = MaterialTheme.typography.labelMedium)
+            if (mode != "Last" && mode != "USB") Text("Saved wireless mode paused. Select USB to reconnect automatically.")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Last", "USB", "TCP", "BLUETOOTH", "UDP").forEach { name ->
+                listOf("Last", "USB").forEach { name ->
                     FilterChip(mode == name, { mode = name; prefs.edit().putString("attachMode", name).apply() },
-                        { Text(when (name) { "TCP" -> "Wi-Fi"; "BLUETOOTH" -> "Bluetooth"; else -> name }) })
+                        { Text(if (name == "Last") "Last (USB only)" else name) })
                 }
             }
         }

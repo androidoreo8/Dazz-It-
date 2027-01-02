@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      quick:
+        description: 64-bit APK and tests only, without release lint
+        type: boolean
+        default: false
 
 jobs:
   rust:
@@ -15,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Dazz Off room and sign-in checks
+        run: node --test leaderboard-worker/*.test.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -34,15 +41,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: Build APK
-            abi: arm64-v8a
-            target: aarch64-linux-android
-            artifact: dazzit-debug-apk
-          - label: Build ARMv7 APK
-            abi: armeabi-v7a
-            target: armv7-linux-androideabi
-            artifact: dazzit-debug-armv7
+        # Releases, pull requests and ordinary runs always build both.
+        include: >-
+          ${{ fromJSON(inputs.quick
+          && '[{"label":"Build APK","abi":"arm64-v8a","target":"aarch64-linux-android","artifact":"dazzit-debug-apk"}]'
+          || '[{"label":"Build APK","abi":"arm64-v8a","target":"aarch64-linux-android","artifact":"dazzit-debug-apk"},
+          {"label":"Build ARMv7 APK","abi":"armeabi-v7a","target":"armv7-linux-androideabi","artifact":"dazzit-debug-armv7"}]') }}
     env:
       DAZZIT_ABI: ${{ matrix.abi }}
     runs-on: ubuntu-latest
@@ -127,9 +131,12 @@ jobs:
         id: assemble_apk
         env:
           DAZZIT_AUTH_ORIGIN: ${{ vars.DAZZIT_AUTH_ORIGIN }}
+          DAZZ_OFF_ORIGIN: ${{ vars.DAZZ_OFF_ORIGIN }}
+          # Lint reads the same source for both APKs and competes with the shrinker, so one job runs it.
+          SKIP_LINT: ${{ (inputs.quick || matrix.abi != 'arm64-v8a') && '-x :app:lintVitalCompact' || '' }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assemblePlayer --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
+          ./gradlew :app:assemblePlayer $SKIP_LINT --profile --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
 
       - name: Report Compact APK size and 20 largest entries
         run: |
@@ -193,6 +200,15 @@ jobs:
                       assert loads > 0, lib_path
           PY
 
+      # The app finds this by name. Without it Google sign-in fails only in the shrunk APK.
+      - name: Check Google sign-in survived resource shrinking
+        run: |
+          if [ -f app/google-services.json ]; then
+            AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+            "$AAPT2" dump resources app/build/outputs/apk/compact/app-compact.apk > resources.txt
+            grep -q "string/default_web_client_id" resources.txt
+          fi
+
       # R8 mixes up values in a method that needs more than 256 registers. In playback that broke preloading.
       - name: Check the playback methods survived R8
         run: |
@@ -219,21 +235,96 @@ jobs:
           assert seen > 500, seen
           PY
 
-      - name: Cache Robolectric runtime jars
-        uses: actions/cache@v4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: app/build/outputs/apk/compact/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-times-${{ matrix.abi }}
+          path: build/reports/profile
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The tests use the debug build, which is the same for both APKs, so one run covers both.
+  app-tests:
+    name: App tests
+    env:
+      DAZZIT_ABI: arm64-v8a
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android # Reuse what the APK jobs stored.
+          save-if: false
+
+      - name: Install Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust for Android
+        run: DAZZIT_OUT=ui CARGO_PROFILE_RELEASE_LTO=thin bash scripts/build-rust.sh
+        env:
+          DAZZIT_DEBUG: "0"
+
+      - name: Generate UniFFI Kotlin bindings
+        run: DAZZIT_OUT=ui bash scripts/gen-bindings.sh
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # About 420 MB. The key follows the Robolectric version only, so unrelated changes do not store another copy.
+      - name: Read the Robolectric version
+        id: robolectric
+        run: |
+          version=$(sed -n 's/^robolectric *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Robolectric runtime jars
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          key: robolectric-m2-${{ runner.os }}-v${{ steps.robolectric.outputs.version }}
           restore-keys: |
             robolectric-m2-${{ runner.os }}-
 
       - name: Run Kotlin unit tests
         env:
           DAZZIT_WIDGET_SHOTS: ${{ github.workspace }}/widget-shots
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest --profile
+
+      # Only the main branch's copy is visible to every branch and tag.
+      - name: Save Robolectric runtime jars
+        if: steps.robolectric-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.robolectric-cache.outputs.cache-matched-key == '')
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.abi == 'arm64-v8a'
+        if: always()
         with:
           name: widget-shots
           path: widget-shots
@@ -241,14 +332,21 @@ jobs:
           retention-days: 7
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: ${{ matrix.artifact }}
-          path: app/build/outputs/apk/compact/*.apk
-          if-no-files-found: error
+          name: build-times-tests
+          path: build/reports/profile
+          if-no-files-found: ignore
+          retention-days: 7
+
+  youtube-addon:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/youtube-addon.yml
+    secrets: inherit
 
   release-assets:
     name: Attach release APKs
-    needs: [rust, android]
+    needs: [rust, android, app-tests, youtube-addon]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -268,6 +366,11 @@ jobs:
         with:
           name: dazzit-debug-armv7
           path: release-staging/armv7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dazzit-youtube-addon
+          path: release-staging/addon
 
       - uses: actions/setup-java@v4
         with:
@@ -289,6 +392,11 @@ jobs:
             --armv8-apk release-staging/armv8/app-compact.apk \
             --out release-staging/upload \
             --apksigner "$APKSIGNER"
+          python3 scripts/check-release-assets.py stage-addon \
+            --version "$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' youtube-addon/build.gradle.kts)" \
+            --apk "$(find release-staging/addon -name '*.apk')" \
+            --out release-staging/upload \
+            --apksigner "$APKSIGNER"
 
       - name: Attach APKs to draft release
         env:
@@ -306,12 +414,12 @@ jobs:
           fi
           EXISTING_ASSETS="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .assets[].name")"
           UPLOAD=()
-          for ABI in armv7 armv8; do
-            ASSET="DazzIt.-${TAG}-${ABI}-Android8+.apk"
+          for FILE in release-staging/upload/*.apk; do
+            ASSET="$(basename "$FILE")"
             if printf '%s\n' "$EXISTING_ASSETS" | grep -Fxq "$ASSET"; then
               echo "Asset already attached; leaving it untouched: $ASSET"
             else
-              UPLOAD+=("release-staging/upload/$ASSET")
+              UPLOAD+=("$FILE")
             fi
           done
           if [ "${#UPLOAD[@]}" -gt 0 ]; then

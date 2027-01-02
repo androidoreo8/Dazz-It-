@@ -6,7 +6,7 @@ import org.junit.Test
 
 class DapNavigationTest {
     @Test fun modeDefaultsAndOverrides() {
-        val nav = listOf(Action.EARLIER, Action.LATER, Action.SELECT, Action.PLAY, Action.BACK, Action.APPS)
+        val nav = listOf(Action.EARLIER, Action.LATER, Action.SELECT, Action.PLAY, Action.BACK, Action.NEXT_REGION)
         val media = listOf(Action.SYSTEM, Action.SYSTEM, Action.RADIAL_MENU, Action.PLAY, Action.PREVIOUS, Action.NEXT)
         for ((index, key) in Button.entries.withIndex()) {
             assertEquals(nav[index], resolveAction(key, Action.MODE, true, true))
@@ -21,6 +21,32 @@ class DapNavigationTest {
         assertEquals(Action.RADIAL_MENU, holdAction(Button.CENTER, Action.MODE, true, true))
         assertEquals(Action.SWITCH_MODE, holdAction(Button.PLAY, Action.MODE, true, false))
         assertNull(holdAction(Button.NEXT, Action.BACK, true, false))
+    }
+
+    @Test fun modeHoldsReversalAndPocketEscape() {
+        check(holdAction(Button.PREVIOUS, Action.MODE, true, true) == Action.PLAYER_HOME)
+        check(holdAction(Button.NEXT, Action.MODE, true, true) == Action.APPS)
+        check(holdAction(Button.PREVIOUS, Action.MODE, true, false) == Action.REWIND)
+        check(holdAction(Button.NEXT, Action.MODE, true, false) == Action.FORWARD)
+        check(resolveAction(Button.UP, Action.MODE, true, true, true) == Action.LATER)
+        check(resolveAction(Button.DOWN, Action.MODE, true, true, true) == Action.EARLIER)
+        check(resolveAction(Button.UP, Action.MODE, true, false, true) == Action.SYSTEM)
+        check(resolveAction(Button.DOWN, Action.LIKE, true, true, true) == Action.LIKE)
+        check(!unlockPocket(Button.CENTER, 799))
+        check(unlockPocket(Button.CENTER, 800))
+        check(!unlockPocket(Button.PLAY, 2000))
+    }
+
+    @Test fun reverseCancelsWithoutConfirming() {
+        val slider = SliderAdjustment()
+        var value = 0
+        var commits = 0
+        fun send(action: Action) = slider.handle(action, { value += it }, { commits++ }, { value = 0 })
+        for (end in listOf(Action.BACK, Action.SELECT)) {
+            check(send(Action.SELECT) && send(Action.EARLIER) && send(end))
+            check(value == commits)
+        }
+        check(commits == 1)
     }
 
     @Test fun legacyPresetMustMatchExactly() {

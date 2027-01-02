@@ -92,8 +92,8 @@ private fun formatSpeed(speed: Float): String =
 
 private fun formatPitch(semitones: Double, hz: Double): String {
     val cleanSt = if (abs(semitones) < 0.005) 0.0 else semitones
-    val c5Suffix = if (abs(hz - Tuning432Settings.C5_528_AS_A4) < 0.05) " · C5 528" else ""
-    return String.format(Locale.US, "%+.2f st · A4 %.1f Hz%s", cleanSt, hz, c5Suffix)
+    val c5Suffix = if (abs(hz - Tuning432Settings.C5_528_AS_A4) < 0.05) ", C5 528" else ""
+    return String.format(Locale.US, "%+.2f st, A4 %.1f Hz%s", cleanSt, hz, c5Suffix)
 }
 
 /**
@@ -183,9 +183,9 @@ fun SpeedPitchSheet(
                     )
                     Text(
                         text = when {
-                            !settings.enabled -> "Bypassed · Neutral playback"
-                            pitchLocked -> "Processing · Pitch lock"
-                            else -> "Processing · Varispeed"
+                            !settings.enabled -> "Off"
+                            pitchLocked -> "Pitch lock"
+                            else -> "Varispeed"
                         },
                         style = HigType.caption1,
                         color = if (settings.enabled) colors.accent else colors.secondaryLabel,
@@ -509,7 +509,7 @@ fun SpeedPitchSheetHost(
     val vm = LocalAudioTools.current
     SpeedPitchSheet(
         visible = true,
-        settings = uiState.settings.tuning432,
+        settings = uiState.widditPlayback.tuning(uiState.settings.tuning432),
         onChange = { next -> vm?.setTuning432(next) },
         onDismiss = onDismiss,
     )

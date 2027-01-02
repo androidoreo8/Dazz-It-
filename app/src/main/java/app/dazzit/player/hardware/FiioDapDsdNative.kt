@@ -10,17 +10,6 @@ data class FiioDapCapabilities(
     val maxPcmSampleRate: Int, // 384000, 768000, or 0
     val dsdAudioTrackFormat: Int,
 ) {
-    /**
-     * Sample rate passed to AudioTrack for the given DSD rate multiplier
-     * per the FIIO HiFi Player Third-Party App DSD Native Adaptation Guide.
-     */
-    fun audioTrackSampleRateForDsd(dsdRate: Int): Int? = when (dsdRate) {
-        64 -> if (maxDsdRate >= 64) 88_200 else null
-        128 -> if (maxDsdRate >= 128) 176_400 else null
-        256 -> if (maxDsdRate >= 256) 352_800 else null
-        512 -> if (maxDsdRate >= 512) 705_600 else null
-        else -> null
-    }
 }
 
 /**
@@ -60,33 +49,6 @@ object FiioDapDsdNative {
             maxPcmSampleRate = maxPcm,
             dsdAudioTrackFormat = format,
         )
-    }
-
-    /**
-     * Converts 8-byte stereo DSD chunks `[L0, L1, L2, L3, R0, R1, R2, R3]` into FiiO's
-     * 16-bit interleaved H8L8 byte-swapped output:
-     * `[L1, L0, R1, R0, L3, L2, R3, R2]`.
-     */
-    fun convertByteOrder16BitInterleaved(input: ByteArray, length: Int = input.size): ByteArray {
-        val aligned = length and 7.inv()
-        val output = ByteArray(aligned)
-        var i = 0
-        while (i < aligned) {
-            // 16-bit left word 0
-            output[i] = input[i + 1]
-            output[i + 1] = input[i]
-            // 16-bit right word 0
-            output[i + 2] = input[i + 5]
-            output[i + 3] = input[i + 4]
-            // 16-bit left word 1
-            output[i + 4] = input[i + 3]
-            output[i + 5] = input[i + 2]
-            // 16-bit right word 1
-            output[i + 6] = input[i + 7]
-            output[i + 7] = input[i + 6]
-            i += 8
-        }
-        return output
     }
 
     @SuppressLint("PrivateApi")

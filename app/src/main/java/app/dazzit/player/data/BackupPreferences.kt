@@ -6,6 +6,7 @@ import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.core.BackupPreference
 
 private val excludedKeys = setOf(
+    "startup_volume_enabled", "startup_volume_percent",
     "subsonic_servers_json", "jellyfin_servers_json", "network_shares_json",
     "scrobble_config_json", "discord_presence_config_json", "addon_sources_json",
     "lyrics_providers_json", "allow_local_http_for_modules", "recent_searches_json",
@@ -23,7 +24,7 @@ private val excludedFragments = listOf(
 private val eqKeys = setOf(
     "auto_switch_eq_by_device", "device_eq_bindings_json", "graphic_eq_enabled",
     "graphic_eq_bands_json", "tone_enabled", "bass_db", "treble_db", "channel_balance",
-    "pure_mode", "crossfeed", "dither_mode", "dither_settings_json", "tuning_432_json", "tube_amp_json",
+    "pure_mode", "crossfeed", "dazzmosphere_json", "dither_mode", "dither_settings_json", "tuning_432_json", "tube_amp_json",
 )
 
 internal fun isPortableSetting(name: String): Boolean {

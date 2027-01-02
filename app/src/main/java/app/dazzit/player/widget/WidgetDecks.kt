@@ -611,6 +611,16 @@ private fun DrawScope.portable(m: DeckMoment) {
 
 /** The reel deck, 360 by 225 dp, with the tape wound on as far as the song has played. */
 private fun DrawScope.openReel(m: DeckMoment) {
+    val hub = stillOpenReel(m.look.accent, m.progress, deckAngle(m.state.positionMs, 1f), m.state.isPlaying)
+    cover(m.art, hub, m.blank, Path().apply { addOval(hub) }, showPlaceholder = false)
+    drawCircle(Color.Black.copy(alpha = 0.55f), hub.width / 2f, hub.center, style = Stroke(1.5.dp.toPx()))
+}
+
+/**
+ * The reel deck without its label, for a canvas 360 by 225 dp. Returns where the label goes on the
+ * supply reel. Also the still preview of the Open Reel player in the studio.
+ */
+internal fun DrawScope.stillOpenReel(accent: Color, progress: Float, turn: Float, playing: Boolean): Rect {
     val plate = cornered(Rect(Offset.Zero, size), 16.dp.toPx())
     drawPath(plate, Brush.verticalGradient(listOf(Color(0xFF2B313A), Color(0xFF191D23))))
     clipPath(plate) { drawOpenReelPlate() }
@@ -626,7 +636,7 @@ private fun DrawScope.openReel(m: DeckMoment) {
             under,
         )
     }
-    val (leftPack, rightPack) = computeOpenReelRadii(m.progress, 0.36f, 0.86f)
+    val (leftPack, rightPack) = computeOpenReelRadii(progress, 0.36f, 0.86f)
     val headY = size.height - 28.dp.toPx()
     val head = Offset(size.width / 2f, headY)
     val guides = listOf(Offset(52.dp.toPx(), headY - 6.dp.toPx()), Offset(size.width - 52.dp.toPx(), headY - 6.dp.toPx()))
@@ -641,25 +651,22 @@ private fun DrawScope.openReel(m: DeckMoment) {
     drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(8.dp.toPx(), cap = StrokeCap.Round))
     drawPath(path, tape, style = Stroke(4.2.dp.toPx(), cap = StrokeCap.Round))
     drawPath(path, Color.White.copy(alpha = 0.26f), style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round))
-    drawOpenReelHead(head, guides, if (m.state.isPlaying) Color(0xFF4ADE80) else Color(0xFFFBBF24))
-    val light = DeckLight(m.look.accent)
-    val turn = deckAngle(m.state.positionMs, 1f)
+    drawOpenReelHead(head, guides, if (playing) Color(0xFF4ADE80) else Color(0xFFFBBF24))
+    val light = DeckLight(accent)
     for ((spot, pack) in listOf(left to leftPack, right to rightPack)) {
         drawOpenReelSpool(
             light = light,
             center = spot,
-            outerRadius = reel * 0.94f,
+            outerRadius = reel,
             tapeRadius = reel * pack,
             angleDeg = turn,
             metalBase = Color(0xFFD0D5DC),
             tapeColor = tape,
             finish = TapeReelFinish.BRUSHED_ALUMINUM,
-            accent = m.look.accent,
+            accent = accent,
         )
     }
-    val hub = square(left, reel * 0.68f)
-    cover(m.art, hub, m.blank, Path().apply { addOval(hub) }, showPlaceholder = false)
-    drawCircle(Color.Black.copy(alpha = 0.55f), hub.width / 2f, left, style = Stroke(1.5.dp.toPx()))
+    return square(left, reel * 0.68f)
 }
 
 /** Empty cassette window with bare hubs and neutral scale ticks so idle state shows no progress. */

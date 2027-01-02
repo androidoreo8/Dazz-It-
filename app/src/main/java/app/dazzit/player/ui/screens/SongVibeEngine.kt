@@ -115,11 +115,11 @@ object SongVibeEngine {
         }
 
         val shortDescription = when (category) {
-            SongVibeCategory.AMBIENT_DRIFT -> "Calm opening · Drifting flow"
-            SongVibeCategory.SLOW_BURN -> "Intimate intro · Smooth arcs"
-            SongVibeCategory.MID_GROOVE -> "Steady pocket · Balanced flow"
-            SongVibeCategory.ENERGETIC_DRIVE -> "Crisp pulse · Active jumps"
-            SongVibeCategory.HYPER_RUSH -> "High voltage · Rapid streams"
+            SongVibeCategory.AMBIENT_DRIFT -> "Calm opening, drifting flow"
+            SongVibeCategory.SLOW_BURN -> "Intimate intro, smooth arcs"
+            SongVibeCategory.MID_GROOVE -> "Steady pocket, balanced flow"
+            SongVibeCategory.ENERGETIC_DRIVE -> "Crisp pulse, active jumps"
+            SongVibeCategory.HYPER_RUSH -> "High voltage, rapid streams"
         }
 
         val introHoldMs = when (category) {
@@ -186,5 +186,5 @@ object SongVibeEngine {
     }
 
     fun compactLabel(profile: SongVibeProfile): String =
-        "${profile.category.label} · ${profile.bpmEstimate.roundToInt()} BPM"
+        "${profile.category.label}, ${profile.bpmEstimate.roundToInt()} BPM"
 }

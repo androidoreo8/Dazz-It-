@@ -136,6 +136,23 @@ class DapControlsTest {
             Action.RADIAL_MENU), actions)
     }
 
+    @Test fun navTransportTapsAndHoldsAreExclusive() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        val actions = mutableListOf<Action>()
+        for (key in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+            for (duration in listOf(60L, 600L)) {
+                fun send(kind: Int, time: Long) = controls.dispatch(KeyEvent(20L, time, kind, key, 0),
+                    { error("unexpected") }, { actions.add(it) })
+                assertTrue(send(KeyEvent.ACTION_DOWN, 20L))
+                assertTrue(send(KeyEvent.ACTION_UP, 20L + duration))
+            }
+        }
+        assertEquals(listOf(Action.NEXT_REGION, Action.APPS, Action.BACK, Action.PLAYER_HOME), actions)
+    }
+
     @Test fun losingFocusCancelsAHoldAndSwallowsTheReleaseInTheNextWindow() {
         val ctx = RuntimeEnvironment.getApplication()
         ctx.dapPrefs().edit().clear().commit()
@@ -146,5 +163,27 @@ class DapControlsTest {
         assertTrue(send(KeyEvent.ACTION_DOWN))
         controls.clear()
         assertTrue(send(KeyEvent.ACTION_UP))
+    }
+
+    @Test fun wheelLayoutHandlesBackAndDpadWheel() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        val actions = mutableListOf<Action>()
+        fun send(code: Int, kind: Int, ms: Long = 0) = controls.dispatch(
+            KeyEvent(100L, 100L + ms, kind, code, 0), { error("unexpected") }) { actions.add(it) }
+        val back = KeyEvent.KEYCODE_BACK
+        assertFalse(send(back, KeyEvent.ACTION_DOWN))
+        controls.wheelLayout = { true }
+        assertTrue(send(back, KeyEvent.ACTION_DOWN))
+        assertTrue(send(back, KeyEvent.ACTION_UP, 60))
+        assertTrue(send(back, KeyEvent.ACTION_DOWN))
+        assertTrue(send(back, KeyEvent.ACTION_UP, 600))
+        assertTrue(send(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_UP))
+        // Once the wheel is known to send D-pad keys, volume stays volume.
+        assertFalse(send(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN))
+        assertEquals(listOf(Action.BACK, Action.PLAYER_HOME, Action.LATER), actions)
     }
 }

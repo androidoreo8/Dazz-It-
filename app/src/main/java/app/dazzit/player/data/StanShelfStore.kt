@@ -72,6 +72,12 @@ object StanShelfStore {
         persist(context, merged, sync = true)
     }
 
+    internal fun sync(context: Context, add: Set<String>, drop: Set<String>) {
+        val gone = drop.mapTo(hashSetOf(), ::normalize)
+        val next = (ensureLoaded(context).filterNot { normalize(it) in gone } + add).distinctBy(::normalize).toSet()
+        persist(context, next, sync = true)
+    }
+
     private fun persist(context: Context, set: Set<String>, sync: Boolean = false) {
         val arr = JSONArray()
         set.sortedBy { it.lowercase(Locale.US) }.forEach { arr.put(it) }
@@ -80,6 +86,7 @@ object StanShelfStore {
             .edit().putString(KEY_ARTISTS, arr.toString())
         if (sync) check(edit.commit()) else edit.apply()
         _artists.value = set.toSet()
+        app.dazzit.player.sync.profileEdited()
         loaded = true
     }
 

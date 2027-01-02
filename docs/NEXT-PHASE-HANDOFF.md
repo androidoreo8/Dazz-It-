@@ -1,6 +1,26 @@
 # Next Phase Backlog (Post-Testing Handoff)
 
+## Parked ideas (owner reminder, 2027-01-02)
+
+The owner approved all of it on 2027-01-02, before Android TV. Check the code and recover the full spec first. This list wins where the older table below differs.
+
+| Idea | In the app today | Still parked |
+|---|---|---|
+| Dazz Draw / mixtape | This phone, Online and Mixed pulls, Mixtape library view | Opt-in peer pulls. Never paid pulls or fake scarcity |
+| Dazz Me | QR codes, named presets, Draw and Listening Pressing cards, same-songs challenges, lyric posters, selective backup | Sending song files (device sync stage 2), opt-in peer pulls, online Dazz Off lobby |
+| Dazz Off online | Server, matchmaking, scoring and app screens, hidden | The owner sets up Cloudflare and sign-in ([steps](DAZZ-OFF-SETUP.md)), then a two-phone check |
+| Mixxit+ (Stem Mixer) | Mixing, cache, levels per song and slow-device rules, hidden | A separation model that is good, clearly licensed and phone-sized |
+| Rolling cover drum | In, verified on the A04 | Nothing |
+| Star rating | Quarter stars, hold on play, filter and backup | Shuffle of rated songs only, undecided |
+| Google Cast | Local, server and YouTube songs | Check on a real speaker |
+| Dazzhhh, Dazzmosphere, device and profile sync | All in, off by default. Sync covers the profile | Listening checks, two-phone check, sync stage 2 (files), USB |
+| Remaining audio, hardware and Rust moves | See `RUST-AUDIT.md` | The four approved Rust moves belong to the beta-ready build |
+| P3 platforms | None | Android TV first, then older Android, then iOS and desktop |
+| Telegram streaming, specialist DSD | None beyond today's DSD output | Separate optional evaluation |
+
 **Where things stand (28 Dec 2026):** build 148 is the last nightly with new features. After it only fixes go in. `v2.0.0-beta.1` follows about a week of trouble-free daily use by the owner, and stable follows a couple of weeks of beta use by others. What was built, and its limits, is in [AUDIT.md](AUDIT.md).
+
+Owner decisions, 2027-01-02. Order after the beta: 1) Dazz Draw and Mixtape library views on one draw system; 2) device and profile sync; 3) Mixxit+, then word-timed lyrics and the optional dazu! "Stem maps" mode (approved for the list); 4) Dazzmosphere, then Dazzhhh (the same feature as Dynamic NC); 5) online Dazz Off, on the leaderboard server (`leaderboard-worker`) if possible.
 
 ## Check on hardware first
 

@@ -141,7 +141,7 @@ internal fun PlayerDockActionsCustomizerCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "Hidden actions appear in long-press More.",
+                        text = "Unpinned actions appear in More.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

@@ -20,6 +20,7 @@ import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.canPlayOffline
 import androidx.compose.foundation.lazy.LazyListScope
 
 internal fun LazyListScope.settingsStreamingSection(
@@ -38,7 +39,7 @@ internal fun LazyListScope.settingsStreamingSection(
         SettingsGroup("Playback") {
             SettingsSubmenuGroupCard(
                 title = "Streaming quality",
-                valueBadge = "${settings.streamQualityWifi.label} · ${settings.streamQualityCellular.label}",
+                valueBadge = "${settings.streamQualityWifi.label}, ${settings.streamQualityCellular.label}",
                 icon = Icons.Outlined.GraphicEq,
                 expanded = expandedSubmenuId == "stream_quality",
                 tag = "settings_group_stream_quality",
@@ -47,6 +48,7 @@ internal fun LazyListScope.settingsStreamingSection(
                 StreamQualitySettings(settings, onSetStreamQualityWifi, onSetStreamQualityCellular)
             }
             SettingsSubmenuGroupCard(
+                groupRows = true,
                 title = "Listening Stats",
                 valueBadge = if (settings.mergeListeningStats) "Merged" else "Local",
                 icon = Icons.AutoMirrored.Outlined.CompareArrows,
@@ -84,7 +86,18 @@ internal fun LazyListScope.settingsStreamingSection(
     }
 }
 
+internal fun DazzitUiState.indexedDeviceTrackCount(): Int = queue.count { track ->
+    !track.isReferenceTone && track.videoId == null && track.canPlayOffline() &&
+        !track.id.startsWith("yt:") && !track.id.startsWith("sp_") &&
+        !track.id.startsWith("byos:") && !app.dazzit.player.stream.isCatalogOnlyTrackId(track.id)
+}
+
 internal fun LazyListScope.settingsLibraryUiSection(
+    onScanMetadataConflicts: () -> Unit,
+    onOpenConflictsSheet: () -> Unit,
+    onScanPotentialDuplicates: () -> Unit,
+    onOpenDuplicatesSheet: () -> Unit,
+    onOpenBatchEnrichSheet: () -> Unit,
     uiState: DazzitUiState,
     settings: app.dazzit.player.data.UserSettings,
     expandedSubmenuId: String?,
@@ -111,8 +124,9 @@ internal fun LazyListScope.settingsLibraryUiSection(
                 tag = "settings_open_library_ui_studio",
             )
             run {
-                val realCount = uiState.queue.count { !it.isReferenceTone }
+                val realCount = uiState.indexedDeviceTrackCount()
                 SettingsSubmenuGroupCard(
+                    groupRows = true,
                     title = "Library Indexing",
                     valueBadge = "$realCount tracks",
                     icon = Icons.Outlined.ManageSearch,
@@ -162,12 +176,19 @@ internal fun LazyListScope.settingsLibraryUiSection(
                     onClick = { open = true },
                     tag = "settings_open_library_health",
                 )
-                if (open) LibraryHealthSheet(playerModel()) { open = false }
+                if (open) LibraryHealthSheet(playerModel(), actions = {
+                    LibraryReviewActions(
+                        uiState, onScanMetadataConflicts, { open = false; onOpenConflictsSheet() },
+                        onScanPotentialDuplicates, { open = false; onOpenDuplicatesSheet() },
+                        { open = false; onOpenBatchEnrichSheet() },
+                    )
+                }) { open = false }
             }
             SettingsSubmenuGroupCard(
+                groupRows = true,
                 title = "Library UI Sounds",
                 valueBadge = if (settings.libraryUiSoundsEnabled) {
-                    "${settings.uiSoundPreset.title} · ${settings.libraryUiSoundChannel.badge}"
+                    "${settings.uiSoundPreset.title}, ${settings.libraryUiSoundChannel.badge}"
                 } else {
                     "Off"
                 },
@@ -229,5 +250,8 @@ internal fun LazyListScope.settingsLibraryUiSection(
                 )
             }
         }
+    }
+    item(key = "content_and_background") {
+        AiMusicFilterSettings()
     }
 }

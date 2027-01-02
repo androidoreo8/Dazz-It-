@@ -3,6 +3,8 @@ package app.dazzit.player.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressFeedback
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
 
@@ -57,6 +59,7 @@ import app.dazzit.player.ui.hig.rememberHigColors
  * Compact 4-row horizontal paging shelf matching the reference dark OLED home design:
  * two columns peeking, crisp 48dp square thumbnails (local + coverUrl fallback), overflow menu.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeCompactFourRowShelf(
     title: String,
@@ -68,7 +71,7 @@ fun HomeCompactFourRowShelf(
     subtitle: String? = null,
 ) {
     if (tracks.isEmpty()) return
-    val columns = tracks.chunked(4)
+    val rowsPerColumn = 4
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -91,21 +94,32 @@ fun HomeCompactFourRowShelf(
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            itemsIndexed(
-                items = columns,
-                key = { colIdx, colTracks -> "home_col_${colIdx}_${colTracks.firstOrNull()?.id ?: ""}" },
-                contentType = { _, _ -> "home_compact_column" },
-            ) { _, colTracks ->
+            items(
+                count = tracks.lastIndex / rowsPerColumn + 1,
+                key = { colIdx -> "home_col_${colIdx}_${tracks[colIdx * rowsPerColumn].id}" },
+                contentType = { "home_compact_column" },
+            ) { colIdx ->
+                val start = colIdx * rowsPerColumn
                 Column(
                     modifier = Modifier.width(276.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    colTracks.forEach { track ->
+                    for (index in start until minOf(start + rowsPerColumn, tracks.size)) {
+                        val track = tracks[index]
+                        val presses = remember(track.id) { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .higPressable(onClick = { onSelectTrack(track) }, pressedScale = 0.985f)
+                                .spotlightAnchorBounds(track.id)
+                                .higPressFeedback(presses, enabled = true, pressedScale = 0.985f)
+                                .combinedClickable(
+                                    interactionSource = presses,
+                                    indication = null,
+                                    onClick = { onSelectTrack(track) },
+                                    onLongClickLabel = "More actions",
+                                    onLongClick = { onMoreTrack(track) },
+                                )
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -239,6 +253,7 @@ fun HomeFindYourMoodShelf(
                 .padding(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val st = remember { Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round) }
             HomeMoodCard.entries.forEach { mood ->
                 Column(
                     modifier = Modifier
@@ -255,7 +270,6 @@ fun HomeFindYourMoodShelf(
                     ) {
                         val moodPath = remember { Path() }
                         Canvas(modifier = Modifier.size(72.dp)) {
-                            val st = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                             val w = size.width
                             val h = size.height
                             when (mood) {

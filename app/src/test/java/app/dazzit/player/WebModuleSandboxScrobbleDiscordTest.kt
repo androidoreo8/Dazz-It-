@@ -30,6 +30,7 @@ import app.dazzit.player.integrations.ScrobbleServiceType
 import app.dazzit.player.sandbox.AuditVerdict
 import app.dazzit.player.sandbox.ModuleAuditLogEntry
 import app.dazzit.player.sandbox.ModuleNetworkInterceptor
+import app.dazzit.player.sandbox.ModuleSecurityException
 import app.dazzit.player.sandbox.ModuleUrlGuard
 import app.dazzit.player.sandbox.SandboxBlockCode
 import app.dazzit.player.sandbox.SandboxPolicy
@@ -51,7 +52,13 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -383,6 +390,84 @@ class WebModuleSandboxScrobbleDiscordTest {
     }
 
     @Test
+    fun networkInterceptorEnforcesSizeCapOnStreamedAndChunkedResponses() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val repo = ModuleSecurityRepository(ctx)
+        repo.registerManifest(
+            moduleId = "mod_cap",
+            originHost = "api.music.example",
+            manifest = WebModuleManifest(id = "mod_cap", name = "Cap Mod", version = "1.0"),
+        )
+        val interceptor = ModuleNetworkInterceptor(
+            policyProvider = { repo.policyFor("mod_cap", "https://api.music.example") },
+            dnsResolver = { listOf("93.184.216.34") },
+            auditRecorder = repo,
+            maxPayloadBytes = 16L,
+        )
+
+        fun chunkedBody(payload: ByteArray, declaredLength: Long = -1L): ResponseBody =
+            object : ResponseBody() {
+                private val src: BufferedSource = object : Source {
+                    private var offset = 0
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        if (offset >= payload.size) return -1L
+                        val n = minOf(byteCount, (payload.size - offset).toLong(), 5L).toInt()
+                        sink.write(payload, offset, n)
+                        offset += n
+                        return n.toLong()
+                    }
+                    override fun timeout(): Timeout = Timeout.NONE
+                    override fun close() {}
+                }.buffer()
+                override fun contentType() = "application/octet-stream".toMediaType()
+                override fun contentLength(): Long = declaredLength
+                override fun source(): BufferedSource = src
+            }
+
+        // Exact cap succeeds (e.g. chunked 206 audio range block within cap).
+        val okChain = FakeInterceptorChain(
+            Request.Builder().url("https://api.music.example/audio").header("Range", "bytes=0-15").build(),
+        ) { r ->
+            Response.Builder()
+                .request(r)
+                .protocol(Protocol.HTTP_1_1)
+                .code(206)
+                .message("Partial Content")
+                .body(chunkedBody(ByteArray(16) { 1 }))
+                .build()
+        }
+        val okResp = interceptor.intercept(okChain)
+        assertEquals(16, okResp.body!!.bytes().size)
+
+        // Chunked body exceeding cap fails with ModuleSecurityException(413) and logs BLOCKED.
+        val overChain = FakeInterceptorChain(
+            Request.Builder().url("https://api.music.example/stream").build(),
+        ) { r ->
+            Response.Builder()
+                .request(r)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(chunkedBody(ByteArray(32) { 2 }, declaredLength = 10L))
+                .build()
+        }
+        val overResp = interceptor.intercept(overChain)
+        var thrown: ModuleSecurityException? = null
+        try {
+            overResp.body!!.bytes()
+        } catch (e: ModuleSecurityException) {
+            thrown = e
+        }
+        assertNotNull(thrown)
+        assertEquals(413, thrown!!.statusCode)
+        assertEquals(SandboxBlockCode.PAYLOAD_TOO_LARGE, thrown.blockCode)
+        assertTrue(
+            repo.snapshot.value.auditLogs["mod_cap"].orEmpty()
+                .any { it.httpStatus == 413 && it.verdict == AuditVerdict.BLOCKED },
+        )
+    }
+
+    @Test
     fun hlsDashManifestSubUrlValidationAndArtworkGuardEnforceAllowlists() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val repo = ModuleSecurityRepository(ctx)
@@ -481,7 +566,16 @@ class WebModuleSandboxScrobbleDiscordTest {
         }
         val logs = repo.snapshot.value.auditLogs["open_mod"].orEmpty()
         assertEquals(ModuleSecurityRepository.MAX_AUDIT_ENTRIES_PER_MODULE, logs.size)
-        assertEquals("/track/124", logs.first().path)
+        assertEquals("OK 124", logs.first().reason)
+        assertTrue(logs.none { "track" in it.path })
+
+        // Paths saved by older builds are cleared on disk as soon as the app opens.
+        val prefs = ctx.getSharedPreferences("dazzit_module_security", Context.MODE_PRIVATE)
+        val (key, saved) = prefs.all.entries.single { "\"path\":\"/\"" in it.value.toString() }
+        prefs.edit().putString(key, saved.toString().replace("\"path\":\"/\"", "\"path\":\"/track/SECRET\"")).commit()
+        val reopened = ModuleSecurityRepository(ctx)
+        assertTrue(reopened.snapshot.value.auditLogs["open_mod"].orEmpty().all { it.path == "/" })
+        assertFalse("SECRET" in prefs.getString(key, "").orEmpty())
     }
 
     @Test
@@ -666,7 +760,7 @@ class WebModuleSandboxScrobbleDiscordTest {
             enabled = true,
             appName = "Dazz It!",
             detailsTemplate = "{title}",
-            stateTemplate = "{artist} · {bitDepth}",
+            stateTemplate = "{artist}, {bitDepth}",
             largeTextTemplate = "{album} ({codec} {sampleRate})",
             showTimestamps = true,
             showCodecBadge = true,
@@ -690,7 +784,7 @@ class WebModuleSandboxScrobbleDiscordTest {
         val activity = playingD.getJSONArray("activities").getJSONObject(0)
         assertEquals(2, activity.getInt("type"))
         assertEquals("Blue in Green", activity.getString("details"))
-        assertEquals("Miles Davis · 24-bit", activity.getString("state"))
+        assertEquals("Miles Davis, 24-bit", activity.getString("state"))
         assertEquals("Kind of Blue (FLAC 96kHz)", activity.getJSONObject("assets").getString("large_text"))
         assertTrue(activity.has("timestamps"))
 

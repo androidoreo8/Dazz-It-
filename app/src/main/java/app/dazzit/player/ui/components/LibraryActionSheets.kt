@@ -110,6 +110,7 @@ fun TrackActionsSheet(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = "${track.title} artwork",
+                    coverUrl = track.coverUrl,
                     maxDimPx = 336,
                     modifier = Modifier
                         .size(48.dp)
@@ -124,7 +125,7 @@ fun TrackActionsSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${track.artist} · ${track.codec.name} ${track.format.formatted()}",
+                        text = "${track.artist}, ${track.codec.name} ${track.format.formatted()}",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

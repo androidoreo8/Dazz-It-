@@ -14,7 +14,9 @@ import app.dazzit.player.core.dsp.Iso226LoudnessSettings
 import app.dazzit.player.core.dsp.LookaheadLimiterSettings
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.hig.HigSpacing
-import app.dazzit.player.ui.hig.HigToggleRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.GraphicEq
 import app.dazzit.player.ui.hig.HigType
 import kotlin.math.roundToInt
 
@@ -25,23 +27,18 @@ internal fun Iso226LoudnessControls(
     pureMode: Boolean,
     onUpdate: (Iso226LoudnessSettings) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("dsp_iso226_card"),
-        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-    ) {
-        HigToggleRow(
+    SettingsGroup(null, Modifier.testTag("dsp_iso226_card")) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.GraphicEq,
             title = "Equal-loudness",
             checked = settings.enabled,
-            onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+            onToggle = { onUpdate(settings.copy(enabled = it)) },
             subtitle = when {
                 pureMode && settings.enabled -> "Paused by Pure Mode."
                 settings.enabled && attenuationDb >= -0.5f -> "Bypassed near full volume."
                 else -> "Gently lifts bass and treble at quiet listening levels."
             },
-            showDivider = settings.enabled,
-            modifier = Modifier.testTag("dsp_iso226_toggle"),
+            tag = "dsp_iso226_toggle",
         )
         if (settings.enabled) {
             LabeledDspSlider(
@@ -70,20 +67,15 @@ internal fun LookaheadLimiterControls(
     pureMode: Boolean,
     onUpdate: (LookaheadLimiterSettings) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("dsp_limiter_card"),
-        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-    ) {
-        HigToggleRow(
+    SettingsGroup(null, Modifier.testTag("dsp_limiter_card")) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.GraphicEq,
             title = "Peak limiter",
             checked = settings.enabled,
-            onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
+            onToggle = { onUpdate(settings.copy(enabled = it)) },
             subtitle = if (pureMode && settings.enabled) "Paused by Pure Mode."
             else "Prevents clipping with a short lookahead buffer.",
-            showDivider = settings.enabled,
-            modifier = Modifier.testTag("dsp_limiter_toggle"),
+            tag = "dsp_limiter_toggle",
         )
         if (settings.enabled) {
             LabeledDspSlider(
@@ -107,7 +99,7 @@ private fun LabeledDspSlider(
     tag: String,
     onChange: (Float) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -115,7 +107,7 @@ private fun LabeledDspSlider(
         ) {
             Text(
                 text = label,
-                style = HigType.subheadline,
+                style = HigType.body,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(

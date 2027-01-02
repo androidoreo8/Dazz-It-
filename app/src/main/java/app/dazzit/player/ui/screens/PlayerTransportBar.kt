@@ -41,6 +41,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.ui.components.rateSongOnHold
+import app.dazzit.player.ui.components.roomTransport
+import app.dazzit.player.ui.transportLocked
 import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -58,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.ModeSwipeAction
 import app.dazzit.player.data.PlaySwipeAction
+import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.PlaybackMode
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
@@ -103,6 +107,7 @@ internal fun PlayerTransportBar(
     onClearQueue: () -> Unit,
     onOpenMixer: () -> Unit,
     onOpenAbCompare: () -> Unit,
+    playRequested: Boolean = uiState.isPlaying,
 ) {
     val settings = uiState.settings
     val adaptive = LocalDazzitAdaptive.current
@@ -118,12 +123,13 @@ internal fun PlayerTransportBar(
     val latestSwipeDown by rememberUpdatedState(settings.playSwipeDownAction)
     val latestModeSwipeLeft by rememberUpdatedState(settings.modeSwipeLeftAction)
     val latestModeSwipeRight by rememberUpdatedState(settings.modeSwipeRightAction)
-    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val locked = uiState.transportLocked
+    val latestOnTogglePlayPause by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onTogglePlayPause)
+    val latestOnSkipPrevious by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onSkipPrevious)
+    val latestOnSkipNext by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onSkipNext)
     val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
-    val latestOnStopAndReset by rememberUpdatedState(onStopAndReset)
-    val latestOnRestartTrack by rememberUpdatedState(onRestartTrack)
+    val latestOnStopAndReset by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onStopAndReset)
+    val latestOnRestartTrack by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onRestartTrack)
     val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
     val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
     val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
@@ -169,6 +175,7 @@ internal fun PlayerTransportBar(
         Row(
             modifier = Modifier
                 .align(layout.buttons)
+                .transportLine()
                 .padding(
                     start = if (anchor == 0) minimizeClearance + layout.gap else 0.dp,
                     end = if (anchor == 2) layout.gap else 0.dp,
@@ -233,6 +240,7 @@ internal fun PlayerTransportBar(
             Box(
                 modifier = Modifier
                     .size(navBtnSize)
+                    .roomTransport(uiState.widditPlayback.followsHost)
                     .graphicsLayer {
                         if (animateTransport) {
                             translationX = modeOffsetX
@@ -322,14 +330,21 @@ internal fun PlayerTransportBar(
                 }
             }
 
+            val gameplay = when (settings.playerUiStyle) {
+                PlayerUiStyle.DAZU_OSU -> settings.dazuVisualizerConfig.interactiveMode
+                PlayerUiStyle.DAZHU_GD -> settings.dazhuVisualizerConfig.interactiveMode
+                else -> false
+            }
             var playDragX by remember { mutableFloatStateOf(0f) }
             var playDragY by remember { mutableFloatStateOf(0f) }
             Box(
                 modifier = Modifier
                     .size(layout.primary)
+                    .roomTransport(locked)
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
+                    .rateSongOnHold(enabled = !gameplay)
                     .actsAsButton { latestOnTogglePlayPause() }
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestOnTogglePlayPause() })
@@ -360,8 +375,8 @@ internal fun PlayerTransportBar(
                                 if (abs(playDragX) > slopPx && abs(playDragX) >= abs(playDragY) &&
                                     (abs(playDragX) > flickDistPx || abs(vel.x) > flickVelPx)
                                 ) {
-                                    // Left is forward, exactly like swiping the cover.
-                                    if (playDragX < 0f) latestOnSkipNext() else latestOnSkipPrevious()
+                                    // Right is forward, like the play button on the mini player.
+                                    if (playDragX > 0f) latestOnSkipNext() else latestOnSkipPrevious()
                                 } else if (abs(playDragY) > slopPx && abs(playDragY) > abs(playDragX) &&
                                     (abs(playDragY) > flickDistPx || abs(vel.y) > flickVelPx)
                                 ) {
@@ -387,7 +402,7 @@ internal fun PlayerTransportBar(
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
-                    targetState = uiState.isPlaying,
+                    targetState = playRequested,
                     transitionSpec = {
                         if (!motion.enabled) {
                             EnterTransition.None togetherWith ExitTransition.None

@@ -2,9 +2,6 @@ package app.dazzit.player.ui.components
 
 import app.dazzit.player.ui.screens.searchTarget
 
-import app.dazzit.player.ui.hig.HigSlider
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,13 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.SurroundSound
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,13 +62,14 @@ import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.screens.DazzUSoundProfileScreen
-import kotlin.math.roundToInt
 
 private data class EasyEqDoc(val title: String, val body: String)
 
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun EasyEqTab(
+    sampleRate: Int,
+    bypass: Boolean,
     onApplyDazzuApo: (name: String, apoText: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -99,6 +93,16 @@ fun EasyEqTab(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        androidx.compose.runtime.key(state.activeRoute) {
+            // The DSP list already supplies the outer gutter. Avoid losing
+            // another 40 dp around the dial on a short portrait player.
+            if (app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.isShortWindow) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
+                ) { SoundDialPanel(state, sampleRate, bypass) }
+            } else SoundDialPanel(state, sampleRate, bypass)
+        }
+
         // 1. DazzU — Find My Target Graph (single clear hero card using ContinuousRoundedShape token)
         Row(
             modifier = Modifier
@@ -128,7 +132,7 @@ fun EasyEqTab(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DazzU · Find My Sound",
+                    text = "Find My Sound",
                     style = HigType.headline.copy(fontWeight = FontWeight.Bold),
                     color = colors.label,
                 )
@@ -143,11 +147,11 @@ fun EasyEqTab(
         // 2. Per-Device Output Profile (Auto-Switching)
         HigListSection(
             header = "Per-Device Profile",
-            footer = "Long-press any control below to see a plain-English explanation of what it does.",
+            footer = "The dial and converted copy are saved separately for each profile.",
         ) {
             HigToggleRow(
                 title = "Auto-Switch by Output",
-                subtitle = "Remember separate settings for Speaker, Wired & Bluetooth",
+                subtitle = "Follow output changes. USB uses Wired.",
                 checked = state.autoSwitchByDevice,
                 onCheckedChange = { EasyEqPrefs.setAutoSwitch(context, it) },
             )
@@ -168,6 +172,7 @@ fun EasyEqTab(
                                 else Color.White.copy(alpha = 0.08f),
                             )
                             .higPressable(onClick = { EasyEqPrefs.selectRoute(context, route) })
+                            .heightIn(min = 44.dp)
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -185,8 +190,12 @@ fun EasyEqTab(
         // 3. 1-Tap Consumer Presets
         HigListSection(header = "Quick Sound Moods (${state.activeRoute.label})") {
             HigToggleRow(
-                title = "Enable EasyEQ",
-                subtitle = if (profile.enabled) "Active preset: ${profile.presetName.replace('_', ' ')}" else "Bypassed for ${state.activeRoute.label}",
+                title = if (profile.activeCopy == null) "Moods & dynamics" else "Dynamics",
+                subtitle = when {
+                    profile.activeCopy != null -> "Select a mood to return to the dial."
+                    profile.enabled -> "Tuned with ${profile.presetName.replace('_', ' ')}"
+                    else -> "Bypassed for ${state.activeRoute.label}"
+                },
                 checked = profile.enabled,
                 onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = en) } },
             )
@@ -198,7 +207,7 @@ fun EasyEqTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 EasyEqPreset.entries.forEach { preset ->
-                    val selected = profile.enabled && profile.presetName == preset.name
+                    val selected = profile.activeCopy == null && profile.enabled && profile.presetName == preset.name
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -225,47 +234,6 @@ fun EasyEqTab(
             }
         }
 
-        // 4. Easy 4-Knob Tuning (Long-press for plain-English docs!)
-        HigListSection(header = "Simple Tuning") {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                EasyEqSliderRow(
-                    title = "Bass Depth",
-                    value = profile.bassDepth,
-                    range = -1f..1f,
-                    docText = "Adds punchy low-end warmth and subtle upper harmonics so even small speakers and earbuds feel fuller without booming.",
-                    onLongPressDoc = { title, body -> showInfo(title, body) },
-                    onValueChange = { v -> EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = true, presetName = "CUSTOM", bassDepth = v) } },
-                )
-                EasyEqSliderRow(
-                    title = "Clarity & Air",
-                    value = profile.clarityAir,
-                    range = -1f..1f,
-                    docText = "Brings vocals, acoustic detail, and sparkle forward gently without making treble sharp or fatiguing.",
-                    onLongPressDoc = { title, body -> showInfo(title, body) },
-                    onValueChange = { v -> EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = true, presetName = "CUSTOM", clarityAir = v) } },
-                )
-                EasyEqSliderRow(
-                    title = "Room & Width",
-                    value = profile.roomWidth,
-                    range = 0f..1f,
-                    docText = "Widens the stereo soundstage and adds subtle room ambiance for a bigger, more open listening feel.",
-                    onLongPressDoc = { title, body -> showInfo(title, body) },
-                    onValueChange = { v -> EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = true, presetName = "CUSTOM", roomWidth = v) } },
-                )
-                EasyEqSliderRow(
-                    title = "Smooth Loudness",
-                    value = profile.loudnessComfort,
-                    range = 0f..1f,
-                    docText = "Evens out loud explosions and quiet whispers — ideal for late-night listening or noisy commutes.",
-                    onLongPressDoc = { title, body -> showInfo(title, body) },
-                    onValueChange = { v -> EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = true, presetName = "CUSTOM", loudnessComfort = v) } },
-                )
-            }
-        }
-
         // 5. Protection & Advanced ViPER-Inspired Modules (clean-room labels)
         val keysActive = usingDapKeys()
         HigListSection(header = "Dynamics & Room FX") {
@@ -275,7 +243,7 @@ fun EasyEqTab(
                     onLongClick = {
                         showInfo(
                             "Output Limiter",
-                            "Prevents harsh digital clipping and protects your ears and drivers when bass or loudness boosts are turned up.",
+                            "Reduces sharp peaks on supported outputs when moods are enabled.",
                         )
                     },
                 ),
@@ -283,14 +251,14 @@ fun EasyEqTab(
             ) {
                 HigToggleRow(
                     title = "Output Limiter",
-                    subtitle = "Prevents clipping when boosting bass or EQ",
+                    subtitle = "Helps tame peaks when moods are enabled",
                     checked = profile.outputLimiter,
                     onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(outputLimiter = en) } },
                     modifier = Modifier.weight(1f).dapTarget { action ->
                         if (action == DapAction.RADIAL_MENU) {
                             showInfo(
                                 "Output Limiter",
-                                "Prevents harsh digital clipping and protects your ears and drivers when bass or loudness boosts are turned up.",
+                                "Reduces sharp peaks on supported outputs when moods are enabled.",
                             )
                             true
                         } else false
@@ -301,7 +269,7 @@ fun EasyEqTab(
                         onClick = {
                             showInfo(
                                 "Output Limiter",
-                                "Prevents harsh digital clipping and protects your ears and drivers when bass or loudness boosts are turned up.",
+                                "Reduces sharp peaks on supported outputs when moods are enabled.",
                             )
                         },
                         modifier = Modifier.size(44.dp),
@@ -315,23 +283,23 @@ fun EasyEqTab(
                     onClick = {},
                     onLongClick = {
                         showInfo(
-                            "Loudness Leveling (AGC)",
-                            "Automatically balances quiet and loud songs toward a consistent perceived loudness target (LUFS).",
+                            "Loudness contour (AGC)",
+                            "Adds a gentle presence boost and softens the highest frequencies with mood EQ.",
                         )
                     },
                 ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HigToggleRow(
-                    title = "Loudness Leveling (AGC)",
-                    subtitle = "Balances volume across different tracks",
+                    title = "Loudness contour (AGC)",
+                    subtitle = "Emphasizes voices and softens treble",
                     checked = profile.loudnessLevelingAgc,
                     onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(loudnessLevelingAgc = en) } },
                     modifier = Modifier.weight(1f).dapTarget { action ->
                         if (action == DapAction.RADIAL_MENU) {
                             showInfo(
-                                "Loudness Leveling (AGC)",
-                                "Automatically balances quiet and loud songs toward a consistent perceived loudness target (LUFS).",
+                                "Loudness contour (AGC)",
+                                "Adds a gentle presence boost and softens the highest frequencies with mood EQ.",
                             )
                             true
                         } else false
@@ -341,13 +309,13 @@ fun EasyEqTab(
                     IconButton(
                         onClick = {
                             showInfo(
-                                "Loudness Leveling (AGC)",
-                                "Automatically balances quiet and loud songs toward a consistent perceived loudness target (LUFS).",
+                                "Loudness contour (AGC)",
+                                "Adds a gentle presence boost and softens the highest frequencies with mood EQ.",
                             )
                         },
                         modifier = Modifier.size(44.dp),
                     ) {
-                        Icon(Icons.Outlined.Info, contentDescription = "About Loudness Leveling", tint = colors.secondaryLabel)
+                        Icon(Icons.Outlined.Info, contentDescription = "About loudness contour", tint = colors.secondaryLabel)
                     }
                 }
             }
@@ -470,53 +438,5 @@ fun EasyEqTab(
                 },
             )
         }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun EasyEqSliderRow(
-    title: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    docText: String,
-    onLongPressDoc: (String, String) -> Unit,
-    onValueChange: (Float) -> Unit,
-) {
-    val colors = rememberHigColors()
-    val neutral = rememberSliderDetent(0f, 0.025f)
-    val pct = (value * 100f).roundToInt()
-    val pctLabel = if (range.start < 0f && pct > 0) "+$pct%" else "$pct%"
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = {},
-                onLongClick = { onLongPressDoc(title, docText) },
-            ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = HigType.subheadline, color = colors.label, modifier = Modifier.weight(1f))
-            if (usingDapKeys()) {
-                IconButton(
-                    onClick = { onLongPressDoc(title, docText) },
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Icon(Icons.Outlined.Info, contentDescription = "About $title", tint = colors.secondaryLabel)
-                }
-            }
-            NumericReadout(pctLabel, style = HigType.caption1.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
-        }
-        HigSlider(
-            value = value,
-            onValueChange = { onValueChange(neutral.snap(it)) },
-            onValueChangeFinished = neutral::release,
-            valueRange = range,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }

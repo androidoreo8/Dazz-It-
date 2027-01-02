@@ -33,7 +33,7 @@ internal fun LinkSettings(options: DacItOptions, update: (LinkPreferences) -> Un
     val selected = p.codec.takeIf { it in codecs } ?: StreamCodec.AUTO
     if (options.session) {
         Choice("Codec", selected, codecs, { when (it) {
-            StreamCodec.AUTO -> if (bluetooth) "Auto · Opus" else "Auto · PCM"
+            StreamCodec.AUTO -> if (bluetooth) "Auto, Opus" else "Auto, PCM"
             StreamCodec.OPUS -> "Opus"
             else -> it.name
         } }) { update(p.copy(codec = it)) }

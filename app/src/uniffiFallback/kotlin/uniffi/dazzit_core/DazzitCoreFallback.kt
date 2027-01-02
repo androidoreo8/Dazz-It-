@@ -13,6 +13,32 @@ private fun missingNativeCore(): Nothing =
         "Native Rust library libdazzit_core.so is not bundled in this build."
     )
 
+data class StemRequest(
+    var root: String, var key: String, var modelRate: UInt, var window: UInt, var overlap: UInt,
+    var fft: UInt, var delay: UInt, var padding: UInt, var startMs: ULong, var endMs: ULong, var durationMs: ULong,
+)
+
+@Suppress("UNUSED_PARAMETER")
+class StemPreparation(inputFd: Int, request: StemRequest) : AutoCloseable {
+    init { missingNativeCore() }
+    fun reserve(limit: ULong, free: ULong, playing: String): Unit = missingNativeCore()
+    fun progress(): UInt = missingNativeCore()
+    fun aligned(): Boolean = missingNativeCore()
+    fun input(): ByteArray = missingNativeCore()
+    fun commit(output: ByteArray): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+@Suppress("UNUSED_PARAMETER")
+class StemPlayback(root: String, key: String) : AutoCloseable {
+    init { missingNativeCore() }
+    fun prefetch(): Unit = missingNativeCore()
+    fun progress(): UInt = missingNativeCore()
+    fun mix(pcm: ByteArray, ptsUs: Long, rate: UInt, channels: UByte, levels: List<Float>): ByteArray? =
+        missingNativeCore()
+    override fun close() = Unit
+}
+
 data class AudioFormat(
     var sampleRate: UInt,
     var bitDepth: UShort,
@@ -154,6 +180,7 @@ data class UsbStreamStats(
 )
 
 class UsbPcmStream internal constructor() : AutoCloseable {
+    fun completedFrames(): ULong = 0uL
     fun pushPcmI32(interleavedMsbI32: List<Int>): UInt = missingNativeCore()
     fun markEof() = Unit
     fun stop() = Unit
@@ -171,6 +198,35 @@ fun startUsbPcmStream(
     channels: UByte,
     useFeedback: Boolean,
 ): UsbPcmStream = missingNativeCore()
+
+data class UsbFeedStep(
+    var frames: UInt,
+    var ended: Boolean,
+    var transitions: ULong,
+    var positionMs: ULong,
+    var durationMs: ULong,
+)
+
+class UsbDecodeFeed private constructor() : AutoCloseable {
+    companion object {
+        fun openFd(inputFd: Int, startMs: ULong, endMs: ULong, dacBits: UByte): UsbDecodeFeed = missingNativeCore()
+    }
+
+    fun format(): DecodedTrackFormat = missingNativeCore()
+    fun queueNextFd(inputFd: Int, startMs: ULong, endMs: ULong): Boolean = missingNativeCore()
+    fun dropNext(): Boolean = false
+    fun pump(stream: UsbPcmStream, gain: Float?): UsbFeedStep = missingNativeCore()
+    fun seekMs(stream: UsbPcmStream, positionMs: ULong): UsbFeedStep = missingNativeCore()
+    fun rewind(): Unit = missingNativeCore()
+    fun handbackMs(): ULong? = null
+    fun pollMeterPcm(watching: Boolean): ByteArray = ByteArray(0)
+    override fun close() = Unit
+}
+
+data class UsbPcmLevel(val range: VolumeRange, val currentRaw: Short, val fraction: Float, val muted: Boolean)
+fun usbPcmLevel(fd: Int, raw: ByteArray, `interface`: UByte, alternate: UByte, fraction: Float, raiseFrom: Short?): UsbPcmLevel? = missingNativeCore()
+
+fun reattachUsbDriver(fd: Int, interfaceNumber: UByte): Boolean = false
 
 class DirectDsd internal constructor() : AutoCloseable {
     fun nativeMode(): Boolean = false
@@ -822,6 +878,10 @@ data class TimingSourceLine(
     var wordStarts: List<Long>,
 )
 
+data class MqaSource(
+    var originalSampleRate: UInt?,
+)
+
 data class TrackTags(
     var lyrics: String,
     var title: String,
@@ -830,6 +890,7 @@ data class TrackTags(
     var seconds: ULong,
     var sampleRate: UInt,
     var bits: UByte,
+    var mqa: MqaSource?,
 )
 
 data class UsbAudioAltSetting(
@@ -892,6 +953,9 @@ interface LyricProgressCallback {
 interface TimingBudget {
     fun canContinue(): Boolean
 }
+
+fun lyricClipPcm(inputFd: Int, startMs: ULong, durationMs: ULong, fadeOutMs: ULong): ByteArray =
+    missingNativeCore()
 
 class RustDecoder private constructor() : AutoCloseable {
     companion object {
@@ -1017,6 +1081,13 @@ data class NativeOutputFacts(
     var isAaudio: Boolean,
 )
 
+data class PlaybackEq(
+    val left: PeqPreset,
+    val right: PeqPreset,
+    val leftTrimDb: Float,
+    val rightTrimDb: Float,
+)
+
 class RustPlaybackEngine private constructor() : AutoCloseable {
     companion object {
         fun newNative(weakDevice: Boolean, deviceId: Int?): RustPlaybackEngine = missingNativeCore()
@@ -1033,16 +1104,21 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     fun resume(): Unit = missingNativeCore()
     fun stop(): Unit = missingNativeCore()
     fun seekMs(positionMs: ULong): ULong = missingNativeCore()
-    fun setDspPeq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setDspPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDspDazzhhh(session: DazzhhhSession?): Unit = missingNativeCore()
+    fun setDspDazzmosphere(
+        enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
+    ): Unit = missingNativeCore()
     fun setDspCrossfeed(level: UByte): Unit = missingNativeCore()
-    fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float): Unit = missingNativeCore()
-    fun setDspLimiter(enabled: Boolean, ceilingDb: Float): Unit = missingNativeCore()
-    fun setDspReplayGain(enabled: Boolean, gainDb: Float): Unit = missingNativeCore()
+    fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
+    fun setDspLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
+    fun setDspReplayGain(enabled: Boolean, gainDb: Float, glide: Boolean): Unit = missingNativeCore()
     fun setDspTubeAmp(enabled: Boolean, topology: UByte, drive: Float, biasAsymmetry: Float, transformerWarmth: Float, wetMix: Float): Unit = missingNativeCore()
     fun setDspR2rDac(enabled: Boolean, topology: UByte, ladderTexture: Float, nosRolloff: Float, analogWarmth: Float, wetMix: Float): Unit = missingNativeCore()
     fun setDspDynamics(compressorMode: UByte, softLimiter: Boolean, channelBalance: Float): Unit = missingNativeCore()
     fun setDspImpulsePcm(enabled: Boolean, sampleRate: UInt, channels: UByte, pcmLeBytes: ByteArray): Unit = missingNativeCore()
     fun gaplessTransitionCount(): ULong = missingNativeCore()
+    fun pollMeterPcm(watching: Boolean): ByteArray = missingNativeCore()
     fun setVolumeLinear(gain: Float): Unit = missingNativeCore()
     fun positionMs(): ULong = missingNativeCore()
     fun durationMs(): ULong = missingNativeCore()
@@ -1092,18 +1168,48 @@ class RustCuePreviewEngine() : AutoCloseable {
     override fun close() = Unit
 }
 
-class RustDspChainHandle(sampleRate: UInt) : AutoCloseable {
+class RustDspImpulse(rate: UInt, channels: UByte, pcm: ByteArray, outputRate: UInt) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+    override fun close() = Unit
+}
+
+data class DazzhhhReading(val noiseDb: List<Float>, val helpDb: List<Float>, val leakage: Boolean)
+
+class DazzhhhSession : AutoCloseable {
+    init { missingNativeCore() }
+    fun playing(): Boolean = missingNativeCore()
+    fun listen(pcm: ByteArray, strength: Float, isolationDb: Float, shadow: Float, volume: Float): DazzhhhReading =
+        missingNativeCore()
+    fun stop(): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     init {
         missingNativeCore()
     }
 
-    fun setPeq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDazzhhh(session: DazzhhhSession?): Unit = missingNativeCore()
+    fun setDazzmosphere(
+        enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
+    ): Unit = missingNativeCore()
     fun setCrossfeed(level: UByte): Unit = missingNativeCore()
-    fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float): Unit = missingNativeCore()
-    fun setLimiter(enabled: Boolean, ceilingDb: Float): Unit = missingNativeCore()
-    fun setReplayGain(enabled: Boolean, gainDb: Float): Unit = missingNativeCore()
+    fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
+    fun setLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
+    fun setReplayGain(enabled: Boolean, gainDb: Float, glide: Boolean): Unit = missingNativeCore()
+    fun setTubeAmp(enabled: Boolean, topology: UByte, drive: Float, bias: Float, warmth: Float, wet: Float): Unit = missingNativeCore()
+    fun setR2rDac(enabled: Boolean, topology: UByte, texture: Float, rolloff: Float, warmth: Float, wet: Float): Unit = missingNativeCore()
+    fun setDynamics(mode: UByte, softLimiter: Boolean, balance: Float): Unit = missingNativeCore()
+    fun setImpulse(impulse: RustDspImpulse?): Unit = missingNativeCore()
     fun isActive(): Boolean = missingNativeCore()
-    fun processF32Bytes(pcm: ByteArray): ByteArray = missingNativeCore()
+    fun blockAddress(): ULong = missingNativeCore()
+    fun blockSamples(): UInt = missingNativeCore()
+    fun processBlock(count: UInt): Boolean = missingNativeCore()
+    fun resetDazzmosphere(): Unit = missingNativeCore()
+    fun drainBlock(): UInt = missingNativeCore()
     fun reset(): Unit = missingNativeCore()
     override fun close() = Unit
 }
@@ -1139,11 +1245,46 @@ fun rustChooseMixStyleJson(
     historyJson: String,
 ): String = missingNativeCore()
 
-fun rustAnalyzePcmJson(
-    pcmF32Bytes: ByteArray,
-    sampleRate: UInt,
-    channels: UByte,
-): String = missingNativeCore()
+// Offline analysis
+data class MixEstimate(
+    val bpm: Float, val firstBeatOffsetMs: Long, val bpmConfidence: Float,
+    val camelotKey: String?, val keyConfidence: Float, val rmsDb: Float,
+)
+
+data class TrackSpectrum(val matrix: ByteArray, val cutoffHz: Float?)
+
+data class SampledChannel(val peakDb: Float, val rmsDb: Float, val crestDb: Float, val dynamicRange: Int)
+
+data class SampledGap(val startMs: Long, val endMs: Long)
+
+data class SampledReport(
+    val spectrum: TrackSpectrum, val leftMatrix: ByteArray, val rightMatrix: ByteArray,
+    val left: SampledChannel, val right: SampledChannel, val gaps: List<SampledGap>,
+    val leadingSec: Float, val trailingSec: Float, val stereoCorrelation: Float,
+    val balanceDb: Float, val sideMidDb: Float, val subsonicDb: Float, val bassDb: Float,
+    val midDb: Float, val trebleDb: Float, val peakDb: Float, val peakAtMs: Long,
+    val truePeakDbtp: Float, val truePeakAtMs: Long, val dcOffsetPct: Float,
+    val rmsDb: Float, val dynamicRange: Int, val integratedLufs: Float,
+    val loudnessRangeLu: Float, val plrDb: Float, val maxMomentaryLufs: Float,
+    val maxMomentaryAtMs: Long, val suggestedTrackGainDb: Float, val headroomDb: Float,
+    val afterSuggestedGainDbtp: Float, val afterTagGainDbtp: Float?, val clippingEvents: Int,
+)
+
+class MixPcmScan(startMs: Long) : AutoCloseable {
+    init { missingNativeCore() }
+    fun push(pcm: ByteArray, frames: Int, rate: Int, channels: Int): Boolean = missingNativeCore()
+    fun finish(cleanEnd: Boolean): MixEstimate? = missingNativeCore()
+    override fun close() = Unit
+}
+
+class SpectrumScan(columns: Int, bins: Int, detailed: Boolean) : AutoCloseable {
+    init { missingNativeCore() }
+    fun push(pcm: ByteArray, frames: Int, rate: Int, channels: Int): Boolean = missingNativeCore()
+    fun finishSpectrum(): TrackSpectrum? = missingNativeCore()
+    fun step(durationMs: Long): Boolean = missingNativeCore()
+    fun finishReport(durationMs: Long, tagGainDb: Float?): SampledReport? = missingNativeCore()
+    override fun close() = Unit
+}
 
 fun rustSolveGeqToPeq(gainsDb: List<Float>): PeqPreset = missingNativeCore()
 
@@ -1153,7 +1294,32 @@ fun rustExportRecapCode(payloadJson: String): String = missingNativeCore()
 
 fun rustDecodeRecapCode(code: String): String = missingNativeCore()
 
-fun rustYtBuildPlayerRequest(videoId: String, client: String): String = missingNativeCore()
+fun rustYtBuildPlayerRequest(videoId: String, client: String, visitorData: String?): String = missingNativeCore()
+
+fun rustYtBuildVisitorRequest(): String = missingNativeCore()
+
+fun rustYtParseVisitor(responseJson: String): String? = missingNativeCore()
+
+class PersonalSongPreview : AutoCloseable {
+    fun handle(): UInt? = null
+    fun accept(liveHandle: UInt): UInt? = null
+    fun acceptOnline(liveHandle: UInt): UInt? = null
+    fun cancel() = Unit
+    override fun close() = Unit
+}
+
+fun revealPersonalSong(eligible: List<UInt>, position: UInt): PersonalSongPreview? = null
+
+fun revealDrawSong(origins: ByteArray, onlineFirst: Boolean, slot: UInt, random: UInt): PersonalSongPreview? = null
+
+fun rustYtCastStream(
+    responseJson: String,
+    videoId: String,
+    allowWebm: Boolean,
+    requiredItag: UInt,
+    maxBitrateBps: UInt,
+    nowEpochS: ULong,
+): String? = missingNativeCore()
 
 fun rustYtParsePlayerStreams(
     responseJson: String,
@@ -1162,3 +1328,54 @@ fun rustYtParsePlayerStreams(
 ): String = missingNativeCore()
 
 fun rustParseOsuBeatmapJson(rawOsu: String): String = missingNativeCore()
+
+enum class RemoteSignal { PAUSE, RESUME, PLAYING, PAUSED, IDLE }
+
+@Suppress("UNUSED_PARAMETER")
+class RemotePolicy(controller: Boolean, localNonce: ByteArray, peerNonce: ByteArray, nowMs: ULong) : AutoCloseable {
+    fun encode(signal: RemoteSignal, nowMs: ULong): ByteArray? = null
+    fun accept(frame: ByteArray, nowMs: ULong): RemoteSignal? = null
+    fun revoke() = Unit
+    override fun close() = Unit
+}
+
+enum class DualDazzResult { CHECKING, UNAVAILABLE, UNSTABLE, SILENT_PROGRESS }
+
+@Suppress("UNUSED_PARAMETER")
+class DualDazzProbe(wiredId: Int, bluetoothId: Int) : AutoCloseable {
+    fun sample(): DualDazzResult = DualDazzResult.UNAVAILABLE
+    override fun close() = Unit
+}
+
+fun syncHistory(profile: String): String? = null
+fun syncUndo(previous: String, current: String, writer: String): String? = null
+fun syncMerge(local: String, incoming: String): String? = null
+data class SyncUpdate(var profile: String, var links: Map<String, String>)
+fun syncUpdate(
+    profile: String, device: String, base: String?, facts: String, links: Map<String, String>,
+): SyncUpdate? = null
+fun syncCollapse(profile: String, device: String, links: Map<String, String>): SyncUpdate? = null
+fun syncView(profile: String, library: String): String? = null
+
+fun syncIdentity(): ByteArray? = null
+fun syncListen(identity: ByteArray, local: String, peer: ByteArray?): ProfileLink? = null
+fun syncConnect(
+    identity: ByteArray,
+    local: String,
+    address: String,
+    port: UShort,
+    peer: ByteArray?,
+    invitation: String?,
+): ProfileLink? = null
+
+class ProfileLink private constructor() : AutoCloseable {
+    fun port(): UShort = 0u
+    fun invitation(): String? = null
+    fun authenticate(): String? = null
+    fun confirm(): ByteArray? = null
+    fun exchange(profile: String): String? = null
+    fun cancel() = Unit
+    override fun close() = Unit
+}
+
+fun syncPortableSetting(key: String, value: String): Boolean = false

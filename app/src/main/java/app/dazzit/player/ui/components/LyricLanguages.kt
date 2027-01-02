@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.R
 import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.ownsLayout
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.hardware.JapaneseDictionary
 import app.dazzit.player.hardware.TrackLyrics
@@ -196,7 +198,7 @@ internal fun LyricLanguageSettings(before: @Composable () -> Unit = {}, after: @
         }
         if (settings.translateLyrics) {
             SettingsSwitchRow(Icons.Outlined.VerticalAlignTop, "Translation on top", settings.translationOnTop,
-                "lyrics_translation_on_top", vm::setTranslationOnTop)
+                "lyrics_translation_on_top", onToggle = vm::setTranslationOnTop)
         }
         SettingsNavRow(Icons.Outlined.Language, "Translate to", Locale.forLanguageTag(target).displayLanguage,
             { choosing = true }, "lyrics_translate_to")
@@ -244,24 +246,59 @@ internal fun rememberJapaneseDictionaryReady(): Boolean {
     return state == JapaneseDictionary.State.Ready
 }
 
+/** Built-in readings work offline. Consent covers only the extra Japanese dictionary. */
+@Composable
+internal fun RomanizationSwitchRow(
+    title: String,
+    checked: Boolean,
+    tag: String,
+    localOnly: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    var pending by rememberSaveable { mutableStateOf(false) }
+    SettingsSwitchRow(Icons.Outlined.Translate, title, checked, tag) { enabled ->
+        pending = enabled
+        onToggle(enabled)
+    }
+    if (!pending) return
+    val state by JapaneseDictionary.state.collectAsState()
+    if (state == JapaneseDictionary.State.Checking) return
+    if (!JapaneseDictionary.needsDownload(state)) {
+        LaunchedEffect(Unit) { pending = false }
+        return
+    }
+    HigSimpleAlertDialog(
+        title = if (localOnly) "Japanese readings" else "Download Japanese readings?",
+        message = if (localOnly) "Leave Local mode to download the 13 MB kanji dictionary."
+            else "Kanji needs a 13 MB dictionary. Korean, Chinese and kana already work offline.",
+        confirmLabel = if (localOnly) "OK" else "Download",
+        onConfirm = {
+            pending = false
+            if (!localOnly) JapaneseDictionary.request(userAsked = true)
+        },
+        onDismissRequest = { pending = false },
+        dismissLabel = if (localOnly) null else "Cancel",
+    )
+}
+
 @Composable
 private fun JapaneseDictionaryNote(localOnly: Boolean) {
     val state by JapaneseDictionary.state.collectAsState()
     val gutter = Modifier.padding(horizontal = HigSpacing.x2)
     val message = when (val current = state) {
-        JapaneseDictionary.State.Ready -> return
+        JapaneseDictionary.State.Ready, JapaneseDictionary.State.Checking -> return
         is JapaneseDictionary.State.Downloading -> "Downloading Japanese dictionary: ${current.percent}%"
         is JapaneseDictionary.State.Failed -> current.message
         JapaneseDictionary.State.Missing ->
-            "Japanese romanization needs a 13 MB download. It starts by itself on unmetered Wi-Fi."
+            "Download the 13 MB dictionary to read Japanese kanji."
     }
     Text(
-        if (localOnly) "Japanese romanization needs a download. Leave Local mode to get it." else message,
+        if (localOnly) "Leave Local mode to download the 13 MB kanji dictionary." else message,
         gutter,
         style = HigType.footnote,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (!localOnly && state !is JapaneseDictionary.State.Downloading) {
+    if (!localOnly && JapaneseDictionary.needsDownload(state)) {
         HigButton("Download", { JapaneseDictionary.request(userAsked = true) }, gutter, style = HigButtonStyle.Gray)
     }
 }
@@ -292,11 +329,14 @@ internal fun LyricDisplayButton(
             Text("Lyrics", gutter, style = HigType.title2)
             // The rows bring their own side space, which lines them up with the headings.
             LyricLanguageSettings(before = {
-                SettingsSwitchRow(Icons.Outlined.Translate, "Romanized lyrics", romanized, "lyrics_romanized") { onRomanize() }
+                RomanizationSwitchRow(
+                    "Romanized lyrics", romanized, "lyrics_romanized",
+                    localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL,
+                ) { onRomanize() }
             })
             Text("Style", gutter, style = HigType.headline)
             Column(gutter, verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle)
+                LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle, active = !settings.lyricsAnimationStyle.ownsLayout)
             }
         }
     }
@@ -307,60 +347,26 @@ internal fun LyricStyleGallery(
     current: LyricsWindowStyle,
     select: (LyricsWindowStyle) -> Unit,
     tagPrefix: String = "",
+    active: Boolean = true,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = ContinuousRoundedShape(HigRadius.menu)
-    val scroll = rememberScrollState()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(scroll.maxValue) {
-        if (scroll.maxValue != Int.MAX_VALUE) {
-            scroll.scrollTo(with(density) { (152.dp * current.ordinal).roundToPx() })
-        }
-    }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
         LyricsWindowStyle.entries.forEach { style ->
-            val chosen = current == style
-            val paper = style == LyricsWindowStyle.PAPER
-            val ink = if (paper) Color(0xFF392317) else Color.White
-            val backdrop = when (style) {
-                LyricsWindowStyle.PAPER -> Color(0xFFF6EBD7)
-                LyricsWindowStyle.NOCTURNE -> Color(0xFF423776)
-                LyricsWindowStyle.SPOTIFY -> Color(0xFF176452)
-                LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFF242731)
-                LyricsWindowStyle.KARAOKE_STAGE -> Color(0xFF552455)
-                LyricsWindowStyle.CINEMA -> Color(0xFF342F2B)
-                LyricsWindowStyle.MINIMAL_SINGLE_LINE -> Color(0xFF181A20)
-                else -> Color(0xFF74394B)
-            }
-            Column(
-                Modifier.width(144.dp).semantics { selected = chosen }
-                    .higPressable(onClick = { select(style) })
-                    .testTag(tagPrefix + "lyrics_window_" + style.name.lowercase(Locale.US)),
-                verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
+            val chosen = active && current == style
+            val shape = ContinuousRoundedShape(HigRadius.menu)
+            Box(
+                Modifier.defaultMinSize(minHeight = HigSpacing.minTouch)
+                    .background(if (chosen) accent.copy(alpha = .15f) else Color.Transparent, shape)
+                    .border(1.dp, if (chosen) accent else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .semantics { selected = chosen }.higPressable(onClick = { select(style) })
+                    .testTag(tagPrefix + "lyrics_window_" + style.name.lowercase(Locale.US))
+                    .padding(horizontal = HigSpacing.x2),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.fillMaxWidth().height(96.dp).clip(shape)
-                    .background(Brush.verticalGradient(listOf(backdrop, if (paper) Color(0xFFE9D8BF) else Color(0xFF10111A))))
-                    .border(if (chosen) 2.dp else 1.dp, if (chosen) accent else ink.copy(alpha = 0.16f), shape)
-                    .padding(HigSpacing.x2)) {
-                    val centered = style in listOf(LyricsWindowStyle.KARAOKE_STAGE, LyricsWindowStyle.NOCTURNE,
-                        LyricsWindowStyle.CINEMA, LyricsWindowStyle.MINIMAL_SINGLE_LINE)
-                    val split = style == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
-                    if (split) Box(Modifier.align(Alignment.CenterStart).size(HigSpacing.x5)
-                        .background(ink.copy(alpha = 0.25f), ContinuousRoundedShape(HigRadius.control)))
-                    Column(Modifier.align(if (style == LyricsWindowStyle.CINEMA) Alignment.BottomCenter else Alignment.Center)
-                        .fillMaxWidth().padding(start = if (split) HigSpacing.x6 else 0.dp),
-                        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-                        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                        val single = style == LyricsWindowStyle.MINIMAL_SINGLE_LINE || style == LyricsWindowStyle.CINEMA
-                        if (!single) Box(Modifier.fillMaxWidth(0.55f).height(4.dp).background(ink.copy(alpha = 0.38f), CircleShape))
-                        Box(Modifier.fillMaxWidth(0.89f).height(if (paper) 5.dp else 8.dp)
-                            .background(if (style == LyricsWindowStyle.KARAOKE_STAGE) Color(0xFFFFD54F) else ink, CircleShape))
-                        if (!single) Box(Modifier.fillMaxWidth(0.72f).height(4.dp).background(ink.copy(alpha = 0.48f), CircleShape))
-                    }
-                }
                 Text(style.title, style = HigType.subheadline, color = if (chosen) accent else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
-    Text(current.subtitle, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (active) Text(current.subtitle, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

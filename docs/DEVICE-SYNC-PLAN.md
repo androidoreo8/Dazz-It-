@@ -1,8 +1,29 @@
 # Device sync plan
 
-Status: idea approved in outline by the owner on 29 Dec 2026, not started. One profile across the listener's own devices, with no server or account. Stage 1 is the profile, stage 2 is files, USB comes last. Drafted by DeepSeek V4.1 Flash Free; not reviewed line by line.
+Stage 1 is available under Settings, Advanced, My devices, beside Backup and restore. The January 2 follow-up still needs a cloud build and a two-phone check. Files and USB remain for later stages.
 
-Design study only. Verified = read in code/docs; assumed = needs prototype/hardware check.
+## Stage 1 as built
+
+The shared profile holds likes, star ratings, custom playlists, Home pins, pinned artists, listening counters and a short list of preferences allowed by `portable` in `rust-core/src/sync/model.rs`. Sign-ins, addresses, file locations, online song IDs, layouts, output, equalizer, queue and audio files stay on the device.
+
+**Recording changes.** After pairing, committed library edits notify an IO worker. Plays are only counted when a sync or history backup starts. It groups nearby edits, compares the stores with the last local snapshot and asks Rust to journal the differences. The playback callback does no sync work. Explicit sync and history export also catch up. Before pairing, normal edits write no profile file. Settings only transfer after an edit. Logical change order and device IDs break ties independently of the wall clock.
+
+**Listening history.** The higher count from before pairing is the starting point because both devices may have used the same backup. Later counts add up across writers. Rust keeps the latest total per writer and counter, including daily and hourly breakdowns. A history backup keeps those IDs and the required song tags in the optional `historyProfile` field. Older backups supply starting counts. Restoring an archive twice reuses its IDs. The journal allows 8 MiB and 65,536 changes. If the combined profile exceeds its limits, review stops before any library changes.
+
+**Songs and playlists.** Rust matches title, artist and album within two seconds or uses identical tags. Retagging can make a different match. Each playlist occurrence has its own identity. Identical playlists restored from one backup can join. Missing songs remain in the journal and appear as unavailable playlist rows, including duplicates. Another sync after the file arrives can resolve them.
+
+**Review and recovery.** The connection closes before review, which has no time limit. Apply compares again against current local data. A changed plan requires another review. Removals are listed separately. The private atomic profile file records the restore point and pending changes together before the first store write. A marker prompts recovery after startup. Retrying an interrupted apply or undo is safe, including the subtraction of imported play counts. Undo keeps later local play identities and starts a new writer for future changes.
+
+**Pairing and Wi-Fi.** Display a QR code, scan with the existing scanner and compare the number on both devices. Both must approve. For later transfers, open My devices on both and choose Sync now. [Noise](https://noiseprotocol.org/noise.html) XKpsk0 pairs and KK syncs through [snow](https://docs.rs/crate/snow/0.10.3) with its pure Rust resolver. The crate has had no formal audit. Android wraps keys with Keystore AES-GCM in storage excluded from backups. Each foreground connection has a two-minute limit. Discovery selects physical Wi-Fi even when a VPN is the default. Android 13 and later scope discovery and advertisement to that network. Older versions use system discovery. Rust checks the private IPv4 route. Some VPNs block local traffic.
+
+### Checks still needed
+
+- Pair two phones, reject one comparison, retry with an expired or reused code and try a VPN that permits local traffic and one that blocks it.
+- Test Daxx, Obby and Pixel at 320 dp, in landscape, with a D-pad, wheel and reduced motion.
+- Change a duplicate playlist, remove pins and likes, leave a song missing, then add its file and sync again. Leave review open over two minutes and edit a local item before applying.
+- Interrupt apply and undo, reopen the app and check the result. Restore one history backup twice and rejoin both phones. Check older backups and oversized profiles. Verify accounts, output, layouts and files stay local, then forget the peer.
+
+## Original design study
 
 **Platform-neutral base.** Put sync in new `rust-core/src/sync/` behind `api.rs`: versioned envelope (`formatVersion: 1`, canonical JSON/CBOR, unknown fields kept), migrations, IDs, merge rules, pairing, TLS/HTTP, resume journal. Platforms provide discovery, keystore signing, file pickers/storage and UI.
 

@@ -2,6 +2,9 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.components.navMorphElement
+import app.dazzit.player.ui.components.NavActionRow
+import app.dazzit.player.ui.components.NavMorphKeys
+import app.dazzit.player.ui.components.navDockWidthDp
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -15,7 +18,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -68,8 +70,10 @@ import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,6 +137,7 @@ import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.data.formatFadeSeconds
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.shownTrack
 import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.subpageRailInset
 import app.dazzit.player.ui.components.bounceRejectOverscroll
@@ -155,6 +160,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.platform.LocalFocusManager
 import app.dazzit.player.ui.components.searchReveal
 import app.dazzit.player.ui.components.rememberIsImeVisible
@@ -162,7 +169,6 @@ import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.rememberDockPageHeight
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
 import app.dazzit.player.ui.components.stitchDockTopPadding
@@ -211,6 +217,7 @@ fun SettingsScreen(
     onSetHudFadeSeconds: (Int) -> Unit,
     onSetFadeGhostOpacity: (Boolean) -> Unit,
     onSetShowRemainingTime: (Boolean) -> Unit,
+    onSetShowPlaybackNotes: (Boolean) -> Unit = {},
     onSetShowArtworkWaveOverlay: (Boolean) -> Unit,
     onSetShowAudioCodecBadge: (Boolean) -> Unit = {},
     onSetPlayerNavButtonTarget: (PlayerNavButtonTarget) -> Unit,
@@ -258,7 +265,7 @@ fun SettingsScreen(
     onPickCustomUiSound: () -> Unit = {},
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
-    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit = {},
+    onSetArtworkVideo: (Boolean, Boolean) -> Unit = { _, _ -> },
     onSetArtworkVideoNetworks: (Boolean, Boolean) -> Unit = { _, _ -> },
     onSetPlayAlongsideOtherApps: (Boolean) -> Unit = {},
     onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit = {},
@@ -300,6 +307,8 @@ fun SettingsScreen(
     onSetTubeAmp: (TubeAmpSettings) -> Unit = {},
     onSetR2rDac: (R2rDacSettings) -> Unit = {},
     onSelectXmbColorTheme: (XmbColorTheme) -> Unit = {},
+    onSelectCustomAccent: (Long) -> Unit = {},
+    onSetCoverColoursEnabled: (Boolean) -> Unit = {},
     onSelectXmbGradientVariant: (XmbGradientVariant) -> Unit = {},
     onSelectAppUiShell: (AppUiShell) -> Unit = {},
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
@@ -331,6 +340,9 @@ fun SettingsScreen(
     onSetWoodTint: (app.dazzit.player.data.WoodTint) -> Unit = {},
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetGlassTransparency: (Float) -> Unit = {},
+    onSetWaveStrength: (Float) -> Unit = {},
+    onSetWavesFollowMusic: (Boolean) -> Unit = {},
+    onSetPlayerWaves: (Boolean) -> Unit = {},
     onSetCardTransparency: (Float) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
     onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
@@ -383,7 +395,30 @@ fun SettingsScreen(
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
     val isShort = adaptive.isShortWindow
-    val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.heightDp)
+    // AnimatedContent can briefly keep two lists alive. Only the selected page owns the title.
+    val titleLists = remember {
+        androidx.compose.runtime.mutableStateMapOf<SettingsCategory, androidx.compose.foundation.lazy.LazyListState>()
+    }
+    val dockScrolling = remember(activeCategory) {
+        derivedStateOf { titleLists[activeCategory]?.isScrollInProgress == true }
+    }
+    val fixedTitle by remember(activeCategory, isShort) {
+        derivedStateOf {
+            val list = titleLists[activeCategory]
+            val layout = list?.layoutInfo
+            val first = layout?.visibleItemsInfo?.firstOrNull()
+            settingsTitle(
+                category = activeCategory,
+                searching = searchQuery.isNotBlank(),
+                shortWindow = isShort,
+                scrolled = list?.canScrollBackward == true,
+                firstIndex = first?.index,
+                firstBottom = if (first == null) 0 else first.offset + first.size,
+                viewportStart = layout?.viewportStartOffset ?: 0,
+            )
+        }
+    }
+    val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.usableHeight)
     val isCompactVertical = adaptive.isCompactVertical
     val imeVisible = rememberIsImeVisible()
     val hideBottomChromeForKeyboard = searchExpanded && imeVisible
@@ -431,7 +466,7 @@ fun SettingsScreen(
         val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
-        val dockInset = if (adaptive.isLandscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
+        val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
         Box(
             modifier = Modifier
@@ -464,7 +499,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = if (searchQuery.isBlank()) activeCategory.label else "Settings",
+                                text = fixedTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -503,13 +538,15 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = adaptive.horizontalPadding)
                                 .padding(
-                                    top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
-                                    bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                                    top = if (adaptive.isTinyScreen || isShort) 8.dp else 16.dp,
+                                    bottom = if (adaptive.isTinyScreen || isShort) 4.dp else 6.dp,
                                 ),
                         ) {
                             Text(
-                                text = "Settings",
-                                style = if (adaptive.isTinyScreen) {
+                                text = fixedTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = if (adaptive.isTinyScreen || isShort) {
                                     MaterialTheme.typography.titleLarge
                                 } else {
                                     MaterialTheme.typography.headlineMedium
@@ -521,11 +558,11 @@ fun SettingsScreen(
                 }
 
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
-                val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen) 6.dp else 14.dp
+                val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen || isShort) 6.dp else 14.dp
                 if (normalizedQuery.isNotBlank()) {
                     val rankedResults = remember(normalizedQuery, uiState.localOnly) {
                         SettingsSearchEngine.search(normalizedQuery).filterNot {
-                            uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "repair_tracks")
+                            uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "youtube_addon", "repair_tracks")
                         }
                     }
                     val searchList = rememberLazyListState()
@@ -637,8 +674,21 @@ fun SettingsScreen(
                         expandedSubmenuId = if (expandedSubmenuId == id) null else id
                     }
 
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    // See HomeScreen: a measured container can stop following state on the first page.
+                    val paneDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val windowHeight = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.heightDp
+                    var paneHeight by remember(windowHeight) { mutableStateOf(windowHeight) }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .onSizeChanged { paneHeight = with(paneDensity) { it.height.toDp() } },
+                    ) {
                         val categoryListState = rememberLazyListState()
+                        androidx.compose.runtime.DisposableEffect(category, categoryListState) {
+                            titleLists[category] = categoryListState
+                            onDispose {
+                                if (titleLists[category] === categoryListState) titleLists.remove(category)
+                            }
+                        }
                         val result = selectedResult?.takeIf { it.category == category && category == activeCategory }
                         LaunchedEffect(result, categoryListState) {
                             val destination = settingsDestination(result?.id ?: return@LaunchedEffect) ?: return@LaunchedEffect
@@ -654,10 +704,10 @@ fun SettingsScreen(
                                 searchRow = null
                             }
                         }
-                        val oneUiHeaderHeight = if (maxHeight < 280.dp) {
-                            (maxHeight * 0.24f).coerceAtLeast(48.dp)
+                        val oneUiHeaderHeight = if (paneHeight < 280.dp) {
+                            (paneHeight * 0.24f).coerceAtLeast(48.dp)
                         } else {
-                            (maxHeight * 0.2f).coerceIn(80.dp, 132.dp)
+                            (paneHeight * 0.2f).coerceIn(80.dp, 132.dp)
                         }
                         androidx.compose.runtime.CompositionLocalProvider(
                             LocalSearchRow provides searchRow,
@@ -679,7 +729,7 @@ fun SettingsScreen(
                                 start = settingsGutter,
                                 end = settingsGutter,
                                 top = if (isShort) 4.dp else 12.dp,
-                                bottom = dockInset + if (isShort) 16.dp else if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
+                                bottom = dockInset + if (isShort) 16.dp else if (paneHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 14.dp),
                         ) {
@@ -694,7 +744,7 @@ fun SettingsScreen(
                             when (category) {
                                 SettingsCategory.PLAYER_UI -> {
                                     item(key = "g_player") {
-                                        SettingsGroup("Player") {
+                                        SettingsGroup(null) {
                                             SettingsNavRow(
                                                 icon = Icons.Outlined.Tune,
                                                 title = "Player UI Studio",
@@ -719,50 +769,81 @@ fun SettingsScreen(
                                                 tag = "settings_group_player_display",
                                                 onClick = { handleSubmenuTap("player_display") },
                                             ) {
-                                                ArtworkVideoSettings(settings, onSetTrackArtworkVideoEnabled, onSetArtworkVideoNetworks)
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Fullscreen,
-                                                    title = "Hide Status Bar",
-                                                    checked = settings.hideStatusBar,
-                                                    tag = "settings_hide_status_bar_toggle",
-                                                    onToggle = onSetHideStatusBar,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.BatteryStd,
-                                                    title = "Battery Indicator",
-                                                    checked = settings.batteryBarIndicatorEnabled,
-                                                    tag = "settings_battery_bar_toggle",
-                                                    onToggle = onSetBatteryBarIndicatorEnabled,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Schedule,
-                                                    title = "Remaining Time",
-                                                    checked = settings.showRemainingTime,
-                                                    tag = "settings_remaining_time_toggle",
-                                                    onToggle = onSetShowRemainingTime,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Waves,
-                                                    title = "Wave Overlay",
-                                                    checked = settings.showArtworkWaveOverlay,
-                                                    tag = "settings_wave_overlay_toggle",
-                                                    onToggle = onSetShowArtworkWaveOverlay,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.Verified,
-                                                    title = "Audio Codec Logo",
-                                                    checked = settings.showAudioCodecBadge,
-                                                    tag = "settings_audio_codec_badge_toggle",
-                                                    onToggle = onSetShowAudioCodecBadge,
-                                                )
-                                                app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard()
+                                                SettingsGroup("Player details") {
+                                                    PlayerBadgeSettings()
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Fullscreen,
+                                                        title = "Hide Status Bar",
+                                                        checked = settings.hideStatusBar,
+                                                        tag = "settings_hide_status_bar_toggle",
+                                                        onToggle = onSetHideStatusBar,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.BatteryStd,
+                                                        title = "Battery Indicator",
+                                                        checked = settings.batteryBarIndicatorEnabled,
+                                                        tag = "settings_battery_bar_toggle",
+                                                        onToggle = onSetBatteryBarIndicatorEnabled,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Schedule,
+                                                        title = "Remaining Time",
+                                                        checked = settings.showRemainingTime,
+                                                        tag = "settings_remaining_time_toggle",
+                                                        onToggle = onSetShowRemainingTime,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Info,
+                                                        title = "Playback Notes",
+                                                        checked = settings.showPlaybackNotes,
+                                                        tag = "settings_playback_notes_toggle",
+                                                        onToggle = onSetShowPlaybackNotes,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Verified,
+                                                        title = "Audio Codec Logo",
+                                                        checked = settings.showAudioCodecBadge,
+                                                        tag = "settings_audio_codec_badge_toggle",
+                                                        onToggle = onSetShowAudioCodecBadge,
+                                                    )
+                                                    PlayerNavTargetRow(
+                                                        selected = settings.playerNavButtonTarget,
+                                                        onSelect = onSetPlayerNavButtonTarget,
+                                                    )
+                                                }
+                                                app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard {
+                                                    ArtworkVideoSettings(settings, onSetArtworkVideo, onSetArtworkVideoNetworks)
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Waves,
+                                                        title = "Background Waves",
+                                                        checked = settings.showArtworkWaveOverlay,
+                                                        tag = "settings_wave_overlay_toggle",
+                                                        onToggle = onSetShowArtworkWaveOverlay,
+                                                    )
+                                                    if (settings.showArtworkWaveOverlay) {
+                                                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                                            app.dazzit.player.ui.components.WaveStrengthRow(settings.waveStrength, onSetWaveStrength)
+                                                        }
+                                                        SettingsSwitchRow(
+                                                            icon = Icons.Outlined.MusicNote,
+                                                            title = "Move with Music",
+                                                            checked = settings.wavesFollowMusic,
+                                                            tag = "settings_waves_music_toggle",
+                                                            onToggle = onSetWavesFollowMusic,
+                                                        )
+                                                        SettingsSwitchRow(
+                                                            icon = Icons.Outlined.Waves,
+                                                            title = "Waves in Player",
+                                                            checked = settings.defaultPlayerConfig.showArtworkWaveOverlay,
+                                                            tag = "settings_player_waves_toggle",
+                                                            onToggle = onSetPlayerWaves,
+                                                        )
+                                                    }
+                                                }
                                                 app.dazzit.player.ui.components.CustomPlayerBarsSettingsCard()
-                                                PlayerNavTargetRow(
-                                                    selected = settings.playerNavButtonTarget,
-                                                    onSelect = onSetPlayerNavButtonTarget,
-                                                )
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Miniplayer Open Transition",
                                                 valueBadge = settings.miniplayerTransitionStyle.title,
                                                 icon = Icons.Outlined.AutoAwesome,
@@ -798,6 +879,7 @@ fun SettingsScreen(
                                     item(key = "g_controls") {
                                         SettingsGroup("Controls") {
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Transport Gestures",
                                                 valueBadge = "4 slots",
                                                 icon = Icons.Outlined.Swipe,
@@ -807,70 +889,70 @@ fun SettingsScreen(
                                             ) {
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowUpward,
-                                                    title = "Play · Up",
+                                                    title = "Play button, swipe up",
                                                     value = settings.playSwipeUpAction.title,
                                                     onClick = { editingSlot = GestureSlot.PLAY_UP },
                                                     tag = "settings_play_swipe_up",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowDownward,
-                                                    title = "Play · Down",
+                                                    title = "Play button, swipe down",
                                                     value = settings.playSwipeDownAction.title,
                                                     onClick = { editingSlot = GestureSlot.PLAY_DOWN },
                                                     tag = "settings_play_swipe_down",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                                    title = "Mode · Left",
+                                                    title = "Mode button, swipe left",
                                                     value = settings.modeSwipeLeftAction.title,
                                                     onClick = { editingSlot = GestureSlot.MODE_LEFT },
                                                     tag = "settings_mode_swipe_left",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                                    title = "Mode · Right",
+                                                    title = "Mode button, swipe right",
                                                     value = settings.modeSwipeRightAction.title,
                                                     onClick = { editingSlot = GestureSlot.MODE_RIGHT },
                                                     tag = "settings_mode_swipe_right",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowUpward,
-                                                    title = "Queue · Up",
+                                                    title = "Queue button, swipe up",
                                                     value = settings.queueSwipeUpAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_UP },
                                                     tag = "settings_queue_swipe_up",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowDownward,
-                                                    title = "Queue · Down",
+                                                    title = "Queue button, swipe down",
                                                     value = settings.queueSwipeDownAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_DOWN },
                                                     tag = "settings_queue_swipe_down",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                                    title = "Queue · Left",
+                                                    title = "Queue button, swipe left",
                                                     value = settings.queueSwipeLeftAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_LEFT },
                                                     tag = "settings_queue_swipe_left",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                                    title = "Queue · Right",
+                                                    title = "Queue button, swipe right",
                                                     value = settings.queueSwipeRightAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_RIGHT },
                                                     tag = "settings_queue_swipe_right",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.TouchApp,
-                                                    title = "Shuffle · Tap",
+                                                    title = "Shuffle button, tap",
                                                     value = settings.shuffleTapAction.title,
                                                     onClick = { editingSlot = GestureSlot.SHUFFLE_TAP },
                                                     tag = "settings_shuffle_tap",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.TouchApp,
-                                                    title = "Queue · Tap",
+                                                    title = "Queue button, tap",
                                                     value = settings.queueTapAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_TAP },
                                                     tag = "settings_queue_tap",
@@ -878,6 +960,7 @@ fun SettingsScreen(
                                             }
                                             DapSettingsRow()
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Auto-Fade",
                                                 valueBadge = formatFadeSeconds(settings.controlsFadeSeconds),
                                                 icon = Icons.Outlined.Timer,
@@ -893,7 +976,7 @@ fun SettingsScreen(
                                                     tag = "settings_controls_fade",
                                                 )
                                                 FlowRow(
-                                                    modifier = Modifier.fillMaxWidth(),
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
@@ -943,8 +1026,17 @@ fun SettingsScreen(
                                                     tag = "settings_ghost_fade_toggle",
                                                     onToggle = onSetFadeGhostOpacity,
                                                 )
+                                                val hintTools = LocalAudioTools.current
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.TouchApp,
+                                                    title = "Hint Highlights",
+                                                    checked = settings.hintHighlights,
+                                                    tag = "settings_hint_highlights_toggle",
+                                                    onToggle = { hintTools?.setHintHighlights(it) },
+                                                )
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Player UI Sounds",
                                                 valueBadge = if (settings.playerUiSoundsEnabled) settings.playerUiSoundChannel.badge else "Off",
                                                 icon = Icons.Outlined.VolumeUp,
@@ -984,7 +1076,7 @@ fun SettingsScreen(
                                         SettingsGroup("Lyrics") {
                                                             SettingsSubmenuGroupCard(
                                                                 title = "Lyrics & Romanization",
-                                                                valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
+                                                                valueBadge = "${settings.lyricsWindowStyle.title}, ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
                                                                 icon = Icons.Outlined.Translate,
                                                                 expanded = expandedSubmenuId == "lyrics",
                                                                 tag = "settings_group_lyrics",
@@ -1037,6 +1129,7 @@ fun SettingsScreen(
                                     item(key = "g_behavior") {
                                         SettingsGroup("Behavior") {
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Start page",
                                                 valueBadge = settings.startPlace?.title?.takeIf { settings.startupPageMode == StartupPageMode.LIBRARY_PLACE } ?: settings.startupPageMode.title,
                                                 icon = Icons.Outlined.Apps,
@@ -1067,6 +1160,7 @@ fun SettingsScreen(
                                                 PlaybackAutoRulesCard()
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Keep screen on",
                                                 valueBadge = run {
                                                     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1117,6 +1211,7 @@ fun SettingsScreen(
                                                 )
                                             }
                                             SettingsSubmenuGroupCard(
+                                                groupRows = true,
                                                 title = "Motion",
                                                 valueBadge = formatAnimationSpeed(settings.animationsEnabled, settings.animationSpeed),
                                                 icon = Icons.Outlined.SlowMotionVideo,
@@ -1146,51 +1241,54 @@ fun SettingsScreen(
                                                 tag = "settings_group_behavior",
                                                 onClick = { handleSubmenuTap("behavior") },
                                             ) {
-                                                SectionHeader("Scroll Physics")
-                                                LibraryScrollMode.entries.forEach { scrollMode ->
-                                                    val icon = when (scrollMode) {
-                                                        LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
-                                                        LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
-                                                        LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
-                                                        LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                                SettingsGroup("Scroll Physics") {
+                                                    LibraryScrollMode.entries.forEach { scrollMode ->
+                                                        val icon = when (scrollMode) {
+                                                            LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
+                                                            LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
+                                                            LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
+                                                            LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                                        }
+                                                        SelectableOptionCard(
+                                                            icon = icon,
+                                                            title = scrollMode.title,
+                                                            badge = null,
+                                                            selected = settings.libraryScrollMode == scrollMode,
+                                                            tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
+                                                            onClick = { onSetLibraryScrollMode(scrollMode) },
+                                                        )
                                                     }
-                                                    SelectableOptionCard(
-                                                        icon = icon,
-                                                        title = scrollMode.title,
-                                                        badge = null,
-                                                        selected = settings.libraryScrollMode == scrollMode,
-                                                        tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
-                                                        onClick = { onSetLibraryScrollMode(scrollMode) },
+                                                }
+                                                SettingsGroup("Playback") {
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.PlayCircleOutline,
+                                                        title = "Auto-Play Select",
+                                                        checked = settings.autoPlayOnLibrarySelect,
+                                                        tag = "settings_auto_play_library_toggle",
+                                                        onToggle = onSetAutoPlayOnLibrarySelect,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.TouchApp,
+                                                        title = "First-Tap Play",
+                                                        checked = settings.firstTapInstaPlay,
+                                                        tag = "settings_first_tap_insta_play_toggle",
+                                                        onToggle = onSetFirstTapInstaPlay,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.AutoAwesome,
+                                                        title = "Smart Transitions",
+                                                        checked = settings.smartTransitions,
+                                                        tag = "settings_smart_transitions_toggle",
+                                                        onToggle = onSetSmartTransitions,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.RecordVoiceOver,
+                                                        title = "Smart DJ Voice",
+                                                        checked = settings.smartDjVoice,
+                                                        tag = "settings_smart_dj_voice_toggle",
+                                                        onToggle = onSetSmartDjVoice,
                                                     )
                                                 }
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.PlayCircleOutline,
-                                                    title = "Auto-Play Select",
-                                                    checked = settings.autoPlayOnLibrarySelect,
-                                                    tag = "settings_auto_play_library_toggle",
-                                                    onToggle = onSetAutoPlayOnLibrarySelect,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.TouchApp,
-                                                    title = "First-Tap Play",
-                                                    checked = settings.firstTapInstaPlay,
-                                                    tag = "settings_first_tap_insta_play_toggle",
-                                                    onToggle = onSetFirstTapInstaPlay,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.AutoAwesome,
-                                                    title = "Smart Transitions",
-                                                    checked = settings.smartTransitions,
-                                                    tag = "settings_smart_transitions_toggle",
-                                                    onToggle = onSetSmartTransitions,
-                                                )
-                                                SettingsSwitchRow(
-                                                    icon = Icons.Outlined.RecordVoiceOver,
-                                                    title = "Smart DJ Voice",
-                                                    checked = settings.smartDjVoice,
-                                                    tag = "settings_smart_dj_voice_toggle",
-                                                    onToggle = onSetSmartDjVoice,
-                                                )
                                             }
                                         }
                                     }
@@ -1218,7 +1316,6 @@ fun SettingsScreen(
                                         settings = settings,
                                         expandedSubmenuId = expandedSubmenuId,
                                         onToggleSubmenu = { handleSubmenuTap(it) },
-                                        onOpenEq = onOpenEq,
                                         onOpenProbe = onOpenProbe,
                                         onOpenStreamReceiver = onOpenStreamReceiver,
                                         onOpenDixxitSheet = { showDixxitSheet = true },
@@ -1230,11 +1327,15 @@ fun SettingsScreen(
                                         onUsbPolicy = onUsbPolicy,
                                         onReleaseUsb = onReleaseUsb,
                                         onSetDsdOutputMode = onSetDsdOutputMode,
-                                        onSetTuning432 = onSetTuning432,
                                     )
                                 }
                                 SettingsCategory.LIBRARY_UI -> {
                                     settingsLibraryUiSection(
+                                        onScanMetadataConflicts = onScanMetadataConflicts,
+                                        onOpenConflictsSheet = { showConflictsSheet = true },
+                                        onScanPotentialDuplicates = onScanPotentialDuplicates,
+                                        onOpenDuplicatesSheet = { showDuplicatesSheet = true },
+                                        onOpenBatchEnrichSheet = { showBatchEnrichSheet = true },
                                         uiState = uiState,
                                         settings = settings,
                                         expandedSubmenuId = expandedSubmenuId,
@@ -1280,6 +1381,8 @@ fun SettingsScreen(
                                         onSelectAppUiShell = onSelectAppUiShell,
                                         onToggleDarkTheme = onToggleDarkTheme,
                                         onSelectXmbColorTheme = onSelectXmbColorTheme,
+                                        onSelectCustomAccent = onSelectCustomAccent,
+                                        onSetCoverColoursEnabled = onSetCoverColoursEnabled,
                                         onSelectXmbGradientVariant = onSelectXmbGradientVariant,
                                         onSetSurfaceFinish = onSetSurfaceFinish,
                                         onSetWoodSpecies = onSetWoodSpecies,
@@ -1297,11 +1400,6 @@ fun SettingsScreen(
                                         onSnoozeUpdateLater = onSnoozeUpdateLater,
                                         onSetAllowLocalHttpForModules = onSetAllowLocalHttpForModules,
                                         onSetPerformanceTelemetryEnabled = onSetPerformanceTelemetryEnabled,
-                                        onScanMetadataConflicts = onScanMetadataConflicts,
-                                        onOpenConflictsSheet = { showConflictsSheet = true },
-                                        onScanPotentialDuplicates = onScanPotentialDuplicates,
-                                        onOpenDuplicatesSheet = { showDuplicatesSheet = true },
-                                        onOpenBatchEnrichSheet = { showBatchEnrichSheet = true },
                                         onOpenLicencesSheet = { showLicencesSheet = true },
                                         onShowTransientStatus = onShowTransientStatus,
                                     )
@@ -1316,24 +1414,18 @@ fun SettingsScreen(
                 }
                 }
                 }
-
-                if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
             }
 
-            val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
-            var pillWidthPx by remember { mutableIntStateOf(0) }
-            var pillHeightPx by remember { mutableIntStateOf(0) }
+            val activeOrFirst = uiState.shownTrack
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val measuredPillWidthDp = if (pillWidthPx > 0) {
-                with(density) { pillWidthPx.toDp() }
-            } else {
-                56.dp
-            }
-            val pillReserveWidthDp by animateDpAsState(
-                targetValue = if (!searchExpanded) measuredPillWidthDp + 8.dp else 0.dp,
-                animationSpec = motion.smoothSpringSpec(),
-                label = "settingsPillReserveWidth",
+            val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (!searchExpanded) {
+                    navDockWidthDp(adaptive.isShortWindow, null).dp + HigSpacing.x1
+                } else 0.dp,
+                animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
+                    androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
+                label = "actionReserve",
             )
 
             val settingsSearchFocusRequester = remember { FocusRequester() }
@@ -1370,48 +1462,23 @@ fun SettingsScreen(
                     onSeekTo = onSeekTo,
                     ownerTab = PrimaryNavTab.SETTINGS,
                     shareTransitionEnabled = shareMiniplayer,
+                    minHeight = navDockWidthDp(adaptive.isShortWindow, null).dp,
                 )
             }
             val actionDock: @Composable (Modifier) -> Unit = { placement ->
                 NavigationGlass(
                     shape = CircleShape,
                     hazeState = dockBackdrop,
+                    coverTinted = true,
                     modifier = placement
-                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("settings_bottom_search_dock"),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (searchExpanded) {
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                } else {
-                                    searchExpanded = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .testTag("settings_search_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                modifier = Modifier.glassIconShadow(),
-                                contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
-                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
+                    NavActionRow(
+                        short = isShort,
+                        actions = null,
+                        onSearch = { searchExpanded = true },
+                    )
                 }
             }
 
@@ -1420,13 +1487,13 @@ fun SettingsScreen(
             }
             StitchDockDeck(
                 backdrop = dockBackdrop,
+                scrolling = dockScrolling,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(if (adaptive.isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
                     .onSizeChanged { measuredDockHeight.intValue = it.height },
             ) {
-                val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction.value, isShort)
                 val cornerMargins = if (adaptive.isLandscape) rememberPortraitPlaySwipeCornerMargins() else null
                 val placement = if (cornerMargins != null) {
                     Modifier.align(Alignment.BottomEnd)
@@ -1460,7 +1527,7 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = adaptive.horizontalPadding)
                                 .padding(
-                                    top = surfaceTopPadding + 2.dp,
+                                    top = stitchDockTopPadding(isCompactVertical, collapseFraction.value, isShort) + 2.dp,
                                     bottom = if (searchExpanded) 8.dp else 4.dp,
                                 ).then(reveal),
                             shape = searchShape,
@@ -1540,7 +1607,14 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = adaptive.horizontalPadding)
-                                        .padding(top = surfaceTopPadding),
+                                        .layout { measurable, constraints ->
+                                            val progress = if (isCompactVertical || isShort) 0f else collapseFraction.value
+                                            val top = stitchDockTopPadding(isCompactVertical, progress, isShort).roundToPx()
+                                            val child = measurable.measure(constraints.offset(vertical = -top))
+                                            layout(child.width, constraints.constrainHeight(child.height + top)) {
+                                                child.placeRelative(0, top)
+                                            }
+                                        },
                                 ) {
                                     AnimatedVisibility(
                                         visible = uiState.isMiniplayerVisible,
@@ -1561,7 +1635,7 @@ fun SettingsScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Spacer(modifier = Modifier.width(pillReserveWidthDp))
-                                                    Box(modifier = Modifier.weight(1f)) {
+                                                    Box(modifier = Modifier.weight(1f).navMorphElement(NavMorphKeys.PLAYER)) {
                                                         miniplayer()
                                                     }
                                                 }
@@ -1579,7 +1653,7 @@ fun SettingsScreen(
                                     .padding(bottom = adaptive.footerBottomPadding),
                                 verticalArrangement = Arrangement.spacedBy(0.dp),
                             ) {
-                                categoryBar(Modifier.fillMaxWidth())
+                                categoryBar(Modifier.fillMaxWidth().navMorphElement(NavMorphKeys.CATEGORY))
 
                                 if (!adaptive.useNavigationRail) {
                                     Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -1627,34 +1701,25 @@ fun SettingsScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
+                            // The dock it rests on sits above the system bar, so this must too.
+                            .navigationBarsPadding()
                             .padding(horizontal = adaptive.horizontalPadding),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        if (lowerChromeHeightPx > 0) {
-                            val anchor = with(density) {
+                        // Measure and place alongside the other slots on the very first frame.
+                        actionDock(
+                            Modifier.offset {
                                 stitchActionPillOffset(
                                     lowerHeight = lowerChromeHeightPx,
                                     slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
-                                    pillHeight = pillHeightPx,
+                                    pillHeight = navDockWidthDp(adaptive.isShortWindow, null).dp.roundToPx(),
                                     footerSpacing = adaptive.footerSpacing,
                                     compact = isCompactVertical,
                                     short = adaptive.isShortWindow,
                                     fraction = collapseFraction.value,
                                 )
-                            }
-                            val placement = androidx.compose.animation.core.animateIntOffsetAsState(
-                                targetValue = anchor,
-                                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-                                label = "searchDockAnchor",
-                            )
-                            actionDock(
-                                Modifier.offset { placement.value }
-                                .onSizeChanged {
-                                    pillWidthPx = it.width
-                                    pillHeightPx = it.height
-                                },
-                            )
-                        }
+                            },
+                        )
                     }
                 }
             }
@@ -1730,7 +1795,7 @@ fun SettingsScreen(
         LibraryImportSheet(
             folders = uiState.libraryFolders,
             includeAllStorage = uiState.includeAllStorageInIndex,
-            trackCount = uiState.queue.count { !it.isReferenceTone },
+            trackCount = uiState.indexedDeviceTrackCount(),
             lastScanEpochMs = uiState.lastScanEpochMs,
             onAddFiles = onAddFiles,
             onAddFolder = onAddFolder,
@@ -1787,12 +1852,8 @@ fun SettingsScreen(
     }
 
     if (showDixxitSheet) {
-        val song1 = uiState.activeTrack ?: uiState.queue.firstOrNull()
-        val song2 = uiState.upNextQueue.firstOrNull { it.id != song1?.id }
-            ?: uiState.queue.firstOrNull { it.id != song1?.id }
         DixxitMixerSheet(
-            song1 = song1,
-            song2 = song2,
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }

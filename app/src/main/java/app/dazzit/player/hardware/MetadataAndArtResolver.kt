@@ -427,7 +427,7 @@ object MetadataAndArtResolver {
                 )
                 DuplicateTrackEntry(
                     track = tr,
-                    codecLabel = "${tr.codec.name} · ${tr.format.formatted()} · ${tr.bitrateKbps} kbps",
+                    codecLabel = "${tr.codec.name}, ${tr.format.formatted()}, ${tr.bitrateKbps} kbps",
                     qualityScore = score,
                     fileLabel = facts?.fileName ?: tr.title,
                     sizeBytes = facts?.fileSizeBytes ?: 0L,
@@ -661,13 +661,7 @@ object MetadataAndArtResolver {
 
     fun writeArtworkOverride(context: Context, uri: Uri, bytes: ByteArray): Boolean {
         return try {
-            val target = artworkOverrideFile(context, uri)
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(target)) {
-                target.writeBytes(bytes)
-                tmp.delete()
-            }
+            AudioTagWriter.writeLocalBytes(artworkOverrideFile(context, uri), bytes)
             true
         } catch (_: Exception) {
             false

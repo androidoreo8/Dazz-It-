@@ -123,7 +123,7 @@ internal fun LocalCurves(onSelect: (SquigFrCurve) -> Unit, onRemove: (String) ->
                         TextButton(modifier = Modifier.weight(1f), onClick = {
                             saved = null
                             work { localCurve(title, file.inputStream().use { it.readCurve() }, target) }
-                        }) { Text((if (target) "Target · " else "Graph · ") + title) }
+                        }) { Text((if (target) "Target " else "Graph ") + title) }
                         app.dazzit.player.ui.hig.HigButton(
                             text = "Delete",
                             onClick = {

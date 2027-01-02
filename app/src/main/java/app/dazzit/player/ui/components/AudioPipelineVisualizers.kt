@@ -145,7 +145,8 @@ fun AudioPipelineLiveVisualizers(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(isPlaying, lowMotion, track?.id, lifecycle, visible) {
         if (!visible) return@LaunchedEffect
-        val frameDelayMs = AppPowerPolicy.visualizerMinIntervalMs(lowMotion).coerceAtLeast(33L)
+        // Reduced motion still needs fresh readings. The first poll can precede the first PCM block.
+        val frameDelayMs = if (lowMotion) 250L else AppPowerPolicy.visualizerMinIntervalMs(false).coerceAtLeast(33L)
         val displays = Array(2) { LiveAudioTelemetryBus.Display(LIVE_SPECTRUM_BINS) }
         var rollingCounter = 0
         var finalPublished = false
@@ -206,7 +207,6 @@ fun AudioPipelineLiveVisualizers(
                 }
                 rollingCounter++
                 envelopeRevision++
-                if (lowMotion) break
                 delay(frameDelayMs)
             }
         }
@@ -309,9 +309,9 @@ private fun StereoAudioLevelMeterCard(
                     )
                     Text(
                         text = if (snapshot.isActive) {
-                            "Live PCM · ${formatSampleRateLabel(snapshot.sampleRateHz)}"
+                            "Live, ${formatSampleRateLabel(snapshot.sampleRateHz)}"
                         } else {
-                            "Idle · Waiting for playback"
+                            "Waiting for playback"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,7 +344,7 @@ private fun StereoAudioLevelMeterCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (clipped) "CLIP · RESET" else "NO CLIP",
+                        text = if (clipped) "CLIPPED, RESET" else "NO CLIP",
                         style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
                         color = if (clipped) clipColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -515,8 +515,8 @@ private fun FrequencySpectrumAnalyzerCard(
     val cutoffText = remember(snapshot.isActive, snapshot.estimatedCutoffHz, snapshot.maxFreqHz) {
         val hz = snapshot.estimatedCutoffHz
         when {
-            !snapshot.isActive || hz == null -> "Idle"
-            hz >= 24_000f -> String.format(Locale.US, "Hi-Res ~%.1f kHz", hz / 1000f)
+            !snapshot.isActive -> "Idle"
+            hz == null -> "HF unknown"
             hz >= 1000f -> String.format(Locale.US, "HF ~%.1f kHz", hz / 1000f)
             else -> String.format(Locale.US, "HF ~%.0f Hz", hz)
         }
@@ -567,7 +567,7 @@ private fun FrequencySpectrumAnalyzerCard(
                         color = accent,
                     )
                     Text(
-                        text = "20 Hz – ${formatFreqKhz(snapshot.maxFreqHz)} · 160-Band Thermal Log FFT",
+                        text = "20 Hz – ${formatFreqKhz(snapshot.maxFreqHz)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -837,8 +837,8 @@ private fun StaticSpectrogramCard(
         spectrogram?.isLiveRolling == true -> "Live History"
         spectrogram?.estimatedCutoffHz != null -> {
             val hz = spectrogram.estimatedCutoffHz
-            if (hz >= 1000f) String.format(Locale.US, "Full · %.1f kHz", hz / 1000f)
-            else String.format(Locale.US, "Full · %.0f Hz", hz)
+            if (hz >= 1000f) String.format(Locale.US, "Full, ~%.1f kHz", hz / 1000f)
+            else String.format(Locale.US, "Full, ~%.0f Hz", hz)
         }
         spectrogram != null -> "Full Track"
         else -> "Awaiting Audio"
@@ -968,7 +968,7 @@ private fun StaticSpectrogramCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                 )
                 Text(
-                    text = "20Hz · 100Hz · 1kHz · 10kHz",
+                    text = "20 Hz  100 Hz  1 kHz  10 kHz",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 )

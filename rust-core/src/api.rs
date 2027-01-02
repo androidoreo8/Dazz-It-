@@ -529,6 +529,57 @@ pub fn uac2_db_to_raw_q8(gain_db: f32) -> i16 {
 }
 
 #[uniffi::export]
+pub fn reattach_usb_driver(fd: i32, interface_number: u8) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::usbfs::reattach_kernel_driver(fd, interface_number)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, interface_number);
+        false
+    }
+}
+
+/// Readback for the selected playback Feature Unit, never a requested level.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct UsbPcmLevel {
+    pub range: VolumeRange,
+    pub current_raw: i16,
+    pub fraction: f32,
+    pub muted: bool,
+}
+
+/// Only the playback worker calls this, while it owns both USB interfaces.
+/// None means no safe control was found before writing. A failed write stops playback.
+#[uniffi::export]
+pub fn usb_pcm_level(
+    fd: i32,
+    raw: Vec<u8>,
+    interface: u8,
+    alternate: u8,
+    fraction: f32,
+    raise_from: Option<i16>,
+) -> Result<Option<UsbPcmLevel>, PlayerError> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::level::apply(
+            &raw,
+            interface,
+            alternate,
+            fraction,
+            raise_from,
+            |request, data| crate::usb::usbfs::control_transfer(fd, request, data),
+        )
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, raw, interface, alternate, fraction, raise_from);
+        Ok(None)
+    }
+}
+
+#[uniffi::export]
 pub fn usb_set_hardware_volume(
     fd: i32,
     raw_descriptors: Vec<u8>,
@@ -627,16 +678,17 @@ pub fn start_usb_pcm_stream(
 
 #[uniffi::export]
 impl UsbPcmStream {
-    pub fn push_pcm_i32(&self, interleaved_msb_i32: Vec<i32>) -> u32 {
+    /// Real source frames in successful OUT completions, excluding underrun padding.
+    pub fn completed_frames(&self) -> u64 {
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        {
-            if let Some(h) = self.inner.lock().unwrap().as_ref() {
-                return h.push_pcm_i32(&interleaved_msb_i32) as u32;
-            }
+        if let Some(h) = self.inner.lock().unwrap().as_ref() {
+            return h.completed_frames();
         }
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
-        let _ = interleaved_msb_i32;
         0
+    }
+
+    pub fn push_pcm_i32(&self, interleaved_msb_i32: Vec<i32>) -> u32 {
+        self.push_slice(&interleaved_msb_i32) as u32
     }
 
     pub fn mark_eof(&self) {
@@ -698,6 +750,135 @@ impl UsbPcmStream {
         }
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         Ok(UsbStreamStats::default())
+    }
+}
+
+impl UsbPcmStream {
+    /// Returns the number of samples the ring accepted.
+    fn push_slice(&self, samples: &[i32]) -> usize {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            if let Some(h) = self.inner.lock().unwrap().as_ref() {
+                return h.push_pcm_i32(samples);
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let _ = samples;
+        0
+    }
+}
+
+/// Where a Rust-fed USB stream stands. `transitions` counts gapless songs the DAC has reached.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct UsbFeedStep {
+    pub frames: u32,
+    pub ended: bool,
+    pub transitions: u64,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// Lossless local PCM decoded and handed to the USB stream without leaving Rust.
+#[derive(uniffi::Object)]
+pub struct UsbDecodeFeed {
+    inner: Mutex<crate::usb::feed::UsbFeed>,
+}
+
+impl UsbDecodeFeed {
+    fn feed(&self) -> std::sync::MutexGuard<'_, crate::usb::feed::UsbFeed> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn open_slot(
+        input_fd: i32,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<crate::engine::playback::TrackSlot, PlayerError> {
+        crate::engine::playback::open_session_with_range(
+            crate::decode::DecodeSession::open_fd(input_fd, None),
+            start_ms,
+            end_ms,
+        )
+    }
+}
+
+#[uniffi::export]
+impl UsbDecodeFeed {
+    /// Takes ownership of `input_fd`. Fails for anything but 16 to 24-bit lossless PCM.
+    #[uniffi::constructor]
+    pub fn open_fd(
+        input_fd: i32,
+        start_ms: u64,
+        end_ms: u64,
+        dac_bits: u8,
+    ) -> Result<Self, PlayerError> {
+        let slot = Self::open_slot(input_fd, start_ms, end_ms)?;
+        Ok(Self {
+            inner: Mutex::new(crate::usb::feed::UsbFeed::new(slot, dac_bits)?),
+        })
+    }
+
+    pub fn format(&self) -> DecodedTrackFormat {
+        let (format, duration_ms) = self.feed().format();
+        DecodedTrackFormat {
+            sample_rate: format.sample_rate,
+            channels: format.channels,
+            bit_depth: format.bit_depth,
+            duration_ms,
+        }
+    }
+
+    /// False when the next song can't follow on this stream exactly.
+    pub fn queue_next_fd(
+        &self,
+        input_fd: i32,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<bool, PlayerError> {
+        let slot = Self::open_slot(input_fd, start_ms, end_ms)?;
+        Ok(self.feed().queue_next(slot))
+    }
+
+    pub fn drop_next(&self) -> bool {
+        self.feed().drop_next()
+    }
+
+    /// Decodes if needed and queues what the ring will take. `gain` is None at unity.
+    pub fn pump(
+        &self,
+        stream: std::sync::Arc<UsbPcmStream>,
+        gain: Option<f32>,
+    ) -> Result<UsbFeedStep, PlayerError> {
+        let mut feed = self.feed();
+        feed.heard(stream.completed_frames());
+        let frames = feed.pump(gain, |words| stream.push_slice(words))?;
+        feed.heard(stream.completed_frames());
+        Ok(feed.step(frames))
+    }
+
+    pub fn seek_ms(
+        &self,
+        stream: std::sync::Arc<UsbPcmStream>,
+        position_ms: u64,
+    ) -> Result<UsbFeedStep, PlayerError> {
+        let mut feed = self.feed();
+        feed.heard(stream.completed_frames());
+        feed.seek(position_ms)?;
+        Ok(feed.step(0))
+    }
+
+    /// The USB stream was replaced, so queued audio is gone. Decode again from what was heard.
+    pub fn rewind(&self) -> Result<(), PlayerError> {
+        self.feed().rewind()
+    }
+
+    /// Where another decoder should carry on, once the queued audio is all one song.
+    pub fn handback_ms(&self) -> Option<u64> {
+        self.feed().handback_ms()
+    }
+
+    pub fn poll_meter_pcm(&self, watching: bool) -> Vec<u8> {
+        self.feed().meter.poll(watching)
     }
 }
 
@@ -1432,6 +1613,30 @@ impl LocalCheck {
 mod direct_dsd;
 
 mod dsd_filter;
+#[cfg(any(unix, test))]
+pub(crate) mod lyric_audio;
+
+/// Takes ownership of one newly opened local descriptor. Never touches playback.
+#[uniffi::export]
+pub fn lyric_clip_pcm(
+    input_fd: i32,
+    start_ms: u64,
+    duration_ms: u64,
+    fade_out_ms: u64,
+) -> Result<Vec<u8>, PlayerError> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        if input_fd >= 0 {
+            let file = unsafe { std::fs::File::from_raw_fd(input_fd) };
+            return lyric_audio::read_clip(file, start_ms, duration_ms, fade_out_ms);
+        }
+    }
+    let _ = (input_fd, start_ms, duration_ms, fade_out_ms);
+    Err(PlayerError::Io {
+        msg: "Invalid audio descriptor".into(),
+    })
+}
 
 // ---------------------------------------------------------------------
 // Web Module Sandbox & URL Guard (deterministic across Rust & Kotlin)
@@ -1549,6 +1754,12 @@ pub fn evaluate_module_redirect_guard(req: ModuleRedirectRequest) -> ModuleRedir
     crate::module_sandbox::evaluate_redirect(&req)
 }
 
+/// FLAC tags describing the source. This says nothing about decoding or output.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct MqaSource {
+    pub original_sample_rate: Option<u32>,
+}
+
 #[derive(uniffi::Record)]
 pub struct TrackTags {
     pub lyrics: String,
@@ -1558,6 +1769,7 @@ pub struct TrackTags {
     pub seconds: u64,
     pub sample_rate: u32,
     pub bits: u8,
+    pub mqa: Option<MqaSource>,
 }
 
 /// Caller keeps the freshly opened document descriptor alive until return.
@@ -1898,6 +2110,111 @@ impl VisualScan {
 #[uniffi::export]
 pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
     crate::visual_scan::live(&samples, density)
+}
+
+/// Input facts and the approved model's fixed window dimensions.
+#[derive(Clone, uniffi::Record)]
+pub struct StemRequest {
+    pub root: String,
+    pub key: String,
+    pub model_rate: u32,
+    pub window: u32,
+    pub overlap: u32,
+    pub fft: u32,
+    pub delay: u32,
+    pub padding: u32,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(uniffi::Object)]
+pub struct StemPreparation {
+    job: Mutex<crate::stems::Preparation>,
+}
+
+#[uniffi::export]
+impl StemPreparation {
+    #[uniffi::constructor]
+    pub fn new(input_fd: i32, request: StemRequest) -> Result<Self, PlayerError> {
+        let source = crate::decode::DecodeSession::open_fd(input_fd, None)?;
+        let job = crate::stems::Preparation::open(source, request)?;
+        Ok(Self {
+            job: Mutex::new(job),
+        })
+    }
+
+    pub fn reserve(&self, limit: u64, free: u64, playing: String) -> Result<(), PlayerError> {
+        self.job.lock().unwrap().reserve(limit, free, &playing)
+    }
+
+    pub fn progress(&self) -> u32 {
+        self.job.lock().unwrap().progress()
+    }
+
+    /// Skip in bounded steps so even a long resume is interruptible.
+    pub fn aligned(&self) -> Result<bool, PlayerError> {
+        self.job.lock().unwrap().aligned()
+    }
+
+    pub fn input(&self) -> Result<Vec<u8>, PlayerError> {
+        let pcm = self.job.lock().unwrap().input()?;
+        Ok(pcm.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+
+    pub fn commit(&self, output: Vec<u8>) -> Result<(), PlayerError> {
+        if !output.len().is_multiple_of(4) {
+            return Err(crate::stems::invalid());
+        }
+        self.job.lock().unwrap().commit(bytes_to_f32_le(&output))
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct StemPlayback {
+    reader: crate::stems::Playback,
+}
+
+#[uniffi::export]
+impl StemPlayback {
+    #[uniffi::constructor]
+    pub fn new(root: String, key: String) -> Result<Self, PlayerError> {
+        Ok(Self {
+            reader: crate::stems::Playback::open(&root, &key)?,
+        })
+    }
+
+    /// Disk reads belong to a background worker, never the audio callback.
+    pub fn prefetch(&self) {
+        self.reader.prefetch();
+    }
+
+    pub fn progress(&self) -> u32 {
+        self.reader.progress()
+    }
+
+    pub fn mix(
+        &self,
+        pcm: Vec<u8>,
+        pts_us: i64,
+        rate: u32,
+        channels: u8,
+        levels: Vec<f32>,
+    ) -> Option<Vec<u8>> {
+        if levels == [1.0; 4] || !pcm.len().is_multiple_of(4) {
+            return None;
+        }
+        let mut samples = bytes_to_f32_le(&pcm);
+        self.reader
+            .mix(
+                &mut samples,
+                pts_us,
+                rate,
+                channels,
+                levels.try_into().ok()?,
+            )
+            .then(|| samples.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
 }
 
 /// Decoded stream metadata returned by `RustDecoder`.
@@ -2333,6 +2650,27 @@ fn map_crossfeed_level(level: u8) -> crate::dsp::crossfeed::CrossfeedLevel {
     }
 }
 
+/// The fidelity summary is not a playback preset: keep the ears independent.
+#[derive(uniffi::Record)]
+pub struct PlaybackEq {
+    pub left: PeqPreset,
+    pub right: PeqPreset,
+    pub left_trim_db: f32,
+    pub right_trim_db: f32,
+}
+
+fn playback_eq(eq: Option<PlaybackEq>) -> crate::dsp::peq::DualChannelPeqConfig {
+    eq.map(|eq| {
+        crate::dsp::peq::DualChannelPeqConfig::from_dual(
+            eq.left,
+            eq.right,
+            eq.left_trim_db,
+            eq.right_trim_db,
+        )
+    })
+    .unwrap_or_default()
+}
+
 /// Factual properties read back from the native audio output stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct NativeOutputFacts {
@@ -2463,35 +2801,67 @@ impl RustPlaybackEngine {
         self.inner.seek_ms(position_ms)
     }
 
-    pub fn set_dsp_peq(&self, preset: Option<PeqPreset>) {
-        self.inner.set_dsp_peq(preset);
+    pub fn set_dsp_peq(&self, preset: Option<PlaybackEq>) {
+        self.inner.set_playback_eq(playback_eq(preset));
+    }
+
+    pub fn set_dsp_dazzhhh(&self, session: Option<std::sync::Arc<DazzhhhSession>>) {
+        self.inner.set_dsp_dazzhhh(session.map(|s| s.link.clone()));
+    }
+
+    pub fn set_dsp_dazzmosphere(
+        &self,
+        enabled: bool,
+        angle: f32,
+        distance: f32,
+        room: f32,
+        head: f32,
+        shadow: f32,
+    ) {
+        use crate::dsp::dazzmosphere::Settings;
+        let settings = Settings::new(enabled, angle, distance, room, head, shadow);
+        self.inner.set_dsp_dazzmosphere(settings);
     }
 
     pub fn set_dsp_crossfeed(&self, level: u8) {
         self.inner.set_dsp_crossfeed(map_crossfeed_level(level));
     }
 
-    pub fn set_dsp_loudness(&self, enabled: bool, volume_db: f32, strength: f32) {
+    pub fn set_dsp_loudness(
+        &self,
+        enabled: bool,
+        volume_db: f32,
+        strength: f32,
+        reference_db: f32,
+    ) {
         self.inner
             .set_dsp_loudness(crate::dsp::loudness::Iso226LoudnessSettings {
                 enabled,
                 attenuation_db: volume_db,
                 strength,
-                ..Default::default()
+                reference_db,
             });
     }
 
-    pub fn set_dsp_limiter(&self, enabled: bool, ceiling_db: f32) {
+    pub fn set_dsp_limiter(
+        &self,
+        enabled: bool,
+        ceiling_db: f32,
+        lookahead_ms: f32,
+        release_ms: f32,
+    ) {
         self.inner
             .set_dsp_limiter(crate::dsp::limiter::LookaheadLimiterSettings {
                 enabled,
                 ceiling_db,
-                ..Default::default()
+                lookahead_ms,
+                release_ms,
             });
     }
 
-    pub fn set_dsp_replay_gain(&self, enabled: bool, gain_db: f32) {
-        self.inner.set_dsp_replay_gain(enabled, gain_db, true);
+    pub fn set_dsp_replay_gain(&self, enabled: bool, gain_db: f32, glide: bool) {
+        self.inner
+            .set_dsp_replay_gain(enabled, gain_db, enabled && glide);
     }
 
     pub fn set_dsp_tube_amp(
@@ -2551,6 +2921,11 @@ impl RustPlaybackEngine {
 
     pub fn gapless_transition_count(&self) -> u64 {
         self.inner.gapless_transition_count()
+    }
+
+    /// Post-DSP f32 little-endian, in the opened stream format, at most one FFT window.
+    pub fn poll_meter_pcm(&self, watching: bool) -> Vec<u8> {
+        self.inner.poll_meter_pcm(watching)
     }
 
     pub fn set_volume_linear(&self, gain: f32) {
@@ -2742,26 +3117,122 @@ impl RustCuePreviewEngine {
     }
 }
 
+/// Prepared on the IR worker. Transfer the FFT state once, without holding
+/// the live chain's lock during file conversion, resampling or FFT planning.
+#[derive(uniffi::Object)]
+pub struct RustDspImpulse {
+    convolver: Mutex<Option<crate::dsp::convolver::Convolver>>,
+}
+
+#[uniffi::export]
+impl RustDspImpulse {
+    #[uniffi::constructor]
+    pub fn new(rate: u32, channels: u8, pcm: Vec<u8>, output_rate: u32) -> Self {
+        let wave = crate::engine::playback::planar_impulse(rate, channels, &pcm);
+        let convolver = wave
+            .filter(|_| (8_000..=768_000).contains(&output_rate))
+            .map(|w| crate::dsp::convolver::Convolver::from_wave(&w, output_rate));
+        Self {
+            convolver: Mutex::new(convolver),
+        }
+    }
+}
+
+/// One foreground listening interval. The playback thread only sees band levels.
+#[derive(Default, uniffi::Object)]
+pub struct DazzhhhSession {
+    listener: Mutex<crate::dsp::dazzhhh::Listener>,
+    link: std::sync::Arc<crate::dsp::dazzhhh::Link>,
+}
+
+#[derive(uniffi::Record)]
+pub struct DazzhhhReading {
+    pub noise_db: Vec<f32>,
+    pub help_db: Vec<f32>,
+    pub leakage: bool,
+}
+
+#[uniffi::export]
+impl DazzhhhSession {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn playing(&self) -> bool {
+        self.link.playing()
+    }
+
+    pub fn listen(
+        &self,
+        mut pcm: Vec<u8>,
+        strength: f32,
+        isolation_db: f32,
+        shadow: f32,
+        volume: f32,
+    ) -> DazzhhhReading {
+        let reading = self.listener.lock().unwrap().listen(
+            &self.link,
+            &pcm,
+            strength,
+            isolation_db,
+            shadow,
+            volume,
+        );
+        pcm.fill(0);
+        reading
+    }
+
+    pub fn stop(&self) {
+        self.link.stop();
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct RustDspChainHandle {
     inner: Mutex<crate::dsp::chain::RustDspChain>,
+    channels: usize,
+    // Never resize or replace this allocation while the handle is live.
+    block: Mutex<Vec<f32>>,
 }
 
 #[uniffi::export]
 impl RustDspChainHandle {
     #[uniffi::constructor]
-    pub fn new(sample_rate: u32) -> Self {
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let channels = usize::from(channels.clamp(1, 2));
+        let sample_rate = sample_rate.clamp(8_000, 768_000);
+        let chain = crate::dsp::chain::RustDspChain::with_channels(sample_rate, channels);
         Self {
-            inner: Mutex::new(crate::dsp::chain::RustDspChain::new(sample_rate)),
+            inner: Mutex::new(chain),
+            channels,
+            block: Mutex::new(vec![0.0; 8192 * channels]),
         }
     }
 
-    pub fn set_peq(&self, preset: Option<PeqPreset>) {
-        let config = match preset {
-            Some(p) => crate::dsp::peq::DualChannelPeqConfig::from_mono(p),
-            None => crate::dsp::peq::DualChannelPeqConfig::default(),
-        };
-        self.inner.lock().unwrap().set_peq(&config);
+    pub fn set_peq(&self, preset: Option<PlaybackEq>) {
+        self.inner.lock().unwrap().set_peq(&playback_eq(preset));
+    }
+
+    pub fn set_dazzhhh(&self, session: Option<std::sync::Arc<DazzhhhSession>>) {
+        self.inner
+            .lock()
+            .unwrap()
+            .set_dazzhhh(session.map(|s| s.link.clone()));
+    }
+
+    pub fn set_dazzmosphere(
+        &self,
+        enabled: bool,
+        angle: f32,
+        distance: f32,
+        room: f32,
+        head: f32,
+        shadow: f32,
+    ) {
+        use crate::dsp::dazzmosphere::Settings;
+        let settings = Settings::new(enabled, angle, distance, room, head, shadow);
+        self.inner.lock().unwrap().set_dazzmosphere(settings);
     }
 
     pub fn set_crossfeed(&self, level: u8) {
@@ -2771,7 +3242,7 @@ impl RustDspChainHandle {
             .set_crossfeed(map_crossfeed_level(level));
     }
 
-    pub fn set_loudness(&self, enabled: bool, volume_db: f32, strength: f32) {
+    pub fn set_loudness(&self, enabled: bool, volume_db: f32, strength: f32, reference_db: f32) {
         self.inner
             .lock()
             .unwrap()
@@ -2779,45 +3250,137 @@ impl RustDspChainHandle {
                 enabled,
                 attenuation_db: volume_db,
                 strength,
-                ..Default::default()
+                reference_db,
             });
     }
 
-    pub fn set_limiter(&self, enabled: bool, ceiling_db: f32) {
+    pub fn set_limiter(&self, enabled: bool, ceiling_db: f32, lookahead_ms: f32, release_ms: f32) {
         self.inner
             .lock()
             .unwrap()
             .set_limiter(crate::dsp::limiter::LookaheadLimiterSettings {
                 enabled,
                 ceiling_db,
-                ..Default::default()
+                lookahead_ms,
+                release_ms,
             });
     }
 
-    pub fn set_replay_gain(&self, enabled: bool, gain_db: f32) {
+    pub fn set_replay_gain(&self, enabled: bool, gain_db: f32, glide: bool) {
         self.inner
             .lock()
             .unwrap()
-            .set_replay_gain(enabled, gain_db, false);
+            .set_replay_gain(enabled, gain_db, enabled && glide);
+    }
+
+    pub fn set_tube_amp(
+        &self,
+        enabled: bool,
+        topology: u8,
+        drive: f32,
+        bias: f32,
+        warmth: f32,
+        wet: f32,
+    ) {
+        let settings =
+            crate::dsp::tube_amp::TubeAmpSettings::new(enabled, topology, drive, bias, warmth, wet);
+        self.inner.lock().unwrap().set_tube_amp(settings);
+    }
+
+    pub fn set_r2r_dac(
+        &self,
+        enabled: bool,
+        topology: u8,
+        texture: f32,
+        rolloff: f32,
+        warmth: f32,
+        wet: f32,
+    ) {
+        let settings = crate::dsp::r2r_dac::R2rDacSettings::new(
+            enabled, topology, texture, rolloff, warmth, wet,
+        );
+        self.inner.lock().unwrap().set_r2r_dac(settings);
+    }
+
+    pub fn set_dynamics(&self, mode: u8, soft_limiter: bool, balance: f32) {
+        let settings = crate::dsp::chain::DynamicsSettings::new(mode, soft_limiter, balance);
+        self.inner.lock().unwrap().set_dynamics(settings);
+    }
+
+    pub fn set_impulse(&self, impulse: Option<std::sync::Arc<RustDspImpulse>>) {
+        let convolver = impulse
+            .and_then(|ir| ir.convolver.lock().unwrap().take())
+            .unwrap_or_else(crate::dsp::convolver::Convolver::empty);
+        self.inner.lock().unwrap().set_convolver(convolver);
     }
 
     pub fn is_active(&self) -> bool {
         self.inner.lock().unwrap().is_active()
     }
 
-    pub fn process_f32_bytes(&self, pcm: Vec<u8>) -> Vec<u8> {
-        let mut chain = self.inner.lock().unwrap();
-        if !chain.is_active() {
-            return pcm;
+    /// Borrowed native-endian f32 storage. One owning PCM thread only:
+    /// write -> process -> read, never access during a call or after close.
+    /// No foreign address is accepted or dereferenced by Rust.
+    pub fn block_address(&self) -> u64 {
+        self.block.lock().unwrap().as_mut_ptr() as usize as u64
+    }
+
+    pub fn block_samples(&self) -> u32 {
+        self.block.lock().unwrap().len() as u32
+    }
+
+    pub fn process_block(&self, count: u32) -> bool {
+        let mut block = self.block.lock().unwrap();
+        let count = count as usize;
+        if count > block.len() || !count.is_multiple_of(self.channels) {
+            return false;
         }
-        let mut samples = bytes_to_f32_le(&pcm);
-        chain.process(&mut samples);
-        samples.into_iter().flat_map(f32::to_le_bytes).collect()
+        self.inner.lock().unwrap().process(&mut block[..count]);
+        true
+    }
+
+    pub fn reset_dazzmosphere(&self) {
+        self.inner.lock().unwrap().reset_dazzmosphere();
+    }
+
+    pub fn drain_block(&self) -> u32 {
+        let mut block = self.block.lock().unwrap();
+        self.inner.lock().unwrap().drain_tail(&mut block) as u32
     }
 
     pub fn reset(&self) {
         self.inner.lock().unwrap().reset();
     }
+}
+
+#[test]
+fn pcm_handle_bounds_bypass_reuse_and_reset() {
+    let handle = RustDspChainHandle::new(48_000, 2);
+    let address = handle.block_address();
+    let capacity = handle.block_samples();
+    assert_eq!(capacity, 16_384);
+    assert!(!handle.process_block(capacity + 2));
+    assert!(!handle.process_block(1));
+    let input = [-0.0, f32::from_bits(1), 0.5, -0.5];
+    handle.block.lock().unwrap()[..4].copy_from_slice(&input);
+    assert!(handle.process_block(4));
+    let read = || {
+        let block = handle.block.lock().unwrap();
+        [block[0], block[1], block[2], block[3]]
+    };
+    assert_eq!(read().map(f32::to_bits), input.map(f32::to_bits));
+    handle.set_dynamics(0, false, 0.5);
+    assert!(handle.process_block(4));
+    assert_eq!(read(), [0.0, 0.0, 0.25, -0.5]);
+    handle.set_limiter(true, -1.0, 2.0, 100.0);
+    assert!(handle.process_block(4));
+    handle.reset();
+    assert_eq!(handle.drain_block(), 192);
+    assert!(handle.block.lock().unwrap()[..192]
+        .iter()
+        .all(|&x| x == 0.0));
+    assert_eq!(handle.drain_block(), 0);
+    assert_eq!(handle.block_address(), address);
 }
 
 #[derive(uniffi::Object)]
@@ -3118,12 +3681,84 @@ pub fn rust_choose_mix_style_json(
     .to_string())
 }
 
+// Offline analysis. PCM and dense matrices use little-endian floats to avoid
+// boxing millions of values on Android. A handle belongs to one analysis job.
+use crate::analysis::{MixEstimate, SampledReport, TrackSpectrum};
+
+#[derive(uniffi::Object)]
+pub struct MixPcmScan {
+    inner: Mutex<crate::analysis::MixScan>,
+}
+
 #[uniffi::export]
-pub fn rust_analyze_pcm_json(pcm_f32_bytes: Vec<u8>, sample_rate: u32, channels: u8) -> String {
-    let samples = bytes_to_f32_le(&pcm_f32_bytes);
-    let analysis =
-        crate::analysis::analyze_pcm_window(&samples, sample_rate, usize::from(channels));
-    serde_json::to_string(&analysis).unwrap_or_else(|_| "{}".to_string())
+impl MixPcmScan {
+    #[uniffi::constructor]
+    pub fn new(start_ms: i64) -> Self {
+        Self {
+            inner: Mutex::new(crate::analysis::MixScan::new(start_ms)),
+        }
+    }
+
+    /// False stops the decoder. Only a full window or a clean EOF may finish.
+    pub fn push(&self, pcm: Vec<u8>, frames: i32, rate: i32, channels: i32) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .push(&pcm, frames, rate, channels)
+    }
+
+    pub fn finish(&self, clean_end: bool) -> Option<MixEstimate> {
+        self.inner.lock().unwrap().finish(clean_end)
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct SpectrumScan {
+    inner: Mutex<Option<crate::analysis::SpectrumScan>>,
+}
+
+#[uniffi::export]
+impl SpectrumScan {
+    #[uniffi::constructor]
+    pub fn new(columns: i32, bins: i32, detailed: bool) -> Self {
+        Self {
+            inner: Mutex::new(crate::analysis::SpectrumScan::new(columns, bins, detailed)),
+        }
+    }
+
+    /// Push one seek window, including a zero frame count for a missing slice.
+    pub fn push(&self, pcm: Vec<u8>, frames: i32, rate: i32, channels: i32) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|scan| scan.push(&pcm, frames, rate, channels))
+    }
+
+    pub fn finish_spectrum(&self) -> Option<TrackSpectrum> {
+        self.inner.lock().unwrap().take()?.finish_spectrum()
+    }
+
+    /// Run a bounded batch of detail columns between coroutine cancellation checks.
+    pub fn step(&self, duration_ms: i64) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|scan| scan.step(duration_ms))
+    }
+
+    pub fn finish_report(
+        &self,
+        duration_ms: i64,
+        tag_gain_db: Option<f32>,
+    ) -> Option<SampledReport> {
+        self.inner
+            .lock()
+            .unwrap()
+            .take()?
+            .finish_report(duration_ms, tag_gain_db)
+    }
 }
 
 #[uniffi::export]
@@ -3208,11 +3843,50 @@ pub fn rust_decode_recap_code(code: String) -> Result<String, PlayerError> {
 pub fn rust_yt_build_player_request(
     video_id: String,
     client: String,
+    visitor_data: Option<String>,
 ) -> Result<String, PlayerError> {
     let parsed_client = crate::yt_resolver::InnerTubeClient::from_str_lossy(&client);
-    let spec = crate::yt_resolver::build_player_request(&video_id, parsed_client, None, None, None)
-        .map_err(|e| PlayerError::Network { msg: e.to_string() })?;
+    let spec = crate::yt_resolver::build_player_request(
+        &video_id,
+        parsed_client,
+        visitor_data.as_deref(),
+        None,
+        None,
+    )
+    .map_err(|e| PlayerError::Network { msg: e.to_string() })?;
     serde_json::to_string(&spec).map_err(|e| PlayerError::Network { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_yt_build_visitor_request() -> Result<String, PlayerError> {
+    serde_json::to_string(&crate::yt_resolver::build_visitor_request())
+        .map_err(|e| PlayerError::Network { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_yt_parse_visitor(response_json: String) -> Option<String> {
+    crate::yt_resolver::parse_visitor(&response_json)
+}
+
+/// A guest player response stays on the phone. Only the selected bytes reach the speaker.
+#[uniffi::export]
+pub fn rust_yt_cast_stream(
+    response_json: String,
+    video_id: String,
+    allow_webm: bool,
+    required_itag: u32,
+    max_bitrate_bps: u32,
+    now_epoch_s: u64,
+) -> Option<String> {
+    let stream = crate::yt_resolver::cast_stream(
+        &response_json,
+        &video_id,
+        allow_webm,
+        required_itag,
+        max_bitrate_bps,
+        now_epoch_s,
+    )?;
+    serde_json::to_string(&stream).ok()
 }
 
 #[uniffi::export]
@@ -3245,4 +3919,323 @@ pub fn rust_yt_parse_player_streams(
 pub fn rust_parse_osu_beatmap_json(raw_osu: String) -> Result<String, PlayerError> {
     let beatmap = crate::rhythm_engine::parse_osu_beatmap(&raw_osu);
     serde_json::to_string(&beatmap).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+}
+
+/// Control-only messages. There is deliberately no media, path, volume or stream command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteSignal {
+    Pause,
+    Resume,
+    Playing,
+    Paused,
+    Idle,
+}
+
+/// A single authenticated connection's message policy, never a playback dispatcher.
+#[derive(uniffi::Object)]
+pub struct RemotePolicy {
+    session: Mutex<Option<crate::stream::control::Session>>,
+}
+
+#[uniffi::export]
+impl RemotePolicy {
+    #[uniffi::constructor]
+    pub fn new(controller: bool, local_nonce: Vec<u8>, peer_nonce: Vec<u8>, now_ms: u64) -> Self {
+        Self {
+            session: Mutex::new(crate::stream::control::Session::new(
+                controller,
+                &local_nonce,
+                &peer_nonce,
+                now_ms,
+            )),
+        }
+    }
+
+    pub fn encode(&self, signal: RemoteSignal, now_ms: u64) -> Option<Vec<u8>> {
+        self.apply(|session| session.encode(signal, now_ms))
+    }
+
+    pub fn accept(&self, frame: Vec<u8>, now_ms: u64) -> Option<RemoteSignal> {
+        self.apply(|session| session.accept(&frame, now_ms))
+    }
+
+    pub fn revoke(&self) {
+        if let Ok(mut session) = self.session.lock() {
+            *session = None;
+        }
+    }
+}
+
+impl RemotePolicy {
+    // A malformed, expired or out-of-order message permanently ends this policy.
+    fn apply<T>(
+        &self,
+        f: impl FnOnce(&mut crate::stream::control::Session) -> Option<T>,
+    ) -> Option<T> {
+        let mut guard = self.session.lock().ok()?;
+        let result = f(guard.as_mut()?);
+        if result.is_none() {
+            *guard = None;
+        }
+        result
+    }
+}
+
+/// A single silent route trial. No media source, volume control or fidelity state.
+#[derive(uniffi::Object)]
+pub struct DualDazzProbe {
+    pub(crate) trial: Mutex<Option<crate::output::dual_probe::Trial>>,
+}
+
+#[derive(uniffi::Enum, PartialEq, Debug, Clone, Copy)]
+pub enum DualDazzResult {
+    Checking,
+    Unavailable,
+    Unstable,
+    SilentProgress,
+}
+
+#[uniffi::export]
+impl DualDazzProbe {
+    #[uniffi::constructor]
+    pub fn new(wired_id: i32, bluetooth_id: i32) -> Self {
+        Self {
+            trial: Mutex::new(crate::output::dual_probe::Trial::open(
+                wired_id,
+                bluetooth_id,
+            )),
+        }
+    }
+
+    /// Called on a worker. Drop both streams immediately on any terminal result.
+    pub fn sample(&self) -> DualDazzResult {
+        let Ok(mut trial) = self.trial.lock() else {
+            return DualDazzResult::Unavailable;
+        };
+        let Some(pair) = trial.as_mut() else {
+            return DualDazzResult::Unavailable;
+        };
+        let result = pair.sample();
+        if result != DualDazzResult::Checking {
+            *trial = None;
+        }
+        result
+    }
+}
+
+/// A one-use preview of a personal song. Handles belong to the caller's
+/// private snapshot. Never send track IDs, paths or names through this API.
+#[derive(uniffi::Object)]
+pub struct PersonalSongPreview {
+    pending: Mutex<Option<crate::dazz_draw::Preview>>,
+}
+
+#[uniffi::export]
+pub fn reveal_personal_song(
+    eligible: Vec<u32>,
+    position: u32,
+) -> Option<std::sync::Arc<PersonalSongPreview>> {
+    let preview = crate::dazz_draw::reveal_local_song(eligible, position)?;
+    Some(std::sync::Arc::new(PersonalSongPreview {
+        pending: Mutex::new(Some(preview)),
+    }))
+}
+
+/// One source flag per eligible item. The index plus one is its opaque handle.
+#[uniffi::export]
+pub fn reveal_draw_song(
+    origins: Vec<u8>,
+    online_first: bool,
+    slot: u32,
+    random: u32,
+) -> Option<std::sync::Arc<PersonalSongPreview>> {
+    let preview = crate::dazz_draw::reveal_mix(&origins, online_first, slot, random)?;
+    Some(std::sync::Arc::new(PersonalSongPreview {
+        pending: Mutex::new(Some(preview)),
+    }))
+}
+
+#[uniffi::export]
+impl PersonalSongPreview {
+    pub fn handle(&self) -> Option<u32> {
+        let pending = self.pending.lock().ok()?;
+        u32::try_from(pending.as_ref()?.reference().id.get()).ok()
+    }
+
+    /// The caller must first resolve the preview against its live allowlist.
+    /// A stale, mismatched or revoked handle consumes the preview as well.
+    pub fn accept(&self, live_handle: u32) -> Option<u32> {
+        let preview = self.pending.lock().ok()?.take()?;
+        crate::dazz_draw::accept_song(preview, live_handle, false)
+    }
+
+    pub fn accept_online(&self, live_handle: u32) -> Option<u32> {
+        let preview = self.pending.lock().ok()?.take()?;
+        crate::dazz_draw::accept_song(preview, live_handle, true)
+    }
+
+    pub fn cancel(&self) {
+        if let Some(preview) = self.pending.lock().ok().and_then(|mut p| p.take()) {
+            preview.cancel();
+        }
+    }
+}
+
+/// Profile journals and local library facts contain no paths or account data.
+#[uniffi::export]
+pub fn sync_merge(local: String, incoming: String) -> Option<String> {
+    crate::sync::merge(&local, &incoming)
+}
+
+/// History-only backup. Never export pins, device keys, or unrelated edits.
+#[uniffi::export]
+pub fn sync_history(profile: String) -> Option<String> {
+    crate::sync::history(&profile)
+}
+
+/// Undo an import without losing plays recorded locally since then.
+#[uniffi::export]
+pub fn sync_undo(previous: String, current: String, writer: String) -> Option<String> {
+    crate::sync::undo(&previous, &current, &writer)
+}
+
+/// The journal with this phone's latest edits, and its playlist links.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncUpdate {
+    pub profile: String,
+    pub links: std::collections::HashMap<String, String>,
+}
+
+impl SyncUpdate {
+    fn pack((profile, links): (String, crate::sync::update::Links)) -> Self {
+        Self {
+            profile,
+            links: links.into_iter().collect(),
+        }
+    }
+}
+
+/// Add what changed here since `base`, the facts saved after the last sync.
+#[uniffi::export]
+pub fn sync_update(
+    profile: String,
+    device: String,
+    base: Option<String>,
+    facts: String,
+    links: std::collections::HashMap<String, String>,
+) -> Option<SyncUpdate> {
+    let links = links.into_iter().collect();
+    crate::sync::update::update(&profile, &device, base.as_deref(), &facts, links)
+        .map(SyncUpdate::pack)
+}
+
+/// Join identical playlists that two phones restored from one backup.
+#[uniffi::export]
+pub fn sync_collapse(
+    profile: String,
+    device: String,
+    links: std::collections::HashMap<String, String>,
+) -> Option<SyncUpdate> {
+    let links = links.into_iter().collect();
+    crate::sync::update::collapse(&profile, &device, links).map(SyncUpdate::pack)
+}
+
+#[uniffi::export]
+pub fn sync_view(profile: String, library: String) -> Option<String> {
+    crate::sync::view(&profile, &library)
+}
+
+/// Wrap the returned bytes immediately with the platform keystore.
+#[uniffi::export]
+pub fn sync_identity() -> Option<Vec<u8>> {
+    crate::sync::transport::identity()
+}
+
+#[derive(uniffi::Object)]
+pub struct ProfileLink {
+    endpoint: crate::sync::transport::Endpoint,
+}
+
+#[uniffi::export]
+pub fn sync_listen(
+    identity: Vec<u8>,
+    local: String,
+    peer: Option<Vec<u8>>,
+) -> Option<std::sync::Arc<ProfileLink>> {
+    let endpoint = crate::sync::transport::listen(identity, &local, peer)?;
+    Some(std::sync::Arc::new(ProfileLink { endpoint }))
+}
+
+#[uniffi::export]
+pub fn sync_connect(
+    identity: Vec<u8>,
+    local: String,
+    address: String,
+    port: u16,
+    peer: Option<Vec<u8>>,
+    invitation: Option<String>,
+) -> Option<std::sync::Arc<ProfileLink>> {
+    let endpoint =
+        crate::sync::transport::connect(identity, &local, &address, port, peer, invitation)?;
+    Some(std::sync::Arc::new(ProfileLink { endpoint }))
+}
+
+#[uniffi::export]
+impl ProfileLink {
+    pub fn port(&self) -> u16 {
+        self.endpoint.port()
+    }
+
+    pub fn invitation(&self) -> Option<String> {
+        self.endpoint.invitation()
+    }
+
+    pub fn authenticate(&self) -> Option<String> {
+        self.endpoint.authenticate()
+    }
+
+    pub fn confirm(&self) -> Option<Vec<u8>> {
+        self.endpoint.confirm()
+    }
+
+    /// Exchange validated journals. The caller merges the returned peer journal for review.
+    pub fn exchange(&self, profile: String) -> Option<String> {
+        self.endpoint.exchange(&profile)
+    }
+
+    pub fn cancel(&self) {
+        self.endpoint.cancel();
+    }
+}
+
+#[uniffi::export]
+pub fn sync_portable_setting(key: String, value: String) -> bool {
+    crate::sync::portable(&key, &value)
+}
+
+#[cfg(test)]
+mod personal_draw_tests {
+    use super::reveal_personal_song;
+
+    #[test]
+    fn one_use_local_draw_rejects_ambiguous_or_stale_handles() {
+        assert!(reveal_personal_song(vec![], 0).is_none());
+        assert!(reveal_personal_song(vec![0, 1], 1).is_none());
+        assert!(reveal_personal_song(vec![4, 4], 0).is_none());
+        assert!(reveal_personal_song(vec![4, 9], 2).is_none());
+        let reveal = || reveal_personal_song(vec![4, 9], 1).unwrap();
+        let cancelled = reveal();
+        cancelled.cancel();
+        assert_eq!(cancelled.handle(), None);
+        assert_eq!(cancelled.accept(9), None);
+        for wrong in [0, 4] {
+            let changed = reveal();
+            assert_eq!(changed.accept(wrong), None);
+            assert_eq!(changed.accept(9), None);
+        }
+        let preview = reveal();
+        assert_eq!(preview.handle(), Some(9));
+        assert_eq!(preview.accept(9), Some(9));
+        assert_eq!(preview.accept(9), None);
+    }
 }

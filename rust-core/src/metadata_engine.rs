@@ -1,11 +1,13 @@
 //! Clean-room audio metadata & tag engine backed by `lofty`.
 
+use crate::api::MqaSource;
 use lofty::config::{ParseOptions, WriteOptions};
-use lofty::file::FileType;
+use lofty::file::{FileType, TaggedFile};
+use lofty::ogg::tag::VorbisComments;
 use lofty::picture::PictureType;
 use lofty::prelude::*;
 use lofty::probe::Probe;
-use lofty::tag::{ItemKey, Tag};
+use lofty::tag::{ItemKey, Tag, TagType};
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 use std::path::Path;
@@ -33,6 +35,8 @@ pub struct AudioFileMetadata {
     pub replaygain_album_gain_db: Option<f32>,
     pub replaygain_album_peak: Option<f32>,
     pub has_embedded_art: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mqa: Option<MqaSource>,
 }
 
 /// Partial tag update patch; `None` fields are left untouched on disk.
@@ -57,7 +61,7 @@ pub fn read_audio_metadata(path: &Path) -> Result<AudioFileMetadata, String> {
         .map_err(|e| e.to_string())?
         .read()
         .map_err(|e| e.to_string())?;
-    Ok(extract_metadata(&tagged))
+    Ok(extract_metadata(tagged))
 }
 
 /// Read audio properties and tags from an in-memory byte slice.
@@ -68,7 +72,7 @@ pub fn read_audio_metadata_bytes(bytes: &[u8]) -> Result<AudioFileMetadata, Stri
         .map_err(|e| e.to_string())?
         .read()
         .map_err(|e| e.to_string())?;
-    Ok(extract_metadata(&tagged))
+    Ok(extract_metadata(tagged))
 }
 
 /// Update non-`None` tag fields in `path`, preserving untouched tags and artwork.
@@ -143,7 +147,7 @@ pub fn extract_embedded_art(path: &Path) -> Result<Option<Vec<u8>>, String> {
     Ok(picture.map(|p| p.data().to_vec()))
 }
 
-fn extract_metadata(tagged: &lofty::file::TaggedFile) -> AudioFileMetadata {
+fn extract_metadata(tagged: TaggedFile) -> AudioFileMetadata {
     let props = tagged.properties();
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
 
@@ -214,7 +218,47 @@ fn extract_metadata(tagged: &lofty::file::TaggedFile) -> AudioFileMetadata {
         replaygain_album_gain_db: rg_album_gain,
         replaygain_album_peak: rg_album_peak,
         has_embedded_art,
+        mqa: take_mqa_source(tagged),
     }
+}
+
+/// Consume the already-read tag after extracting standard fields. Lofty keeps custom
+/// fields like MQAENCODER in the Vorbis companion, outside the generic ItemKey list.
+pub(crate) fn take_mqa_source(mut file: TaggedFile) -> Option<MqaSource> {
+    if file.file_type() != FileType::Flac {
+        return None;
+    }
+    let tag = file.remove(TagType::VorbisComments)?;
+    let comments = VorbisComments::from(tag);
+    let dedicated = comments.get_all("MQAENCODER").any(|value| {
+        let value = value.trim();
+        !["", "0", "false", "no", "none"]
+            .iter()
+            .any(|negative| value.eq_ignore_ascii_case(negative))
+    });
+    let encoded = comments
+        .get_all("ENCODER")
+        .chain(comments.get_all("ENCODEDBY"))
+        .any(|value| {
+            value
+                .trim_start()
+                .get(.."MQAEncode".len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("MQAEncode"))
+        });
+    // An original rate alone can also describe an ordinary resampled recording.
+    if !dedicated && !encoded {
+        return None;
+    }
+    const RATES: [u32; 10] = [
+        44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000, 705_600, 768_000,
+    ];
+    let original_sample_rate = comments
+        .get_all("ORIGINALSAMPLERATE")
+        .filter_map(|value| value.trim().parse::<u32>().ok())
+        .find(|rate| RATES.contains(rate));
+    Some(MqaSource {
+        original_sample_rate,
+    })
 }
 
 fn parse_replaygain_db(raw: &str) -> Option<f32> {
@@ -283,6 +327,59 @@ mod tests {
         assert_eq!(meta.codec_name, "FLAC");
         assert!(meta.sample_rate.unwrap_or(0) > 0);
         assert!(meta.channels.unwrap_or(0) > 0);
+    }
+
+    fn flac_with_comments(fields: &[&str]) -> Vec<u8> {
+        // Replace just the last metadata block, retaining STREAMINFO and the audio frame.
+        let mut bytes = decode_hex(include_str!("flac.hex"));
+        assert_eq!(&bytes[42..46], &[0x84, 0, 0, 44]);
+        let mut block = b"\x04\0\0\0test".to_vec();
+        block.extend((fields.len() as u32).to_le_bytes());
+        for field in fields {
+            block.extend((field.len() as u32).to_le_bytes());
+            block.extend_from_slice(field.as_bytes());
+        }
+        bytes[43..46].copy_from_slice(&(block.len() as u32).to_be_bytes()[1..]);
+        bytes.splice(46..90, block);
+        bytes
+    }
+
+    #[test]
+    fn flac_mqa_tags_reach_both_readers_without_changing_stream_rate() {
+        for marker in [
+            "mQaEnCoDeR=1.2",
+            "encoder= mqaEncode 1.0",
+            "ENCODEDBY=MQAEncode",
+        ] {
+            let bytes = flac_with_comments(&[marker, "OriginalSampleRate= 352800 ", "TITLE=Song"]);
+            let meta = read_audio_metadata_bytes(&bytes).unwrap();
+            let track = crate::library::read(Cursor::new(bytes)).unwrap();
+            assert_eq!(track.title, "Song");
+            assert_eq!(meta.sample_rate, Some(44_100));
+            assert_eq!(track.sample_rate, 44_100);
+            assert_eq!(track.mqa, meta.mqa);
+            assert_eq!(track.mqa.unwrap().original_sample_rate, Some(352_800));
+        }
+    }
+
+    #[test]
+    fn flac_mqa_needs_an_encoder_marker_and_ignores_invalid_rates() {
+        let ordinary = flac_with_comments(&[
+            "TITLE=MQA",
+            "MQAENCODER= ",
+            "MQAENCODER=false",
+            "ENCODER=other MQAEncode",
+            "ORIGINALSAMPLERATE=192000",
+        ]);
+        assert!(read_audio_metadata_bytes(&ordinary).unwrap().mqa.is_none());
+        let tagged = flac_with_comments(&[
+            "ENCODER=other",
+            "ENCODER=MQAEncode",
+            "ORIGINALSAMPLERATE=192k",
+            "ORIGINALSAMPLERATE=99999",
+        ]);
+        let mqa = read_audio_metadata_bytes(&tagged).unwrap().mqa.unwrap();
+        assert_eq!(mqa.original_sample_rate, None);
     }
 
     #[test]

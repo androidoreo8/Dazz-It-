@@ -39,7 +39,7 @@ class SongLyricTimingTest {
             val original = local.copy(sourceLabel = name)
             val shown = applySongTiming(original, original, shift)
             assertEquals(original.lines, shown.lines)
-            assertTrue(shown.sourceLabel.contains("Suggested offset -0.4 s"))
+            assertTrue(shown.sourceLabel.contains("suggested offset -0.4 s"))
         }
         val real = local.copy(
             online = true, isWordSynced = true,
@@ -63,8 +63,8 @@ class SongLyricTimingTest {
         assertEquals(1400L, shown.lines.single().timeMs)
         assertTrue(shown.lines.single().wordsEstimated)
         assertFalse(shown.isWordSynced)
-        assertTrue(shown.sourceLabel.contains("Timing corrected +0.4 s"))
-        assertTrue(shown.sourceLabel.contains("Words estimated"))
+        assertTrue(shown.sourceLabel.contains("timing corrected +0.4 s"))
+        assertTrue(shown.sourceLabel.contains("words estimated"))
         assertEquals(LyricsResolver.formatTrackLyricsAsLrc(online), LyricsResolver.formatTrackLyricsAsLrc(shown))
     }
 

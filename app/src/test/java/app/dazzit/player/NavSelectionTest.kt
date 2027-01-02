@@ -3,12 +3,18 @@ package app.dazzit.player
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.batteryFillFraction
 import app.dazzit.player.ui.components.concentricArtworkRadius
 import app.dazzit.player.ui.components.NavTrack
 import app.dazzit.player.ui.components.navPillBounds
+import app.dazzit.player.ui.components.primaryNavTrack
+import app.dazzit.player.ui.components.centeredNavPillTrack
+import app.dazzit.player.ui.components.primaryNavPillHeight
+import app.dazzit.player.ui.components.subpageAlignsWithPrimary
+import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.components.navSelectionColor
 import app.dazzit.player.ui.components.navSelectionRimColor
 import app.dazzit.player.ui.components.navSelectionShadowColor
@@ -26,6 +32,68 @@ class NavSelectionTest {
 
     private fun pill(at: Float, velocity: Float = 0f, direction: LayoutDirection = LayoutDirection.Ltr) =
         navPillBounds(tabs, Size(360f, 50f), at, velocity, vertical = false, direction)
+
+    @Test
+    fun libraryAndPrimaryPillsShareInsetsAcrossTheScrollingStrip() {
+        for (scale in listOf(1f, 2.625f)) with(Density(scale)) {
+            for (height in listOf(44.dp, 48.dp, 52.dp)) {
+                val stride = 120.dp.roundToPx().toFloat()
+                val track = primaryNavTrack(stride, height)
+                val depth = height.roundToPx().toFloat()
+                for (direction in LayoutDirection.entries) {
+                    for (slot in 0..2) {
+                        val lower = navPillBounds(track, Size(stride * 3, depth), slot.toFloat(), 0f, false, direction)
+                        val upper = navPillBounds(track, Size(stride * 7, depth), slot + 2f, 0f, false, direction)
+                        assertEquals(lower.left, upper.left - 2 * stride, 0.01f)
+                        assertEquals(lower.right, upper.right - 2 * stride, 0.01f)
+                        assertEquals(upper.height, lower.height, 0.01f)
+                        assertEquals((height - 10.dp).toPx(), upper.height, 0.01f)
+                        assertEquals(stride - 16.dp.toPx(), upper.width, 0.01f)
+                        assertTrue(lower.left >= 8.dp.toPx() && lower.right <= stride * 3 - 8.dp.toPx())
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sharedPillHeightIsBarMinusFiveDpInsetsClamped() {
+        // Phone, tiny DAP and short-window bars all keep the same 5 dp top/bottom pill inset.
+        assertEquals(42.dp, primaryNavPillHeight(52.dp))
+        assertEquals(38.dp, primaryNavPillHeight(48.dp))
+        assertEquals(34.dp, primaryNavPillHeight(44.dp))
+        assertEquals(32.dp, primaryNavPillHeight(38.dp))
+        assertEquals(42.dp, primaryNavPillHeight(64.dp))
+    }
+
+    @Test
+    fun centeredPillStaysCentredOnItsItemAtEverySlot() {
+        // Obby-style track: items narrower than the stride (spacing or an inserted Search slot).
+        for (scale in listOf(1f, 2.625f)) with(Density(scale)) {
+            val item = 56.dp
+            val stride = 66.dp
+            val track = centeredNavPillTrack(stride.toPx(), item.toPx(), 52.dp)
+            assertEquals((item - 16.dp).toPx(), track.width, 0.01f)
+            assertEquals(8.dp.toPx(), track.inset, 0.01f)
+            assertEquals(42.dp.toPx(), track.height, 0.01f)
+            for (slot in 0..3) {
+                val pill = navPillBounds(track, Size(stride.toPx() * 4, 44.dp.toPx()), slot.toFloat(), 0f, false, LayoutDirection.Ltr)
+                val itemCentre = (stride * slot + item / 2).toPx()
+                assertEquals(itemCentre, pill.center.x, 0.01f)
+            }
+        }
+    }
+
+    @Test
+    fun subpageAlignsWithPrimaryInDaxxAndObbyOnlyWhenHorizontal() {
+        for (shell in listOf(AppUiShell.XROSS_MEDIA_BAR, AppUiShell.OBBY)) {
+            assertTrue(subpageAlignsWithPrimary(false, false, shell))
+            assertFalse(subpageAlignsWithPrimary(true, true, shell))
+            assertFalse(subpageAlignsWithPrimary(false, true, shell))
+        }
+        // The Pixel keys and the landscape rail keep their own pill treatment.
+        assertFalse(subpageAlignsWithPrimary(false, false, AppUiShell.PIXEL))
+    }
 
     @Test
     fun restingPillSitsInsideItsTab() {

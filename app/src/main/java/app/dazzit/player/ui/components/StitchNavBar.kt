@@ -7,7 +7,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,12 +39,17 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.dazzit.player.ui.screens.DazzDraw
+import app.dazzit.player.ui.screens.DrawSource
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -64,6 +72,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +80,7 @@ import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.liquidSurfaceActive
 import androidx.compose.ui.unit.lerp
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.screens.LocalDazzDraw
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -127,35 +137,31 @@ internal fun NavBatteryFadeLight(
         animationSpec = motion.tweenSpec(320),
         label = "navBatteryFillFraction",
     )
-    Canvas(modifier = modifier) {
+    // NavigationGlass already clips the full bar. Reuse the gradients across unrelated redraws.
+    Spacer(modifier.drawWithCache {
         val fillWidth = size.width * batteryFraction.coerceIn(0f, batteryFillFraction(percent))
-        if (fillWidth <= 0f) return@Canvas
+        if (fillWidth <= 0f) return@drawWithCache onDrawBehind { }
         val washAlpha = if (isDarkSurface) 0.14f else 0.10f
         val edgeAlpha = if (isDarkSurface) 0.24f else 0.28f
         val stripHeight = 1.5.dp.toPx().coerceAtMost(size.height)
-        clipRect(right = fillWidth) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to batteryColor.copy(alpha = washAlpha),
-                    0.58f to batteryColor.copy(alpha = washAlpha * 0.45f),
-                    1f to batteryColor.copy(alpha = 0f),
-                    startX = 0f,
-                    endX = fillWidth,
-                ),
-                size = Size(fillWidth, size.height),
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to batteryColor.copy(alpha = edgeAlpha),
-                    1f to batteryColor.copy(alpha = 0f),
-                    startX = 0f,
-                    endX = fillWidth,
-                ),
-                topLeft = Offset(0f, size.height - stripHeight),
-                size = Size(fillWidth, stripHeight),
-            )
+        val wash = Brush.horizontalGradient(
+            0f to batteryColor.copy(alpha = washAlpha),
+            0.58f to batteryColor.copy(alpha = washAlpha * 0.45f),
+            1f to batteryColor.copy(alpha = 0f),
+            endX = fillWidth,
+        )
+        val edge = Brush.horizontalGradient(
+            0f to batteryColor.copy(alpha = edgeAlpha),
+            1f to batteryColor.copy(alpha = 0f),
+            endX = fillWidth,
+        )
+        onDrawBehind {
+            clipRect(right = fillWidth) {
+                drawRect(wash, size = Size(fillWidth, size.height))
+                drawRect(edge, topLeft = Offset(0f, size.height - stripHeight), size = Size(fillWidth, stripHeight))
+            }
         }
-    }
+    })
 }
 
 /**
@@ -171,6 +177,9 @@ fun resolveCollapsedLeftNavTab(
 ): PrimaryNavTab =
     previousTab?.takeIf { it != activeTab }
         ?: if (activeTab == PrimaryNavTab.HOME) PrimaryNavTab.LIBRARY else PrimaryNavTab.HOME
+
+@Composable
+internal fun primaryNavShape() = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -222,21 +231,22 @@ fun StitchPrimaryNavBar(
         resolveCollapsedLeftNavTab(activeTab, previousTab)
     }
 
-    val navShape = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
+    val draw = openDazzDraw()
+    val navShape = primaryNavShape()
     val pillState = rememberNavPill(activeTab.ordinal)
-    val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp),
         shape = navShape,
+        coverTinted = true,
     ) {
+        val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
         if (showBatteryBar && effectiveCollapse <= 0.01f) {
             NavBatteryFadeLight(
                 percent = batteryState.percent,
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(navShape)
                     .testTag("nav_battery_indicator"),
             )
         }
@@ -258,12 +268,11 @@ fun StitchPrimaryNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
-                    .navPill(pillState, navSelectionColor(indicatorAlpha)) { row ->
-                        val stride = row.width / tabCount
-                        val pill = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
-                        NavTrack(stride, pill, pillHeight.toPx(), (stride - pill) / 2f)
+                    .navPill(pillState, navSelectionColor(indicatorAlpha), tint = pillTint) { row ->
+                        primaryNavTrack(row.width / tabCount, adaptive.navBarMinHeight)
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -293,11 +302,14 @@ fun StitchPrimaryNavBar(
                             animationSpec = motion.springSpec(0.90f, 520f),
                             label = "navTint_${tab.name}",
                         )
-                        val tabAlpha = if (!collapsedMiniplayerVisible || isCollapsedAnchor) {
-                            1f
-                        } else {
-                            (1f - effectiveCollapse * 2.1f).coerceIn(0f, 1f)
-                        }
+                        // Only the tabs yielding space to the compact player transform.
+                        val collapseLayer = if (!isCollapsedAnchor && effectiveCollapse > 0f) {
+                            Modifier.graphicsLayer {
+                                alpha = (1f - effectiveCollapse * 2.1f).coerceIn(0f, 1f)
+                                scaleX = (1f - effectiveCollapse * 0.25f).coerceIn(0.6f, 1f)
+                                scaleY = scaleX
+                            }
+                        } else Modifier
                         val clickableEnabled = when {
                             disablePlayerTrigger -> isCollapsedAnchor
                             else -> true
@@ -308,20 +320,13 @@ fun StitchPrimaryNavBar(
                                 .width(slotWidth)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(8.dp))
-                                .graphicsLayer {
-                                    alpha = tabAlpha
-                                    if (collapsedMiniplayerVisible && !isCollapsedAnchor && effectiveCollapse > 0f) {
-                                        val s = (1f - effectiveCollapse * 0.25f).coerceIn(0.6f, 1f)
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                }
+                                .then(collapseLayer)
                                 .then(if (clickableEnabled) Modifier.applePressScale(0.97f) else Modifier)
-                                .clickable(
+                                .navTab(
+                                    selected = selected,
                                     enabled = clickableEnabled,
                                     interactionSource = interactionSource,
-                                    indication = null,
-                                    role = Role.Tab,
+                                    hold = draw.takeIf { selected || disablePlayerTrigger },
                                     onClick = {
                                         if (disablePlayerTrigger && isCollapsedAnchor) {
                                             onSelectTab(collapsedLeftTab)
@@ -430,6 +435,7 @@ fun StitchPrimaryNavRail(
 ) {
     val motion = LocalDazzitMotion.current
     val landscape = LocalDazzitAdaptive.current.isLandscape
+    val draw = openDazzDraw()
     val pillState = rememberNavPill(activeTab.ordinal)
     // Measured from the first tab, so the pill fits the labels at any text size.
     var tabTop by remember { mutableFloatStateOf(0f) }
@@ -450,10 +456,12 @@ fun StitchPrimaryNavRail(
         shape = railShape,
         hazeState = LocalRailBackdrop.current,
         contentAlignment = Alignment.Center,
+        coverTinted = true,
     ) {
+    val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
     Column(
-        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1)
-            .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true) { bar ->
+        modifier = Modifier.selectableGroup().padding(if (landscape) HigSpacing.half else HigSpacing.x1)
+            .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true, tint = pillTint) { bar ->
                 NavTrack(tabHeight + tabGap.toPx(), bar.width, tabHeight, tabTop)
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -482,10 +490,10 @@ fun StitchPrimaryNavRail(
                     })
                     .clip(if (landscape) CircleShape else RoundedCornerShape(14.dp))
                     .applePressScale(0.97f)
-                    .clickable(
+                    .navTab(
+                        selected = selected,
                         interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Tab,
+                        hold = draw.takeIf { selected },
                         onClick = { if (selected) onOpenNowPlaying() else onSelectTab(tab) },
                     )
                     .semantics {
@@ -518,6 +526,44 @@ fun StitchPrimaryNavRail(
     }
     }
 }
+
+/** Holding the Player tab pulls a song from the library. */
+@Composable
+internal fun openDazzDraw(source: DrawSource = DrawSource.Tab): DrawTrigger? {
+    val draw = LocalDazzDraw.current ?: return null
+    return remember(draw, source) { DrawTrigger(draw, source) }
+}
+
+internal class DrawTrigger(private val draw: DazzDraw, private val source: DrawSource) : () -> Unit {
+    var center = Offset.Zero
+        set(value) {
+            field = value
+            if (draw.open && draw.source == source) draw.origin = value
+        }
+
+    override fun invoke() = draw.show(center, source)
+}
+
+internal fun Modifier.drawOrigin(hold: DrawTrigger?): Modifier =
+    if (hold == null) this else onGloballyPositioned { hold.center = it.boundsInWindow().center }
+
+/** One tab of any navigation bar. [hold] also answers a long press of a wheel player's centre button. */
+internal fun Modifier.navTab(
+    selected: Boolean,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource?,
+    indication: Indication? = null,
+    hold: DrawTrigger?,
+    onClick: () -> Unit,
+): Modifier = drawOrigin(hold.takeIf { enabled }).semantics { this.selected = selected }.combinedClickable(
+    interactionSource = interactionSource,
+    indication = indication,
+    enabled = enabled,
+    role = Role.Tab,
+    onLongClickLabel = "Dazz Draw".takeIf { hold != null },
+    onLongClick = hold,
+    onClick = onClick,
+)
 
 @Composable
 fun StitchPrimaryNavIcon(

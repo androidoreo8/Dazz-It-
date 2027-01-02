@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -73,6 +76,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +91,7 @@ import app.dazzit.player.hardware.CastRouteInfo
 import app.dazzit.player.hardware.DapDirectOutput
 import app.dazzit.player.hardware.OutputEndpointKind
 import app.dazzit.player.hardware.WiredRouteMatchState
+import app.dazzit.player.stream.cast.MIRROR_SCREEN_LABEL
 import app.dazzit.player.hardware.WiredRouteTruth
 import app.dazzit.player.integrations.widdit.WidditJoinRequest
 import app.dazzit.player.integrations.widdit.WidditProtocol
@@ -202,7 +208,7 @@ fun OutputCastWidditSheet(
                     )
                     Text(
                         text = if (widditState.active) {
-                            "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
+                            "Widdit room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1} of ${WidditProtocol.MAX_MEMBERS})"
                         } else {
                             "Switch outputs, cast or open Widdit"
                         },
@@ -235,6 +241,7 @@ fun OutputCastWidditSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .clip(tabStripShape)
                     .background(tabStripBg)
                     .then(
@@ -251,7 +258,10 @@ fun OutputCastWidditSheet(
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(11.dp))
-                            .clickable { if (tab == OutputHubTab.WIDDIT && streamBusy) confirmSwitch = true else selectedTab = tab }
+                            .selectable(selected = active, role = Role.Tab) {
+                                if (tab == OutputHubTab.WIDDIT && streamBusy) confirmSwitch = true else selectedTab = tab
+                            }
+                            .heightIn(min = HigSpacing.minTouch)
                             .testTag("output_hub_tab_${tab.name.lowercase()}"),
                         color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     ) {
@@ -282,20 +292,7 @@ fun OutputCastWidditSheet(
                 }
             }
 
-            feedbackBanner?.let { msg ->
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            feedbackBanner?.let { FloatingStatusPill(text = it) }
 
             when (selectedTab) {
                 OutputHubTab.OUTPUT -> {
@@ -333,9 +330,8 @@ fun OutputCastWidditSheet(
                             feedbackBanner = if (ok) {
                                 "Casting audio to ${route.name}"
                             } else {
-                                "Opening system Cast settings for ${route.name}"
+                                "Couldn't connect to ${route.name}"
                             }
-                            if (!ok) controller.openSystemCastSettings()
                             refreshNonce++
                         },
                         onDisconnectCast = {
@@ -629,7 +625,7 @@ private fun AudioOutputSection(
                             color = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else (epBorder ?: fallbackEpBorder),
                             shape = RoundedCornerShape(14.dp),
                         )
-                        .clickable { onSelectEndpoint(ep) }
+                        .selectable(selected = ep.isActive, role = Role.RadioButton) { onSelectEndpoint(ep) }
                         .testTag("output_endpoint_${ep.id}"),
                 ) {
                     Row(
@@ -654,7 +650,7 @@ private fun AudioOutputSection(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${ep.kind.label} · $ratesSummary",
+                                text = "${ep.kind.label}, $ratesSummary",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -742,7 +738,7 @@ private fun CastRoutesSection(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Scanning Wi-Fi for Cast speakers, Android TVs, and wireless audio routes. Use System Cast Picker if your receiver uses Miracast or Google Cast discovery.",
+                    text = "Looking for speakers and TVs on Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp),
@@ -761,7 +757,7 @@ private fun CastRoutesSection(
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelectRoute(route) }
+                        .selectable(selected = route.isSelected, role = Role.RadioButton) { onSelectRoute(route) }
                         .testTag("cast_route_${route.id}"),
                 ) {
                     Row(
@@ -805,11 +801,11 @@ private fun CastRoutesSection(
             onClick = onOpenSystemCast,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("cast_open_system_settings_button"),
+                .testTag("cast_mirror_screen_button"),
         ) {
             Icon(Icons.Filled.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Open System Cast & Wireless Display")
+            Text(MIRROR_SCREEN_LABEL)
         }
     }
 }
@@ -866,7 +862,7 @@ private fun WidditSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Transport Selector: Cloud Sync (Firestore) vs Custom WebSocket Server
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             WidditSyncTransport.entries.forEach { mode ->
@@ -879,7 +875,8 @@ private fun WidditSection(
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable { onSelectTransport(mode) }
+                        .selectable(selected = selected, role = Role.RadioButton) { onSelectTransport(mode) }
+                        .heightIn(min = HigSpacing.minTouch)
                         .testTag("widdit_transport_${mode.name.lowercase()}"),
                 ) {
                     Text(
@@ -887,7 +884,7 @@ private fun WidditSection(
                         style = MaterialTheme.typography.labelLarge,
                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.wrapContentSize().padding(horizontal = 12.dp, vertical = 10.dp),
                     )
                 }
             }
@@ -1021,28 +1018,8 @@ private fun WidditSection(
                 }
             }
 
-            state.errorMessage?.let { err ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-
-            state.statusMessage?.let { status ->
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            state.errorMessage?.let { FloatingStatusPill(text = it, issue = true) }
+            state.statusMessage?.let { FloatingStatusPill(text = it) }
 
             when {
                 state.active && state.room != null -> {
@@ -1078,7 +1055,7 @@ private fun WidditSection(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = "Room ${state.pendingRoomCode} · Your personal queue stays safe until you join.",
+                                text = "Room ${state.pendingRoomCode}. Your personal queue stays safe until you join.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1265,7 +1242,7 @@ private fun ActiveWidditRoomCard(
 
                 // Connected listeners
                 Text(
-                    text = "Listeners (${room.memberUids.size}/${WidditProtocol.MAX_MEMBERS}): " +
+                    text = "Listeners (${room.memberUids.size} of ${WidditProtocol.MAX_MEMBERS}): " +
                         room.memberUids.joinToString(", ") { uid ->
                             val label = room.memberNames[uid] ?: "Listener"
                             if (uid == room.hostUid) "$label (Host)" else label
@@ -1301,7 +1278,7 @@ private fun ActiveWidditRoomCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Allow Guest Controls", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "Let approved friends play/pause, seek, and edit the shared queue",
+                            text = "Let approved friends play, pause, seek and edit the shared queue",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1439,7 +1416,7 @@ private fun ActiveWidditRoomCard(
                                     text = buildString {
                                         append(item.artist.ifBlank { "Unknown Artist" })
                                         if (item.addedByName.isNotBlank()) {
-                                            append(" · added by ${item.addedByName}")
+                                            append(", added by ${item.addedByName}")
                                         }
                                     },
                                     style = MaterialTheme.typography.bodySmall,

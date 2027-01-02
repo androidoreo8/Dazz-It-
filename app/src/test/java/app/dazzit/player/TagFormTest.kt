@@ -79,4 +79,12 @@ class TagFormTest {
         assertEquals("", tagYear("", "19040101T000000.000Z"))
         assertEquals("1987", tagYear("1987", ""))
     }
+
+    @Test fun mixedGenresSurviveBulkEditsUnlessExplicitlyChanged() {
+        val original = sharedTags(listOf(mapOf(TagField.GENRE to "Grid"), mapOf(TagField.GENRE to "Tile")))
+        val fields = mapOf(TagField.GENRE to "", TagField.ALBUM to "Shapes")
+        check(tagEditOf(changedTags(original, fields)).genre == null)
+        val edited = fields + (TagField.GENRE to "Grid; Tile")
+        check(tagEditOf(changedTags(original, edited)).genre == "Grid; Tile")
+    }
 }

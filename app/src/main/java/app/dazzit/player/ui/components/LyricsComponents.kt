@@ -63,9 +63,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.data.displayEffect
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.LyricsBehaviorConfig
-import app.dazzit.player.data.LyricsBehaviorMode
+import app.dazzit.player.data.ownsLayout
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.LyricsIntroQuips
@@ -99,6 +100,28 @@ internal fun unsyncedLyricIndex(positionMs: Long, introMs: Long, durationMs: Lon
 }
 
 
+@Composable
+internal fun miniUpcomingText(
+    text: String?,
+    enabled: Boolean,
+    swap: Boolean,
+    context: app.dazzit.player.hardware.CjkLanguageContext,
+    ready: Boolean,
+    samples: Map<String, String>? = null,
+): String? {
+    if (text == null) return null
+    val reading by key(text, context, enabled, swap, ready, samples) {
+        produceState<String?>(null) {
+            if (enabled && swap) {
+                value = if (samples != null) samples[text]
+                    else if (LyricsRomanizer.needsRomanization(text)) LyricsRomanizer.romanizeLine(text, context)
+                    else null
+            }
+        }
+    }
+    return lyricLines(text, reading, swap).first
+}
+
 /**
  * Default-on compact live caption strip rendered cleanly at the bottom of Player artwork/stage.
  * Applies [lyricsOffsetMs] and whole-song CJK context romanization.
@@ -109,15 +132,17 @@ fun BottomLyricsCaptionStrip(
     positionMs: Long,
     isLoading: Boolean,
     visible: Boolean,
-    onOpenFullLyrics: () -> Unit,
+    onOpenFullLyrics: (() -> Unit)?,
     autoRomanize: Boolean = true,
     swapRomanizationAsMain: Boolean = false,
     miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
+    miniLayout: app.dazzit.player.data.MiniLyricLayout = app.dazzit.player.data.MiniLyricLayout.ROMANIZED_STACK,
     lyricsOffsetMs: Int = 0,
     trackTitle: String = "",
     trackArtist: String = "",
     trackAlbum: String = "",
     durationMs: Long = 0L,
+    sampleReadings: Map<String, String>? = null,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
@@ -160,46 +185,46 @@ fun BottomLyricsCaptionStrip(
         )
     }
     val showPreIntro = !isLoading && LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
-    val preIntroQuip = remember(trackTitle, trackArtist, lyrics?.lines?.size) {
-        val seed = (trackTitle.hashCode().toLong() shl 32) xor
-            (trackArtist.hashCode().toLong() * 31L) xor
-            (lyrics?.lines?.size?.toLong() ?: 0L)
-        LyricsIntroQuips.pickPreIntroQuip(seed)
+    val preIntroQuip = remember(trackTitle, trackArtist) {
+        introQuip(trackTitle, trackArtist)
     }
-    val displayText = remember(lyrics, activeIdx, isLoading, showPreIntro, preIntroQuip) {
+    AnnounceLyricIntro(preIntroQuip.text.takeIf { showPreIntro })
+    val cueIndex = remember(lyrics, activeIdx) { miniCueIndex(lyrics?.lines.orEmpty(), activeIdx) }
+    val displayText = remember(lyrics, cueIndex, isLoading, showPreIntro, preIntroQuip) {
         when {
             isLoading -> "Searching lyrics..."
             lyrics == null || lyrics.lines.isEmpty() -> null
             showPreIntro -> preIntroQuip.text
-            activeIdx >= 0 && activeIdx < lyrics.lines.size -> {
-                lyrics.lines[activeIdx].text.takeIf { it.isNotBlank() }
-                    ?: lyrics.lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text
-                    ?: lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
-            }
-            lyrics.isSynced -> null
-            else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
+            else -> lyrics.lines.getOrNull(cueIndex)?.text
         }
     } ?: return
     val japaneseReady = rememberJapaneseDictionaryReady()
-    val romanized by produceState<String?>(
-        initialValue = if (!isLoading && !showPreIntro && autoRomanize) {
-            LyricsRomanizer.getCached(displayText, songContext)?.takeIf { it != displayText }
-        } else {
-            null
-        },
-        displayText,
-        songContext,
-        autoRomanize,
-        isLoading,
-        showPreIntro,
-        japaneseReady,
-    ) {
-        if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
-            value = null
-            return@produceState
+    // A new line must never inherit the previous asynchronous reading.
+    val romanized by key(displayText, songContext, autoRomanize) {
+        produceState<String?>(
+            initialValue = if (!isLoading && !showPreIntro && autoRomanize) {
+                LyricsRomanizer.getCached(displayText, songContext)?.takeIf { it != displayText }
+            } else {
+                null
+            },
+            displayText,
+            songContext,
+            autoRomanize,
+            isLoading,
+            showPreIntro,
+            japaneseReady,
+        ) {
+            if (sampleReadings != null) {
+                value = sampleReadings[displayText]?.takeIf { autoRomanize }
+                return@produceState
+            }
+            if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
+                value = null
+                return@produceState
+            }
+            val converted = LyricsRomanizer.romanizeLine(displayText, songContext)
+            value = converted.takeIf { it.isNotBlank() && it != displayText }
         }
-        val converted = LyricsRomanizer.romanizeLine(displayText, songContext)
-        value = converted.takeIf { it.isNotBlank() && it != displayText }
     }
 
     val colorScheme = MaterialTheme.colorScheme
@@ -272,24 +297,27 @@ fun BottomLyricsCaptionStrip(
                 .defaultMinSize(minHeight = (44.dp * systemFontScale.coerceIn(0.95f, 1.35f)).coerceAtLeast(48.dp))
                 .clip(containerShape)
                 .then(bgModifier)
-                .clickable(onClick = onOpenFullLyrics)
+                .then(if (onOpenFullLyrics == null) Modifier else Modifier.clickable(
+                    onClickLabel = "Open lyrics", onClick = onOpenFullLyrics,
+                ))
                 .padding(horizontal = hPad, vertical = vPad)
                 .testTag("player_bottom_lyric_caption"),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
-                targetState = displayText,
+                targetState = displayText to romanized,
+                contentKey = { it.first },
                 transitionSpec = {
-                    miniLyricChange(motion, with(density) { (scaledPrimarySp * 0.4f).roundToPx() })
+                    miniLyricChange(motion, if (miniLayout.minimal) 0 else with(density) { (scaledPrimarySp * 0.4f).roundToPx() })
                 },
                 label = "bottomCaptionText",
-            ) { text ->
-                val (primaryText, secondaryText) = lyricLines(text, romanized, swapRomanizationAsMain)
+            ) { (text, reading) ->
+                val (primaryText, secondaryText) = lyricLines(text, reading, swapRomanizationAsMain)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactW) 6.dp else 8.dp),
                 ) {
-                    if (miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
+                    if (!miniLayout.minimal && miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
                         Icon(
                             imageVector = Icons.Outlined.Lyrics,
                             contentDescription = null,
@@ -301,36 +329,37 @@ fun BottomLyricsCaptionStrip(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = primaryText,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = scaledPrimarySp,
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = scaledLineHeightSp,
-                                letterSpacing = (-0.2).sp,
-                            ),
-                            color = colorScheme.onSurface,
-                            maxLines = adaptiveMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (!secondaryText.isNullOrBlank()) {
-                            Text(
-                                text = secondaryText,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = scaledSecondarySp,
-                                    lineHeight = (scaledSecondarySp.value * 1.28f).sp,
-                                ),
-                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                maxLines = if (systemFontScale >= 1.35f) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
+                        val line = lyrics?.lines?.getOrNull(cueIndex)?.takeIf { it.text == text }
+                        val next = when {
+                            miniLayout != app.dazzit.player.data.MiniLyricLayout.NEXT -> null
+                            line != null -> lyrics?.lines?.let { it.getOrNull(miniCueIndex(it, cueIndex + 1)) }
+                            // The prompt is followed by the first sung line, as any line is by the next.
+                            text == preIntroQuip.text -> lyrics?.lines?.firstOrNull { it.text.isNotBlank() }
+                            else -> null
                         }
-                        LyricMeaning(text, compact = true, ink = colorScheme.onSurface)
+                        MiniLyricContent(
+                            miniLayout, line, effectivePosMs, lyrics?.lines?.getOrNull(cueIndex + 1)?.timeMs, primaryText, secondaryText,
+                            if (miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                                miniUpcomingText(next?.text, autoRomanize, swapRomanizationAsMain, songContext, japaneseReady, sampleReadings)
+                            else null,
+                            MaterialTheme.typography.titleSmall.copy(
+                                fontSize = scaledPrimarySp, fontWeight = FontWeight.SemiBold,
+                                lineHeight = scaledLineHeightSp, letterSpacing = (-0.2).sp, textAlign = TextAlign.Center,
+                            ),
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = scaledSecondarySp, lineHeight = (scaledSecondarySp.value * 1.28f).sp,
+                                textAlign = TextAlign.Center,
+                            ),
+                            // The prompt is no line of the song, so [line] is null for it.
+                            lyricInk(isMythicPrompt(text, line?.timeMs, lyrics?.isSynced == true), colorScheme.onSurface),
+                            colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
+                        )
+                        LyricMeaning(text, compact = true, ink = colorScheme.onSurface,
+                            align = if (miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_LEFT)
+                                TextAlign.Start else TextAlign.Center)
                         if (isUnsynced && !isLoading && !showPreIntro) {
                         Text(
-                            text = if (isHoldingIntro) "UNSYNCED · HOLDING INTRO" else "UNSYNCED · AUTO-SCROLL",
+                            text = if (isHoldingIntro) "INTRO" else "AUTO-SCROLL",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                             color = colorScheme.tertiary,
                             modifier = Modifier
@@ -395,6 +424,7 @@ fun CanvasLyricsStage(
     artworkAlreadyVisible: Boolean = false,
     /** Set when nothing of the player shows around the lyrics, even while their controls are up. */
     fillsScreen: Boolean = false,
+    sampleReadings: Map<String, String>? = null,
 ) {
     if (LocalDeckUnderArtwork.current) return
     if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
@@ -421,6 +451,10 @@ fun CanvasLyricsStage(
         }
         return
     }
+    val lineByLine = track != null && LineByLineLyrics.trackId == track.id
+    val animationStyle = if (lineByLine) LyricsAnimationStyle.VINYL_SCROLL else animationStyle
+    val lyricsBehavior = if (lineByLine) lyricsBehavior.withMode(app.dazzit.player.data.LyricsBehaviorMode.LINE_SCROLL)
+        else lyricsBehavior
     val motion = LocalDazzitMotion.current
     var showMetadataRetryDialog by remember { mutableStateOf(false) }
     var lastHandledFailureToken by remember { mutableIntStateOf(lyricsLookupFailedToken) }
@@ -441,13 +475,21 @@ fun CanvasLyricsStage(
     val lyricsListState = key(track?.id) { rememberLazyListState() }
     // Freeze the displayed document through drag and fling. The existing
     // follow timer and animated list scroll then resume from the live position.
-    val incoming = lyrics
+    // Keep the original offered for saving with the visible lines, including during a fling.
+    val incoming = remember(lyrics, lineByLine) {
+        (if (lineByLine) lyrics?.lineTimed() else lyrics) to (lyrics?.originalTiming ?: lyrics)
+    }
     var displayed by remember(track?.id) { mutableStateOf(incoming) }
     LaunchedEffect(incoming, lyricsListState) {
         snapshotFlow { lyricsListState.isScrollInProgress }.first { !it }
         displayed = incoming
     }
-    val lyrics = displayed
+    val lyrics = displayed.first
+    val lyricsWindowStyle = remember(lyrics, lyricsWindowStyle, lineByLine) {
+        if (lineByLine) lyricsWindowStyle.forLineByLine()
+        else if (lyricsWindowStyle == LyricsWindowStyle.DUET && duetPartner(lyrics?.lines.orEmpty()) == null)
+            LyricsWindowStyle.APPLE_MUSIC else lyricsWindowStyle
+    }
     val perTrackOffsetMs = LocalPerTrackLyricsOffsetMs.current
     val combinedOffsetMs = lyricsOffsetMs + (perTrackOffsetMs ?: 0)
     val effectivePosMs = (positionMs + combinedOffsetMs).coerceAtLeast(0L)
@@ -473,10 +515,18 @@ fun CanvasLyricsStage(
             }?.toMap().orEmpty(),
         )
     }
-    LaunchedEffect(lyrics, autoRomanize, songLanguageContext, japaneseReady) {
-        if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
+    LaunchedEffect(lyrics, autoRomanize, songLanguageContext, japaneseReady, sampleReadings) {
+        if (sampleReadings != null) {
+            romanizedLinesMap = if (autoRomanize) sampleReadings else emptyMap()
+        } else if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
             romanizedLinesMap = emptyMap()
         } else {
+            // Publish the visible reading before converting the rest of a long track.
+            val first = lyrics.lines.getOrNull(activeLineIdx.coerceAtLeast(0))?.text
+            if (first != null && first !in romanizedLinesMap && LyricsRomanizer.needsRomanization(first)) {
+                val reading = LyricsRomanizer.romanizeLine(first, songLanguageContext)
+                if (reading.isNotBlank() && reading != first) romanizedLinesMap = romanizedLinesMap + (first to reading)
+            }
             romanizedLinesMap = LyricsRomanizer.romanizeLines(
                 lines = lyrics.lines.map { it.text },
                 title = track?.title.orEmpty(),
@@ -493,6 +543,7 @@ fun CanvasLyricsStage(
             posterRequest = app.dazzit.player.ui.poster.LyricPosterRequest(
                 track = track,
                 lines = lyrics.lines.map { it.text },
+                timings = lyrics.lines,
                 romanized = romanizedLinesMap,
                 showRomanized = autoRomanize,
                 swapRomanized = swapRomanizationAsMain,
@@ -511,6 +562,17 @@ fun CanvasLyricsStage(
     val unsyncedHoldingIntro = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty() &&
         effectivePosMs < unsyncedIntroGuardMs
     val displayActiveLineIdx = if (autoScrollLockedOff && isSmartSynced) -1 else activeLineIdx
+
+    // The intro prompt is drawn by the chosen style as its first line. Reading with the follow locked leaves it out.
+    val preIntroQuip = remember(track?.title, track?.artist) {
+        introQuip(track?.title.orEmpty(), track?.artist.orEmpty())
+    }
+    val stage = remember(lyrics, preIntroQuip, autoScrollLockedOff) {
+        lyrics?.let { stageLyrics(it, preIntroQuip.text.takeUnless { autoScrollLockedOff }) }
+    }
+    val showPreIntro = !isLoading && !autoScrollLockedOff &&
+        LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
+    AnnounceLyricIntro(preIntroQuip.text.takeIf { showPreIntro })
 
     // Detect real user drag interactions so auto-scroll yields gracefully, then retakes control.
     LaunchedEffect(lyricsListState, track?.id) {
@@ -550,6 +612,15 @@ fun CanvasLyricsStage(
         }
     }
 
+    // A style that owns its layout has no list yet, so stopping would open it at the first line.
+    val lineWhenStopped by rememberUpdatedState(activeLineIdx)
+    LaunchedEffect(lyricsListState, autoScrollLockedOff) {
+        val line = lineWhenStopped
+        if (autoScrollLockedOff && line >= 0 && lyricsListState.layoutInfo.visibleItemsInfo.none { it.index == line }) {
+            lyricsListState.scrollToItem(line)
+        }
+    }
+
     val effectiveScrollLineIdx = remember(
         activeLineIdx,
         lyrics,
@@ -573,7 +644,8 @@ fun CanvasLyricsStage(
 
     val deepMode = LocalDeepPerformanceMode.current
 
-    val isStartAlignedStyle = lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+    val classic = lyricsWindowStyle.classic && !animationStyle.ownsLayout
+    val isStartAlignedStyle = classic || lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
         lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         lyricsWindowStyle == LyricsWindowStyle.SPOTIFY ||
         lyricsWindowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
@@ -585,7 +657,8 @@ fun CanvasLyricsStage(
     var lyricsPanel by remember(track?.id) { mutableStateOf<LyricsPanel?>(null) }
     // Keep the anchor mounted while a tool is open. A manual read can also
     // reveal Return in the regular window, never in a chromeless lyric overlay.
-    val readingManually = onCloseLyrics != null && !autoScrollFollowing && !autoScrollLockedOff
+    val readingManually = onCloseLyrics != null && !autoScrollFollowing && !autoScrollLockedOff &&
+        (controlsVisible || !isPlaying)
     val chromeAlpha = animateFloatAsState(
         targetValue = if (controlsVisible || lyricsPanel != null || readingManually) 1f else 0f,
         animationSpec = motion.tweenSpec(360),
@@ -600,6 +673,10 @@ fun CanvasLyricsStage(
         if (animateReveal) reveal.animateTo(1f, motion.smoothSpringSpec()) else reveal.snapTo(1f)
     }
     val hasLines = !isLoading && !lyrics?.lines.isNullOrEmpty()
+    // Only a scrolling list fades at its edges. Styles that hold still would lose their last line.
+    val fixedStage = lyrics?.isSynced == true && !autoScrollLockedOff && (animationStyle.ownsLayout ||
+        lyricsWindowStyle == LyricsWindowStyle.CINEMA || lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE ||
+        (!classic && (lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE || lyricsBehavior.singleLineOnly)))
     // Beside the player the lyrics sit straight on its background, so no edge shows between them.
     val alone = hasLines && !artworkAlreadyVisible && (fillsScreen || (!controlsVisible && isPlaying))
     val backdropAlpha = animateFloatAsState(
@@ -613,7 +690,7 @@ fun CanvasLyricsStage(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalLyricsOwnColor provides (onBackdrop && lyricsStageColor(lyricsWindowStyle) != null),
     ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -628,7 +705,13 @@ fun CanvasLyricsStage(
                 contentDescription = "Lyrics window (${lyricsWindowStyle.title} style)"
             },
     ) {
-        if (showBackdrop) {
+        val compactPane = onCloseLyrics != null && maxHeight < 240.dp
+        val roomForHeader = maxHeight >= 160.dp
+        if (classic) {
+            val tint = if (track == null) MaterialTheme.colorScheme.primary else
+                app.dazzit.player.ui.theme.rememberArtworkPalette(track.uri, track.coverUrl, track.id).vibrant
+            Box(Modifier.fillMaxSize().background(tint.copy(alpha = 0.10f)))
+        } else if (showBackdrop) {
             LyricsStyleBackdrop(
                 style = lyricsWindowStyle,
                 track = track,
@@ -637,14 +720,38 @@ fun CanvasLyricsStage(
                 modifier = Modifier.graphicsLayer { alpha = backdropAlpha.value },
             )
         }
+        if (showBackdrop && animationStyle == LyricsAnimationStyle.BIG_WORDS && lyrics?.isSynced == true && !autoScrollLockedOff) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdropAlpha.value }.background(BigWordsTone))
+        }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (controlsVisible) 16.dp else 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (compactPane) 6.dp else if (classic || controlsVisible) 16.dp else 12.dp,
+                    vertical = if (compactPane) 0.dp else 8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (showChrome) {
+            if (classic && hasLines && !compactPane && roomForHeader &&
+                (track != null || sampleReadings != null)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StitchTrackArtwork(
+                        uri = track?.uri, coverUrl = track?.coverUrl.orEmpty(), contentDescription = null,
+                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)), maxDimPx = 96,
+                    )
+                    Text(
+                        track?.let { listOf(it.title, it.artist).filter { part -> part.isNotBlank() }.joinToString(", ") }
+                            ?: "Paper Grid",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (showChrome && !compactPane) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -672,7 +779,7 @@ fun CanvasLyricsStage(
                         scaleX = immersiveScale
                         scaleY = immersiveScale
                     }
-                    .then(if (hasLines && !deepMode) Modifier.softLyricEdges() else Modifier),
+                    .then(if (hasLines && !deepMode && !fixedStage) Modifier.softLyricEdges() else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -714,23 +821,23 @@ fun CanvasLyricsStage(
                     }
 
                     else -> {
-                        val showPreIntro = LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectivePosMs)
-                        val preIntroQuip = remember(track?.id, track?.title, lyrics.lines.size) {
-                            val seed = ((track?.id ?: track?.title).orEmpty().hashCode().toLong() shl 32) xor
-                                (track?.artist.orEmpty().hashCode().toLong() * 31L) xor
-                                lyrics.lines.size.toLong()
-                            LyricsIntroQuips.pickPreIntroQuip(seed)
+                        val staged = stage ?: stageLyrics(lyrics, null)
+                        val stagedLyrics = staged.lyrics
+                        val stagedActiveIdx = staged.stagedIndex(displayActiveLineIdx, showPreIntro)
+                        val stagedScrollIdx = when {
+                            showPreIntro -> if (autoScrollFollowing) 0 else -1
+                            effectiveScrollLineIdx >= 0 -> staged.stagedIndex(effectiveScrollLineIdx, false)
+                            else -> -1
                         }
-                        val effectiveSingleLine = lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE ||
-                            lyricsBehavior.singleLineOnly ||
-                            animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE
+                        val openStagedPoster: (Int) -> Unit = { index ->
+                            val real = staged.realIndex(index)
+                            if (real >= 0) openPoster(real)
+                        }
+                        val effectiveSingleLine = !classic && lyrics.isSynced && !autoScrollLockedOff &&
+                            (lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE || lyricsBehavior.singleLineOnly)
 
-                        val wordStyle = when {
-                            animationStyle.isWordEffect -> animationStyle
-                            lyricsBehavior.wordSweepEnabled || lyricsBehavior.mode == LyricsBehaviorMode.WORD_SWEEP ->
-                                LyricsAnimationStyle.PLAIN_SWEEP
-                            else -> null
-                        }
+                        val wordStyle = lyricsWindowStyle.displayEffect(animationStyle, lyricsBehavior)
+                            .takeIf { it.isWordEffect }
                         // Read the interpolated position only during drawing. Keep paused seeks exact.
                         val wordPosition: State<Long> = if (animateEntry && isPlaying && lyrics.isSynced &&
                             (wordStyle != null || animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
@@ -745,28 +852,28 @@ fun CanvasLyricsStage(
                             when {
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.BIG_WORDS -> {
                                     BigWordsStage(
-                                        lyrics, displayActiveLineIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
-                                        romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
+                                        stagedLyrics, stagedActiveIdx, wordPosition, fontScale,
+                                        romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry, onBackdrop,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.SPOTLIGHT -> {
                                     SpotlightStage(
-                                        lyrics, displayActiveLineIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
+                                        stagedLyrics, stagedActiveIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
                                         romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }
                                 !autoScrollLockedOff && lyrics.isSynced && (animationStyle == LyricsAnimationStyle.CUE_CARDS ||
                                     animationStyle == LyricsAnimationStyle.TELETYPE) -> {
-                                    PhraseStage(lyrics, displayActiveLineIdx, effectivePosMs, fontScale,
+                                    PhraseStage(stagedLyrics, stagedActiveIdx, effectivePosMs, fontScale,
                                         animationStyle, lyricsWindowStyle, autoRomanize, swapRomanizationAsMain,
-                                        romanizedLinesMap, animateEntry, lyricsBehavior.singleLineOnly) {
+                                        romanizedLinesMap, animateEntry, false) {
                                         onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L))
                                     }
                                 }
-                                animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
+                                lyrics.isSynced && !autoScrollLockedOff && animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
                                     MelodyKaraokeGuideViewport(
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         isPlaying = isPlaying,
                                         fontScale = fontScale,
@@ -776,10 +883,10 @@ fun CanvasLyricsStage(
                                     )
                                 }
 
-                                animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
+                                lyrics.isSynced && !autoScrollLockedOff && animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
                                     JapaneseKaraokeBouncingBallViewport(
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         isPlaying = isPlaying,
                                         fontScale = fontScale,
@@ -790,35 +897,35 @@ fun CanvasLyricsStage(
                                     )
                                 }
 
-                                lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
+                                lyrics.isSynced && !autoScrollLockedOff && lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
                                     CinemaLyricsViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
                                         swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
                                         behavior = lyricsBehavior,
-                                        onSeekTo = onSeekTo,
+                                        onSeekTo = { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) },
                                     )
                                 }
 
-                                lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
+                                lyrics.isSynced && !autoScrollLockedOff && lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
                                     KaraokeStageViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
                                         swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
-                                        onSeekTo = onSeekTo,
+                                        onSeekTo = { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) },
                                     )
                                 }
 
@@ -826,8 +933,8 @@ fun CanvasLyricsStage(
                                     MinimalSingleLineViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
-                                        lyrics = lyrics,
-                                        activeLineIdx = displayActiveLineIdx,
+                                        lyrics = stagedLyrics,
+                                        activeLineIdx = stagedActiveIdx,
                                         effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         style = lyricsWindowStyle,
@@ -846,10 +953,10 @@ fun CanvasLyricsStage(
                                             val listComposable: @Composable (Modifier) -> Unit = { listMod ->
                                                 Box(modifier = listMod) {
                                                     MultiLineLyricsListViewport(
-                                                        lyrics = lyrics,
+                                                        lyrics = stagedLyrics,
                                                         listState = lyricsListState,
-                                                        scrollLine = effectiveScrollLineIdx,
-                                                        activeLineIdx = displayActiveLineIdx,
+                                                        scrollLine = stagedScrollIdx,
+                                                        activeLineIdx = stagedActiveIdx,
                                                         wordPosition = wordPosition,
                                                         controlsVisible = controlsVisible,
                                                         windowStyle = lyricsWindowStyle,
@@ -864,7 +971,8 @@ fun CanvasLyricsStage(
                                                         onSeekTo = { targetMs ->
                                                             onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                                         },
-                                                        onLongPressLine = openPoster,
+                                                        onLongPressLine = openStagedPoster,
+                                                        reading = !autoScrollFollowing,
                                                     )
                                                 }
                                             }
@@ -885,6 +993,7 @@ fun CanvasLyricsStage(
                                                     ) {
                                                         StitchTrackArtwork(
                                                             uri = track?.uri,
+                                                            coverUrl = track?.coverUrl.orEmpty(),
                                                             contentDescription = track?.title ?: "Track artwork",
                                                             maxDimPx = 640,
                                                             modifier = Modifier
@@ -917,10 +1026,10 @@ fun CanvasLyricsStage(
                                         }
                                     } else {
                                         MultiLineLyricsListViewport(
-                                            lyrics = lyrics,
+                                            lyrics = stagedLyrics,
                                             listState = lyricsListState,
-                                            scrollLine = effectiveScrollLineIdx,
-                                            activeLineIdx = displayActiveLineIdx,
+                                            scrollLine = stagedScrollIdx,
+                                            activeLineIdx = stagedActiveIdx,
                                             wordPosition = wordPosition,
                                             controlsVisible = controlsVisible,
                                             windowStyle = lyricsWindowStyle,
@@ -935,21 +1044,11 @@ fun CanvasLyricsStage(
                                             onSeekTo = { targetMs ->
                                                 onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                             },
-                                            onLongPressLine = openPoster,
+                                            onLongPressLine = openStagedPoster,
+                                            reading = !autoScrollFollowing,
                                         )
                                     }
                                 }
-                            }
-
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = showPreIntro,
-                                enter = fadeIn(motion.tweenSpec(320)),
-                                exit = fadeOut(motion.tweenSpec(260)),
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 12.dp, start = 20.dp, end = 20.dp),
-                            ) {
-                                PreIntroQuipPill(quip = preIntroQuip)
                             }
                         }
                     }
@@ -958,10 +1057,14 @@ fun CanvasLyricsStage(
 
             if (showChrome) {
                 LyricsBottomActionBar(
+                    offerSource = displayed.second,
+                    compactPane = compactPane,
+                    extraTools = if (compactPane) headerTrailing else null,
                     panel = lyricsPanel,
                     onPanel = { lyricsPanel = it },
                     showReturn = showLyricsReturn(hasLines, autoScrollFollowing, autoScrollLockedOff),
                     onReturn = {
+                        if (autoScrollLockedOff) LineByLineLyrics.trackId = track?.id
                         autoScrollLockedOff = false
                         autoScrollFollowing = true
                     },
@@ -975,9 +1078,17 @@ fun CanvasLyricsStage(
                     unsyncedHoldingIntro = unsyncedHoldingIntro,
                     onToggleAutoScrollLock = {
                         val nextLocked = !autoScrollLockedOff
+                        if (!nextLocked) LineByLineLyrics.trackId = track?.id
                         autoScrollLockedOff = nextLocked
                         autoScrollFollowing = !nextLocked
                     },
+                    onChosenStyle = if (lineByLine) {
+                        {
+                            LineByLineLyrics.trackId = null
+                            autoScrollLockedOff = false
+                            autoScrollFollowing = true
+                        }
+                    } else null,
                     onCloseLyrics = onCloseLyrics,
                     onToggleAutoRomanize = onToggleAutoRomanize,
                     onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
@@ -987,7 +1098,7 @@ fun CanvasLyricsStage(
                         {
                             openPoster(
                                 if (displayActiveLineIdx >= 0) displayActiveLineIdx
-                                else lyricsListState.firstVisibleItemIndex,
+                                else (stage?.realIndex(lyricsListState.firstVisibleItemIndex) ?: 0).coerceAtLeast(0),
                             )
                         }
                     } else {
@@ -1098,8 +1209,10 @@ internal fun lyricsStageColor(style: LyricsWindowStyle): Color? = when (style) {
     LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFF0E0F13)
     LyricsWindowStyle.KARAOKE_STAGE -> Color(0xFF0B0D16)
     LyricsWindowStyle.CINEMA -> Color(0xFF050609)
+    LyricsWindowStyle.DUET,
     LyricsWindowStyle.APPLE_MUSIC,
     LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
+    LyricsWindowStyle.CLASSIC_LEFT, LyricsWindowStyle.CLASSIC_CENTERED,
     LyricsWindowStyle.MINIMAL_SINGLE_LINE -> null
 }
 
@@ -1107,7 +1220,7 @@ internal fun lyricsStageColor(style: LyricsWindowStyle): Color? = when (style) {
 @Composable
 internal fun stageInk(window: LyricsWindowStyle): Color = when (window) {
     LyricsWindowStyle.PAPER -> if (LocalLyricsOwnColor.current) Color(0xFF392317) else MaterialTheme.colorScheme.onSurface
-    LyricsWindowStyle.APPLE_MUSIC, LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
+    LyricsWindowStyle.DUET, LyricsWindowStyle.APPLE_MUSIC, LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
     LyricsWindowStyle.MINIMAL_SINGLE_LINE -> MaterialTheme.colorScheme.onSurface
     else -> if (LocalLyricsOwnColor.current) Color.White else MaterialTheme.colorScheme.onSurface
 }

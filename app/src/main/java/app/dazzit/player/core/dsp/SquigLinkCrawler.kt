@@ -62,6 +62,8 @@ data class SquigFrCurve(
     val sourceLabel: String,
     val points: List<FrPoint>,
     val isTarget: Boolean = false,
+    // Preserve the curve's origin when switching its role in the comparison.
+    val isModel: Boolean = !isTarget,
 )
 
 /**
@@ -233,7 +235,7 @@ object SquigLinkCrawler {
                 val folder = db?.optString("folder").orEmpty().trim('/')
                 if (!folder.matches(Regex("[A-Za-z0-9_/-]*"))) continue
                 val path = if (folder.isBlank()) root else "$root/$folder"
-                val label = listOfNotNull(obj.optString("name", user), db?.optString("type")).joinToString(" · ")
+                val label = listOfNotNull(obj.optString("name", user), db?.optString("type")).joinToString(", ")
                 add(SquigReviewerSite(user, label, path, origin = SquigSiteOrigin.OFFICIAL_INDEXED))
             }
         }
@@ -260,8 +262,8 @@ object SquigLinkCrawler {
         }.filter { it.isNotEmpty() }.distinct().take(128).toList()
     }
 
-    private fun targets(site: SquigReviewerSite): List<SquigPhoneEntry> {
-        val names = targetBooks[site.baseUrl] ?: run {
+    private fun targets(site: SquigReviewerSite, refresh: Boolean = false): List<SquigPhoneEntry> {
+        val names = targetBooks[site.baseUrl]?.takeUnless { refresh } ?: run {
             val config = fetchString("${site.baseUrl}/config.js") ?: return emptyList()
             learnLinks(config)
             targetNames(config).also { targetBooks[site.baseUrl] = it }
@@ -279,11 +281,19 @@ object SquigLinkCrawler {
         if (!forceRefresh) {
             phoneBookCache[site.baseUrl]?.let { return@withContext it }
         }
-        val url = "${site.baseUrl}/${site.dataPath}/phone_book.json"
-        val raw = fetchString(url) ?: return@withContext emptyList()
-        learnLinks(raw)
-        parsePhoneBookJson(site, raw).also { phoneBookCache[site.baseUrl] = it }
+        fetchCatalogBook(site, targetsOnly = false).also {
+            if (it.isNotEmpty()) phoneBookCache[site.baseUrl] = it
+        }
     }
+
+    /** Metadata only. A catalog refresh must bypass any earlier in-memory search. */
+    internal suspend fun fetchCatalogBook(site: SquigReviewerSite, targetsOnly: Boolean): List<SquigPhoneEntry> =
+        withContext(Dispatchers.IO) {
+            if (targetsOnly) return@withContext targets(site, refresh = true)
+            val raw = fetchString("${site.baseUrl}/${site.dataPath}/phone_book.json") ?: return@withContext emptyList()
+            learnLinks(raw)
+            parsePhoneBookJson(site, raw)
+        }
 
     /**
      * Crawls multiple reviewer databases in parallel (bounded concurrency) and searches for matching
@@ -296,7 +306,7 @@ object SquigLinkCrawler {
         includeLinked: Boolean = true,
         progress: (List<SquigPhoneEntry>, Int, Int) -> Unit = { _, _, _ -> },
     ): List<SquigPhoneEntry> = coroutineScope {
-        val tokens = query.lowercase(Locale.US).split(Regex("\\s+")).filter { it.isNotBlank() }
+        val matchesQuery = squigMatcher(query)
         val order = compareByDescending<SquigPhoneEntry> {
             it.displayLabel.startsWith(query.trim(), ignoreCase = true)
         }.thenBy { it.displayLabel.length }
@@ -320,10 +330,7 @@ object SquigLinkCrawler {
                 async(Dispatchers.IO) {
                     val matches = try {
                         val entries = if (targetsOnly) targets(reviewer) else fetchSitePhoneBook(reviewer)
-                        entries.filter { entry ->
-                            val label = "${entry.displayLabel} ${reviewer.displayName} ${reviewer.subdomain}".lowercase(Locale.US)
-                            tokens.all { it in label }
-                        }
+                        entries.filter(matchesQuery)
                     } catch (cancel: kotlinx.coroutines.CancellationException) {
                         throw cancel
                     } catch (_: Exception) {

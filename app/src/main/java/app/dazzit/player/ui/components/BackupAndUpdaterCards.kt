@@ -28,10 +28,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.BlurOn
+import app.dazzit.player.ui.screens.SettingsGroup
+import app.dazzit.player.ui.screens.SettingsSwitchRow
+import app.dazzit.player.ui.screens.settingsRowSurface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
@@ -60,50 +65,42 @@ fun QualityUpgradeSettingsCard(
     onToggleDirectSource: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Audio Quality",
-                style = HigType.headline,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(8.dp))
-            AppleToggleRow(
-                title = "Seamless Quality Upgrade",
-                subtitle = "Automatically switch lossy or lower-res tracks to verified lossless or Hi-Res copies mid-song.",
-                checked = seamlessUpgradeEnabled,
-                onCheckedChange = onToggleSeamlessUpgrade,
-                testTag = "seamless_quality_upgrade_toggle",
-            )
-            HorizontalDivider(
-                thickness = app.dazzit.player.ui.hig.higHairline(),
-                modifier = Modifier.padding(vertical = 10.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
-            AppleToggleRow(
-                title = "Direct Source Stream",
-                subtitle = "Wait briefly before playback starts to resolve your highest-quality verified source first.",
-                checked = directSourceEnabled,
-                onCheckedChange = onToggleDirectSource,
-                testTag = "direct_source_stream_toggle",
-            )
-        }
+    SettingsGroup(null, modifier) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.AutoAwesome,
+            title = "Pidazz It!",
+            subtitle = "Turning this on checks the current song once and starts a better local copy from the beginning.",
+            checked = seamlessUpgradeEnabled,
+            onToggle = onToggleSeamlessUpgrade,
+            tag = "seamless_quality_upgrade_toggle",
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.GraphicEq,
+            title = "Direct Source Stream",
+            subtitle = "This preference is saved but has no effect on playback yet.",
+            checked = directSourceEnabled,
+            onToggle = onToggleDirectSource,
+            tag = "direct_source_stream_toggle",
+        )
     }
 }
 
 @Composable
-private fun TransparencyRow(title: String, hint: String, value: Float, onChange: (Float) -> Unit, testTag: String) {
+internal fun TransparencyRow(
+    title: String,
+    hint: String,
+    value: Float,
+    onChange: (Float) -> Unit,
+    testTag: String,
+    range: ClosedFloatingPointRange<Float> = 0f..app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY,
+) {
     Spacer(Modifier.height(8.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, modifier = Modifier.weight(1f), style = HigType.callout, fontWeight = FontWeight.Medium)
+        Text(title, modifier = Modifier.weight(1f), style = HigType.body)
         Text(
             text = "${(value * 100f).roundToInt()}%",
             style = HigType.footnote,
@@ -112,9 +109,9 @@ private fun TransparencyRow(title: String, hint: String, value: Float, onChange:
     }
     Text(hint, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
     HigSlider(
-        value = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
+        value = value.coerceIn(range),
         onValueChange = onChange,
-        valueRange = 0f..app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY,
+        valueRange = range,
         modifier = Modifier.fillMaxWidth().searchTarget(testTag).testTag(testTag),
     )
 }
@@ -141,31 +138,24 @@ fun PerformanceAndFpsSettingsCard(
     onGlassTransparencyChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            AppleToggleRow(
-                title = "Performance Mode",
-                subtitle = "Freeze waves and background motion and pause non-essential polling for smoother playback.",
-                checked = deepPerformanceMode,
-                onCheckedChange = onToggleDeepPerformance,
-                testTag = "deep_performance_mode_toggle",
-            )
-            HorizontalDivider(
-                thickness = app.dazzit.player.ui.hig.higHairline(),
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
-            AppleToggleRow(
-                title = "Surface effects",
-                subtitle = "Turn off for solid controls.",
-                checked = liquidGlassEnabled,
-                onCheckedChange = onToggleLiquidGlass,
-                testTag = "liquid_glass_toggle",
-            )
+    SettingsGroup(null, modifier) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Speed,
+            title = "Performance Mode",
+            subtitle = "Freeze waves and background motion and pause non-essential polling for smoother playback.",
+            checked = deepPerformanceMode,
+            onToggle = onToggleDeepPerformance,
+            tag = "deep_performance_mode_toggle",
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.BlurOn,
+            title = "Surface effects",
+            subtitle = "Turn off for solid controls.",
+            checked = liquidGlassEnabled,
+            onToggle = onToggleLiquidGlass,
+            tag = "liquid_glass_toggle",
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             if (liquidGlassEnabled) {
                 val activeFinish = app.dazzit.player.ui.hig.LocalSurfaceFinish.current
                 FinishPicker(
@@ -191,11 +181,8 @@ fun PerformanceAndFpsSettingsCard(
                 onChange = onCardTransparencyChange,
                 testTag = "card_transparency_slider",
             )
-            HorizontalDivider(
-                thickness = app.dazzit.player.ui.hig.higHairline(),
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(
                 text = "Display Refresh Rate",
                 style = HigType.body,
@@ -235,67 +222,66 @@ fun GitHubUpdaterSettingsCard(
     onSelectChannel: (app.dazzit.player.core.UpdateChannel) -> Unit = {},
 ) {
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdateAlt,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "App Updates",
-                    modifier = Modifier.weight(1f),
-                    style = HigType.headline,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                MorphingPill(
-                    label = "v$currentVersion",
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdateAlt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
             Text(
-                text = "Update Channel",
+                text = "App Updates",
+                modifier = Modifier.weight(1f),
+                style = HigType.headline,
+                fontWeight = FontWeight.SemiBold,
+            )
+            MorphingPill(
+                label = "v$currentVersion",
+                containerColor = app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Update Channel",
+            style = HigType.footnote,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = app.dazzit.player.core.UpdateChannel.entries.map { it.label },
+            selectedIndex = app.dazzit.player.core.UpdateChannel.entries.indexOf(selectedChannel).coerceAtLeast(0),
+            onSelect = { idx ->
+                app.dazzit.player.core.UpdateChannel.entries.getOrNull(idx)?.let(onSelectChannel)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("updater_channel_segmented"),
+        )
+        if (!statusMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = statusMessage,
                 style = HigType.footnote,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(6.dp))
-            app.dazzit.player.ui.hig.HigSegmentedControl(
-                options = app.dazzit.player.core.UpdateChannel.entries.map { it.label },
-                selectedIndex = app.dazzit.player.core.UpdateChannel.entries.indexOf(selectedChannel).coerceAtLeast(0),
-                onSelect = { idx ->
-                    app.dazzit.player.core.UpdateChannel.entries.getOrNull(idx)?.let(onSelectChannel)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("updater_channel_segmented"),
-            )
-            if (!statusMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = statusMessage,
-                    style = HigType.footnote,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            HigButton(
-                text = if (isChecking) "Checking…" else "Check Updates",
-                onClick = onCheckNow,
-                enabled = !isChecking,
-                modifier = Modifier.testTag("updater_check_now_button"),
-            )
         }
+        Spacer(Modifier.height(8.dp))
+        HigButton(
+            text = if (isChecking) "Checking…" else "Check Updates",
+            onClick = onCheckNow,
+            enabled = !isChecking,
+            modifier = Modifier.testTag("updater_check_now_button"),
+        )
     }
 }
 
@@ -429,102 +415,67 @@ fun SelectableBackupSettingsCard(
     onImportBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedShape(HigRadius.group),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Backup & Restore",
-                style = HigType.headline,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "Backups exclude sign-in details and audio files.",
-                style = HigType.footnote,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            BackupSection.entries.forEach { section ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    app.dazzit.player.ui.hig.HigCheckbox(
-                        checked = section in selectedSections,
-                        enabled = enabled,
-                        onCheckedChange = { onToggleSection(section, it) },
-                        modifier = Modifier.semantics { contentDescription = section.label }.testTag("backup_cb_${section.name.lowercase()}"),
-                    )
-                    Text(
-                        text = section.label,
-                        style = HigType.callout,
-                    )
-                }
-            }
-            if (!statusMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = statusMessage,
-                    style = HigType.footnote,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1)) {
-                HigButton(
-                    text = "Export",
-                    leadingIcon = Icons.Rounded.FileUpload,
-                    style = HigButtonStyle.Filled,
-                    onClick = onExportBackup,
-                    enabled = enabled && selectedSections.isNotEmpty(),
-                    modifier = Modifier.testTag("backup_export_button"),
-                )
-                HigButton(
-                    text = "Import",
-                    leadingIcon = Icons.Rounded.FileDownload,
-                    style = HigButtonStyle.Tinted,
-                    onClick = onImportBackup,
-                    enabled = enabled && selectedSections.isNotEmpty(),
-                    modifier = Modifier.testTag("backup_import_button"),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppleToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = title,
-                style = HigType.body,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = HigType.footnote,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        app.dazzit.player.ui.hig.HigSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.searchTarget(testTag).testTag(testTag),
+        Text(
+            text = "Backup & Restore",
+            style = HigType.headline,
+            fontWeight = FontWeight.SemiBold,
         )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "Backups exclude sign-in details and audio files.",
+            style = HigType.footnote,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        BackupSection.entries.forEach { section ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                app.dazzit.player.ui.hig.HigCheckbox(
+                    checked = section in selectedSections,
+                    enabled = enabled,
+                    onCheckedChange = { onToggleSection(section, it) },
+                    modifier = Modifier.semantics { contentDescription = section.label }.testTag("backup_cb_${section.name.lowercase()}"),
+                )
+                Text(
+                    text = section.label,
+                    style = HigType.callout,
+                )
+            }
+        }
+        if (!statusMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = statusMessage,
+                style = HigType.footnote,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1)) {
+            HigButton(
+                text = "Export",
+                leadingIcon = Icons.Rounded.FileUpload,
+                style = HigButtonStyle.Filled,
+                onClick = onExportBackup,
+                enabled = enabled && selectedSections.isNotEmpty(),
+                modifier = Modifier.testTag("backup_export_button"),
+            )
+            HigButton(
+                text = "Import",
+                leadingIcon = Icons.Rounded.FileDownload,
+                style = HigButtonStyle.Tinted,
+                onClick = onImportBackup,
+                enabled = enabled && selectedSections.isNotEmpty(),
+                modifier = Modifier.testTag("backup_import_button"),
+            )
+        }
     }
 }

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
@@ -46,13 +47,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -178,6 +180,19 @@ fun DefaultLibraryView(
             onLongPressItem = onLongPressItem,
             modifier = modifier,
         )
+
+        DefaultLibraryStyle.WHEEL -> {
+            LaunchedEffect(Unit) { onHeaderReadout(null) }
+            WheelLibraryStage(
+                items = items,
+                activeIndex = activeIndex,
+                scrollMode = scrollMode,
+                onSelect = onActiveIndexChange,
+                onActivate = onActivateItem,
+                onLongPress = { onLongPressItem?.invoke(it) },
+                onPosition = { onLiveScrollPos?.invoke(it) },
+            )
+        }
     }
 }
 
@@ -259,6 +274,8 @@ private fun VerticalArcLibraryStage(
         if (config.showArcPath) {
             val p1 = remember { Path() }
             val p2 = remember { Path() }
+            val primaryStroke = remember(density) { Stroke(width = with(density) { 1.25.dp.toPx() }) }
+            val secondaryStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
                 val sy = size.height / 760f
@@ -290,8 +307,8 @@ private fun VerticalArcLibraryStage(
                     anchorX2 * sx + ox,
                     780f * sy + oy,
                 )
-                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
-                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
+                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = primaryStroke)
+                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = secondaryStroke)
             }
         }
 
@@ -299,7 +316,7 @@ private fun VerticalArcLibraryStage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clipToBounds()
+                .clipBelowHeader()
                 .pointerInput(items.size, slotStepPx) {
                         val velocityTracker = VelocityTracker()
                         var startSlot = 0
@@ -396,18 +413,20 @@ private fun VerticalArcLibraryStage(
                     .testTag("default_vertical_wheel"),
                 contentAlignment = Alignment.Center,
             ) {
-                val curPos = scrollAnim.value
+                val curPos by remember(scrollAnim) { derivedStateOf { arcCompositionPosition(scrollAnim.value) } }
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 // Mirror TransformOrigin cleanly so Left Arc bends just as dramatically as Right Arc!
                 val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
-                val targetCardW = (config.cardWidthDp * config.cardScale).dp.coerceAtMost(maxWidth)
-                val targetCardH = (config.cardLengthDp * config.cardScale).dp
+                val targetCardW = arcCardWidthDp(config.cardWidthDp * config.cardScale, config.focusScale, maxWidth.value).dp
+                val focusInsetDp = arcFocusInsetDp(targetCardW.value, config.focusScale) *
+                    (if (isRightAnchored) 1f else -1f)
+                val targetCardH = arcCardHeightDp(config.cardLengthDp * config.cardScale, config.focusScale, maxHeight.value).dp
 
-                virtualSlots.forEach { virtualSlot ->
+                for (virtualSlot in virtualSlots) {
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
-                        val relNow = virtualSlot - scrollAnim.value
+                        val relNow = virtualSlot - curPos
                         val absNow = abs(relNow)
                         val isCenterCard = absNow < 0.5f
                         val isNearCard = absNow < 1.5f
@@ -461,7 +480,7 @@ private fun VerticalArcLibraryStage(
                                         sign(r) * (stepBase * ar - 16f * spacingScale * ar * (ar - 1f).coerceAtLeast(0f))
                                     val arcCurveShift = (13.5f * config.curvature * config.horizontalReach * ar * ar) *
                                         (if (isRightAnchored) 1f else -1f)
-                                    val shiftDp = config.offsetXDp + arcCurveShift
+                                    val shiftDp = config.offsetXDp + arcCurveShift + focusInsetDp * (1f - min(ar, 1f))
                                     val focusBoost = (1f - min(ar, 1f)) * (config.focusScale - 1f)
                                     val baseScale = (1f - 0.125f * ar).coerceIn(0.58f, 1f) + focusBoost
                                     val cardAlpha = (1f - 0.28f * ar - 0.08f * ar * ar).coerceIn(0f, 1f)
@@ -560,6 +579,8 @@ private fun HorizontalArcLibraryStage(
         if (config.showArcPath) {
             val p1 = remember { Path() }
             val p2 = remember { Path() }
+            val primaryStroke = remember(density) { Stroke(width = with(density) { 1.25.dp.toPx() }) }
+            val secondaryStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
                 val sy = size.height / 760f
@@ -610,8 +631,8 @@ private fun HorizontalArcLibraryStage(
                         457f * sy + oy,
                     )
                 }
-                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
-                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
+                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = primaryStroke)
+                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = secondaryStroke)
             }
         }
 
@@ -626,7 +647,7 @@ private fun HorizontalArcLibraryStage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clipToBounds()
+                    .clipBelowHeader()
                     .pointerInput(items.size, slotStepPx) {
                         val velocityTracker = VelocityTracker()
                         var startSlot = 0
@@ -726,15 +747,15 @@ private fun HorizontalArcLibraryStage(
                 val scaleFit = (maxWidth / 400.dp).coerceIn(0.75f, 1.15f)
                 val baseW = (config.cardWidthDp * 0.78f * config.cardScale * scaleFit).dp
                 val baseH = (config.cardLengthDp * 2.15f * config.cardScale * scaleFit).dp
-                val curPos = scrollAnim.value
+                val curPos by remember(scrollAnim) { derivedStateOf { arcCompositionPosition(scrollAnim.value) } }
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 val origin = if (isBottomAnchored) TransformOrigin(0.5f, 1f) else TransformOrigin(0.5f, 0f)
 
-                virtualSlots.forEach { virtualSlot ->
+                for (virtualSlot in virtualSlots) {
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
-                        val relNow = virtualSlot - scrollAnim.value
+                        val relNow = virtualSlot - curPos
                         val absNow = abs(relNow)
                         val isCenterCard = absNow < 0.5f
                         val isNearCard = absNow < 1.5f
@@ -963,7 +984,7 @@ private fun PovCylinderLibraryStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clipToBounds()
+                .clipBelowHeader()
                 .pointerInput(items.size, stepDeg, slotStepPx, isVertical) {
                     var startSlot = 0
                     var totalDrag = 0f
@@ -1071,10 +1092,15 @@ private fun PovCylinderLibraryStage(
             if (config.showArcPath) {
                 val pFirst = remember { Path() }
                 val pSecond = remember { Path() }
+                val dashedStroke = remember(density) {
+                    with(density) {
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
+                        Stroke(width = 1.dp.toPx(), pathEffect = dash)
+                    }
+                }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val sx = size.width / 390f
                     val sy = size.height / 760f
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
                     if (!isVertical) {
                         pFirst.rewind()
                         pFirst.moveTo(-30f * sx, 130f * sy)
@@ -1082,8 +1108,8 @@ private fun PovCylinderLibraryStage(
                         pSecond.rewind()
                         pSecond.moveTo(-30f * sx, 560f * sy)
                         pSecond.quadraticTo(195f * sx, 480f * sy, 420f * sx, 560f * sy)
-                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = dashedStroke)
+                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = dashedStroke)
                         drawLine(
                             color = primaryColor.copy(alpha = 0.45f),
                             start = Offset(195f * sx, 80f * sy),
@@ -1097,8 +1123,8 @@ private fun PovCylinderLibraryStage(
                         pSecond.rewind()
                         pSecond.moveTo(335f * sx, 40f * sy)
                         pSecond.quadraticTo(285f * sx, 380f * sy, 335f * sx, 720f * sy)
-                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = dashedStroke)
+                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = dashedStroke)
                         drawLine(
                             color = primaryColor.copy(alpha = 0.45f),
                             start = Offset(28f * sx, 380f * sy),
@@ -1114,7 +1140,7 @@ private fun PovCylinderLibraryStage(
             val curPos = slotAnim.value
             val virtualSlots = rememberVirtualSlots(curPos, items.size)
 
-            virtualSlots.forEach { virtualSlot ->
+            for (virtualSlot in virtualSlots) {
                 key(virtualSlot) {
                     val idx = wrapIndex(virtualSlot, items.size)
                     val item = items[idx]
@@ -1238,6 +1264,7 @@ private fun ArcTrackCard(
                 },
             )
             .clip(shape)
+            .spotlightAnchorBounds(item.primaryTrack.id)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -1297,7 +1324,7 @@ private fun ArcTrackCard(
                 ) {
                     CodecChip(label = item.codecLabel, isHiRes = item.isHiRes)
                     Text(
-                        text = if (isVertical) "${item.durationLabel} · ${item.bitrateLabel}" else item.durationLabel,
+                        text = if (isVertical) "${item.durationLabel}, ${item.bitrateLabel}" else item.durationLabel,
                         style = MonoSmStyle,
                         color = titleColor,
                         maxLines = 1,
@@ -1319,7 +1346,7 @@ private fun ArcTrackCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (isVertical) "${item.subtitle} · ${item.durationLabel}" else item.subtitle,
+                    text = if (isVertical) "${item.subtitle}, ${item.durationLabel}" else item.subtitle,
                     style = MonoSmStyle,
                     color = subtitleColor,
                     maxLines = 1,
@@ -1338,7 +1365,7 @@ internal fun VerticalAzRail(
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
     onLongPressSort: (() -> Unit)? = null,
-    scrollPos: Float = activeIndex.toFloat(),
+    scrollPos: () -> Float = { activeIndex.toFloat() },
     showSortButton: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -1353,6 +1380,7 @@ internal fun VerticalAzRail(
     var pendingJumpTargetIdx by remember { mutableIntStateOf(-1) }
 
     val itemLetters = remember(items) { items.map { it.letter } }
+    val latestLetters by rememberUpdatedState(itemLetters)
     val rawLetters = remember(itemLetters) { itemLetters.distinct() }
     val latestScrollPos by rememberUpdatedState(scrollPos)
     val latestItemCount by rememberUpdatedState(items.size)
@@ -1361,15 +1389,17 @@ internal fun VerticalAzRail(
             val size = latestItemCount
             if (size <= 0) 0
             else {
-                val pos = latestScrollPos
+                val pos = latestScrollPos()
                 val rounded = if (pos.isNaN()) 0 else pos.roundToInt()
                 ((rounded % size) + size) % size
             }
         }
     }
-    LaunchedEffect(pendingJumpTargetIdx, scrollPos, isScrubbing) {
+    // Only a pending jump needs the exact position to restart its timeout as the list moves.
+    val jumpPosition = if (pendingJumpTargetIdx >= 0 && !isScrubbing) scrollPos() else 0f
+    LaunchedEffect(pendingJumpTargetIdx, jumpPosition, isScrubbing) {
         if (pendingJumpTargetIdx >= 0 && !isScrubbing) {
-            if (kotlin.math.abs(scrollPos - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
+            if (kotlin.math.abs(jumpPosition - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
                 pendingJumpTargetIdx = -1
             } else {
                 kotlinx.coroutines.delay(650L)
@@ -1445,12 +1475,11 @@ internal fun VerticalAzRail(
             val thumbHeightDp = if (shortRail) 15.dp else 20.dp
             val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
             val travelPx = (innerHeightPx - thumbHeightPx).coerceAtLeast(1f)
-            val thumbOffsetPx = (thumbFraction * travelPx).roundToInt()
 
             fun dispatchVerticalAtY(yPx: Float, isTap: Boolean) {
                 val list = latestItems
                 if (list.isEmpty()) return
-                val curLetters = list.map { it.letter }
+                val curLetters = latestLetters
                 val spanPx = (innerHeightPx - pillHeightPx).coerceAtLeast(1f)
                 val normalized = ((yPx - pillHeightPx * 0.5f) / spanPx).coerceIn(0f, 1f)
                 scrubbingYRatio = normalized
@@ -1520,7 +1549,7 @@ internal fun VerticalAzRail(
                 if (items.size > 1 && visibleLetters.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(0, thumbOffsetPx) }
+                            .offset { IntOffset(0, (thumbFraction * travelPx).roundToInt()) }
                             .width(24.dp)
                             .height(thumbHeightDp)
                             .clip(CircleShape)
@@ -1664,19 +1693,43 @@ internal fun computeReleaseSlot(
     }
 }
 
-private fun rememberVirtualSlots(scrollPos: Float, itemCount: Int): List<Int> {
-    if (itemCount <= 1) return listOf(0)
-    if (itemCount == 2) {
-        val base = floor(scrollPos).toInt()
-        return listOf(base, base + 1)
+/**
+ * Only slot membership, centre/near labels and sibling draw order need composition. All three
+ * stay constant between consecutive half slots. The layer and tap handlers use the live position.
+ */
+internal fun arcCompositionPosition(position: Float): Float {
+    val half = floor(position * 2f) * 0.5f
+    val fraction = position - half
+    // Keep float ties in 10f - distance (and the exact midpoint with no focused card).
+    if (fraction <= 0.000001f || fraction >= 0.499999f) return position
+    return half + 0.25f
+}
+
+@Composable
+private fun rememberVirtualSlots(scrollPos: Float, itemCount: Int): IntRange {
+    // Keep the extra entering card only between slots, including when wrapping backwards.
+    val low: Int
+    val high: Int
+    when {
+        itemCount <= 1 -> {
+            low = 0
+            high = 0
+        }
+        itemCount == 2 -> {
+            low = floor(scrollPos).toInt()
+            high = low + 1
+        }
+        itemCount <= 4 -> {
+            val center = scrollPos.roundToInt()
+            low = center - 1
+            high = center + 1
+        }
+        else -> {
+            low = floor(scrollPos).toInt() - 2
+            high = ceil(scrollPos).toInt() + 2
+        }
     }
-    if (itemCount <= 4) {
-        val center = scrollPos.roundToInt()
-        return listOf(center - 1, center, center + 1)
-    }
-    val low = floor(scrollPos).toInt() - 2
-    val high = ceil(scrollPos).toInt() + 2
-    return (low..high).toList()
+    return remember(low, high) { low..high }
 }
 
 internal fun shortestWrapTarget(currentPos: Float, targetIdx: Int, size: Int): Float {
@@ -1691,4 +1744,23 @@ internal fun shortestWrapTarget(currentPos: Float, targetIdx: Int, size: Int): F
 internal fun wrapIndex(idx: Int, size: Int): Int {
     if (size <= 0) return 0
     return ((idx % size) + size) % size
+}
+
+/** Widest arc card that still fits once the focused card grows. */
+internal fun arcCardWidthDp(wantedDp: Float, focusScale: Float, availableDp: Float): Float =
+    wantedDp.coerceAtMost(availableDp / focusScale.coerceAtLeast(1f))
+
+/** Tallest arc card that still fits once the focused card grows, but never too short for its text. */
+internal fun arcCardHeightDp(wantedDp: Float, focusScale: Float, availableDp: Float): Float =
+    wantedDp.coerceAtMost((availableDp / focusScale.coerceAtLeast(1f)).coerceAtLeast(96f))
+
+/**
+ * How far the focused card moves toward its anchored edge to stay centred.
+ * It grows from that edge, so without this all of the growth would land on the other side.
+ */
+internal fun arcFocusInsetDp(widthDp: Float, focusScale: Float): Float = widthDp * (focusScale - 1f) / 2f
+
+/** Cards slide under the letter strip, behind the bottom buttons and off the screen. Only the header stops them. */
+private fun Modifier.clipBelowHeader() = drawWithContent {
+    clipRect(left = -size.width, right = size.width * 2f, bottom = size.height * 4f) { this@drawWithContent.drawContent() }
 }

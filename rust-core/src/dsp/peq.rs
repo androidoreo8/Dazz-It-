@@ -490,20 +490,27 @@ impl DualChannelPeqProcessor {
         if !self.active {
             return;
         }
+        self.process_channels(samples, 2);
+    }
+
+    pub(super) fn process_channels(&mut self, samples: &mut [f32], channels: usize) {
         let left_gain = self.left_gain;
         let right_gain = self.right_gain;
-        for frame in samples.as_chunks_mut::<2>().0 {
+        for frame in samples.chunks_exact_mut(channels) {
             let mut l = (if frame[0].is_finite() { frame[0] } else { 0.0 }) * left_gain;
             for (f, st) in self.left_filters.iter().zip(self.left_state.iter_mut()) {
                 l = st.process(f, l);
             }
-            frame[0] = l;
+            frame[0] = super::peak_guard(l);
+            if channels == 1 {
+                continue;
+            }
 
             let mut r = (if frame[1].is_finite() { frame[1] } else { 0.0 }) * right_gain;
             for (f, st) in self.right_filters.iter().zip(self.right_state.iter_mut()) {
                 r = st.process(f, r);
             }
-            frame[1] = r;
+            frame[1] = super::peak_guard(r);
         }
     }
 }

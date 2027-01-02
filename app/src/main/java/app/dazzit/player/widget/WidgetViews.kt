@@ -65,6 +65,7 @@ internal data class WidgetSignature(
     val volume: WidgetVolume?,
     val systemDark: Boolean,
     val appTheme: XmbColorTheme,
+    val appAccent: Long,
     val covers: Int,
 )
 
@@ -131,6 +132,7 @@ internal object WidgetViews {
         val withNeighbours = kind.showsSong && kind != WidgetKind.CONTROLS &&
             (config.face == WidgetFace.WHEEL || config.face == WidgetFace.FLOW)
         val shelf = if (kind == WidgetKind.LIBRARY) shelf(context, config, small) else emptyList()
+        val app = if (config.accent == WidgetAccent.APP_THEME) appSettings(context) else null
         return WidgetContent(
             state = state,
             art = art,
@@ -140,7 +142,8 @@ internal object WidgetViews {
             stats = if (kind == WidgetKind.STATS) statsForToday(WidgetStateStore.stats(context), LocalDate.now()) else WidgetStatsState(),
             volume = if (showsVolume(kind, config)) volume(context, WidgetUpdater.playerLevel) else WidgetVolume(),
             systemDark = systemDark(context),
-            appTheme = if (config.accent == WidgetAccent.APP_THEME) appTheme(context) else XmbColorTheme.DEFAULT,
+            appTheme = app?.xmbColorTheme ?: XmbColorTheme.DEFAULT,
+            appAccent = app?.customAccent ?: 0L,
         )
     }
 
@@ -155,9 +158,8 @@ internal object WidgetViews {
         return if (kind == WidgetKind.LIBRARY || state.hasTrack) real else WidgetSamples.content(real)
     }
 
-    private suspend fun appTheme(context: Context): XmbColorTheme =
-        runCatching { withTimeoutOrNull(2_000L) { SettingsRepository(context).settingsFlow.first().xmbColorTheme } }
-            .getOrNull() ?: XmbColorTheme.DEFAULT
+    private suspend fun appSettings(context: Context): app.dazzit.player.data.UserSettings? =
+        runCatching { withTimeoutOrNull(2_000L) { SettingsRepository(context).settingsFlow.first() } }.getOrNull()
 
     private suspend fun shelf(context: Context, config: WidgetConfig, px: Int): List<ShelfTile> {
         val items = runCatching {
@@ -192,6 +194,7 @@ internal object WidgetViews {
             volume = content.volume.takeIf { showsVolume(kind, config) },
             systemDark = content.systemDark,
             appTheme = content.appTheme,
+            appAccent = content.appAccent,
             covers = (listOf(content.art, content.before, content.after) + content.shelf.map { it.art }).count { it != null },
         )
     }

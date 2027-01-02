@@ -56,27 +56,20 @@ internal suspend fun runVisualizerFrames(onFrame: (Long) -> Unit) {
 /**
  * Drives slow background motion until cancelled. [onFrame] gets the seconds since the last frame.
  *
- * It rests completely while [hidden], and draws about 30 frames a second while [relaxed].
+ * It never stops on its own while it can be seen. It rests completely while [hidden], and draws about 30 frames a second while [relaxed].
  * It ends at once when Android's own animations are turned off.
  */
 internal suspend fun runAmbientFrames(
     relaxed: () -> Boolean,
     hidden: () -> Boolean,
-    homeOnly: Boolean = true,
     onFrame: (Float) -> Unit,
 ) {
     if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return
-    fun awake(): Boolean {
-        val power = AppPowerPolicy.state.value
-        return if (homeOnly) power.wallpaperAwake(AppPowerPolicy.nowMs() - AppPowerPolicy.lastUserInteractionMs)
-        else power.isUiActivelyVisible()
-    }
+    fun awake() = AppPowerPolicy.isUiActivelyVisible()
     var last = 0L
     while (true) {
         if (hidden() || !awake()) {
-            combine(AppPowerPolicy.state, AppPowerPolicy.interactionWake, snapshotFlow { hidden() }) {
-                _, _, covered -> !covered && awake()
-            }.first { it }
+            combine(AppPowerPolicy.state, snapshotFlow { hidden() }) { _, covered -> !covered && awake() }.first { it }
             last = 0L
         }
         if (relaxed()) delay(RELAXED_REST_MS)

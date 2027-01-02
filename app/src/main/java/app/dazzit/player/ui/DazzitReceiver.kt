@@ -10,7 +10,7 @@ import app.dazzit.player.hardware.PcmReceiverOutput
 import kotlinx.coroutines.flow.update
 
 internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listener = object : Bpa1ReceiverServer.Listener {
-    private var lastStutter = -10000L
+    private val skipNotice = WidditSkipNotice()
     override fun onTrackStart(
         track: Bpa1IncomingTrack,
         peerName: String,
@@ -24,18 +24,26 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
         localEngine.stop()
 
         val rx = dacItRx.get()
+        val room = rx?.options?.room != null
+        skipNotice.reset(active = room)
+        val album = dacMetadata(track.album, "Remote album")
         val peerTrack = LibraryTrack(
             uri = rx?.coverUri,
-            id = "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
-            title = track.title,
-            artist = track.artist,
-            album = "${track.album} · ${transport.label}",
+            id = if (room) widditPeerSongId(track.title, track.artist, track.album, track.durationMs)
+                else "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
+            title = dacMetadata(track.title, "Incoming audio"),
+            artist = if (track.artist == peerName) dacLabel(peerName, "Sender") else dacMetadata(track.artist, "Remote artist"),
+            album = if (room) album else "$album, ${transport.label}",
             codec = LocalCodec.FLAC,
             format = track.format,
             durationMs = track.durationMs,
             bitrateKbps = ((track.format.sampleRate * track.format.bitDepth * track.format.channels) / 1000),
         )
         val offset = rx?.offsetMs ?: 0L
+        if (room) {
+            widditPlays.prepare(peerTrack.id, continuation = true)
+            listening.begin(peerTrack, offset)
+        }
         val sourceId = when {
             rx?.lossy == true || rx?.sourceKind == 2 -> "adpcm:$peerName"
             rx?.sourceKind == 1 -> "unverified:$peerName"
@@ -47,7 +55,8 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
         corePlayer.updatePlaybackState(PlaybackState.Buffering)
 
         val stSnapshot = _uiState.value
-        playbackDsp.apply(stSnapshot, stSnapshot.settings, peerTrack)
+        // Wait for the receiver's actual output before reattaching a microphone session.
+        playbackDsp.apply(stSnapshot.copy(noiseSession = null), stSnapshot.settings, peerTrack)
 
         _uiState.update {
             it.copy(
@@ -64,7 +73,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 streamUnderruns = 0,
                 streamSequenceGaps = 0,
                 isMiniplayerVisible = true,
-                transientStatus = "Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}",
+                statusEvent = playbackNote("Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"}, ${track.format.formatted()}"),
             )
         }
 
@@ -72,6 +81,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
             track = track,
             requireDirectUsb = rx?.exclusive == true,
             preferences = rx?.options?.preferences ?: LinkPreferences(),
+            offlineRoom = room,
             callbacks = object : PcmReceiverOutput.Callbacks {
                 override fun onOutputFactsObserved(
                     facts: OutputFacts,
@@ -83,8 +93,8 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                         cur.copy(
                             outputFacts = facts,
                             outputStatus = corePlayer.currentStatus(),
-                            usbLockedRateHz = usbLockedRateHz ?: cur.usbLockedRateHz,
-                            usbSelectedAltSummary = usbAltSummary ?: cur.usbSelectedAltSummary,
+                            usbLockedRateHz = usbLockedRateHz,
+                            usbSelectedAltSummary = usbAltSummary,
                         )
                     }
                     mainHandler.post { syncMediaSession(force = true) }
@@ -99,24 +109,9 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                     longestPacketGapMs: Long,
                 ) {
                     corePlayer.reportStreamStats(bufferedMs, underruns)
-                    val before = _uiState.value
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (before.offlineRoom != null && rx != null && dacItRx.get() === rx &&
-                        now - lastStutter >= 5000 && !before.dacItSending) {
-                        val reason = when {
-                            underruns > before.streamUnderruns && outputUnderruns > before.outputUnderruns ->
-                                "Widdit · Input and output buffers ran dry"
-                            underruns > before.streamUnderruns ->
-                                if (before.dacItStatus == "Widdit · Local") "Widdit · Local audio ran dry"
-                                else "Widdit · Audio arrived late"
-                            outputUnderruns > before.outputUnderruns -> "Widdit · Audio output underrun"
-                            sequenceGaps > before.streamSequenceGaps -> "Widdit · Missing audio packets"
-                            else -> null
-                        }
-                        if (reason != null) {
-                            lastStutter = now
-                            setTransientStatus(reason)
-                        }
+                    if (room && dacItRx.get() === rx &&
+                        skipNotice.sample(android.os.SystemClock.elapsedRealtime(), outputUnderruns)) {
+                        setTransientStatus("Widdit audio skipped a few times")
                     }
                     _uiState.update { cur ->
                         cur.copy(
@@ -134,6 +129,11 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                     val absolute = positionMs + offset
                     val duration = if (rx != null) _uiState.value.durationMs else durationMs
                     val active = _uiState.value.activeTrack
+                    if (room && (dacItRx.get() !== rx || active?.id != peerTrack.id)) return
+                    if (room && positionMs > 0L) {
+                        if (widditPlays.heard(peerTrack.id)) countPlay(peerTrack)
+                        listening.advance(peerTrack.id, absolute)
+                    }
                     if (active != null && active.id.startsWith("peer:")) {
                         scrobbleManager.onPositionProgress(active, absolute, duration)
                     }
@@ -190,13 +190,13 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 override fun onError(message: String) {
                     if (rx != null) mainHandler.post {
                         if (dacItRx.get() === rx) {
-                            if (rx.options?.room != null) stopDacIt() else receiverLost(rx, message)
+                            if (rx.options?.room != null) stopDacIt() else receiverLost(rx, "Receiver playback failed")
                         }
                     }
-                    appendProbeLog("Receiver error: $message")
+                    appendProbeLog("Receiver playback failed")
                     _uiState.update { state ->
                         if (state.activeTrack?.id != peerTrack.id) state
-                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, transientStatus = message)
+                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, statusEvent = statusMessage("Receiver playback failed"))
                     }
                 }
             },
@@ -210,10 +210,20 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
 
     override fun onTrackEnd() {
+        skipNotice.reset(active = false)
+        val state = _uiState.value
+        if (state.widditPlayback == WidditPlayback.OFFLINE_GUEST) {
+            widditPlays.reset()
+            if (state.stopAfterTrackId != null && state.stopAfterTrackId == state.activeTrack?.id) {
+                val receiver = dacItRx.get()
+                mainHandler.post { if (receiver === dacItRx.get()) stopDacIt() }
+            }
+        }
         pcmReceiverOutput.markTrackEnd()
     }
 
     override fun onPause() {
+        skipNotice.reset(active = false)
         pcmReceiverOutput.pause()
         val paused = PlaybackState.Paused(_uiState.value.positionMs)
         corePlayer.updatePlaybackState(paused)
@@ -228,7 +238,8 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     }
 
     override fun onResume() {
-        pcmReceiverOutput.resume()
+        skipNotice.reset(active = true)
+        if (_uiState.value.activeTrack?.id?.startsWith("peer:") != true || !pcmReceiverOutput.resume()) return
         val resumed = PlaybackState.Playing(_uiState.value.positionMs, _uiState.value.durationMs)
         corePlayer.updatePlaybackState(resumed)
         _uiState.update { it.copy(isPlaying = true, playbackState = resumed) }
@@ -242,6 +253,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     }
 
     override fun onFlush() {
+        skipNotice.reset(active = true)
         pcmReceiverOutput.flush()
         corePlayer.updatePlaybackState(PlaybackState.Buffering)
         _uiState.update {
@@ -254,6 +266,8 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     }
 
     override fun onStop() {
+        skipNotice.reset(active = false)
+        if (_uiState.value.activeTrack?.id?.startsWith("peer:widdit:") == true) listening.flush()
         pcmReceiverOutput.stop()
         corePlayer.clearSource()
         _uiState.update { cur ->
@@ -261,6 +275,11 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 cur.copy(
                     isPlaying = false,
                     playbackState = PlaybackState.Stopped,
+                    outputFacts = null,
+                    usbLockedRateHz = null,
+                    usbSelectedAltSummary = null,
+                    streamBufferMs = 0,
+                    streamUnderruns = 0,
                     outputStatus = corePlayer.currentStatus(),
                     positionMs = 0L,
                 )
@@ -285,15 +304,20 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
             corePlayer.clearSource()
         }
         _uiState.update { cur ->
-            if (wasPeerTrack) {
+            if (wasPeerTrack && cur.activeTrack?.id?.startsWith("peer:") == true) {
                 cur.copy(
                     isPlaying = false,
                     playbackState = PlaybackState.Stopped,
+                    outputFacts = null,
+                    usbLockedRateHz = null,
+                    usbSelectedAltSummary = null,
+                    streamBufferMs = 0,
+                    streamUnderruns = 0,
                     outputStatus = corePlayer.currentStatus(),
-                    transientStatus = reason ?: cur.transientStatus,
+                    statusEvent = if (reason != null) StatusEvent("Sender disconnected") else cur.statusEvent,
                 )
             } else {
-                cur.copy(transientStatus = reason ?: cur.transientStatus)
+                cur.copy(statusEvent = if (reason != null) StatusEvent("Sender disconnected") else cur.statusEvent)
             }
         }
         if (wasPeerTrack) {

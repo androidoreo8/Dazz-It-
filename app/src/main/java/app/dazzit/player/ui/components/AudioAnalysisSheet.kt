@@ -157,7 +157,7 @@ fun AudioAnalysisSheet(
 
             if (track == null) {
                 Text(
-                    text = "Start playing a track to inspect its full spectrum and loudness report.",
+                    text = "Start playing a track to inspect its spectrum and loudness report.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFB5B5B5),
                 )
@@ -177,10 +177,22 @@ fun AudioAnalysisSheet(
                     Spacer(Modifier.width(12.dp))
                     Text("Analyzing stereo audio…", color = Color(0xFFD0D0D0))
                 }
-            } else if (analysis != null) {
+            } else if (analysis == null) {
+                Text(
+                    text = "Audio analysis unavailable for this track.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFB5B5B5),
+                )
+            } else {
                 val data = analysis!!
                 val effDuration = max(durationMs, data.durationMs)
                 val playFrac = if (effDuration > 0L) (positionMs.toFloat() / effDuration.toFloat()).coerceIn(0f, 1f) else 0f
+
+                Text(
+                    text = "Estimates from sampled audio. Brief peaks and gaps may be missed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFB5B5B5),
+                )
 
                 // File path
                 Text(
@@ -274,11 +286,11 @@ fun AudioAnalysisSheet(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MetricCell("Balance", data.balanceLabel, Modifier.weight(1f))
                         MetricCell(
-                            label = "Side/Mid",
+                            label = "Side to mid",
                             value = String.format(Locale.US, "%.1f dB", data.sideMidDb),
                             modifier = Modifier.weight(1f),
                             onInfo = {
-                                infoTopic = "Side / Mid" to "Ratio of stereo difference energy to center energy. More negative values mean a tighter center image."
+                                infoTopic = "Side to mid" to "Ratio of stereo difference energy to center energy. More negative values mean a tighter center image."
                             },
                         )
                         Spacer(Modifier.weight(1f))
@@ -447,10 +459,10 @@ fun AudioAnalysisSheet(
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MetricCell(
-                            label = "Loudness",
+                            label = "Est. loudness",
                             value = String.format(Locale.US, "%.1f LUFS", data.integratedLufs),
                             modifier = Modifier.weight(1f),
-                            onInfo = { infoTopic = "Integrated Loudness" to "Overall perceived loudness across the full song measured in LUFS." },
+                            onInfo = { infoTopic = "Integrated Loudness" to "Estimated from sampled RMS levels, without standard loudness weighting or gating." },
                         )
                         MetricCell(
                             label = "Range",
@@ -466,20 +478,11 @@ fun AudioAnalysisSheet(
                         )
                     }
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        MetricCell(
-                            label = "Max Momentary",
-                            value = String.format(Locale.US, "%.1f LUFS\nat %s", data.maxMomentaryLufs, formatTimeTenths(data.maxMomentaryAtMs)),
-                            modifier = Modifier.weight(1f),
-                            onInfo = { infoTopic = "Max Momentary" to "Loudest short burst (400 ms window) found in the track." },
-                        )
-                        MetricCell(
-                            label = "Max Short-Term",
-                            value = String.format(Locale.US, "%.1f LUFS\nat %s", data.maxShortTermLufs, formatTimeTenths(data.maxShortTermAtMs)),
-                            modifier = Modifier.weight(1f),
-                            onInfo = { infoTopic = "Max Short-Term" to "Loudest 3-second passage found in the track." },
-                        )
-                    }
+                    MetricCell(
+                        label = "Loudest sampled block",
+                        value = String.format(Locale.US, "~%.1f LUFS near %s", data.maxMomentaryLufs, formatTimeTenths(data.maxMomentaryAtMs)),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         MetricCell(
@@ -515,7 +518,7 @@ fun AudioAnalysisSheet(
 
                     MetricCell(
                         label = "Clipping",
-                        value = if (data.clippingEvents == 0) "None" else "${data.clippingEvents} samples",
+                        value = if (data.clippingEvents == 0) "None sampled" else "${data.clippingEvents} samples",
                         modifier = Modifier.fillMaxWidth(),
                         onInfo = { infoTopic = "Clipping" to "Counts samples touching full scale (0 dBFS) which may introduce harsh distortion." },
                     )

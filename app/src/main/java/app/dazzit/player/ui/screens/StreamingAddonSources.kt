@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,7 +56,6 @@ import app.dazzit.player.stream.CacheMode
 import app.dazzit.player.stream.MAX_STREAM_BUFFER_SECONDS
 import app.dazzit.player.stream.MIN_STREAM_BUFFER_SECONDS
 import app.dazzit.player.stream.MuzoConnect
-import app.dazzit.player.stream.Resolver
 import app.dazzit.player.stream.StreamSettings
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.localOnly
@@ -84,7 +82,6 @@ internal fun StreamingSettings(
             onOpenSpotifyLogin = onOpenSpotifyLogin,
         )
         YoutubeMusicPlaylistSyncCard(vm = vm)
-        SpotifyPlaylistSyncCard(vm = vm)
         StorageAndDownloadsSettingsCard(
             vm = vm,
             options = options,
@@ -92,6 +89,7 @@ internal fun StreamingSettings(
         ScrobblingCard(vm = vm)
         DiscordRichPresenceCard(vm = vm)
         AudiophileNetworkServersCard(vm = vm)
+        YoutubeAddOnRow(uiState.settings.githubUpdaterRepoSlug)
         SourceStatusRow(vm)
         AddonSourcesCard(
             vm = vm,
@@ -144,18 +142,6 @@ internal fun StreamingSettings(
                 }
             }
         }
-        Text("Stream Resolver", style = MaterialTheme.typography.titleMedium)
-        Resolver.entries.forEach { resolver ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { vm.streamOptions(options.copy(preferred = resolver)) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                app.dazzit.player.ui.hig.HigCheckmark(visible = options.preferred == resolver, size = 18.dp)
-                Text(resolver.name, Modifier.padding(12.dp))
-            }
-        }
         @Composable
         fun setting(label: String, enabled: Boolean, change: (Boolean) -> StreamSettings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -163,10 +149,9 @@ internal fun StreamingSettings(
                 app.dazzit.player.ui.hig.HigSwitch(enabled, { vm.streamOptions(change(it)) })
             }
         }
-        setting("Auto Fallback", options.fallback) { options.copy(fallback = it) }
         setting("Mixed Queue", options.mixed) { options.copy(mixed = it) }
         setting("Prefer Local", options.preferLocal) { options.copy(preferLocal = it) }
-        Text("Opus · $report")
+        Text("Opus, $report")
     }
 }
 
@@ -220,15 +205,14 @@ private fun AddonSourcesCard(
         }
     }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_addon_sources_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +229,7 @@ private fun AddonSourcesCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Off by default · Sandboxed (no local files/tokens · 8 MiB / 12 s limit)",
+                        text = "Off by default. Modules can’t read your files or sign-ins.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -340,23 +324,10 @@ private fun AddonSourcesCard(
                         "${securityState.userApprovedHosts.size} Fallback Hosts"
                     else -> "Origin-Only"
                 }
-                val cardBg = if (entry.enabled) {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(cardBg)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                alpha = if (entry.enabled) 0.55f else 0.25f,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                        )
+                        .settingsRowSurface(nested = true)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("addon_source_row_${entry.id}"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -384,7 +355,7 @@ private fun AddonSourcesCard(
                                 )
                             }
                             Text(
-                                text = "${entry.kind.label} · $securityBadge",
+                                text = "${entry.kind.label}, $securityBadge",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -484,8 +455,7 @@ private fun AddonSourcesCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .settingsRowSurface(nested = true)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -570,7 +540,6 @@ private fun AddonSourcesCard(
                 }
             }
             }
-        }
     }
 
     pendingInstallUrl?.let { candidateUrl ->
@@ -587,7 +556,7 @@ private fun AddonSourcesCard(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "Sandbox protections enforced:\n• Cannot read local files or stored tokens/cookies\n• Restricted to declared HTTPS domains only\n• 256 KiB manifest / 8 MiB payload cap & 12 s timeout",
+                    text = "It can’t read your files or sign-ins, and it can only reach the sites it lists.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

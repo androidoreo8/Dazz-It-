@@ -560,17 +560,18 @@ class DazuDazhuAudiophileAndJpLyricsTest {
             activeTrack = track,
             outputStatus = OutputStatus.LOSSY,
             activeOutputDeviceName = "EarFun Air Pro 4+",
+            activeOutputDeviceType = OutputDeviceType.BLUETOOTH,
             volume = 1.0f,
             settings = UserSettings(replayGainMode = "OFF", gaplessPlaybackEnabled = true),
         )
         val stages = XmbAudioPipelineTelemetry.buildFlowStages(btState)
         assertEquals(4, stages.size)
         assertEquals("Source", stages[0].label)
-        assertEquals("FLAC · 16-bit · 44.1 kHz · Stereo", stages[0].detailLine)
+        assertEquals("FLAC, 16-bit, 44.1 kHz, Stereo", stages[0].detailLine)
         assertEquals(PipelineStageTone.LOSSLESS_GREEN, stages[0].tone)
 
         assertEquals("Decoder", stages[1].label)
-        assertTrue(stages[1].detailLine.contains("PCM 16-bit · 44.1 kHz"))
+        assertTrue(stages[1].detailLine.contains("PCM 16-bit, 44.1 kHz"))
         assertEquals(PipelineStageTone.LOSSLESS_GREEN, stages[1].tone)
 
         assertEquals("Processing", stages[2].label)

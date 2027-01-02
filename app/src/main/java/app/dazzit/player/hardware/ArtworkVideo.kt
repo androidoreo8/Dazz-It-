@@ -8,11 +8,13 @@ import android.net.Uri
 import android.os.PowerManager
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.net.openHttp
-import app.dazzit.player.stream.youtubeMusicVideoUrl
 import app.dazzit.player.ui.LibraryTrack
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,8 +64,8 @@ internal fun artworkVideoFetchAllowed(
     animatedArtworkAllowed(enabled, screenInteractive, weakChipset, explicitOptIn)
 
 /**
- * Finds a silent moving picture for a song: a Spotify Canvas already resolved by the caller,
- * then Apple's public music video preview, then the artist's own upload on YouTube Music.
+ * Finds a Spotify Canvas already resolved by the caller, then Apple's public video preview.
+ * Full videos are handled separately and never enter this cache.
  * Short clips are kept on disk, so looping one does not download it again.
  */
 object ArtworkVideo {
@@ -74,19 +76,23 @@ object ArtworkVideo {
     fun network(context: Context): VideoNetwork {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return VideoNetwork.NONE
         val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return VideoNetwork.NONE
-        return when {
-            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> VideoNetwork.NONE
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> VideoNetwork.MOBILE
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> VideoNetwork.WIFI
-            else -> VideoNetwork.METERED_WIFI
-        }
+        return network(caps)
+    }
+
+    private fun network(caps: NetworkCapabilities): VideoNetwork = when {
+        !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> VideoNetwork.NONE
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> VideoNetwork.MOBILE
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> VideoNetwork.WIFI
+        else -> VideoNetwork.METERED_WIFI
     }
 
     internal suspend fun find(
         context: Context,
         track: LibraryTrack,
-        canvasUrl: String?,
+        awaitProbe: suspend () -> Boolean,
         mayDownload: () -> Boolean,
+        isPlaying: () -> Boolean,
+        resolveCanvas: suspend () -> String?,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
         val saved = File(store(context), songKey(track) + ".mp4")
         fun cached(source: ClipSource) = ArtworkClip(
@@ -96,7 +102,7 @@ object ArtworkVideo {
             saved.setLastModified(System.currentTimeMillis())
             return@withContext cached(ClipSource.CACHE)
         }
-        val allowed = runCatching { mayDownload() }.getOrDefault(false)
+        val allowed = awaitProbe()
         if (!allowed) return@withContext null
         // Reaching find with download allowed means Track Artwork Video was explicitly enabled.
         if (!artworkVideoFetchAllowed(
@@ -111,64 +117,78 @@ object ArtworkVideo {
         val stillAllowed = {
             screenInteractive(context) && runCatching { mayDownload() }.getOrDefault(false)
         }
+        val canvasUrl = runCatching { resolveCanvas() }.onFailure { ensureActive() }.getOrNull()
+        if (!awaitProbe() || !stillAllowed()) return@withContext null
         val clip = canvasUrl ?: applePreview(track)
-        if (clip != null) {
-            download(context, clip, saved, stillAllowed)?.let {
-                return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+        if (clip != null && saveClip(context, clip, saved, awaitProbe, isPlaying, stillAllowed)) {
+            return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+        }
+        if (canvasUrl != null) alternatePreview(context, track, awaitProbe, mayDownload, isPlaying) else null
+    }
+
+    // Never hold the shared cache lock while waiting for playback to resume.
+    private suspend fun saveClip(
+        context: Context, url: String, saved: File, awaitProbe: suspend () -> Boolean,
+        isPlaying: () -> Boolean, stillAllowed: () -> Boolean,
+    ): Boolean {
+        while (awaitProbe()) {
+            downloads.withLock {
+                if (saved.length() > 0L) return true
+                if (isPlaying()) return downloadLocked(context, url, saved, stillAllowed) != null
             }
         }
-        ensureActive()
-        if (!stillAllowed()) return@withContext null
-        // A full video is streamed once per song. It is too long to keep.
-        runCatching { youtubeMusicVideoUrl(track.title, track.artist) }.getOrNull()?.takeIf { stillAllowed() }
-            ?.let { ArtworkClip(ClipSource.STREAM, it) }
+        return false
     }
 
     // A decoder failure must never initiate another unofficial lookup or overwrite
     // a clip that might just be unsupported on this device.
     internal suspend fun alternatePreview(
-        context: Context, track: LibraryTrack, mayDownload: () -> Boolean,
+        context: Context, track: LibraryTrack, awaitProbe: suspend () -> Boolean, mayDownload: () -> Boolean,
+        isPlaying: () -> Boolean,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
-        if (!artworkVideoFetchAllowed(true, mayDownload(), screenInteractive(context),
+        val saved = File(store(context), songKey(track) + ".preview.mp4")
+        fun preview() = ArtworkClip(ClipSource.PREVIEW, Uri.fromFile(saved).toString(), saved.lastModified(), saved.length())
+        if (saved.length() > 0L) return@withContext preview()
+        if (!artworkVideoFetchAllowed(true, awaitProbe(), screenInteractive(context),
                 LowEndChipsetProfile.detect(context).isWeakChipset, explicitOptIn = true)
         ) return@withContext null
-        applePreview(track)?.takeIf { isAppleClip(it) && screenInteractive(context) && mayDownload() }
-            ?.let { ArtworkClip(ClipSource.PREVIEW, it) }
+        val url = applePreview(track) ?: return@withContext null
+        val ready = saveClip(context, url, saved, awaitProbe, isPlaying) { screenInteractive(context) && mayDownload() }
+        if (ready) preview() else null
     }
 
     internal suspend fun discardMalformed(context: Context, track: LibraryTrack, clip: ArtworkClip) =
         withContext(Dispatchers.IO) {
             downloads.withLock {
-                val saved = File(store(context), songKey(track) + ".mp4")
-                if (Uri.fromFile(saved).toString() == clip.url &&
-                    clip.canDiscard(ClipFailure.MALFORMED, saved.lastModified(), saved.length())
-                ) saved.delete()
+                for (suffix in listOf(".mp4", ".preview.mp4")) {
+                    val saved = File(store(context), songKey(track) + suffix)
+                    if (Uri.fromFile(saved).toString() == clip.url &&
+                        clip.canDiscard(ClipFailure.MALFORMED, saved.lastModified(), saved.length())
+                    ) saved.delete()
+                }
             }
         }
 
     private fun screenInteractive(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
-    /** Returns once the connection is no longer one that [mayDownload] accepts. */
-    suspend fun untilBlocked(context: Context, mayDownload: () -> Boolean) {
-        if (!runCatching { mayDownload() }.getOrDefault(false)) return
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
-        val blocked = CompletableDeferred<Unit>()
+    /** Observe both directions, even while a local clip or the cover is showing. */
+    internal fun networkPermission(context: Context, allowed: (VideoNetwork) -> Boolean) = callbackFlow<Boolean> {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
         val watcher = object : ConnectivityManager.NetworkCallback() {
-            private fun check() {
-                if (!mayDownload()) blocked.complete(Unit)
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(allowed(ArtworkVideo.network(capabilities)))
             }
-
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = check()
-            override fun onLost(network: Network) = check()
+            override fun onLost(network: Network) { trySend(false) }
         }
-        if (runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) return
-        try {
-            blocked.await()
-        } finally {
-            runCatching { manager.unregisterNetworkCallback(watcher) }
+        if (manager == null || runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) {
+            trySend(false)
+            close()
+            return@callbackFlow
         }
-    }
+        trySend(runCatching { allowed(network(context)) }.getOrDefault(false))
+        awaitClose { runCatching { manager.unregisterNetworkCallback(watcher) } }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun isAppleClip(url: String): Boolean = runCatching {
         val parsed = URL(url)
@@ -208,39 +228,41 @@ object ArtworkVideo {
         }
     }
 
-    private suspend fun download(context: Context, url: String, target: File, mayDownload: () -> Boolean): String? =
-        downloads.withLock {
-            val part = File(target.path + ".part")
-            val connection = try { openHttp(URL(url)) } catch (_: IOException) { return@withLock null }
-            try {
-                connection.connectTimeout = 5_000
-                connection.readTimeout = 10_000
-                if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLengthLong > MAX_CLIP_BYTES) return@withLock null
-                var total = 0L
-                connection.inputStream.use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        while (true) {
-                            kotlin.coroutines.coroutineContext.ensureActive()
-                            if (!mayDownload()) return@withLock null
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > MAX_CLIP_BYTES) return@withLock null
-                            output.write(buffer, 0, count)
-                        }
+    private suspend fun downloadLocked(
+        context: Context, url: String, target: File, mayDownload: () -> Boolean,
+    ): String? {
+        if (!mayDownload()) return null
+        val part = File(target.path + ".part")
+        val connection = try { openHttp(URL(url)) } catch (_: IOException) { return null }
+        return try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 10_000
+            if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLengthLong > MAX_CLIP_BYTES) return null
+            var total = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        kotlin.coroutines.coroutineContext.ensureActive()
+                        if (!mayDownload()) return null
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_CLIP_BYTES) return null
+                        output.write(buffer, 0, count)
                     }
                 }
-                if (total == 0L || !part.renameTo(target)) return@withLock null
-                trim(store(context), keep = target)
-                Uri.fromFile(target).toString()
-            } catch (_: IOException) {
-                null
-            } finally {
-                part.delete()
-                connection.disconnect()
             }
+            if (total == 0L || !part.renameTo(target)) return null
+            trim(store(context), keep = target)
+            Uri.fromFile(target).toString()
+        } catch (_: IOException) {
+            null
+        } finally {
+            part.delete()
+            connection.disconnect()
         }
+    }
 
     private fun store(context: Context) = File(context.cacheDir, "artwork_video").apply { mkdirs() }
 

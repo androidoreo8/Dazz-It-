@@ -34,7 +34,7 @@ data class SpeedDialState(
 internal object SpeedDialRules {
     const val SHOWN = 9
     /** Pins whose item is missing stay stored, so allow more than are shown. */
-    private const val STORED = 27
+    const val STORED = 27
     private const val CUSTOM_PREFIX = "custom_playlist_"
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -47,9 +47,15 @@ internal object SpeedDialRules {
         }
         val merged = (current.pins + pins).distinctBy { it.kind to it.id }
         require(merged.size <= STORED)
-        val quickAdd = incoming.quickAddId?.let { playlistIds[it] ?: it } ?: current.quickAddId
+        val quickAdd = incoming.quickAddId?.let(playlistIds::get) ?: current.quickAddId
         return SpeedDialState(merged, quickAdd)
     }
+
+    fun missingPlaylistPins(incoming: SpeedDialState, playlistIds: Map<String, String>) =
+        incoming.pins.count { pin ->
+            pin.kind == PinKind.PLAYLIST && pin.id.startsWith(CUSTOM_PREFIX) &&
+                pin.id.removePrefix(CUSTOM_PREFIX) !in playlistIds
+        }
 
     /** A pin this version can't read is skipped, not fatal. */
     fun decode(text: String?): List<SpeedDialPin> {
@@ -122,16 +128,17 @@ internal object SpeedDial {
     }
 
     @Synchronized
-    private fun update(context: Context, change: (SpeedDialState) -> SpeedDialState?): Boolean {
+    private fun update(context: Context, durable: Boolean = false, change: (SpeedDialState) -> SpeedDialState?): Boolean {
         val before = load(context)
         val after = change(before) ?: return false
         if (after != before) {
+            val editor = requireNotNull(store).edit()
+                .putString(PREF_PINS, SpeedDialRules.encode(after.pins))
+                .putString(PREF_QUICK_ADD, after.quickAddId)
+            if (durable) check(editor.commit()) else editor.apply()
             mutable.value = after
             shownCount = shownCount?.let { (it + after.pins.size - before.pins.size).coerceAtLeast(0) }
-            store?.edit()
-                ?.putString(PREF_PINS, SpeedDialRules.encode(after.pins))
-                ?.putString(PREF_QUICK_ADD, after.quickAddId)
-                ?.apply()
+            app.dazzit.player.sync.profileEdited()
         }
         return true
     }
@@ -145,6 +152,21 @@ internal object SpeedDial {
             .commit())
         shownCount = null
         mutable.value = next
+        app.dazzit.player.sync.profileEdited()
+    }
+
+    /** Device sync. Pins that don't fit stay in the shared profile. */
+    fun sync(
+        context: Context, add: List<SpeedDialPin>, drop: List<SpeedDialPin>, lists: Set<String>,
+        restoreQuickAdd: String? = null,
+    ) {
+        update(context, durable = true) { state ->
+            val kept = state.pins.filterNot { pin -> drop.any { SpeedDialRules.samePin(it, pin.kind, pin.id) } }
+            val next = state.copy(pins = (kept + add).distinctBy { it.kind to it.id }.take(SpeedDialRules.STORED))
+            val result = lists.fold(next) { all, id -> SpeedDialRules.playlistDeleted(all, id) }
+            if (restoreQuickAdd != null && result.quickAddId == null) result.copy(quickAddId = restoreQuickAdd)
+            else result
+        }
     }
 
     fun isPinned(kind: PinKind, id: String): Boolean =

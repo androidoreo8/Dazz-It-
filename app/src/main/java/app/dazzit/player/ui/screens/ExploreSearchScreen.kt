@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -215,9 +217,15 @@ fun ExploreSearchScreen(
         initialFirstVisibleItemScrollOffset = searchSession.firstVisibleItemScrollOffset,
     )
 
+    var adopted by rememberSaveable(initialQuery) { mutableStateOf(false) }
+    var savedQuery by rememberSaveable { mutableStateOf("") }
+    // Declared before the writer below, so a restored query is read before it is overwritten.
     LaunchedEffect(initialQuery) {
-        vm.adoptExploreInitialQuery(initialQuery)
+        app.dazzit.player.ui.exploreEntryQuery(adopted, initialQuery, savedQuery, vm.exploreSearchState.value)
+            ?.let(vm::adoptExploreInitialQuery)
+        adopted = true
     }
+    LaunchedEffect(activeQuery) { savedQuery = activeQuery }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
@@ -255,8 +263,8 @@ fun ExploreSearchScreen(
         }
     }
 
-    var sortOption by remember { mutableStateOf(app.dazzit.player.data.DetailSortOption.RELEVANCE) }
-    var sortAscending by remember { mutableStateOf(true) }
+    var sortOption by rememberSaveable { mutableStateOf(app.dazzit.player.data.DetailSortOption.RELEVANCE) }
+    var sortAscending by rememberSaveable { mutableStateOf(true) }
     val combinedResults = remember(remoteResults, localMatches, sortOption, sortAscending, activeQuery, uiState.playCountsById) {
         val merged = (remoteResults + localMatches).distinctBy { it.videoId ?: it.id }
         app.dazzit.player.ui.components.sortLibraryTracks(
@@ -300,7 +308,6 @@ fun ExploreSearchScreen(
                     }
                 },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
@@ -311,6 +318,7 @@ fun ExploreSearchScreen(
     }
 
     SpotlightContextMenuHost(
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -458,7 +466,7 @@ fun ExploreSearchScreen(
                                         .defaultMinSize(minHeight = 48.dp)
                                         .border(higHairline(), MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), MetaPillShape)
                                         .clip(MetaPillShape)
-                                        .clickable { submitQuery(suggestion) },
+                                        .clickable(role = Role.Button) { submitQuery(suggestion) },
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -528,7 +536,7 @@ fun ExploreSearchScreen(
                                                     MetaPillShape,
                                                 )
                                                 .clip(MetaPillShape)
-                                                .clickable { submitQuery(q) },
+                                                .clickable(role = Role.Button) { submitQuery(q) },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -656,7 +664,7 @@ fun ExploreSearchScreen(
                         val topArtist = rankedArtist?.name?.takeIf { it.isNotBlank() } ?: leadTrack.artist
                         val topArtistAvatar = rankedArtist?.avatarUrl?.takeIf { it.isNotBlank() } ?: leadTrack.coverUrl
                         val topArtistSubtitle = rankedArtist?.subtitle?.takeIf { it.isNotBlank() && !it.equals("Artist", ignoreCase = true) }
-                            ?: "${combinedResults.size} matching tracks · tap to open discography"
+                            ?: "${combinedResults.size} matching tracks"
                         if (topArtist.isNotBlank()) {
                             item(key = "explore_top_artist") {
                                 Surface(
@@ -725,7 +733,7 @@ fun ExploreSearchScreen(
                                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                                             ) {
                                                 Text(
-                                                    text = "TOP RESULT · ARTIST",
+                                                    text = "TOP RESULT",
                                                     style = MonoSmStyle,
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
@@ -780,12 +788,12 @@ fun ExploreSearchScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "TRACKS · ${combinedResults.size}",
+                                        text = "${combinedResults.size} TRACKS",
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = "Hold & slide to batch select",
+                                        text = "hold & slide to batch select",
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                     )
@@ -887,7 +895,7 @@ fun ExploreSearchScreen(
                                     Text(
                                         text = listOf(track.artist, track.album)
                                             .filter { it.isNotBlank() }
-                                            .joinToString(" · "),
+                                            .joinToString(", "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

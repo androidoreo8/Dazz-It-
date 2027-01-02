@@ -1,5 +1,10 @@
 package app.dazzit.player
 
+import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.hardware.LyricWord
+import app.dazzit.player.ui.poster.AudioRange
+import app.dazzit.player.ui.poster.ClipSegment
+import app.dazzit.player.ui.poster.ClipWord
 import app.dazzit.player.ui.poster.LyricPosterLogic
 import app.dazzit.player.ui.poster.PosterAlign
 import app.dazzit.player.ui.poster.PosterParagraphAlign
@@ -10,6 +15,66 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricPosterLogicTest {
+    private val song = listOf(
+        LyricLine(1_000, "one", endMs = 2_500),
+        LyricLine(3_000, "two"),
+        LyricLine(5_000, "\u266a"),
+        LyricLine(6_000, "three"),
+        LyricLine(40_000, "four"),
+    )
+
+    private fun clip(vararg chosen: Int, cue: Long = 0, length: Long = 60_000) =
+        LyricPosterLogic.clip(song, chosen.toList(), { song[it].text }, cue, length)
+
+    @Test fun neighbouringLinesPlayStraightThroughAsOnePieceOfSound() {
+        val clip = clip(1, 0, cue = 100)
+        assertEquals(listOf(1_100L, 3_100L), clip.map { it.startMs })
+        // The pause after the first line is kept, and the last line rings out.
+        assertEquals(listOf(2_000L, 2_700L), clip.map { it.durationMs })
+        assertEquals(1_500L, clip[0].singMs)
+        assertEquals(listOf(AudioRange(1_100, 4_700, 700)), LyricPosterLogic.audioRanges(clip))
+        // An instrumental mark between two chosen lines does not cut the music.
+        assertEquals(1, LyricPosterLogic.audioRanges(clip(1, 3)).size)
+    }
+
+    @Test fun skippedPassagesAndLongSilencesAreCutOut() {
+        val skipped = LyricPosterLogic.audioRanges(clip(0, 3))
+        assertEquals(listOf(AudioRange(1_000, 1_500, 30), AudioRange(6_000, 10_700, 700)), skipped)
+        assertEquals(10_000L, clip(3, 4).first().durationMs)
+        // Never past the end of the song.
+        assertEquals(1_000L, clip(4, length = 41_000).single().durationMs)
+        val untimed = LyricPosterLogic.clip(listOf(LyricLine(null, "a")), listOf(0), { "a" }, 0, 0).single()
+        assertEquals(null, untimed.startMs)
+        assertEquals(3_000L, untimed.durationMs)
+    }
+
+    @Test fun theLineOnScreenFollowsTheClock() {
+        val clip = clip(0, 1)
+        assertEquals(0 to 1_999L, LyricPosterLogic.activeAt(clip, 1_999))
+        assertEquals(1 to 0L, LyricPosterLogic.activeAt(clip, 2_000))
+        assertEquals(1 to 7_000L, LyricPosterLogic.activeAt(clip, 9_000))
+    }
+
+    @Test fun wordsLightUpAtTheirOwnTime() {
+        val words = listOf(LyricWord(1_000, 1_200, "Hey "), LyricWord(1_500, null, "you"))
+        val spans = LyricPosterLogic.wordSpans("Hey, you!", words, 1_000)
+        assertEquals(listOf(ClipWord(0, 3, 0, 200), ClipWord(5, 8, 500, 900)), spans)
+        val segment = ClipSegment(1_000, 2_000, 2_000, spans)
+        assertEquals(1.5f, LyricPosterLogic.sung(segment, 9, 100), 0.01f)
+        assertEquals(3f, LyricPosterLogic.sung(segment, 9, 400), 0.01f)
+        assertEquals(9f, LyricPosterLogic.sung(segment, 9, 900), 0.01f)
+        // Romanised text has other words, so the line is lit evenly.
+        assertEquals(emptyList<ClipWord>(), LyricPosterLogic.wordSpans("annyeong", words, 1_000))
+        assertEquals(4f, LyricPosterLogic.sung(ClipSegment(0, 2_000, 1_000), 8, 500), 0.01f)
+    }
+
+    @Test fun onlyTheSameRecordingLendsItsSound() {
+        assertTrue(LyricPosterLogic.sameRecording("It's Me", "Ann", 200_000, "its me", "ANN", 201_500))
+        assertFalse(LyricPosterLogic.sameRecording("Me", "Ann", 200_000, "Me", "Ann", 205_000))
+        assertFalse(LyricPosterLogic.sameRecording("Me (Live)", "Ann", 200_000, "Me", "Ann", 200_000))
+        assertFalse(LyricPosterLogic.sameRecording("", "", 200_000, "", "", 200_000))
+    }
+
     private val lines = listOf("", "first", "\u266a", "\u4e16\u754c", "last", "  ")
 
     @Test fun blankAndInstrumentalLinesCannotBeChosen() {

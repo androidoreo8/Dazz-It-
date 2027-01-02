@@ -59,8 +59,9 @@ internal fun prepareDeck(
     candidate: GaplessTrackCandidate,
     source: android.media.MediaDataSource?,
     introMs: Long?,
+    highRes: Boolean = false,
 ): PreloadedSource? {
-    val opened = openDecoderForUri(context, candidate.uri, source)
+    val opened = openDecoderForUri(context, candidate.uri, source, highRes)
     if (opened == null) {
         source?.close()
         return null
@@ -92,7 +93,13 @@ internal fun prepareDeck(
     }
 }
 
-internal fun openDecoderForUri(context: Context, targetUri: Uri, source: android.media.MediaDataSource? = null): Triple<MediaExtractor, MediaCodec, MediaFormat>? {
+/** With [highRes] the codec is asked for float. The returned format then says what it really gives. */
+internal fun openDecoderForUri(
+    context: Context,
+    targetUri: Uri,
+    source: android.media.MediaDataSource? = null,
+    highRes: Boolean = false,
+): Triple<MediaExtractor, MediaCodec, MediaFormat>? {
     val ext = MediaExtractor()
     var mc: MediaCodec? = null
     return try {
@@ -115,7 +122,18 @@ internal fun openDecoderForUri(context: Context, targetUri: Uri, source: android
         ext.selectTrack(audioTrackIndex)
         val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
         mc = MediaCodec.createDecoderByType(mime)
+        // For raw PCM the key describes the file's own samples, so it must stay as it is.
+        val askFloat = highRes && mime != MediaFormat.MIMETYPE_AUDIO_RAW
+        if (askFloat) inputFormat.setInteger(MediaFormat.KEY_PCM_ENCODING, AndroidFormat.ENCODING_PCM_FLOAT)
         mc.configure(inputFormat, null, null, 0)
+        if (askFloat) {
+            val given = mc.outputFormat
+            inputFormat.setInteger(
+                MediaFormat.KEY_PCM_ENCODING,
+                if (given.containsKey(MediaFormat.KEY_PCM_ENCODING)) given.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                else AndroidFormat.ENCODING_PCM_16BIT,
+            )
+        }
         mc.start()
         Triple(ext, mc, inputFormat)
     } catch (_: Exception) {

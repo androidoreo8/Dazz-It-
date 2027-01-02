@@ -75,4 +75,50 @@ class DetailCatalogueTest {
         assertEquals(listOf("1" to ""), local.detailLibraryTracks().map { it.id to it.coverUrl })
         assertEquals(2, state.detailLibraryTracks().size)
     }
+
+    @Test fun searchRowsNameTheArtistAndLeaveEpisodesOut() {
+        fun run(text: String, browse: String = "") = if (browse.isEmpty()) "{\"text\":\"$text\"}" else
+            "{\"text\":\"$text\",\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"$browse\"}}}"
+        fun column(vararg runs: String) =
+            "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[${runs.joinToString(",")}]}}}"
+        fun row(id: String, vararg runs: String) = "{\"musicResponsiveListItemRenderer\":{\"playlistItemData\":" +
+            "{\"videoId\":\"$id\"},\"flexColumns\":[${column(run("Title"))},${column(*runs)}]}}"
+        val dot = run(" • ")
+        val data = org.json.JSONObject("{\"contents\":[" + listOf(
+            row("aaaaaaaaaaa", run("Song"), dot, run("Alice", "UC1"), dot, run("3:21")),
+            row("bbbbbbbbbbb", run("Canción"), dot, run("Bob", "UC2"), dot, run("2:10")),
+            row("ccccccccccc", run("Song"), dot, run("3:21")),
+            row("ddddddddddd", run("Episode"), dot, run("A Show", "MPSP1")),
+            row("eeeeeeeeeee", run("Carol"), dot, run("12M views"), dot, run("3:00")),
+        ).joinToString(",") + "]}")
+        val songs = app.dazzit.player.stream.parseTrackNodes(data)
+        assertEquals(listOf("Alice", "Bob", "", "Carol"), songs.map { it.artist })
+        assertEquals(201_000L, songs.first().durationMs)
+        val card = org.json.JSONObject("{\"musicCardShelfRenderer\":{\"title\":{\"runs\":[${run("Dora", "UC3")}]}," +
+            "\"contents\":[${row("fffffffffff", run("Song"), dot, run("3:09"))}]}}")
+        assertEquals(listOf("Dora"), app.dazzit.player.stream.parseTrackNodes(card).map { it.artist })
+        assertEquals(5, app.dazzit.player.stream.parseTrackNodes(data, episodes = true).size)
+    }
+
+    @Test fun anArtistPageKeepsOnlyThatArtistsSongs() {
+        val found = listOf(track("1", "Alice", "A"), track("2", "Alice Archive", "B"), track("3", "Bob & alice", "C"))
+        fun ids(name: String) = app.dazzit.player.ui.screens.artistPageTracks(found, name).map { it.id }
+        assertEquals(listOf("1", "3"), ids("Alice"))
+        assertEquals(listOf("2"), ids("Archive"))
+        assertEquals(3, ids("Nobody").size)
+    }
+
+    @Test fun aStationKeepsTheWholeArtistLineAndOnlyRealAlbums() {
+        fun run(text: String, album: Boolean = false) = if (!album) """{"text":"$text"}""" else
+            """{"text":"$text","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_1"}}}"""
+        fun row(id: String, last: String) = """{"playlistPanelVideoRenderer":{"videoId":"$id","title":{"runs":[${run("Title")}]},
+            "longBylineText":{"runs":[${run("One")},${run(" & ")},${run("Two")},${run(" • ")},$last]},
+            "lengthText":{"runs":[${run("2:11")}]},
+            "menu":{"text":{"runs":[{"text":"Go to album"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_1"}}}}}"""
+        val data = org.json.JSONObject("""{"contents":[${row("LrM_Y39Gmhk", run("1.3M views"))},${row("RhRNWAbeBpE", run("Record", true))}]}""")
+        val songs = app.dazzit.player.stream.parseStation(data)
+        assertEquals(listOf("One & Two", "One & Two"), songs.map { it.artist })
+        assertEquals(listOf("", "Record"), songs.map { it.album })
+        assertEquals(131_000L, songs.first().durationMs)
+    }
 }

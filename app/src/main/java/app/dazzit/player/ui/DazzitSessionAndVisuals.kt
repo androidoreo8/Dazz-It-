@@ -2,7 +2,13 @@ package app.dazzit.player.ui
 
 import app.dazzit.player.stream.ReadAhead
 import app.dazzit.player.stream.StreamDeck
+import app.dazzit.player.stream.StreamPreloads
+import app.dazzit.player.stream.playbackFailureMessage
+import app.dazzit.player.stream.PlaybackAuthOutcome
 import app.dazzit.player.stream.streamCueDue
+import app.dazzit.player.stream.isTerminalProviderRefusal
+import app.dazzit.player.stream.StreamAttempt
+import app.dazzit.player.stream.playbackRefusalMessage
 import app.dazzit.player.stream.dacit.CMD_NEXT
 import app.dazzit.player.stream.dacit.CMD_PAUSE
 import app.dazzit.player.stream.dacit.CMD_PLAY
@@ -15,6 +21,8 @@ import app.dazzit.player.core.smart.SmartAudioEngine
 import android.content.Intent
 import app.dazzit.player.integrations.ScrobbleConfig
 import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.MAX_WAVE_STRENGTH
+import app.dazzit.player.data.MIN_WAVE_STRENGTH
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.stream.server.ServerKind
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +35,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun roomResumeDeckLoad(
+    track: LibraryTrack,
+    room: app.dazzit.player.integrations.widdit.WidditRoom?,
+    fallbackPositionMs: Long,
+    nowEpochMs: Long = System.currentTimeMillis(),
+): DeckLoad {
+    val livePositionMs = room?.let {
+        app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
+            it.positionMs, it.playbackEpochMs, it.playing, it.trackDurationMs, nowEpochMs,
+        )
+    } ?: fallbackPositionMs
+    return DeckLoad(track, true, startPositionMs = livePositionMs, roomSync = true)
+}
+
+internal fun DazzitViewModel.pauseLocallyForFocus() {
+    val state = _uiState.value
+    if (state.widditPlayback.onlineGuest) state.activeTrack?.let { pauseMain(it, state) }
+    else if (state.widditPlayback == WidditPlayback.OFFLINE_GUEST) stopDacIt()
+    else togglePlayPause()
+}
+
 internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState) {
+    transportRevision++
     val positionMs = state.positionMs
     cancelMechanicalGate()
     if (track.id.startsWith("peer:")) {
@@ -61,11 +91,23 @@ internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState
     persistPlaybackCheckpoint(force = true)
 }
 
-internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) {
+internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, fromRoom: Boolean = false) {
+    if (!fromRoom && _uiState.value.transportLocked) return
+    transportRevision++
+    if (bufferingAdvance) return stopAndReset()
+    pendingDeckLoad?.let { it.resume = !it.resume; return }
     if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
     if (outgoing.get() != null) return toggleSenderPause()
     if (castActive && _uiState.value.activeTrack != null) return cast.togglePlayPause()
     if (!_uiState.value.isPlaying && restoreFromRecapForExplicitPlay()) return
+    // Playing needs the settings (output, accounts). Keep the press until they are read.
+    if (!settingsReady && !_uiState.value.isPlaying &&
+        (restoredCheckpointPendingStartMs != null ||
+            _uiState.value.activeTrack == null && settingsStore.readPlaybackCheckpointSync() != null)
+    ) {
+        startupPlayWish.keep(transportRevision, bypassMechanicalGate)
+        return
+    }
     streamJob?.cancel()
     val state = _uiState.value
     val track = state.activeTrack
@@ -76,7 +118,9 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         return
     }
     if (state.isPlaying) {
+        if (state.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         pauseMain(track, state)
+        if (!fromRoom) publishGuestCommand()
         return
     }
 
@@ -106,7 +150,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
 
     cancelMechanicalGate()
     if (track.id.startsWith("peer:")) {
-        pcmReceiverOutput.resume()
+        if (!pcmReceiverOutput.resume()) return
         val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
         corePlayer.updatePlaybackState(resumedState)
         _uiState.update {
@@ -120,11 +164,10 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         return
     }
 
-    if (track.uri != null && state.playbackState is PlaybackState.Paused && !track.isReferenceTone && !localEngine.canResumePlayback) {
-        restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
-    }
-    if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone && restoredCheckpointPendingStartMs == null) {
-        localEngine.resume()
+    if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone &&
+        restoredCheckpointPendingStartMs == null && localEngine.tryResume(track.id)
+    ) {
+        if (state.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
         val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
         corePlayer.updatePlaybackState(resumedState)
         _uiState.update {
@@ -135,14 +178,31 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         }
         discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
         syncMediaSession(force = true)
+        if (!fromRoom) publishGuestCommand()
     } else {
-        selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
+        if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
+            restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
+        }
+        if (fromRoom) {
+            if (state.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
+            choose(track, history = false, switching = false, bypassMechanicalGate = true,
+                deckLoad = roomResumeDeckLoad(track, widditController.state.value.room, state.positionMs))
+        }
+        else selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
     }
 }
 
-internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
+internal fun DazzitViewModel.skipNextImpl(
+    bypassMechanicalGate: Boolean,
+    steps: Int = 1,
+    deckResume: Boolean? = null,
+) {
+    if (_uiState.value.transportLocked) return
+    transportRevision++
+    // A deck already shows the loading song, so a skip counts from it. Cancelling first would hide it.
+    if (pendingDeckLoad == null) waitingAdvance?.cancel()
     unreadable.reset()
-    if (dacItRx.get() != null) return controlDacIt(CMD_NEXT)
+    if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_NEXT) }
     val state = _uiState.value
     // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
     val active = state.activeTrack
@@ -152,33 +212,43 @@ internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
 
     if (active != null && state.isPlaying && !state.isMechanicalGatePending && !castActive &&
         !state.settings.playerUiStyle.isMechanicalGateStyle && state.automixStatus.enabled &&
-        state.playbackMode != PlaybackMode.REPEAT_ONE && !bypassMechanicalGate
+        canSkip(1) && !bypassMechanicalGate
     ) {
         val next = gaplessBridge.peekNextCandidate(active.id)
         if (next != null && localEngine.requestManualMix(active.id, next.trackId)) return
     }
-    advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate)
+    advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate, steps = steps, deckResume = deckResume)
 }
 
-internal fun DazzitViewModel.skipPreviousImpl(bypassMechanicalGate: Boolean) {
-    if (dacItRx.get() != null) return controlDacIt(CMD_PREV)
+internal fun DazzitViewModel.skipPreviousImpl(
+    bypassMechanicalGate: Boolean,
+    steps: Int = 1,
+    deckResume: Boolean? = null,
+) {
+    if (_uiState.value.transportLocked) return
+    transportRevision++
+    if (pendingDeckLoad == null) waitingAdvance?.cancel()
+    if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_PREV) }
     val state = _uiState.value
-    if (state.positionMs > 3000L) {
-        seekTo(0L)
+    val loading = pendingDeckLoad
+    val undoNext = loading?.forward == true && streamJob?.isActive == true && state.activeTrack != null
+    val restart = loading == null && state.positionMs > 3000L
+    val remaining = if (restart) steps - 1 else steps
+    val target = previousDestination(state, loading?.track ?: state.activeTrack, remaining, playHistory, smartMemory,
+        undoNext = undoNext)
+    if (undoNext && remaining == 1) {
+        streamJob?.cancel()
+        deckLoad = null
+        setTransientStatus(null)
+        if (deckResume == null && !state.isPlaying) togglePlayPause(bypassMechanicalGate)
         return
     }
-    if (!state.localOnly && state.activeTrack?.videoId != null && !state.streaming.mixed && playHistory.isEmpty()) return
-    val target = DazzitViewModel.resolvePreviousTrack(
-        activeTrack = state.activeTrack,
-        queue = state.playableLibrary(),
-        playbackMode = state.playbackMode,
-        history = playHistory,
-        memory = smartMemory,
-    )
     if (target != null) {
         emitTrackTransition(direction = -1, reason = TrackTransitionReason.MANUAL_SKIP)
-        selectTrackAndPlay(target, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
-    } else {
+        unreadable.reset()
+        choose(target, history = false, switching = false, bypassMechanicalGate = bypassMechanicalGate,
+            deckLoad = deckResume?.let { DeckLoad(target, it, forward = false) })
+    } else if (restart || state.localOnly || state.activeTrack?.videoId == null || state.streaming.mixed) {
         seekTo(0L)
     }
 }
@@ -227,14 +297,21 @@ internal fun DazzitViewModel.updateDiscordConfig(settings: UserSettings) {
 }
 
 internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
+    val before = _uiState.value.settings
     val wasLocal = _uiState.value.localOnly
     val local = settings.homeFeedMode == HomeFeedMode.LOCAL
     _uiState.update {
         if (local && it.activeDownloadLabel != null) {
-            it.copy(settings = settings, activeDownloadLabel = null, transientStatus = "Stopped downloads in Local mode")
+            it.copy(settings = settings, activeDownloadLabel = null, statusEvent = statusMessage("Stopped downloads in Local mode"))
         } else it.copy(settings = settings)
     }
     onlineScope.setEnabled(!local)
+    // Restoring settings can change the source or withdraw permission during a song.
+    if ((!local || wasLocal) && (wasLocal != local || before.trackArtworkVideoEnabled != settings.trackArtworkVideoEnabled ||
+            before.preferMusicVideo != settings.preferMusicVideo ||
+            before.artworkVideoOnMobileData != settings.artworkVideoOnMobileData ||
+            before.artworkVideoOnMeteredWifi != settings.artworkVideoOnMeteredWifi)
+    ) resolveArtworkVideo(_uiState.value.activeTrack)
     app.dazzit.player.hardware.JapaneseDictionary.setOnline(!local)
     app.dazzit.player.data.VocalStemPackStore.setOnline(!local)
     if (scrobbleDelegate.isInitialized()) {
@@ -249,6 +326,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
         return
     }
     if (wasLocal) return
+    resetWidditMatch()
     linkImport.reset()
     if (castDelegate.isInitialized()) cast.enterLocalMode()
     matchTarget.value = null
@@ -293,11 +371,11 @@ internal fun DazzitViewModel.setSpotifyUnofficialEnabledImpl(enabled: Boolean) {
             settings = it.settings.copy(spotifyUnofficialEnabled = enabled),
             spotifyPlaylists = if (enabled) it.spotifyPlaylists else emptyList(),
             activeSpotifyCanvasUrl = if (enabled) it.activeSpotifyCanvasUrl else null,
-            transientStatus = if (enabled) {
+            statusEvent = statusMessage(if (enabled) {
                 "Spotify enabled (Unofficial, may break)"
             } else {
                 "Spotify disabled"
-            },
+            }),
         )
     }
     if (enabled) {
@@ -311,7 +389,7 @@ internal fun DazzitViewModel.setWebModulesEnabledImpl(enabled: Boolean) {
     _uiState.update {
         it.copy(
             settings = it.settings.copy(webModulesEnabled = enabled),
-            transientStatus = if (enabled) "Sandboxed Web Modules enabled" else "Web Modules disabled",
+            statusEvent = statusMessage(if (enabled) "Sandboxed Web Modules enabled" else "Web Modules disabled"),
         )
     }
     if (!enabled) _uiState.value.settings.addonSources.sources
@@ -347,7 +425,7 @@ internal fun DazzitViewModel.saveSignIn(save: suspend () -> Unit) {
 }
 
 internal fun DazzitViewModel.playNetworkStreamTrackImpl(track: LibraryTrack) {
-    if (_uiState.value.localOnly) return
+    if (_uiState.value.localOnly || _uiState.value.selectionLocked) return
     val current = _uiState.value.queue
     val updated = if (current.any { it.id == track.id }) current else (current + track)
     _uiState.update { it.copy(queue = updated, activeTrack = track) }
@@ -374,13 +452,28 @@ internal fun DazzitViewModel.setWoodTintImpl(tint: app.dazzit.player.data.WoodTi
     viewModelScope.launch { settingsStore.setWoodTint(tint) }
 }
 
+internal fun DazzitViewModel.setCoverColoursEnabledImpl(enabled: Boolean) {
+    viewModelScope.launch { settingsStore.setCoverColoursEnabled(enabled) }
+}
+
 internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
         settingsStore.setLiquidGlassEnabled(enabled)
         _uiState.update {
-            it.copy(transientStatus = if (enabled) "Surface effects on" else "Surface effects off")
+            it.copy(statusEvent = statusMessage(if (enabled) "Surface effects on" else "Surface effects off"))
         }
     }
+}
+
+internal fun DazzitViewModel.setWaveStrengthImpl(value: Float) {
+    val clamped = value.coerceIn(MIN_WAVE_STRENGTH, MAX_WAVE_STRENGTH)
+    _uiState.update { it.copy(settings = it.settings.copy(waveStrength = clamped)) }
+    viewModelScope.launch { settingsStore.setWaveStrength(clamped) }
+}
+
+internal fun DazzitViewModel.setWavesFollowMusicImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(wavesFollowMusic = enabled)) }
+    viewModelScope.launch { settingsStore.setWavesFollowMusic(enabled) }
 }
 
 internal fun DazzitViewModel.setCardTransparencyImpl(value: Float) {
@@ -400,20 +493,22 @@ internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
         settingsStore.setDeepPerformanceMode(enabled)
         _uiState.update {
             it.copy(
-                transientStatus = if (enabled) {
+                statusEvent = statusMessage(if (enabled) {
                     "Performance Mode on — motion frozen"
                 } else {
                     "Performance Mode off"
-                },
+                }),
             )
         }
     }
 }
 
 internal fun DazzitViewModel.setSeamlessQualityUpgradeEnabledImpl(enabled: Boolean) {
+    val revision = transportRevision
+    val track = _uiState.value.activeTrack
     viewModelScope.launch {
         settingsStore.setSeamlessQualityUpgradeEnabled(enabled)
-        if (enabled) {
+        if (enabled && revision == transportRevision && sameSong(track, _uiState.value.activeTrack)) {
             triggerPidazzIt()
         }
     }
@@ -428,66 +523,58 @@ internal fun DazzitViewModel.setDirectSourceStreamEnabledImpl(enabled: Boolean) 
 internal fun DazzitViewModel.triggerPidazzItImpl() {
     val state = _uiState.value
     val active = state.activeTrack ?: run {
-        _uiState.update { it.copy(transientStatus = "Play a song first to Pidazz It!") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Play a song first to Pidazz It!")) }
         return
     }
-    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+    val revision = transportRevision
+    qualityUpgradeJob?.cancel()
+    qualityUpgradeJob = viewModelScope.launch {
         _uiState.update {
             it.copy(
                 qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
                     phase = app.dazzit.player.ui.components.QualityUpgradePhase.PIDAZZING,
                     label = "Pidazzing",
-                    detail = "Searching local copies & addons",
+                    detail = "Searching local copies",
                 ),
             )
         }
-        val localCandidates = app.dazzit.player.core.QualityUpgradeCoordinator
-            .findHigherQualityLocalCandidates(
+        val bestLocal = withContext(Dispatchers.Default) {
+            app.dazzit.player.core.QualityUpgradeCoordinator.findHigherQualityLocalCandidates(
                 activeTrack = active,
-                libraryTracks = state.queue,
-            )
-        val rankedAddons = app.dazzit.player.core.QualityUpgradeCoordinator
-            .eligibleAddonsInPriorityOrder(state.settings.addonSources)
-
-        val bestLocal = localCandidates.firstOrNull()
+                libraryTracks = state.queue.filter { it.canPlayOffline() && !it.isReferenceTone },
+            ).firstOrNull().also { best ->
+                if (best?.track == null) qualityUpgradeCache.putMiss(active.id)
+                else qualityUpgradeCache.putMatch(
+                    sourceKey = active.id, targetId = best.track.id, sourceLabel = best.sourceLabel,
+                    isLocal = true, tier = best.tier, sampleOffset = 0L, loudnessGainDb = 0f,
+                )
+            }
+        }
+        if (revision != transportRevision || !sameSong(active, _uiState.value.activeTrack)) {
+            _uiState.update { it.copy(qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus()) }
+            return@launch
+        }
         if (bestLocal?.track != null) {
-            qualityUpgradeCache.putMatch(
-                sourceKey = active.id,
-                targetId = bestLocal.track.id,
-                sourceLabel = bestLocal.sourceLabel,
-                isLocal = true,
-                tier = bestLocal.tier,
-                sampleOffset = 0L,
-                loudnessGainDb = 0f,
-            )
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                selectTrackAndPlay(bestLocal.track)
-                _uiState.update {
-                    it.copy(
-                        qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
-                            phase = app.dazzit.player.ui.components.QualityUpgradePhase.UPGRADED,
-                            label = bestLocal.tier.label,
-                            detail = "Upgraded to ${bestLocal.sourceLabel}",
-                        ),
-                        transientStatus = "Upgraded to ${bestLocal.sourceLabel}",
-                    )
-                }
+            _uiState.update {
+                it.copy(
+                    qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                        phase = app.dazzit.player.ui.components.QualityUpgradePhase.UPGRADED,
+                        label = bestLocal.tier.label,
+                        detail = "Found ${bestLocal.sourceLabel}",
+                    ),
+                )
             }
+            selectTrackAndPlay(bestLocal.track)
         } else {
-            qualityUpgradeCache.putMiss(active.id)
-            val addonNote = if (rankedAddons.isNotEmpty()) {
-                "No higher local copy; checked ${rankedAddons.size} addon source(s)"
-            } else {
-                "Already at highest available quality"
-            }
+            val note = "No better local copy found"
             _uiState.update {
                 it.copy(
                     qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
                         phase = app.dazzit.player.ui.components.QualityUpgradePhase.UNAVAILABLE,
-                        label = "Best available",
-                        detail = addonNote,
+                        label = "No better copy",
+                        detail = note,
                     ),
-                    transientStatus = addonNote,
+                    statusEvent = statusMessage(note),
                 )
             }
         }
@@ -515,14 +602,18 @@ internal fun DazzitViewModel.snoozeUpdateLaterImpl(hours: Long) {
 }
 
 internal fun DazzitViewModel.persistPlaybackCheckpointImpl(force: Boolean) {
-    checkpoints.persist(_uiState.value, force, android.os.SystemClock.elapsedRealtime())
+    val state = _uiState.value
+    if (state.widditPlayback.joined) return
+    checkpoints.persist(state, force, android.os.SystemClock.elapsedRealtime())
 }
 
-internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded() {
+internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded(offlineOnly: Boolean = false) {
     if (_uiState.value.activeTrack != null) return
     val saved = settingsStore.readPlaybackCheckpointSync() ?: return
     val (restoredTrack, restoredPos) = checkpoints.restore(saved) ?: return
     if (!_uiState.value.allowsPlayback(restoredTrack)) return
+    // Before the settings are read, Local mode is unknown, so nothing that needs the network is shown.
+    if (offlineOnly && !restoredTrack.canPlayOffline()) return
     restoredCheckpointPendingStartMs = restoredPos
     listening.begin(restoredTrack, restoredPos)
     val pausedState = PlaybackState.Paused(restoredPos)
@@ -541,55 +632,91 @@ internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded() {
 
 }
 
-internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, duration: Long) {
-    val st = _uiState.value
-    if (st.localOnly) return
-    val current = st.activeTrack?.id ?: return
-    if (position == 0L) {
-        cancelStreamDeck()
-    } else if (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
-        !streamCueDue(position, duration)) return
-    if (st.stopAfterTrackId == current) return cancelStreamDeck()
-    val next = transitionPreview.peek(st, current, smartMemory) ?: return cancelStreamDeck()
-    if (next.canPlayOffline()) return cancelStreamDeck()
-    val id = next.videoId?.takeIf { it.isNotBlank() } ?: return cancelStreamDeck()
-    val session = musicLogin.session
-    val opts = st.streaming
-    if (position == 0L) {
-        onlineScope.launch(Dispatchers.IO) { songs.prefetchStream(id, opts, session) }
-        return
+internal fun DazzitViewModel.readerRefusal(
+    preloads: StreamPreloads, id: String, source: String = id,
+): (Exception) -> Unit = { failure ->
+    // Media range requests do not send an account. Never retain credentials in the reader.
+    val message = playbackFailureMessage(failure, PlaybackAuthOutcome.GUEST)
+    synchronized(this) {
+        preloads.refusals[id] = message
+        preloads.refusals[source] = message
+        if (streamPreloads !== preloads) return@synchronized
+        val deck = streamDeck.get() ?: return@synchronized
+        if (deck.track.videoId != id || !streamDeck.compareAndSet(deck, null)) return@synchronized
+        deck.close()
+        mixClaims.discardPending(deck.token)
     }
+}
+
+internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(
+    position: Long, duration: Long, attempt: StreamAttempt = musicLogin.capture(songs),
+): Unit = synchronized(this) {
+    if (!attempt.current) return@synchronized
+    val st = _uiState.value
+    if (st.localOnly || !st.widditPlayback.canPreload) return@synchronized
+    val current = st.activeTrack?.id ?: return@synchronized
+    if (position != 0L && (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
+        !streamCueDue(position, duration))) return@synchronized
+    if (st.stopAfterTrackId == current) return@synchronized cancelStreamDeck()
+    val next = transitionPreview.peek(st, current, smartMemory) ?: return@synchronized cancelStreamDeck()
+    val replacement = savedMatchId(next)
+    if (replacement == null && next.canPlayOffline()) return@synchronized cancelStreamDeck()
+    val id = effectiveVideoId(next, replacement)?.takeIf { it.isNotBlank() } ?: return@synchronized cancelStreamDeck()
+    val preloads = streamPreloads
+    if (preloads.refusals.containsKey(id)) return@synchronized cancelStreamDeck()
+    if (preloads.running.containsKey(id)) return@synchronized
+    val session = attempt.session
+    val probe = StreamPreloads.Preload()
+    val opts = st.streaming
     val request = current to id
-    if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return
-    if (introRequest == request && position - lastIntroAttempt < 5_000L) return
-    lastIntroAttempt = position
+    if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return@synchronized
+    if (position != 0L && introRequest == request && position - lastIntroAttempt < 5_000L) return@synchronized
+    lastIntroAttempt = if (position == 0L) -5_000L else position
     introRequest = request
     introJob?.cancel()
     clearStreamDeck()
-    introJob = onlineScope.launch(Dispatchers.IO) {
+    val job = onlineScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
         var reader: ReadAhead? = null
         try {
-            if (opts.preferLocal && localMatch(next) != null) return@launch
-            songs.prefetchStream(id, opts, session, bufferIntro = true)
+            if (replacement == null && opts.preferLocal && localMatch(next) != null) return@launch
+            if (position == 0L) {
+                songs.prefetchStream(id, opts, attempt)
+                return@launch
+            }
+            songs.prefetchStream(id, opts, attempt, bufferIntro = true)
+            if (opts.mode == app.dazzit.player.stream.CacheMode.FULL && songs.cachedAudioUri(id) == null) return@launch
             if (st.settings.playerUiStyle.isMechanicalGateStyle || next.id == current ||
                 coroutineContext[Job]?.isActive != true) return@launch
-            val ready = songs.prepare(next, opts, coroutineContext, session, preCue = true) { reader = it }
-            synchronized(this) {
+            val ready = songs.prepare(
+                next.copy(videoId = id), opts, coroutineContext, attempt,
+                preCue = true, onRefusal = readerRefusal(preloads, id),
+            ) { reader = it }
+            synchronized(this@prefetchUpcomingStreamTrackImpl) {
                 val live = _uiState.value
-                if (!live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
-                    live.automixStatus.enabled && transitionPreview.peek(live, current, smartMemory)?.id == next.id) {
-                    streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader))
+                if (streamPreloads === preloads && attempt.current && attempt.cacheGeneration == songs.epoch &&
+                    !live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
+                    !preloads.refusals.containsKey(id) && effectiveVideoId(next) == id &&
+                    live.automixStatus.enabled && (probe.waiting || transitionPreview.peek(live, current, smartMemory)?.id == next.id)) {
+                    streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader, preloads.scope))
                     reader = null
                 }
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
-        } catch (_: Exception) {
-            // Leave normal queue advance in charge on an unavailable range or unsupported format.
+        } catch (e: Exception) {
+            if (e.isTerminalProviderRefusal()) {
+                preloads.refusals[id] = playbackRefusalMessage(e, session, musicLogin.session)
+            }
         } finally {
             reader?.close()
         }
     }
+    introJob = job
+    probe.job = job
+    preloads.running[id] = probe
+    job.invokeOnCompletion { preloads.running.remove(id, probe) }
+    job.start()
+    Unit
 }
 
 internal fun DazzitViewModel.setPlayerDockButtonScaleImpl(scale: Float) {
@@ -611,6 +738,7 @@ internal fun DazzitViewModel.setPlayerDockActionIdsImpl(ids: List<String>) {
 
 internal fun DazzitViewModel.setQueueAutoContinueEnabledImpl(enabled: Boolean) {
     _uiState.update { it.copy(settings = it.settings.copy(queueAutoContinueEnabled = enabled)) }
+    if (!enabled) cancelStreamDeck()
     viewModelScope.launch { settingsStore.setQueueAutoContinueEnabled(enabled) }
 }
 
@@ -650,10 +778,10 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
     sleepTimerJob?.cancel()
     sleepTimerJob = null
     if (minutes == null || minutes <= 0) {
-        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer off") }
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, statusEvent = statusMessage("Sleep timer off")) }
         return
     }
-    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, transientStatus = "Sleep timer · ${minutes}m") }
+    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, statusEvent = statusMessage("Sleep timer set for ${minutes} min")) }
     sleepTimerJob = viewModelScope.launch {
         val duration = minutes.toLong() * 60_000L
         val deadline = android.os.SystemClock.uptimeMillis() + duration
@@ -670,9 +798,30 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
                 }
             }
         }
-        if (_uiState.value.isPlaying) {
-            togglePlayPause(bypassMechanicalGate = true)
-        }
-        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer paused playback") }
+        pauseForSleepTimer()
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, statusEvent = statusMessage("Sleep timer paused playback")) }
     }
+}
+
+internal fun DazzitViewModel.pauseForSleepTimer() {
+    // The guest's timer ends only their own listening session.
+    if (_uiState.value.widditPlayback.onlineGuest) widditController.leaveOrEndRoom()
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) return stopDacIt()
+    // At a track boundary the old song may still be audible, or the next one may be loading silently.
+    if (bufferingAdvance) return stopAndReset()
+    transportRevision++
+    cancelMechanicalGate()
+    val state = _uiState.value
+    if (renegotiationJob?.isActive == true && state.playbackState is PlaybackState.RenegotiatingHardware &&
+        pendingDeckLoad == null && state.activeTrack != null
+    ) {
+        // Let the hardware change finish, but load the new song paused even on a non-mechanical player.
+        deckLoad = DeckLoad(state.activeTrack, false)
+    }
+    if (setPendingDeckPlayback(false)) {
+        if (state.isPlaying) state.activeTrack?.let { pauseMain(it, state) }
+        return
+    }
+    streamJob?.cancel()
+    if (_uiState.value.isPlaying) togglePlayPause(bypassMechanicalGate = true)
 }

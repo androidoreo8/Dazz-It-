@@ -18,6 +18,8 @@ data class DefaultPlayerConfig(
     val showBackgroundArcGuide: Boolean = false,
     val showCodecBadge: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
+    /** Covers sit on a rolling drum instead of a single picture. */
+    val coverDrum: Boolean = false,
 ) {
     fun clamped(): DefaultPlayerConfig = copy(
         artworkCornerDp = artworkCornerDp.coerceIn(0f, 44f),
@@ -187,7 +189,7 @@ enum class VinylRecordFinish(val title: String) {
     GALAXY("Galaxy"),
     SPLATTER("Splatter"),
     SPLIT("Split"),
-    COLOR_IN_COLOR("Color-in-color"),
+    COLOR_IN_COLOR("Color in color"),
     SHIMMER("Shimmer"),
     METALLIC("Metallic"),
     GLITTER("Glitter"),
@@ -559,6 +561,8 @@ data class CdPlayerConfig(
     val rainbowSheenIntensity: Float = 1.0f,
     val showDiscmanKeys: Boolean = true,
     val lidTintAlpha: Float = 0.22f,
+    /** The deck CD Player returns to after another player. */
+    val tray: Boolean = false,
     val enableMotorBacklash: Boolean = true,
     val uiSoundsEnabled: Boolean = true,
 ) {
@@ -619,26 +623,24 @@ enum class PlayerDockAction(
     PLAYBACK_MODE("playback_mode", "Mode"),
     SMART_DJ("smart_dj", "Smart DJ"),
     DAC_PROBE("dac_probe", "DAC Probe"),
+    MIXXIT("mixxit", "MixxIt!"),
+    SOUND_PROFILE("sound_profile", "Sound Profile"),
+    LYRICS_STYLE("lyrics_style", "Lyrics Style"),
+    QUICK_ADD("quick_add", "Quick Add"),
+    METADATA_EDITOR("metadata_editor", "Metadata Editor"),
     DAC_IT("dac_it", "Dac It"),
     TRIP_PLAYLIST("trip_playlist", "Rive"),
     AB_COMPARE("ab_compare", "A/B"),
     PREDAZZ("predazz", "PreDazz"),
     SPEED_PITCH("speed_pitch", "Speed & Pitch"),
     SETTINGS("settings", "Settings"),
+    VIDEO("video", "Video"),
     ;
 
     companion object {
         val DEFAULT_IDS: List<String> = listOf(
-            INFO.id,
-            AB_COMPARE.id,
-            PIPELINE.id,
-            OUTPUT.id,
-            LYRICS.id,
-            EQUALIZER.id,
-            SPEED_PITCH.id,
-            QUEUE.id,
-            LIKE.id,
-            ADD_TO_PLAYLIST.id,
+            LYRICS.id, QUEUE.id, LIKE.id, ADD_TO_PLAYLIST.id,
+            EQUALIZER.id, OUTPUT.id, PIPELINE.id, INFO.id,
         )
 
         fun byId(id: String): PlayerDockAction? = entries.firstOrNull { it.id == id }

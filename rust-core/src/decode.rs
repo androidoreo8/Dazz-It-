@@ -464,6 +464,10 @@ impl DecodeSession {
         })
     }
 
+    pub(crate) fn pre_skip(&self) -> u64 {
+        self.backend.opus_pre_skip()
+    }
+
     pub fn format(&self) -> DecodedFormat {
         self.format
     }
@@ -544,6 +548,66 @@ impl DecodeSession {
             self.eof = true;
         }
         Ok(())
+    }
+
+    /// Read only the selected range. Bound memory even for high-rate masters and
+    /// pad a short final line to keep the following video's timestamps exact.
+    #[cfg(any(unix, test))]
+    pub(crate) fn lyric_clip_pcm(
+        &mut self,
+        start: u64,
+        duration: u64,
+    ) -> Result<Vec<u8>, PlayerError> {
+        let rate = self.format.sample_rate;
+        let channels = usize::from(self.format.channels);
+        if !(1..=crate::api::lyric_audio::MAX_CLIP_MS).contains(&duration)
+            || !(8000..=768_000).contains(&rate)
+            || !(1..=8).contains(&channels)
+            || start > u64::MAX / 768_000 - duration
+        {
+            return Err(decode_err("Invalid lyric clip"));
+        }
+        self.set_range_ms(start, Some(start + duration))?;
+        Self::clip_stereo(rate, channels, duration, |input| self.read_f32_into(input))
+    }
+
+    #[cfg(any(unix, test))]
+    pub(crate) fn clip_stereo(
+        rate: u32,
+        channels: usize,
+        duration: u64,
+        mut read: impl FnMut(&mut [f32]) -> Result<usize, PlayerError>,
+    ) -> Result<Vec<u8>, PlayerError> {
+        let mut converter =
+            (rate != 48_000).then(|| crate::automix::ClockConverter::new(rate, 48_000, 2));
+        let mut input = vec![0.0; 4096 * channels];
+        let target = duration as usize * 48 * 4;
+        let mut bytes = Vec::with_capacity(target);
+        loop {
+            let frames = read(&mut input)?;
+            let mut stereo = Vec::with_capacity(frames * 2);
+            for frame in input[..frames * channels].chunks_exact(channels) {
+                let left = frame[0];
+                let right = frame.get(1).copied().unwrap_or(left);
+                let extra = frame.iter().skip(2).sum::<f32>() * 0.5;
+                let weight = 1.0 + channels.saturating_sub(2) as f32 * 0.5;
+                stereo.extend([(left + extra) / weight, (right + extra) / weight]);
+            }
+            if let Some(filter) = &mut converter {
+                stereo = filter.process(&stereo, frames == 0);
+            }
+            for sample in stereo {
+                bytes.extend(((sample * 32768.0).round() as i16).to_le_bytes());
+            }
+            if frames == 0 || bytes.len() >= target {
+                break;
+            }
+        }
+        if bytes.is_empty() {
+            return Err(decode_err("No audio in lyric clip"));
+        }
+        bytes.resize(target, 0);
+        Ok(bytes)
     }
 
     /// Reads up to `out.len() / channels` interleaved `f32` PCM frames into `out`
@@ -1048,6 +1112,22 @@ mod tests {
             assert!((0.4..=0.6).contains(&peak), "{expected_codec} peak={peak}");
             assert!(session.is_eof(), "{expected_codec}");
         }
+    }
+
+    #[test]
+    fn lyric_clip_bounds_and_rates() {
+        for rate in [44100, 48000, 96000, 192000] {
+            let source = Cursor::new(make_wav_s24(rate, rate));
+            let mut session = DecodeSession::from_source(Box::new(source), Some("wav")).unwrap();
+            let clip = session.lyric_clip_pcm(370, 105).unwrap();
+            assert_eq!(clip.len(), 105 * 48 * 4);
+            assert!(clip.iter().any(|&x| x != 0));
+            assert!(session.lyric_clip_pcm(0, 65_001).is_err());
+            assert!(session.lyric_clip_pcm(1200, 50).is_err());
+        }
+        let source = Cursor::new(load_flac_fixture());
+        let mut session = DecodeSession::from_source(Box::new(source), Some("flac")).unwrap();
+        assert_eq!(session.lyric_clip_pcm(0, 100).unwrap().len(), 19200);
     }
 
     #[test]

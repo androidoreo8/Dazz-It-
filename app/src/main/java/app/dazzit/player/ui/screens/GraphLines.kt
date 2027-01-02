@@ -25,7 +25,7 @@ import kotlin.random.Random
 import app.dazzit.player.core.dsp.SquigFrCurve
 
 internal class GraphLines(private val prefs: SharedPreferences, primary: Color, curves: List<SquigFrCurve>) {
-    val names = listOf("PEQ", "Result") + curves.map { (if (it.isTarget) "Target · " else "") + it.name }
+    val names = listOf("PEQ", "Result") + curves.map { (if (it.isTarget) "Target " else "") + it.name }
     private val keys = listOf("peq", "result") + curves.map { it.isTarget.toString() + it.id }
     val targets = listOf(false, false) + curves.map { it.isTarget }
     private val defaults = listOf(primary, Color(0xFF7BE8A6)) + curves.mapIndexed { i, c ->

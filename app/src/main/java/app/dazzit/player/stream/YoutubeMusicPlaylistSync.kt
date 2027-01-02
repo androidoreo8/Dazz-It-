@@ -61,13 +61,14 @@ object YoutubeMusicPlaylistSync {
     internal suspend fun importPlaylists(
         session: InnerTubeSession,
         maxPlaylists: Int = 20,
+        open: StreamConnection = ::connect,
     ): List<YoutubeMusicSyncedPlaylist> {
         val out = mutableListOf<YoutubeMusicSyncedPlaylist>()
 
         // 1. Liked Songs
         currentCoroutineContext().ensureActive()
         try {
-            val likedTracks = likedMusic(session)
+            val likedTracks = likedMusic(session, open)
             if (likedTracks.isNotEmpty()) {
                 out += YoutubeMusicSyncedPlaylist(
                     id = "ytm_liked",
@@ -79,7 +80,8 @@ object YoutubeMusicPlaylistSync {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            e.throwIfCancelledOrRefused()
             // Likes are optional and never used to decide whether to create a playlist.
         }
 
@@ -98,6 +100,7 @@ object YoutubeMusicPlaylistSync {
                     endpoint = "browse",
                     args = JSONObject().put("browseId", browseId),
                     session = session,
+                    open = open,
                 )
                 val parsed = parsePlaylistHeaders(libraryData).take(maxPlaylists)
                 if (parsed.isNotEmpty()) {
@@ -108,6 +111,7 @@ object YoutubeMusicPlaylistSync {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                e.throwIfCancelledOrRefused()
                 lastError = e
             }
         }
@@ -120,8 +124,9 @@ object YoutubeMusicPlaylistSync {
                 endpoint = "browse",
                 args = JSONObject().put("browseId", header.browseId),
                 session = session,
+                open = open,
             )
-            val tracks = parseTrackNodes(checkNotNull(YoutubeMusicLinkPlaylist.shelf(detail)) {
+            val tracks = parseTrackNodes(episodes = true, data = checkNotNull(YoutubeMusicLinkPlaylist.shelf(detail)) {
                 "Couldn’t read a YouTube Music playlist."
             })
             out += header.copy(
@@ -177,7 +182,8 @@ object YoutubeMusicPlaylistSync {
         session: InnerTubeSession,
         playlists: List<CustomPlaylist>,
         trackLookup: Map<String, LibraryTrack>,
-        call: (String, JSONObject) -> JSONObject = { endpoint, args -> request(endpoint, args, session) },
+        open: StreamConnection = ::connect,
+        call: (String, JSONObject) -> JSONObject = { endpoint, args -> request(endpoint, args, session, open) },
     ): PlaylistSyncReport {
         if (playlists.isEmpty()) {
             return PlaylistSyncReport(provider = "YouTube Music", summary = "No local playlists to export.")
@@ -206,7 +212,7 @@ object YoutubeMusicPlaylistSync {
         val existingIds = remoteByName.mapValues { (_, header) ->
             val ids = mutableSetOf<String>()
             readPlaylistRows(header.browseId, call) { row ->
-                ids += checkNotNull(parseTrackNodes(row).singleOrNull()?.videoId) {
+                ids += checkNotNull(parseTrackNodes(row, episodes = true).singleOrNull()?.videoId) {
                     "Couldn’t verify all YouTube Music tracks. Nothing exported."
                 }
             }
@@ -223,10 +229,11 @@ object YoutubeMusicPlaylistSync {
                     val query = listOf(it.title, it.artist).filter(String::isNotBlank).joinToString(" ")
                     if (query.isBlank()) null else try {
                         currentCoroutineContext().ensureActive()
-                        catalogue(query, session).firstOrNull()?.videoId
+                        searchCatalogueRanked(query, session, open = open).tracks.firstOrNull()?.videoId
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        e.throwIfCancelledOrRefused()
                         null
                     }
                 }

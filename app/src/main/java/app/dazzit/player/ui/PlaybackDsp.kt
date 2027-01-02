@@ -3,6 +3,9 @@ package app.dazzit.player.ui
 import app.dazzit.player.core.DazzitCorePlayer
 import app.dazzit.player.core.EasyEqCompressorMode
 import app.dazzit.player.core.EasyEqPrefs
+import app.dazzit.player.core.EasyEqRouteProfile
+import app.dazzit.player.core.dsp.SoundDial
+import app.dazzit.player.core.dsp.sourceBands
 import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.SPEAKER_OCTAVE_BANDS_HZ
@@ -43,6 +46,7 @@ internal fun UserSettings.withoutEffects(): UserSettings = copy(
     r2rDac = R2rDacSettings(),
     replayGainMode = ReplayGainMode.OFF.name,
     crossfeed = CrossfeedLevel.OFF,
+    headphoneRooms = app.dazzit.player.core.dsp.HeadphoneRooms(),
     impulseEnabled = false,
 )
 
@@ -87,7 +91,7 @@ internal class PlaybackDsp(
             pure -> state.copy(eqEnabled = false)
             else -> state
         }
-        val easy = EasyEqPrefs.state.value.activeProfile.let { if (pure) it.copy(enabled = false) else it }
+        val easy = EasyEqPrefs.state.value.activeProfile.let { if (pure) EasyEqRouteProfile() else it }
         val speaker = SpeakerAutoEqEngine.state.value.let { if (pure) it.copy(speakerProfileEnabled = false) else it }
         val vol01 = st.volume.coerceIn(0f, 1f)
         val attenuationDb = when {
@@ -97,7 +101,7 @@ internal class PlaybackDsp(
         }
         val isoLoudness = if (pure) Iso226LoudnessSettings() else Iso226LoudnessPrefs.state.value.copy(attenuationDb = attenuationDb)
         val limiter = if (pure) LookaheadLimiterSettings() else LookaheadLimiterPrefs.state.value
-        val local = st.dspExtras(settings).copy(
+        val local = st.dspExtras(settings, track).copy(
             iso226Loudness = isoLoudness,
             lookaheadLimiter = limiter,
         )
@@ -107,63 +111,19 @@ internal class PlaybackDsp(
         PcmEffects.globalChannelBalance = settings.channelBalance.coerceIn(-1f, 1f)
         PcmEffects.globalCompressorMode = if (easy.enabled) easy.compressorMode else EasyEqCompressorMode.OFF
         PcmEffects.globalOutputLimiter = (easy.enabled && easy.outputLimiter) || speaker.speakerProfileEnabled
+        PcmEffects.globalDazzmosphere = extras.dazzmosphere
+        PcmEffects.globalDazzhhh = extras.dazzhhh
         PcmEffects.globalCrossfeed = extras.crossfeed
         PcmEffects.globalImpulse = if (extras.impulseActive) impulses.find(settings.impulseName) else null
         PcmEffects.globalIso226Loudness = isoLoudness
         PcmEffects.globalLookaheadLimiter = limiter
-        // Start preparing the correction now, so it is ready when the song's sound arrives.
-        track?.format?.sampleRate?.takeIf { it in 8_000..768_000 && track.format.bitDepth > 1 }
-            ?.let { PcmEffects.globalImpulse?.kernel(it) }
         val baseComposed = DspChainComposer.composeEffectivePreset(st.eqEnabled, st.eqPreset, extras)
-        val overlayBands = buildList<PeqBand> {
-            if (easy.enabled) {
-                if (abs(easy.bassDepth) > 0.01f) {
-                    add(PeqBand(true, FilterKind.LOW_SHELF, 90f, easy.bassDepth * 7.5f, 0.707f))
-                }
-                if (abs(easy.clarityAir) > 0.01f) {
-                    add(PeqBand(true, FilterKind.PEAKING, 2800f, easy.clarityAir * 4.5f, 1.0f))
-                    add(PeqBand(true, FilterKind.HIGH_SHELF, 9500f, easy.clarityAir * 3.5f, 0.707f))
-                }
-                if (abs(easy.roomWidth) > 0.01f) {
-                    add(PeqBand(true, FilterKind.PEAKING, 420f, -1.2f * easy.roomWidth, 1.1f))
-                    add(PeqBand(true, FilterKind.HIGH_SHELF, 11000f, 2.5f * easy.roomWidth, 0.707f))
-                }
-                if (abs(easy.loudnessComfort) > 0.01f) {
-                    add(PeqBand(true, FilterKind.LOW_SHELF, 70f, 3.5f * easy.loudnessComfort, 0.707f))
-                    add(PeqBand(true, FilterKind.HIGH_SHELF, 10000f, 2.0f * easy.loudnessComfort, 0.707f))
-                }
-                if (easy.loudnessLevelingAgc) {
-                    // Gentle loudness-leveling vocal presence & peak-taming contour.
-                    add(PeqBand(true, FilterKind.PEAKING, 1800f, 1.5f, 0.9f))
-                    add(PeqBand(true, FilterKind.HIGH_SHELF, 12000f, -1.0f, 0.707f))
-                }
-            }
-            if (speaker.speakerProfileEnabled) {
-                speaker.speakerPeqBands.forEach { b ->
-                    if (abs(b.gainDb) >= 0.05f) {
-                        add(PeqBand(true, FilterKind.PEAKING, b.freqHz, b.gainDb, b.q))
-                    }
-                }
-                speaker.speakerGeqBands.forEachIndexed { idx, gain ->
-                    val freq = SPEAKER_OCTAVE_BANDS_HZ.getOrNull(idx) ?: return@forEachIndexed
-                    if (abs(gain) >= 0.05f) {
-                        add(PeqBand(true, FilterKind.PEAKING, freq, gain, 1.414f))
-                    }
-                }
-            }
-        }
-        val limiterOn = easy.outputLimiter || speaker.speakerProfileEnabled
-        val composed = DspChainComposer.mergeOverlayBands(
-            base = baseComposed,
-            extraBands = overlayBands,
-            applyLimiterHeadroom = limiterOn,
-            label = if (speaker.speakerProfileEnabled) "Speaker EQ" else "EasyEQ",
-        )
+        val composed = composeOutputEq(baseComposed, easy, speaker, SoundDial.rate(track?.format?.sampleRate))
         corePlayer.setEq(composed)
         corePlayer.setDitherActive(DspChainComposer.nonEqActive(extras) || PcmEffects.anyGlobalActive())
         localEngine.setEqPreset(composed)
         localEngine.setDitherSettings(settings.ditherSettings)
-        localEngine.setTuning432(settings.tuning432)
+        localEngine.setTuning432(extras.tuning432)
         localEngine.setTubeAmp(settings.tubeAmp)
         localEngine.setR2rDac(settings.r2rDac)
         localEngine.setReplayGain(enabled = gain != null, gainDb = gain ?: 0f)
@@ -175,9 +135,45 @@ internal class PlaybackDsp(
             eqPreset = composed,
             ditherMode = settings.ditherMode,
             ditherSettings = settings.ditherSettings,
-            tuning432 = settings.tuning432,
+            tuning432 = extras.tuning432,
             tubeAmp = settings.tubeAmp,
             r2rDac = settings.r2rDac,
         )
     }
+}
+
+internal fun DazzitUiState.soundDialActive() = !settings.pureMode && eqAudition == null &&
+    EasyEqPrefs.state.value.activeProfile.dialActive
+
+internal fun composeOutputEq(
+    baseComposed: app.dazzit.player.core.PeqPreset?,
+    easy: EasyEqRouteProfile,
+    speaker: app.dazzit.player.core.SpeakerEqProfileState,
+    rate: Int,
+): app.dazzit.player.core.PeqPreset? {
+    val overlayBands = buildList<PeqBand> {
+        if (speaker.speakerProfileEnabled) {
+            speaker.speakerPeqBands.forEach { b ->
+                if (abs(b.gainDb) >= 0.05f) {
+                    add(PeqBand(true, FilterKind.PEAKING, b.freqHz, b.gainDb, b.q))
+                }
+            }
+            speaker.speakerGeqBands.forEachIndexed { idx, gain ->
+                val freq = SPEAKER_OCTAVE_BANDS_HZ.getOrNull(idx) ?: return@forEachIndexed
+                if (abs(gain) >= 0.05f) {
+                    add(PeqBand(true, FilterKind.PEAKING, freq, gain, 1.414f))
+                }
+            }
+        }
+    }
+    val legacy = easy.sourceBands(rate)
+    val limiterOn = easy.outputLimiter || speaker.speakerProfileEnabled
+    val bed = DspChainComposer.mergeOverlayBands(
+        base = baseComposed,
+        extraBands = overlayBands + legacy,
+        applyLimiterHeadroom = limiterOn,
+        label = if (speaker.speakerProfileEnabled) "Speaker EQ" else "EasyEQ",
+    )
+    val shared = if (bed?.dualChannel == true && legacy.isNotEmpty()) bed.copy(easyEqTail = legacy.size) else bed
+    return SoundDial.apply(shared, easy, rate)
 }

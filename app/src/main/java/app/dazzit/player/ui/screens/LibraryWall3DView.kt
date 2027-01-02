@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -262,7 +263,7 @@ fun Wall3DLibraryStage(
         } else {
             val item = items[selectedIdx!!]
             val hint = if (firstTapInstaPlay) "PLAY" else "TAP TO PLAY"
-            onHeaderReadout("${item.codecLabel} · $hint")
+            onHeaderReadout("${item.codecLabel}, $hint")
         }
     }
 
@@ -272,10 +273,11 @@ fun Wall3DLibraryStage(
             .clipToBounds()
             .testTag("wall_3d_stage"),
     ) {
+        val dock = LocalStageDock.current
         val visibleRowTarget = if (isHorizontal) rows.coerceAtLeast(1) else min(rows.coerceAtLeast(1), safeConfig.rows.coerceIn(1, 8))
-        val effectiveTileDp = remember(safeConfig.tileSizeDp, maxWidth, maxHeight, visibleRowTarget, cols, isHorizontal, safeConfig.tileSpacing, adaptive.isTinyScreen) {
+        val effectiveTileDp = remember(safeConfig.tileSizeDp, maxWidth, maxHeight, dock, visibleRowTarget, cols, isHorizontal, safeConfig.tileSpacing, adaptive.isTinyScreen) {
             val base = safeConfig.tileSizeDp
-            val heightBudget = ((maxHeight.value - 52f) / (visibleRowTarget * safeConfig.tileSpacing)).coerceIn(48f, 152f)
+            val heightBudget = (((maxHeight - dock).value - 52f) / (visibleRowTarget * safeConfig.tileSpacing)).coerceIn(48f, 152f)
             val widthBudget = if (!isHorizontal && cols > 0) {
                 ((maxWidth.value - 24f) / (cols * safeConfig.tileSpacing)).coerceIn(44f, 152f)
             } else {
@@ -565,13 +567,14 @@ fun Wall3DLibraryStage(
         }
 
         val maxWidthPx = with(density) { maxWidth.toPx() }
-        val maxHeightPx = with(density) { maxHeight.toPx() }
+        // Half the stage height is measured from the middle of the free area, so the lower part is the longer one.
+        val maxHeightPx = with(density) { (maxHeight + dock).toPx() }
 
         // Full-bleed stationary 3D wall box — NEVER shifts right when left track card opens
         Box(
             modifier = Modifier
+                .offset(y = -dock / 2)
                 .fillMaxSize()
-                .clipToBounds()
                 .pointerInput(order, maxPanX, maxPanY, cellPx, isHorizontal, safeConfig.minZoom, safeConfig.maxZoom) {
                     val velocityTracker = VelocityTracker()
                     awaitEachGesture {
@@ -837,6 +840,7 @@ fun Wall3DLibraryStage(
                                         },
                                         shape = RoundedCornerShape(6.dp),
                                     )
+                                    .spotlightAnchorBounds(item.primaryTrack.id)
                                     .combinedClickable(
                                         enabled = !isPickedOverlay,
                                         onClickLabel = if (latestFirstTapInstaPlay || isSelected) {
@@ -906,6 +910,7 @@ fun Wall3DLibraryStage(
                                 ) {
                                     StitchTrackArtwork(
                                         uri = item.primaryTrack.uri,
+                                        coverUrl = item.primaryTrack.coverUrl,
                                         contentDescription = null,
                                         maxDimPx = if (pixels in 1..144) pixels else 144,
                                         modifier = Modifier.fillMaxSize(),
@@ -1018,6 +1023,7 @@ fun Wall3DLibraryStage(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f + 0.55f * lift),
                             shape = RoundedCornerShape(8.dp),
                         )
+                        .spotlightAnchorBounds(overlayItem.primaryTrack.id)
                         .combinedClickable(
                             onClick = {
                                 emitUiTick()
@@ -1060,24 +1066,25 @@ fun Wall3DLibraryStage(
         }
 
         // Track Info Card smoothly slides in from the left edge without shifting the 3D wall
+        val animatePanel = motion.enabled && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val panelSlideSpec = motion.springSpec<IntOffset>(dampingRatio = 0.86f, baseStiffness = 280f)
         val panelFadeSpec = motion.tweenSpec<Float>(220)
         AnimatedVisibility(
             visible = showLeftSidebar,
-            enter = if (motion.enabled) {
+            enter = if (animatePanel) {
                 slideInHorizontally(animationSpec = panelSlideSpec) { fullW -> -fullW - 48 } + fadeIn(panelFadeSpec)
             } else {
-                fadeIn(motion.tweenSpec(0))
+                fadeIn(androidx.compose.animation.core.snap())
             },
-            exit = if (motion.enabled) {
+            exit = if (animatePanel) {
                 slideOutHorizontally(animationSpec = panelSlideSpec) { fullW -> -fullW - 48 } + fadeOut(panelFadeSpec)
             } else {
-                fadeOut(motion.tweenSpec(0))
+                fadeOut(androidx.compose.animation.core.snap())
             },
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .zIndex(120f)
-                .padding(start = if (adaptive.isTinyScreen) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = if (adaptive.isTinyScreen) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp + dock),
         ) {
             panelItem.value?.let { item ->
                 Wall3DLeftDetailsPanel(
@@ -1149,6 +1156,7 @@ private fun Wall3DLeftDetailsPanel(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     StitchTrackArtwork(
                         uri = item.primaryTrack.uri,
+                        coverUrl = item.primaryTrack.coverUrl,
                         contentDescription = "${item.title} detail artwork",
                         maxDimPx = artResolutionPx,
                         modifier = Modifier
@@ -1172,6 +1180,7 @@ private fun Wall3DLeftDetailsPanel(
                     ) {
                         StitchTrackArtwork(
                             uri = item.primaryTrack.uri,
+                            coverUrl = item.primaryTrack.coverUrl,
                             contentDescription = null,
                             maxDimPx = 140,
                             modifier = Modifier.fillMaxSize(),
@@ -1245,14 +1254,14 @@ private fun Wall3DLeftDetailsPanel(
 
             if (item.tracks.size > 1) {
                 Text(
-                    text = "${item.tracks.size} Tracks · ${item.bitrateLabel}",
+                    text = "${item.tracks.size} Tracks, ${item.bitrateLabel}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             } else {
                 Text(
-                    text = "${item.primaryTrack.format.formatted()} · ${item.bitrateLabel}",
+                    text = "${item.primaryTrack.format.formatted()}, ${item.bitrateLabel}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

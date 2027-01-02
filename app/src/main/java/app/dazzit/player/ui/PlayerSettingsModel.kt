@@ -27,11 +27,15 @@ import kotlinx.coroutines.launch
 abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(application) {
     protected val settingsRepo = SettingsRepository(application)
 
+    fun setStemAnyTime(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setStemAnyTime(enabled) }
+    }
+
     fun setAutoSwitchEqByDevice(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setAutoSwitchEqByDevice(enabled) }
     }
 
-    fun setTierABitPerfectEnabled(enabled: Boolean) {
+    open fun setTierABitPerfectEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setTierABitPerfectEnabled(enabled) }
     }
 
@@ -115,8 +119,16 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setHudFadeSeconds(seconds) }
     }
 
+    fun setHintHighlights(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setHintHighlights(enabled) }
+    }
+
     fun setFadeGhostOpacity(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setFadeGhostOpacity(enabled) }
+    }
+
+    fun setShowPlaybackNotes(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setShowPlaybackNotes(enabled) }
     }
 
     fun setShowRemainingTime(enabled: Boolean) {

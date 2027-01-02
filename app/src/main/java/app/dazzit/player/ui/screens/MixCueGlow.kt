@@ -23,12 +23,13 @@ internal fun cuePosition(cue: Long?, duration: Long, progress: Float, centered: 
 /** A soft glow on the unplayed part of the seek bar, where the next song starts to blend in. */
 @Composable
 internal fun Modifier.mixCueGlow(
-    cue: Long?, duration: Long, progress: Float, centered: Boolean = false, insetDp: Int = 0,
+    cue: Long?, duration: Long, progress: () -> Float, centered: Boolean = false, insetDp: Int = 0,
     glowHeight: Dp = 18.dp, color: Color = MaterialTheme.colorScheme.primary,
 ): Modifier {
-    val fraction = cuePosition(cue, duration, progress, centered) ?: return this
+    if (cue == null) return this
     return drawWithContent {
         drawContent()
+        val fraction = cuePosition(cue, duration, progress(), centered) ?: return@drawWithContent
         val inset = insetDp.dp.toPx()
         val at = Offset(inset + (size.width - 2 * inset) * fraction, center.y)
         val halfWidth = 9.dp.toPx()

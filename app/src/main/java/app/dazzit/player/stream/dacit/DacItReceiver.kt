@@ -20,6 +20,9 @@ internal class DacItReceiver(
 ) : Closeable {
     var context: android.content.Context? = null
     var options: DacItOptions? = null
+    // The audio worker alone creates and closes the lease. Serialize control commands
+    // with publication and removal so a pause before the first packet is also respected.
+    private val boostGuard = Any()
     private var lease: PlaybackLease? = null
     @Volatile private var lead = AdaptiveLead(BufferMode.AUTO)
     private fun caps() = context?.let { runCatching { ControlEnvelope.encodeCapabilities(receiverCaps(it)) }.getOrNull() }
@@ -51,6 +54,12 @@ internal class DacItReceiver(
         private set
     @Volatile private var active = false
     @Volatile private var paused = false
+        set(value) {
+            synchronized(boostGuard) {
+                field = value
+                lease?.wifiBoost?.setPlaying(!value && !closed)
+            }
+        }
     @Volatile private var finish = false
     private var sequence = 0u
     private var paced = false
@@ -109,7 +118,10 @@ internal class DacItReceiver(
     }
 
     @Synchronized override fun close() {
-        closed = true
+        synchronized(boostGuard) {
+            closed = true
+            lease?.wifiBoost?.close()
+        }
         links.forEach { runCatching { it.close() } }
         links.clear()
     }
@@ -159,10 +171,13 @@ internal class DacItReceiver(
             m?.artist.orEmpty(), m?.album.orEmpty(), format, m?.durationMs?.coerceAtLeast(0) ?: 0, 0u), label, mode)
         active = true
         wasConnected = true
-        lease = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true)
+        synchronized(boostGuard) {
+            lease = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true,
+                initiallyPlaying = !paused && !closed)
+        }
         if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
-        status("$label · ${format.formatted()}" + if (lossy) " · Lossy" else "")
+        status("$label, ${format.formatted()}" + if (lossy) ", lossy" else "")
     }
 
     private fun push(format: AudioFormat, data: ByteArray, length: Int) {
@@ -193,8 +208,7 @@ internal class DacItReceiver(
     }
 
     private fun end(discard: Boolean = false) {
-        lease?.close()
-        lease = null
+        synchronized(boostGuard) { lease.also { lease = null } }?.close()
         val previous = meta
         if (active && !closed) {
             if (!paused && !discard) {
@@ -412,7 +426,7 @@ internal class DacItReceiver(
             window?.flush(System.nanoTime(), true)
             stream?.let { retired.add(it) }
             if (retired.size > 8) retired.remove(retired.first())
-            status("UDP · ${window?.lost ?: 0} packets lost")
+            status("UDP, ${window?.lost ?: 0} packets lost")
             end()
             window = null
             stream = null
@@ -454,7 +468,7 @@ internal class DacItReceiver(
         wasConnected = true
         caps()?.let { send(it) }
         var opus: uniffi.dazzit_core.LinkDecoder? = null
-        status("$label · Connected")
+        status("$label, Connected")
         var format: AudioFormat? = null
         var guest: app.dazzit.player.ui.WidditReplica? = null
         var local = false
@@ -538,7 +552,7 @@ internal class DacItReceiver(
                     opus = null
                     format = null
                     sourceKind = 0
-                    status("$label · Ready")
+                    status("$label, Ready")
                 }
             }
         }

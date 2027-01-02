@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clipToBounds
@@ -23,6 +24,7 @@ import kotlinx.coroutines.delay
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -52,7 +54,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.hardware.ArtworkVideo
+import app.dazzit.player.hardware.SongClock
+import app.dazzit.player.hardware.VideoFollow
+import app.dazzit.player.hardware.VideoNetwork
+import app.dazzit.player.stream.MusicVideoSession
+import app.dazzit.player.stream.PictureSource
+import app.dazzit.player.stream.pictureHeight
 import app.dazzit.player.hardware.animatedArtworkAllowed
+import app.dazzit.player.hardware.followsSong
 import app.dazzit.player.hardware.artworkVideoPlaybackAllowed
 import app.dazzit.player.stream.spotify.SpotifyClient
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -64,15 +73,17 @@ private fun isAllowedCanvasVideoSource(url: String): Boolean {
     if (trimmed.isEmpty()) return false
     val isLocal = trimmed.startsWith("content://", ignoreCase = true) ||
         trimmed.startsWith("file://", ignoreCase = true)
-    val isYoutubeFallback = runCatching {
-        val parsed = java.net.URL(trimmed)
-        parsed.protocol == "https" && parsed.host.endsWith(".googlevideo.com")
-    }.getOrDefault(false)
-    return isLocal || isYoutubeFallback || ArtworkVideo.isAppleClip(trimmed) || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
+    return isLocal || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
 }
 
 /** The clip for the song that is playing. Players draw it over their own cover. */
-data class PlayingArtworkVideo(val attempt: ArtworkAttempt? = null, val isPlaying: Boolean = false)
+data class PlayingArtworkVideo(
+    val attempt: ArtworkAttempt? = null,
+    val isPlaying: Boolean = false,
+    val song: SongClock? = null,
+    val fit: Boolean = false,
+    val artworkEnabled: Boolean = false,
+)
 
 val LocalArtworkVideo = androidx.compose.runtime.compositionLocalOf { PlayingArtworkVideo() }
 
@@ -99,6 +110,8 @@ fun ArtworkVideoLayer(
         modifier = modifier.fillMaxSize().padding(inset).testTag("artwork_video"),
         // A URL only exists when Track Artwork Video was explicitly enabled in Settings.
         allowOnWeakChipset = true,
+        song = video.song,
+        forceFit = video.fit,
     )
 }
 
@@ -119,21 +132,27 @@ fun SpotifyCanvasBackdrop(
     allowOnWeakChipset: Boolean = false,
     attempt: ArtworkAttempt? = null,
     circle: Boolean = false,
+    song: SongClock? = null,
+    forceFit: Boolean = false,
 ) {
     if (LocalDeckUnderArtwork.current) return
+    // Do not open an ambient stream while artwork is resolving or permission
+    // is denied. The artwork resolver owns the short-clip fallback in this mode.
+    if (attempt == null && LocalArtworkVideo.current.artworkEnabled) return
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
-    if (!enabled || !motion.enabled || LocalDeepPerformanceMode.current || opacity <= 0f) return
+    if (!enabled || !motion.enabled || systemMotionOff() || LocalDeepPerformanceMode.current || opacity <= 0f) return
     if (!animatedArtworkAllowed(true, true, weakChipset, allowOnWeakChipset)) return
-    val validUrl = remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) }
+    val validUrl = if (attempt?.clip?.picture != null) "" else
+        remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) }
     if (validUrl == null) {
         LaunchedEffect(attempt) { attempt?.fail(ClipFailure.REJECTED) }
         return
     }
     // AndroidView.factory only runs once per instance. A new source needs a fresh view and fade.
     key(validUrl, attempt) {
-        CanvasVideo(validUrl, isPlaying, opacity, fadeBottom, allowOnWeakChipset, modifier, attempt, circle)
+        CanvasVideo(validUrl, isPlaying, opacity, fadeBottom, allowOnWeakChipset, modifier, attempt, circle, song, forceFit)
     }
 }
 
@@ -145,7 +164,7 @@ internal enum class CanvasPhase {
 }
 
 @Composable
-private fun rememberScreenInteractive(): Boolean {
+private fun rememberScreenInteractive(onHidden: () -> Unit): Boolean {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val power = remember(appContext) { appContext.getSystemService(PowerManager::class.java) }
@@ -154,7 +173,10 @@ private fun rememberScreenInteractive(): Boolean {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> interactive = false
+                    Intent.ACTION_SCREEN_OFF -> {
+                        interactive = false
+                        onHidden()
+                    }
                     Intent.ACTION_SCREEN_ON -> interactive = true
                 }
             }
@@ -175,13 +197,14 @@ private fun rememberScreenInteractive(): Boolean {
 }
 
 @Composable
-private fun rememberLifecycleStarted(lifecycle: Lifecycle): Boolean {
+private fun rememberLifecycleStarted(lifecycle: Lifecycle, onHidden: () -> Unit): Boolean {
     var started by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ ->
             started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (!started) onHidden()
         }
         lifecycle.addObserver(observer)
         started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -200,16 +223,34 @@ private fun CanvasVideo(
     modifier: Modifier,
     attempt: ArtworkAttempt?,
     circle: Boolean,
+    song: SongClock?,
+    forceFit: Boolean,
 ) {
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
-    val screenInteractive = rememberScreenInteractive()
+    val decoderRef = remember { AtomicReference<CanvasDecoder?>(null) }
+    var generation by remember { mutableIntStateOf(0) }
+    // The frame clock can stop before Compose disposes effects. Tear down on
+    // the event itself and reopen even if stop and start coalesce into one frame.
+    fun hide() {
+        decoderRef.getAndSet(null)?.let {
+            it.release()
+            generation++
+        }
+    }
+    val screenInteractive = rememberScreenInteractive(::hide)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lifecycleStarted = rememberLifecycleStarted(lifecycle)
-    val shouldRun = artworkVideoPlaybackAllowed(
+    val lifecycleStarted = rememberLifecycleStarted(lifecycle, ::hide)
+    // Seeking pauses the song for a moment. Hold the picture instead of opening the clip again.
+    var held by remember { mutableStateOf(isPlaying) }
+    LaunchedEffect(isPlaying, screenInteractive, lifecycleStarted) {
+        if (!isPlaying && held && screenInteractive && lifecycleStarted) delay(PAUSE_HOLD_MS)
+        held = isPlaying
+    }
+    val eligible = artworkVideoPlaybackAllowed(
         enabled = true,
-        isPlaying = isPlaying,
+        isPlaying = isPlaying || held,
         screenInteractive = screenInteractive,
         lifecycleStarted = lifecycleStarted,
         weakChipset = weakChipset,
@@ -218,14 +259,21 @@ private fun CanvasVideo(
 
     remember(context) { AudioUiEnhancementPrefs.ensureLoaded(context) }
     val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    val fit by rememberUpdatedState(prefs.fitArtworkNoCrop)
+    val fit by rememberUpdatedState(forceFit || prefs.fitArtworkNoCrop)
     var phase by remember { mutableStateOf(CanvasPhase.PREPARING) }
     var surfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
     var texture by remember { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
-    val decoderRef = remember { AtomicReference<CanvasDecoder?>(null) }
-    CastVideoLight(texture, visible = phase == CanvasPhase.VISIBLE && shouldRun, isPlaying = shouldRun)
+    // Artwork wins over an ambient Canvas. During transitions only the front
+    // surface can own the decoder, and the previous surface resumes on return.
+    val slot = remember { CanvasSlot(attempt != null) }
+    DisposableEffect(slot, eligible, surfaceTexture) {
+        if (eligible && surfaceTexture != null) canvasSlots.add(slot)
+        onDispose { canvasSlots.remove(slot) }
+    }
+    val shouldRun = eligible && (canvasSlots.lastOrNull { it.artwork } ?: canvasSlots.lastOrNull()) === slot
+    CastVideoLight(texture, visible = phase == CanvasPhase.VISIBLE && shouldRun, isPlaying = shouldRun && isPlaying)
 
     val animatedAlpha by animateFloatAsState(
         targetValue = if (shouldRun) phase.targetAlpha(opacity) else 0f,
@@ -241,14 +289,14 @@ private fun CanvasVideo(
     }
 
     LaunchedEffect(fit, circle, texture) { texture?.let(::transform) }
-    LaunchedEffect(surfaceTexture, shouldRun, phase) {
-        if (!shouldRun || phase == CanvasPhase.VISIBLE) return@LaunchedEffect
+    LaunchedEffect(surfaceTexture, shouldRun, phase, isPlaying, generation) {
+        if (!shouldRun || !isPlaying || phase == CanvasPhase.VISIBLE) return@LaunchedEffect
         delay(if (phase == CanvasPhase.PREPARING) 12_000L else 6_000L)
         decoderRef.getAndSet(null)?.release()
         attempt?.fail(if (phase == CanvasPhase.PREPARING) ClipFailure.PREPARE else ClipFailure.NO_FRAME)
     }
 
-    DisposableEffect(validUrl, surfaceTexture, shouldRun) {
+    DisposableEffect(validUrl, surfaceTexture, shouldRun, generation) {
         val st = surfaceTexture
         phase = CanvasPhase.PREPARING
         videoWidth = 0
@@ -257,7 +305,10 @@ private fun CanvasVideo(
             onDispose {}
         } else {
             val decoder = runCatching {
-                CanvasDecoder(context.applicationContext, validUrl, st,
+                CanvasDecoder(context.applicationContext, validUrl, st, isPlaying, song,
+                    picture = attempt?.clip?.picture,
+                    shortSide = minOf(texture?.width ?: 0, texture?.height ?: 0),
+                    constrained = weakChipset || !android.os.Process.is64Bit(),
                     onSize = { width, height, prepared ->
                         if (width > 0 && height > 0) {
                             videoWidth = width
@@ -286,6 +337,8 @@ private fun CanvasVideo(
         }
     }
 
+    LaunchedEffect(isPlaying) { decoderRef.get()?.play(isPlaying) }
+
     DisposableEffect(Unit) {
         onDispose { decoderRef.getAndSet(null)?.release() }
     }
@@ -299,6 +352,7 @@ private fun CanvasVideo(
                 alpha = if (shouldRun && phase != CanvasPhase.VISIBLE) 0.001f else animatedAlpha.coerceIn(0f, 1f)
                 if (fadeBottom) compositingStrategy = CompositingStrategy.Offscreen
             }
+            .then(if (forceFit) Modifier.background(Color.Black) else Modifier)
             .then(if (fadeBottom) Modifier.drawWithCache {
                 val mask = Brush.verticalGradient(
                     0.52f to Color.Black,
@@ -350,19 +404,141 @@ private fun CanvasVideo(
     }
 }
 
+private const val PAUSE_HOLD_MS = 10_000L
+private const val FOLLOW_STEP_MS = 500L
+
+private class CanvasSlot(val artwork: Boolean)
+private val canvasSlots = androidx.compose.runtime.mutableStateListOf<CanvasSlot>()
+// A single queue also serializes asynchronous release before the next open.
+private val canvasWorker by lazy { Handler(HandlerThread("ArtworkDecoder").apply { start() }.looper) }
+// Worker-only. Different windows may commit their Compose effects in either order.
+private var activeDecoder: CanvasDecoder? = null
+
 private class CanvasDecoder(
     private val context: Context,
     private val url: String,
     surfaceTexture: SurfaceTexture,
+    playing: Boolean,
+    private val song: SongClock?,
+    private val picture: MusicVideoSession?,
+    private val shortSide: Int,
+    private val constrained: Boolean,
     private val onSize: (Int, Int, Boolean) -> Unit,
     private val onError: (ClipFailure) -> Unit,
 ) {
     private val released = AtomicBoolean(false)
+    private val reads = kotlinx.coroutines.Job()
     private val main = Handler(Looper.getMainLooper())
     private val surface = Surface(surfaceTexture)
-    private val thread = HandlerThread("ArtworkDecoder").apply { start() }
-    private val worker = Handler(thread.looper)
+    private val worker = canvasWorker
+    private var source: PictureSource? = null
     private var player: MediaPlayer? = null
+
+    // Only the worker thread touches these.
+    private var wanted = playing
+    private var ready = false
+    private var running = false
+    private var completedAt: Long? = null
+    private val follow = VideoFollow()
+    private var rate = 1f
+    private var rejectedRate: Float? = null
+    private var following = false
+    private val keepUp = object : Runnable {
+        override fun run() {
+            val mp = player ?: return
+            if (released.get() || !wanted) return
+            runCatching { advance(mp) }.onFailure { fail(ClipFailure.DECODE) }
+                .onSuccess { worker.postDelayed(this, FOLLOW_STEP_MS) }
+        }
+    }
+
+    // Setting nonzero playback params also starts a prepared player. Only do
+    // this while wanted, and never chase drift at a rate the decoder refused.
+    private fun matchRate(mp: MediaPlayer, speed: Float): Boolean {
+        if (speed == rate) return true
+        if (speed !in 0.75f..1.25f || speed == rejectedRate) return false
+        return runCatching {
+            mp.playbackParams = mp.playbackParams.setSpeed(speed)
+            running = true
+            check(kotlin.math.abs(mp.playbackParams.speed - speed) < 0.001f)
+            rate = speed
+            rejectedRate = null
+            true
+        }.getOrElse { rejectedRate = speed; false }
+    }
+
+    private fun advance(mp: MediaPlayer) {
+        val clock = song
+        val duration = mp.duration.toLong()
+        if (clock == null) return
+        val position = clock.position()
+        completedAt?.let { end ->
+            // Hold the final frame until repeat or a seek returns to the song.
+            if (position >= end - 300L) return
+            completedAt = null
+            follow.reset()
+        }
+        val matches = followsSong(duration, clock.durationMs(), fullVideo = picture != null)
+        val ending = follow.holdEnding(position, duration.takeIf { matches }) { lastFrame ->
+            if (mp.isLooping) mp.isLooping = false
+            pause(mp)
+            mp.seekTo(lastFrame, MediaPlayer.SEEK_CLOSEST)
+        }
+        if (ending) return
+        val speed = if (matches) clock.speed() else 1f
+        val changed = rate != speed
+        val follows = matchRate(mp, speed) && matches
+        if (matches && !follows && picture != null) {
+            fail(ClipFailure.START)
+            return
+        }
+        if (follows != following || changed) follow.reset()
+        following = follows
+        if (mp.isLooping == follows) mp.isLooping = !follows
+        if (follows) {
+            follow.target(SystemClock.elapsedRealtime(), position, mp.currentPosition.toLong(), speed)
+                ?.let { mp.seekTo(it.coerceIn(0L, (duration - 500L).coerceAtLeast(0L)), MediaPlayer.SEEK_CLOSEST) }
+            if (picture != null && follow.stalled) {
+                fail(ClipFailure.NO_FRAME)
+                return
+            }
+        }
+        // isPlaying can go false during buffering. Never repeatedly issue start()
+        // while a slow source is fetching the next range.
+        if (!running) {
+            mp.start()
+            running = true
+        }
+    }
+
+    private fun pause(mp: MediaPlayer) {
+        if (running) mp.pause()
+        running = false
+        follow.reset()
+    }
+
+    private fun resume(mp: MediaPlayer) {
+        if (!wanted) return
+        if (song != null && (picture != null || mp.duration > 45_000)) keepUp.run()
+        else {
+            mp.start()
+            running = true
+        }
+    }
+
+    fun play(on: Boolean) {
+        if (released.get()) return
+        worker.post {
+            if (wanted == on) return@post
+            wanted = on
+            follow.reset()
+            val mp = player
+            if (!released.get() && ready && mp != null) runCatching {
+                worker.removeCallbacks(keepUp)
+                if (on) resume(mp) else pause(mp)
+            }.onFailure { fail(ClipFailure.DECODE) }
+        }
+    }
 
     private fun fail(reason: ClipFailure) {
         main.post {
@@ -379,25 +555,39 @@ private class CanvasDecoder(
         worker.post {
             if (released.get()) return@post
             runCatching {
+                activeDecoder?.closeOnWorker()
+                activeDecoder = this@CanvasDecoder
                 val mp = MediaPlayer()
                 player = mp
                 mp.setSurface(surface)
                 mp.setVolume(0f, 0f)
                 mp.isLooping = true
-                if (url.startsWith("content:", true) || url.startsWith("file:", true)) {
+                if (picture != null) {
+                    val height = pictureHeight(shortSide, constrained, ArtworkVideo.network(context) != VideoNetwork.WIFI)
+                    val data = PictureSource(picture, height, reads) { fail(ClipFailure.DECODE) }
+                    source = data
+                    if (!released.get()) mp.setDataSource(data)
+                } else if (url.startsWith("content:", true) || url.startsWith("file:", true)) {
                     mp.setDataSource(context, android.net.Uri.parse(url))
                 } else mp.setDataSource(url)
                 if (released.get()) return@post
                 mp.setOnVideoSizeChangedListener { _, w, h ->
                     main.post { if (!released.get()) onSize(w, h, false) }
                 }
-                mp.setOnPreparedListener { ready ->
+                mp.setOnPreparedListener { opened ->
                     if (!released.get()) runCatching {
-                        val w = ready.videoWidth
-                        val h = ready.videoHeight
+                        val w = opened.videoWidth
+                        val h = opened.videoHeight
                         main.post { if (!released.get()) onSize(w, h, true) }
-                        ready.start()
+                        ready = true
+                        resume(opened)
                     }.onFailure { fail(ClipFailure.START) }
+                }
+                mp.setOnCompletionListener {
+                    if (!released.get() && following) {
+                        running = false
+                        completedAt = song?.position()
+                    }
                 }
                 mp.setOnErrorListener { _, _, extra ->
                     fail(if (extra == MediaPlayer.MEDIA_ERROR_MALFORMED) ClipFailure.MALFORMED else ClipFailure.DECODE)
@@ -410,11 +600,23 @@ private class CanvasDecoder(
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
-        worker.post {
-            runCatching { player?.release() }
-            player = null
-            surface.release()
-            thread.quitSafely()
-        }
+        // A pending range or renewal may be holding up the worker or a binder thread.
+        reads.cancel()
+        worker.post { closeOnWorker() }
+    }
+
+    private var closed = false
+    private fun closeOnWorker() {
+        if (closed) return
+        closed = true
+        released.set(true)
+        reads.cancel()
+        worker.removeCallbacks(keepUp)
+        runCatching { player?.release() }
+        player = null
+        surface.release()
+        source?.close()
+        source = null
+        if (activeDecoder === this) activeDecoder = null
     }
 }

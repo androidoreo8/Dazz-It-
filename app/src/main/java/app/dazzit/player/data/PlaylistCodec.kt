@@ -3,8 +3,6 @@ package app.dazzit.player.data
 import app.dazzit.player.ui.LibraryTrack
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URI
-import java.net.URLDecoder
 import java.util.Locale
 
 enum class PlaylistFormat(
@@ -121,67 +119,29 @@ object PlaylistCodec {
     }
 
     fun matchPlaylistTracks(parsed: ParsedPlaylist, libraryTracks: List<LibraryTrack>): List<LibraryTrack> {
-        if (parsed.entries.isEmpty() || libraryTracks.isEmpty()) return emptyList()
-        return parsed.entries.mapIndexedNotNull { index, entry ->
-            val matched = findBestLibraryMatch(entry, libraryTracks) ?: return@mapIndexedNotNull null
-            if (parsed.format != PlaylistFormat.CUE) return@mapIndexedNotNull matched
-            val startMs = entry.cueStartMs.coerceAtLeast(0L)
-            val endMs = when {
-                entry.cueEndMs > startMs -> entry.cueEndMs
-                matched.durationMs > startMs -> matched.durationMs
-                else -> 0L
-            }
-            val trackNum = entry.trackNumber ?: (index + 1)
-            matched.copy(
-                id = "${matched.id}#cue_${trackNum}_$startMs",
-                title = entry.title?.takeIf { it.isNotBlank() } ?: matched.title,
-                artist = entry.artist?.takeIf { it.isNotBlank() } ?: matched.artist,
-                album = entry.album?.takeIf { it.isNotBlank() } ?: matched.album,
-                durationMs = if (endMs > startMs) endMs - startMs else matched.durationMs.coerceAtLeast(0L),
-                cueStartMs = startMs,
-                cueEndMs = endMs,
-            )
-        }
+        val result = importPlaylistRows(parsed, libraryTracks)
+        val lookup = (libraryTracks + result.cueSlices).associateBy { it.id }
+        return result.rows.mapNotNull { lookup[it.trackId] }
     }
 
-    private fun findBestLibraryMatch(entry: PlaylistEntrySpec, library: List<LibraryTrack>): LibraryTrack? {
-        val rawLoc = entry.location.trim()
-        val decodedLoc = decodeLocation(rawLoc)
-        val fileName = extractFileName(decodedLoc)
-        val stem = fileName.substringBeforeLast('.').lowercase(Locale.US)
-
-        library.firstOrNull { t ->
-            val u = t.uri?.toString()
-            u.equals(rawLoc, true) || u.equals(decodedLoc, true) || t.id.equals(rawLoc, true)
-        }?.let { return it }
-
-        if (fileName.isNotBlank()) {
-            library.firstOrNull { t ->
-                val f = extractFileName(decodeLocation(t.uri?.toString().orEmpty()))
-                f.equals(fileName, true) || (stem.isNotBlank() && f.substringBeforeLast('.').equals(stem, true))
-            }?.let { return it }
+    internal fun cueSlice(matched: LibraryTrack, entry: PlaylistEntrySpec, index: Int): LibraryTrack {
+        val startMs = entry.cueStartMs.coerceAtLeast(0L)
+        val endMs = when {
+            entry.cueEndMs > startMs -> entry.cueEndMs
+            matched.durationMs > startMs -> matched.durationMs
+            else -> 0L
         }
-
-        val wantTitle = entry.title?.trim().orEmpty()
-        val wantArtist = entry.artist?.trim().orEmpty()
-        if (wantTitle.isNotBlank()) {
-            library.firstOrNull { t ->
-                t.title.trim().equals(wantTitle, true) && (wantArtist.isBlank() || t.artist.trim().equals(wantArtist, true))
-            }?.let { return it }
-        }
-
-        return if (stem.isNotBlank()) library.firstOrNull { it.title.trim().lowercase(Locale.US) == stem } else null
+        val trackNum = entry.trackNumber ?: (index + 1)
+        return matched.copy(
+            id = "${matched.id}#cue_${trackNum}_$startMs",
+            title = entry.title?.takeIf { it.isNotBlank() } ?: matched.title,
+            artist = entry.artist?.takeIf { it.isNotBlank() } ?: matched.artist,
+            album = entry.album?.takeIf { it.isNotBlank() } ?: matched.album,
+            durationMs = if (endMs > startMs) endMs - startMs else matched.durationMs.coerceAtLeast(0L),
+            cueStartMs = startMs,
+            cueEndMs = endMs,
+        )
     }
-
-    private fun decodeLocation(raw: String): String {
-        val noScheme = if (raw.startsWith("file://", true)) {
-            runCatching { URI(raw).path }.getOrNull() ?: raw.removePrefix("file://")
-        } else raw
-        return runCatching { URLDecoder.decode(noScheme, "UTF-8") }.getOrDefault(noScheme)
-    }
-
-    private fun extractFileName(path: String): String =
-        path.replace('\\', '/').trimEnd('/').substringAfterLast('/')
 
     private fun parseM3u(content: String, fallbackName: String, format: PlaylistFormat): ParsedPlaylist {
         var name = fallbackName

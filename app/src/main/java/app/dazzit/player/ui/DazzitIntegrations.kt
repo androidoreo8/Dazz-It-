@@ -34,16 +34,6 @@ internal fun DazzitViewModel.setAllowLocalHttpForModulesImpl(enabled: Boolean) {
     viewModelScope.launch { settingsStore.setAllowLocalHttpForModules(enabled) }
 }
 
-internal fun DazzitViewModel.addAddonSourceByUrlImpl(rawUrl: String): AddonSourceEntry? {
-    val allowLocal = _uiState.value.settings.allowLocalHttpForModules
-    val entry = AddonSourceManager.parseAndDescribeAddonUrl(rawUrl, allowLocalHttp = allowLocal)
-        ?: return null
-    val next = _uiState.value.settings.addonSources.addOrUpdateSource(entry)
-    setAddonSources(next)
-    setTransientStatus("Added module: ${entry.name}")
-    return entry
-}
-
 internal fun DazzitViewModel.installWebModuleByUrlImpl(
     rawUrl: String,
     permissionConfirmed: Boolean,

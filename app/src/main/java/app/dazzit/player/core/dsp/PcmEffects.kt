@@ -12,7 +12,10 @@ import kotlin.math.tanh
  * Per-output PCM filter state shared by local PCM, decimated DSD and receivers.
  * Never share instances between audio threads. Encoded DSD and direct PCM bypass this chain.
  */
-internal class PcmEffects {
+internal class PcmEffects(
+    private val replay: ReplayGainProcessor? = null,
+    private val allowRoom: Boolean = true,
+) : AutoCloseable {
     companion object {
         @Volatile
         var globalChannelBalance: Float = 0f
@@ -25,6 +28,12 @@ internal class PcmEffects {
 
         @Volatile
         var globalCrossfeed: CrossfeedLevel = CrossfeedLevel.OFF
+
+        @Volatile
+        var globalDazzmosphere: Dazzmosphere = Dazzmosphere.Off
+
+        @Volatile
+        var globalDazzhhh: DazzhhhLive? = null
 
         @Volatile
         var globalImpulse: ImpulseResponse? = null
@@ -46,10 +55,111 @@ internal class PcmEffects {
         /** True when one of the shared effects is on, so untouched PCM must not be sent straight to the output. */
         fun anyGlobalActive(): Boolean = abs(globalChannelBalance) > 0.005f ||
             globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
-            globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
+            globalDazzhhh != null || globalDazzmosphere.enabled || globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
             isIso226Active(globalIso226Loudness) || globalLookaheadLimiter.enabled
     }
 
+    private var rate = 0
+    private var channels = 0
+    private var native: RustPcmEffects? = null
+    private var pitchBeforeRoom: Tuning432Processor? = null
+    val roomActive get() = native?.roomActive == true
+
+    fun resetRoom() = native?.resetRoom()
+
+    private var fallback: KotlinPcmEffects? = null
+    private var missingLibrary = false
+    private var lastPreset: PeqPreset? = null
+    private var eqActive = false
+
+    fun update(
+        sampleRate: Int,
+        channelCount: Int,
+        peq: PeqPreset?,
+        amp: TubeAmpSettings,
+        ladder: R2rDacSettings,
+        tuning: Tuning432Settings,
+    ): Boolean {
+        if (sampleRate != rate || channelCount != channels) {
+            close()
+            rate = sampleRate
+            channels = channelCount
+        }
+        if (peq !== lastPreset) {
+            lastPreset = peq
+            eqActive = peq != null && PeqEngine.changesAudio(peq)
+        }
+        val shift = tuning.shiftRatio != 1.0
+        if (!eqActive && !amp.isAudiblyChanging() && !ladder.isAudiblyChanging() &&
+            !shift && !anyGlobalActive() && replay?.isActive() != true
+        ) {
+            close()
+            // Varispeed changes the output clock even with no sample processing.
+            return tuning.enabled
+        }
+        val space = if (allowRoom) globalDazzmosphere else Dazzmosphere.Off
+        val noise = if (allowRoom) globalDazzhhh else null
+        if (!missingLibrary && (!shift || space.enabled || noise != null) && channels in 1..2 && rate in 8_000..768_000) {
+            if (native == null) {
+                try {
+                    native = RustPcmEffects(rate, channels)
+                } catch (_: UnsatisfiedLinkError) {
+                    // Android-only builds and JVM tests without libdazzit_core.
+                    missingLibrary = true
+                } catch (_: NoClassDefFoundError) {
+                    // Subsequent loads after a failed native class initializer.
+                    missingLibrary = true
+                }
+            }
+            native?.let {
+                fallback = null
+                // When using independent pitch, feed the existing shifter into one native chain.
+                if (shift) {
+                    if (pitchBeforeRoom == null) pitchBeforeRoom = Tuning432Processor(rate, channels)
+                    pitchBeforeRoom?.setShiftRatio(tuning.shiftRatio)
+                } else pitchBeforeRoom = null
+                it.update(peq, amp, ladder, space, noise)
+                return true
+            }
+        }
+        pitchBeforeRoom = null
+        // Never sandwich Kotlin pitch processing between native stages.
+        native?.close()
+        native = null
+        val chain = fallback ?: KotlinPcmEffects().also { fallback = it }
+        chain.update(rate, channels, peq, amp, ladder, tuning)
+        return true
+    }
+
+    fun afterSeek() {
+        pitchBeforeRoom?.reset()
+        native?.reset()
+        fallback?.afterSeek()
+    }
+
+    fun process(samples: FloatArray) {
+        pitchBeforeRoom?.processPitchShiftInPlace(samples)
+        native?.process(samples, replay?.target)
+        fallback?.process(samples, replay)
+    }
+
+    fun takeTail(): FloatArray? {
+        native?.let { return it.takeTail() }
+        val chain = fallback ?: return null
+        fallback = null
+        return chain.takeTail(replay)
+    }
+
+    override fun close() {
+        pitchBeforeRoom = null
+        native?.close()
+        native = null
+        fallback = null
+    }
+}
+
+/** Complete reference chain, only for unsupported configurations and missing bindings. */
+private class KotlinPcmEffects {
     private var rate = 0
     private var channels = 0
     private var preset: PeqPreset? = null
@@ -77,7 +187,7 @@ internal class PcmEffects {
         amp: TubeAmpSettings,
         ladder: R2rDacSettings,
         tuning: Tuning432Settings,
-    ): Boolean {
+    ) {
         val changed = sampleRate != rate || channelCount != channels
         if (changed) env = 0f
         rate = sampleRate
@@ -101,12 +211,12 @@ internal class PcmEffects {
             if (changed || pitch == null) pitch = Tuning432Processor(rate, channels)
             pitch?.setShiftRatio(shift)
         }
-        val level = globalCrossfeed
+        val level = PcmEffects.globalCrossfeed
         if (changed || level != crossfeedLevel) {
             crossfeedLevel = level
             crossfeed = if (level == CrossfeedLevel.OFF || channels != 2) null else CrossfeedProcessor(level, rate)
         }
-        val correction = globalImpulse
+        val correction = PcmEffects.globalImpulse
         if (changed || correction !== impulse) {
             impulse = correction
             convolver = null
@@ -117,10 +227,10 @@ internal class PcmEffects {
             convolver = preparing?.getNow(null)
             preparing = null
         }
-        val iso = globalIso226Loudness
+        val iso = PcmEffects.globalIso226Loudness
         if (changed || iso != isoSettings) {
             isoSettings = iso
-            if (rate < 8_000 || channels !in 1..2 || !isIso226Active(iso)) {
+            if (rate < 8_000 || channels !in 1..2 || !PcmEffects.isIso226Active(iso)) {
                 isoLoudness?.setSettings(Iso226LoudnessSettings())
             } else {
                 val live = isoLoudness
@@ -128,7 +238,7 @@ internal class PcmEffects {
                 else live.setSettings(iso)
             }
         }
-        val lim = globalLookaheadLimiter
+        val lim = PcmEffects.globalLookaheadLimiter
         if (changed || lim != limiterSettings) {
             limiterSettings = lim
             limiter = if (rate > 0 && channels in 1..2 && lim.enabled) {
@@ -137,8 +247,6 @@ internal class PcmEffects {
                 null
             }
         }
-        // Varispeed uses AudioTrack's playback rate, so it still disqualifies direct PCM.
-        return eq != null || tube != null || dac != null || tuning.enabled || anyGlobalActive()
     }
 
     /** Sound from before a jump must not ring on after it. */
@@ -174,14 +282,11 @@ internal class PcmEffects {
         gain?.processInPlace(samples)
         crossfeed?.processInterleaved(samples)
         pitch?.processPitchShiftInPlace(samples)
-        val comp = globalCompressorMode
+        val comp = PcmEffects.globalCompressorMode
         if (comp != EasyEqCompressorMode.OFF && rate > 0 && channels > 0) {
             // Stereo-linked single-band soft compressor/limiter (negligible CPU on DAPs).
-            val (threshDb, ratio, atkMs, relMs, makeupDb) = when (comp) {
-                EasyEqCompressorMode.LIGHT -> CompParams(-14f, 2.5f, 12f, 180f, 1.5f)
-                EasyEqCompressorMode.NIGHT -> CompParams(-22f, 4.0f, 6f, 260f, 3.0f)
-                EasyEqCompressorMode.OFF -> CompParams(0f, 1f, 10f, 100f, 0f)
-            }
+            val (threshDb, ratio, atkMs, relMs, makeupDb) =
+                if (comp == EasyEqCompressorMode.LIGHT) light else night
             val threshLin = 10.0.pow(threshDb / 20.0).toFloat()
             val makeupLin = 10.0.pow(makeupDb / 20.0).toFloat()
             val atkCoeff = exp(-1.0 / (atkMs * 0.001 * rate)).toFloat()
@@ -211,7 +316,7 @@ internal class PcmEffects {
             }
             env = e
         }
-        if (globalOutputLimiter) {
+        if (PcmEffects.globalOutputLimiter) {
             for (i in samples.indices) {
                 val x = samples[i]
                 if (x > 0.92f) samples[i] = 0.92f + 0.08f * tanh((x - 0.92f) / 0.08f)
@@ -220,7 +325,7 @@ internal class PcmEffects {
         }
         isoLoudness?.takeIf { it.isActive() }?.process(samples)
         limiter?.takeIf { it.isActive() }?.process(samples)
-        val bal = globalChannelBalance.coerceIn(-1f, 1f)
+        val bal = PcmEffects.globalChannelBalance.coerceIn(-1f, 1f)
         if (channels >= 2 && abs(bal) > 0.005f) {
             val leftGain = if (bal > 0f) (1f - bal) else 1f
             val rightGain = if (bal < 0f) (1f + bal) else 1f
@@ -240,4 +345,9 @@ internal class PcmEffects {
         val relMs: Float,
         val makeupDb: Float,
     )
+
+    private companion object {
+        val light = CompParams(-14f, 2.5f, 12f, 180f, 1.5f)
+        val night = CompParams(-22f, 4f, 6f, 260f, 3f)
+    }
 }

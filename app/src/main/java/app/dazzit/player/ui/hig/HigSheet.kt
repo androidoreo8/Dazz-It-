@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +29,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 import app.dazzit.player.dap.dapControlsEnabled
 import app.dazzit.player.dap.dapFocusBoundary
 import app.dazzit.player.dap.usingDapKeys
@@ -83,7 +88,10 @@ fun HigSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = scrimColor,
         dragHandle = if (customSurface) null else ({ HigGrabber() }),
+        // The glass runs down behind the navigation bar. Its content is padded instead.
+        contentWindowInsets = { if (customSurface) WindowInsets(0) else BottomSheetDefaults.windowInsets },
         content = {
+            SheetSystemBars(colors.isDark)
             app.dazzit.player.dap.BindDapWindow(onDismissRequest)
             // Material's Back only half-closes a tall sheet, which the wheel would open again.
             // Back handlers inside [content] still come first.
@@ -102,7 +110,7 @@ fun HigSheet(
                     shape = shape,
                     lightVelocity = motionState?.lightVelocity ?: { Offset.Zero },
                 ) {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().windowInsetsPadding(BottomSheetDefaults.windowInsets)) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
                         // Reverse closes the sheet, so the wheel can start on its content.
                         val wheel = usingDapKeys()
@@ -130,6 +138,22 @@ fun HigSheet(
             }
         },
     )
+}
+
+/**
+ * Material colors a sheet's system bars from the phone's own light or dark setting. They have to
+ * follow the app's theme, or a light phone puts a white navigation bar over a dark sheet.
+ */
+@Composable
+private fun SheetSystemBars(dark: Boolean) {
+    val view = LocalView.current
+    SideEffect {
+        val window = view.hostWindow() ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
 }
 
 @Composable

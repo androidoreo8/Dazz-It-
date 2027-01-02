@@ -214,6 +214,14 @@ enum class LibraryTheme(
     COVER_FLOW(
         title = "Flow",
         subtitle = "Covers or discs",
+    ),
+    BOOK(
+        title = "Book",
+        subtitle = "Turning pages",
+    ),
+    MIXTAPE(
+        title = "Mixtape",
+        subtitle = "Ten songs for you",
     );
 
     companion object {
@@ -262,10 +270,16 @@ enum class DefaultLibraryStyle(
     POV_VERTICAL(
         title = "POV Pitch",
         subtitle = "Vertical view",
+    ),
+    WHEEL(
+        title = "Wheel",
+        subtitle = "Titles and artists",
     );
 
     companion object {
-        fun fromStoredName(raw: String?): DefaultLibraryStyle {
+        /** Wheel used to be a library of its own, so a stored [theme] can still name it. */
+        fun fromStoredName(raw: String?, theme: String? = null): DefaultLibraryStyle {
+            if (theme == WHEEL.name) return WHEEL
             return entries.firstOrNull { it.name == raw } ?: RIGHT_ARC
         }
     }
@@ -327,7 +341,7 @@ enum class PlaySwipeAction(
 ) {
     UNASSIGNED(
         title = "Default",
-        subtitle = "Left/Right skip tracks · Up/Down none",
+        subtitle = "Left and right skip songs",
     ),
     TOGGLE_LYRICS(
         title = "Toggle Lyrics",
@@ -379,7 +393,7 @@ enum class TransportTapAction(
     val title: String,
     val subtitle: String,
 ) {
-    DEFAULT("Default", "Open Queue / Cycle Mode"),
+    DEFAULT("Default", "Opens the queue or changes the mode"),
     OPEN_QUEUE("Open Queue", "Up Next & History"),
     OPEN_HISTORY("Open History", "Recently played"),
     CYCLE_MODE("Cycle Mode", "Shuffle or repeat"),
@@ -453,7 +467,7 @@ enum class ModeSwipeAction(
         subtitle = "Skip ahead",
     ),
     TOGGLE_PLAY_PAUSE(
-        title = "Play / Pause",
+        title = "Play or pause",
         subtitle = "Toggle playback state",
     ),
     TOGGLE_LYRICS(
@@ -565,9 +579,9 @@ enum class LyricsSaveDestination(
 }
 
 enum class SettingsCategory(val label: String) {
-    PLAYER_UI("Player UI"),
-    LIBRARY_UI("Library Interface"),
-    WIDGETS_UI("Widgets UI"),
+    PLAYER_UI("Player"),
+    LIBRARY_UI("Library"),
+    WIDGETS_UI("Widgets"),
     AUDIO_DAC("Audio"),
     DSP_PEQ("DSP"),
     STREAMING("Streaming"),
@@ -647,6 +661,9 @@ fun rescanIntervalMillis(value: Int, unit: RescanIntervalUnit): Long {
     return value.toLong() * unit.millisPerUnit
 }
 
+const val MIN_WAVE_STRENGTH = 0.1f
+const val MAX_WAVE_STRENGTH = 1.5f
+
 data class UserSettings(
     val libraryTheme: LibraryTheme = LibraryTheme.DEFAULT,
     val defaultLibraryStyle: DefaultLibraryStyle = DefaultLibraryStyle.RIGHT_ARC,
@@ -669,7 +686,11 @@ data class UserSettings(
     val textFadeSeconds: Int = 5,
     val hudFadeSeconds: Int = 2,
     val fadeGhostOpacity: Boolean = false,
+    /** The faint outline that marks the tonearm as the way out of the immersive view. */
+    val hintHighlights: Boolean = true,
     val showRemainingTime: Boolean = false,
+    /** Routine notes such as the format a song locked to. Problems and replies to a tap always show. */
+    val showPlaybackNotes: Boolean = false,
     val showArtworkWaveOverlay: Boolean = true,
     val playerNavButtonTarget: PlayerNavButtonTarget = PlayerNavButtonTarget.HOME,
     val startupPageMode: StartupPageMode = StartupPageMode.LAST_OPENED,
@@ -706,7 +727,7 @@ data class UserSettings(
     val cdTrayPlayerConfig: CdTrayPlayerConfig = CdTrayPlayerConfig(),
     val dazuVisualizerConfig: DazuVisualizerConfig = DazuVisualizerConfig(),
     val dazhuVisualizerConfig: DazhuVisualizerConfig = DazhuVisualizerConfig(),
-    val uiSoundsEnabled: Boolean = true,
+    val uiSoundsEnabled: Boolean = false,
     val interfaceSoundsEnabled: Boolean = false,
     val libraryUiSoundsEnabled: Boolean = uiSoundsEnabled,
     val libraryUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
@@ -733,6 +754,7 @@ data class UserSettings(
     val lyricsCenterAligned: Boolean = true,
     val customLrcUris: Map<String, String> = emptyMap(),
     val autoSwitchEqByDevice: Boolean = false,
+    val stemAnyTime: Boolean = false,
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
     val usbPolicy: UsbPolicy = UsbPolicy(),
@@ -745,6 +767,7 @@ data class UserSettings(
     val trebleDb: Float = 0.0f,
     val channelBalance: Float = 0.0f,
     val pureMode: Boolean = false,
+    val headphoneRooms: app.dazzit.player.core.dsp.HeadphoneRooms = app.dazzit.player.core.dsp.HeadphoneRooms(),
     val crossfeed: app.dazzit.player.core.dsp.CrossfeedLevel = app.dazzit.player.core.dsp.CrossfeedLevel.OFF,
     val impulseEnabled: Boolean = false,
     val impulseName: String = "",
@@ -755,6 +778,8 @@ data class UserSettings(
     val r2rDac: app.dazzit.player.core.dsp.R2rDacSettings = app.dazzit.player.core.dsp.R2rDacSettings(),
     val appThemeStyle: AppThemeStyle = AppThemeStyle.STANDARD,
     val xmbColorTheme: app.dazzit.player.ui.theme.XmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.DEFAULT,
+    /** ARGB of the user's own accent; 0 while a preset is chosen. */
+    val customAccent: Long = 0L,
     val xmbGradientVariant: app.dazzit.player.ui.theme.XmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
     val appUiShell: app.dazzit.player.ui.components.AppUiShell = app.dazzit.player.ui.components.AppUiShell.XROSS_MEDIA_BAR,
     val librarySortBy: LibrarySortBy = LibrarySortBy.TITLE,
@@ -777,6 +802,7 @@ data class UserSettings(
     val canvasOnNowPlayingPoster: Boolean = false,
     val canvasOnHomeHero: Boolean = false,
     val trackArtworkVideoEnabled: Boolean = false,
+    val preferMusicVideo: Boolean = false,
     val artworkVideoOnMobileData: Boolean = false,
     val artworkVideoOnMeteredWifi: Boolean = false,
     val playAlongsideOtherApps: Boolean = false,
@@ -794,6 +820,8 @@ data class UserSettings(
     val downloadIncludeLyrics: Boolean = true,
     val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
     val playerDockButtonScale: Float = 1.0f,
+    val startupVolumeEnabled: Boolean = false,
+    val startupVolumePercent: Int = 10,
     val queueAutoContinueEnabled: Boolean = true,
     val recentSearches: List<String> = emptyList(),
     val gaplessPlaybackEnabled: Boolean = true,
@@ -825,8 +853,13 @@ data class UserSettings(
     val woodSpecies: WoodSpecies = WoodSpecies.WALNUT,
     val woodGrain: WoodGrain = WoodGrain.MEDIUM,
     val woodTint: WoodTint = WoodTint.NATURAL,
+    val coverColoursEnabled: Boolean = true,
     val liquidGlassEnabled: Boolean = false,
     val glassTransparency: Float = 0.7f,
+    /** Strength of the background waves, where 1 is the designed look. */
+    val waveStrength: Float = 1f,
+    /** The background waves follow the beat and energy of the song. */
+    val wavesFollowMusic: Boolean = true,
     val cardTransparency: Float = app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY,
     val seamlessQualityUpgradeEnabled: Boolean = false,
     val directSourceStreamEnabled: Boolean = false,

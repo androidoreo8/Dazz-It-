@@ -1,6 +1,7 @@
 package app.dazzit.player.ui
 
 import android.net.Uri
+import app.dazzit.player.data.effectForSelection
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsProvidersConfig
@@ -48,16 +49,29 @@ internal fun DazzitViewModel.setInterfaceSoundsEnabledImpl(enabled: Boolean) {
     viewModelScope.launch { settingsStore.setInterfaceSoundsEnabled(enabled) }
 }
 
-internal fun DazzitViewModel.playInterfaceSoundImpl(sound: InterfaceSound) {
+internal fun DazzitViewModel.interfaceSoundSettings(): app.dazzit.player.data.UserSettings? {
     val state = _uiState.value
-    if (!interfaceSoundAllowed(state) { uiSoundsBlocked(state) }) return
-    if (!interfaceSoundLimiter.tryAcquire(android.os.SystemClock.elapsedRealtime())) return
+    if (state.settings.uiSoundVolume <= 0f || !interfaceSoundAllowed(state) { uiSoundsBlocked(state) }) return null
+    if (!interfaceSoundLimiter.tryAcquire(android.os.SystemClock.elapsedRealtime())) return null
+    return state.settings
+}
+
+/** Dazz Draw has its own switch, like the music game. It still stays silent on an exact or exclusive output. */
+internal fun DazzitViewModel.drawSoundVolume(): Float? {
+    val state = _uiState.value
+    if (uiSoundsBlocked(state)) return null
+    val volume = state.settings.uiSoundVolume.coerceIn(0f, 1f)
+    return if (state.isPlaying) volume * .7f else volume
+}
+
+internal fun DazzitViewModel.playInterfaceSoundImpl(sound: InterfaceSound) {
+    val settings = interfaceSoundSettings() ?: return
     UiSoundEngine.playPlayerSfx(
         context = getApplication(),
         sfx = PlayerUiSfx.UI_TICK,
         enabled = true,
-        channel = state.settings.libraryUiSoundChannel,
-        volume = state.settings.uiSoundVolume * 0.25f,
+        channel = settings.libraryUiSoundChannel,
+        volume = settings.uiSoundVolume * 0.25f,
         rate = sound.rate,
     )
 }
@@ -174,9 +188,9 @@ internal fun DazzitViewModel.importCustomUiSoundImpl(uri: Uri) {
                 volume = _uiState.value.settings.uiSoundVolume,
                 channel = _uiState.value.settings.libraryUiSoundChannel,
             )
-            _uiState.update { it.copy(transientStatus = "Loaded: $label") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Loaded: $label")) }
         } else {
-            _uiState.update { it.copy(transientStatus = "Could not load sound") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Could not load sound")) }
         }
     }
 }
@@ -220,8 +234,20 @@ internal fun DazzitViewModel.removeCustomLyricProviderImpl(id: String) {
 }
 
 internal fun DazzitViewModel.setLyricsWindowStyleImpl(style: LyricsWindowStyle) {
-    _uiState.update { it.copy(settings = it.settings.copy(lyricsWindowStyle = style)) }
-    viewModelScope.launch { settingsStore.setLyricsWindowStyle(style) }
+    // An explicit layout choice must supersede a previously selected standalone stage.
+    val settings = _uiState.value.settings
+    val effect = style.effectForSelection(settings.lyricsAnimationStyle)
+    val behavior = settings.lyricsBehavior.copy(
+        singleLineOnly = false, wordSweepEnabled = false,
+        mode = if (settings.lyricsBehavior.mode == app.dazzit.player.data.LyricsBehaviorMode.WORD_SWEEP)
+            app.dazzit.player.data.LyricsBehaviorMode.LINE_SCROLL else settings.lyricsBehavior.mode,
+    )
+    _uiState.update { it.copy(settings = it.settings.copy(
+        lyricsWindowStyle = style, lyricsAnimationStyle = effect, lyricsBehavior = behavior,
+    )) }
+    viewModelScope.launch {
+        settingsStore.setLyricsWindowStyle(style, effect, behavior)
+    }
 }
 
 internal fun DazzitViewModel.setLyricsBehaviorImpl(behavior: LyricsBehaviorConfig) {
@@ -259,6 +285,6 @@ internal fun DazzitViewModel.setActiveTrackLyricsOffsetMsImpl(offsetMs: Int) {
 internal fun DazzitViewModel.clearLyricsCacheImpl() {
     viewModelScope.launch(Dispatchers.IO) {
         LyricsResolver.clearOnlineCache(getApplication())
-        _uiState.update { it.copy(transientStatus = "Lyrics cache cleared") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Lyrics cache cleared")) }
     }
 }

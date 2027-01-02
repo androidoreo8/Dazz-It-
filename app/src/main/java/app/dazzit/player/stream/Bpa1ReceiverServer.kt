@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
 enum class Bpa1TransportMode(val label: String) {
     IDLE("Idle"),
     DACIT_TCP("DACIt TCP"), DACIT_UDP("DACIt UDP"), DACIT_BT("DACIt Bluetooth"),
-    LAN_TCP("Wi-Fi / LAN (BPA1)"),
+    LAN_TCP("Wi-Fi (BPA1)"),
     USB_AOA("USB AOA"),
 }
 
@@ -343,13 +343,6 @@ class Bpa1ReceiverServer(
         aoaPfd = null
         aoaThread?.join(250)
         aoaThread = null
-    }
-
-    fun sendBufferReportNow(): Boolean {
-        if (packetCredit) return false
-        val out = activeControlOut ?: return false
-        val report = listener.queryBufferReport() ?: return false
-        return writeControlMessage(out, report)
     }
 
     private fun acceptControlLoop(server: ServerSocket) {

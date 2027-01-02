@@ -8,19 +8,40 @@ import android.os.SystemClock
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.EasyEqCompressorMode
 import app.dazzit.player.core.GaplessPolicy
+import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.PlaybackPause
-import app.dazzit.player.core.RustFidelityBridge
 import app.dazzit.player.core.dsp.ImpulseResponse
+import app.dazzit.player.core.dsp.DazzhhhLive
+import app.dazzit.player.core.dsp.Dazzmosphere
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.core.dsp.ReplayGainProcessor
 import app.dazzit.player.core.dsp.TubeAmpSettings
-import uniffi.dazzit_core.PeqPreset as RustPeqPreset
+import app.dazzit.player.core.dsp.playbackEq
+import app.dazzit.player.data.FlightRecorder.Pcm
+import app.dazzit.player.data.FlightRecorder.PcmPath
+import app.dazzit.player.data.flight
+import uniffi.dazzit_core.PlaybackEq
 import uniffi.dazzit_core.RustPlaybackEngine
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+
+internal fun streamPcm(encoding: Int): Pcm = when (encoding) {
+    AndroidFormat.ENCODING_PCM_FLOAT -> Pcm.F32
+    AndroidFormat.ENCODING_PCM_16BIT -> Pcm.I16
+    AndroidFormat.ENCODING_PCM_24BIT_PACKED -> Pcm.I24
+    AndroidFormat.ENCODING_PCM_32BIT -> Pcm.I32
+    else -> Pcm.UNKNOWN
+}
+
+internal fun nativePcmEncoding(isFloat: Boolean, bits: Int): Int = when {
+    isFloat && bits == 32 -> AndroidFormat.ENCODING_PCM_FLOAT
+    !isFloat && bits == 16 -> AndroidFormat.ENCODING_PCM_16BIT
+    else -> AndroidFormat.ENCODING_INVALID
+}
 
 internal data class RustDspSnapshot(
     val peqPreset: PeqPreset? = null,
@@ -38,27 +59,38 @@ internal data class RustDspSnapshot(
     val softLimiter: Boolean = false,
     val channelBalance: Float = 0f,
     val impulse: ImpulseResponse? = null,
+    val loudnessReferenceDb: Float = 80f,
+    val limiterLookaheadMs: Float = 3f,
+    val limiterReleaseMs: Float = 80f,
+    val replayGainGlide: Boolean = false,
+    val dazzmosphere: Dazzmosphere = Dazzmosphere.Off,
+    val dazzhhh: DazzhhhLive? = null,
 ) {
     companion object {
         fun current(
             peqPreset: PeqPreset?,
             tubeAmp: TubeAmpSettings,
             r2rDac: R2rDacSettings,
-            replayGainEnabled: Boolean,
-            replayGainDb: Float,
+            gain: ReplayGainProcessor.Target,
         ): RustDspSnapshot {
             val iso = PcmEffects.globalIso226Loudness
             val limiter = PcmEffects.globalLookaheadLimiter
             return RustDspSnapshot(
                 peqPreset = peqPreset,
                 crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,
+                dazzmosphere = PcmEffects.globalDazzmosphere,
+                dazzhhh = PcmEffects.globalDazzhhh,
                 loudnessEnabled = iso.enabled,
                 loudnessVolumeDb = iso.attenuationDb,
                 loudnessStrength = iso.strength,
                 limiterEnabled = limiter.enabled,
                 limiterCeilingDb = limiter.ceilingDb,
-                replayGainEnabled = replayGainEnabled,
-                replayGainDb = replayGainDb,
+                loudnessReferenceDb = iso.referenceDb,
+                limiterLookaheadMs = limiter.lookaheadMs,
+                limiterReleaseMs = limiter.releaseMs,
+                replayGainEnabled = gain.enabled,
+                replayGainDb = gain.db,
+                replayGainGlide = gain.glide,
                 tubeAmp = tubeAmp,
                 r2rDac = r2rDac,
                 compressorMode = PcmEffects.globalCompressorMode,
@@ -70,7 +102,7 @@ internal data class RustDspSnapshot(
     }
 }
 
-internal enum class RustDspStage { PEQ, CROSSFEED, LOUDNESS, LIMITER, REPLAY_GAIN, TUBE, R2R, DYNAMICS, IMPULSE }
+internal enum class RustDspStage { PEQ, CROSSFEED, DAZZMOSPHERE, DAZZHHH, LOUDNESS, LIMITER, REPLAY_GAIN, TUBE, R2R, DYNAMICS, IMPULSE }
 
 private inline fun <T> nativeOrNull(block: () -> T): T? = try {
     block()
@@ -174,32 +206,7 @@ internal object RustAudioEngineBridge {
         else -> ""
     }
 
-    fun toRustPeqPreset(preset: PeqPreset?): RustPeqPreset? {
-        if (preset == null || preset.isFlat()) return null
-        return with(RustFidelityBridge) { preset.toRust() }
-    }
-
-    fun syncRustDsp(
-        engine: RustPlaybackEngine,
-        peqPreset: PeqPreset?,
-        crossfeedLevel: Int = 0,
-        loudnessEnabled: Boolean = false,
-        loudnessVolumeDb: Float = 0f,
-        loudnessStrength: Float = 0f,
-        limiterEnabled: Boolean = false,
-        limiterCeilingDb: Float = -1f,
-        replayGainEnabled: Boolean = false,
-        replayGainDb: Float = 0f,
-    ) {
-        syncRustDspDiff(
-            engine,
-            RustDspSnapshot(
-                peqPreset, crossfeedLevel, loudnessEnabled, loudnessVolumeDb, loudnessStrength,
-                limiterEnabled, limiterCeilingDb, replayGainEnabled, replayGainDb,
-            ),
-            previous = null,
-        )
-    }
+    fun toRustPeqPreset(preset: PeqPreset?): PlaybackEq? = preset.playbackEq()
 
     internal inline fun syncRustDspDiff(
         next: RustDspSnapshot,
@@ -209,13 +216,18 @@ internal object RustAudioEngineBridge {
         if (previous == next) return
         if (previous == null || previous.peqPreset != next.peqPreset) push(RustDspStage.PEQ)
         if (previous == null || previous.crossfeedLevel != next.crossfeedLevel) push(RustDspStage.CROSSFEED)
+        if (previous?.dazzmosphere != next.dazzmosphere) push(RustDspStage.DAZZMOSPHERE)
+        if (previous == null || previous.dazzhhh !== next.dazzhhh) push(RustDspStage.DAZZHHH)
         if (previous == null || previous.loudnessEnabled != next.loudnessEnabled ||
+            previous.loudnessReferenceDb != next.loudnessReferenceDb ||
             previous.loudnessVolumeDb != next.loudnessVolumeDb || previous.loudnessStrength != next.loudnessStrength
         ) push(RustDspStage.LOUDNESS)
         if (previous == null || previous.limiterEnabled != next.limiterEnabled ||
+            previous.limiterLookaheadMs != next.limiterLookaheadMs || previous.limiterReleaseMs != next.limiterReleaseMs ||
             previous.limiterCeilingDb != next.limiterCeilingDb
         ) push(RustDspStage.LIMITER)
         if (previous == null || previous.replayGainEnabled != next.replayGainEnabled ||
+            previous.replayGainGlide != next.replayGainGlide ||
             previous.replayGainDb != next.replayGainDb
         ) push(RustDspStage.REPLAY_GAIN)
         if (previous?.tubeAmp != next.tubeAmp) push(RustDspStage.TUBE)
@@ -233,11 +245,19 @@ internal object RustAudioEngineBridge {
                 when (stage) {
                     RustDspStage.PEQ -> engine.setDspPeq(toRustPeqPreset(next.peqPreset))
                     RustDspStage.CROSSFEED -> engine.setDspCrossfeed(next.crossfeedLevel.coerceIn(0, 3).toUByte())
+                    RustDspStage.DAZZMOSPHERE -> with(next.dazzmosphere) {
+                        engine.setDspDazzmosphere(enabled, angle, distance, room, ears.widthCm, ears.shadow)
+                    }
+                    RustDspStage.DAZZHHH -> next.dazzhhh?.attach(engine::setDspDazzhhh) ?: engine.setDspDazzhhh(null)
                     RustDspStage.LOUDNESS -> engine.setDspLoudness(
-                        next.loudnessEnabled, next.loudnessVolumeDb, next.loudnessStrength,
+                        next.loudnessEnabled, next.loudnessVolumeDb, next.loudnessStrength, next.loudnessReferenceDb,
                     )
-                    RustDspStage.LIMITER -> engine.setDspLimiter(next.limiterEnabled, next.limiterCeilingDb)
-                    RustDspStage.REPLAY_GAIN -> engine.setDspReplayGain(next.replayGainEnabled, next.replayGainDb)
+                    RustDspStage.LIMITER -> engine.setDspLimiter(
+                        next.limiterEnabled, next.limiterCeilingDb, next.limiterLookaheadMs, next.limiterReleaseMs,
+                    )
+                    RustDspStage.REPLAY_GAIN -> engine.setDspReplayGain(
+                        next.replayGainEnabled, next.replayGainDb, next.replayGainGlide,
+                    )
                     RustDspStage.TUBE -> with(next.tubeAmp) {
                         engine.setDspTubeAmp(
                             enabled, topology.ordinal.toUByte(), drive, biasAsymmetry, transformerWarmth, wetMix,
@@ -323,7 +343,7 @@ internal object RustAudioEngineBridge {
             } ?: return false
             val sampleRate = fmt.sampleRate.toInt()
             val channels = fmt.channels.toInt()
-            if (sampleRate <= 0 || channels !in 1..2) return false
+            if (sampleRate !in 8_000..768_000 || channels !in 1..2) return false
             if (isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
             if (stopRequested.get()) return true
             val initialDsp = dspProvider?.invoke()
@@ -340,9 +360,19 @@ internal object RustAudioEngineBridge {
             // device callbacks, and treat a concurrent close as an unknown route.
             onRoute { runCatching { engine.grantedOutputFacts()?.deviceId }.getOrNull() }
             // Tier C managed output: NEVER report bit-perfect.
-            onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
+            val granted = nativeOrNull { engine.grantedOutputFacts() }
+            val encoding = granted?.let { nativePcmEncoding(it.isFloat, it.bitDepth.toInt()) }
+                ?: AndroidFormat.ENCODING_INVALID
+            val rate = granted?.sampleRate?.toInt() ?: sampleRate
+            val count = granted?.channels?.toInt() ?: channels
+            onTierChanged(false, encoding, rate, count)
+            if (granted != null && flight.enabled.value) {
+                flight.pcmOpen(PcmPath.RUST_AAUDIO, rate, count, Pcm.F32, streamPcm(encoding))
+            }
             runPollLoop(
                 engine = engine,
+                sampleRate = sampleRate,
+                channels = channels,
                 initialGain = initialGain,
                 initialDsp = initialDsp,
                 dspProvider = dspProvider,
@@ -372,6 +402,8 @@ internal object RustAudioEngineBridge {
 
     private fun runPollLoop(
         engine: RustPlaybackEngine,
+        sampleRate: Int,
+        channels: Int,
         initialGain: Float,
         initialDsp: RustDspSnapshot?,
         dspProvider: (() -> RustDspSnapshot)?,
@@ -389,6 +421,17 @@ internal object RustAudioEngineBridge {
         var lastDsp = initialDsp
         var lastGain = initialGain
         var lastPosEmitMs = 0L
+        var watching = false
+        fun pollMeters(requested: Boolean) {
+            if (!requested && !watching) return
+            watching = requested
+            nativeOrNull {
+                val bytes = engine.pollMeterPcm(requested)
+                if (requested && !stopRequested.get() && !isPausedFlag.get()) {
+                    LiveAudioTelemetryBus.pushNativePcm(bytes, sampleRate, channels)
+                }
+            }
+        }
         fun publishTransition(next: GaplessTrackCandidate) {
             durationMs = engine.durationMs().toLong().takeIf { it > 0L } ?: next.durationMs
             if (stopRequested.get()) return
@@ -404,6 +447,7 @@ internal object RustAudioEngineBridge {
                 return
             }
             if (isPausedFlag.get()) {
+                pollMeters(false)
                 engine.pause()
                 isPausedFlag.awaitResume { stopRequested.get() }
                 if (!stopRequested.get()) engine.resume()
@@ -429,6 +473,7 @@ internal object RustAudioEngineBridge {
             val pendingSeek = seekRequestMs.getAndSet(null)
                 ?: if (!eof && gapless?.isStale() == true) engine.positionMs().toLong() else null
             if (pendingSeek != null) {
+                pollMeters(false)
                 // Rust clamps against the audible CUE range, which can change during this call.
                 val seek = runCatching { engine.seekMs(pendingSeek.coerceAtLeast(0L).toULong()).toLong() }
                 if (stopRequested.get()) return
@@ -447,6 +492,7 @@ internal object RustAudioEngineBridge {
                 if (!stopRequested.get()) onCompleted()
                 return
             }
+            pollMeters(LiveAudioTelemetryBus.hasReaders())
             val now = SystemClock.elapsedRealtime()
             if (now - lastPosEmitMs >= 160L) {
                 lastPosEmitMs = now

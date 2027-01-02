@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.hardware.releaseAndReattach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,7 +38,7 @@ internal fun rememberDirectCheck(playing: Boolean): @Composable () -> Unit {
                 } catch (e: LinkageError) {
                     report = "Native USB library unavailable on this device."
                 } catch (e: Exception) {
-                    report = "Check incomplete · ${e.message ?: "USB playback failed"}"
+                    report = "Check incomplete: ${e.message ?: "USB playback failed"}"
                 } finally {
                     session?.close()
                     session = null
@@ -91,7 +92,7 @@ private fun LocalCheck.runCheck(context: Context, uri: Uri): String {
             }
             return playFile(file.fd, conn.fileDescriptor, conn.rawDescriptors)
         } finally {
-            claimed.asReversed().forEach { runCatching { conn.releaseInterface(it) } }
+            claimed.asReversed().forEach { conn.releaseAndReattach(it) }
             conn.close()
         }
     }

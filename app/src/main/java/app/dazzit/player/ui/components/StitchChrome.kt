@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.data.displayRows
+import app.dazzit.player.data.PlaylistDisplayRow
+
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -102,6 +104,11 @@ enum class LibraryCategory(val label: String) {
     FOLDERS("Folders"),
 }
 
+/** One sample rate for a whole list, or "Mixed" when its songs differ. */
+private fun sharedRate(tracks: List<LibraryTrack>): String =
+    if (tracks.distinctBy { it.format.sampleRate }.size > 1) "Mixed"
+    else tracks.first().format.formatted().substringBefore(',')
+
 data class LibraryBrowserItem(
     val id: String,
     val title: String,
@@ -116,6 +123,7 @@ data class LibraryBrowserItem(
     val customPlaylistId: String? = null,
     val playlistCoverKey: String? = null,
     val sourceFilterTag: app.dazzit.player.data.LibrarySourceFilter = app.dazzit.player.data.LibrarySourceFilter.LOCAL,
+    val playlistRows: List<PlaylistDisplayRow> = emptyList(),
 )
 
 private val EmptyPlaylistPlaceholderTrack = LibraryTrack(
@@ -256,7 +264,7 @@ fun buildCategoryItems(
                     title = album,
                     subtitle = group.displayArtist,
                     codecLabel = if (group.isCompilation) {
-                        "VA · ${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
+                        "Various artists, ${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
                     } else {
                         "${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
                     },
@@ -290,7 +298,7 @@ fun buildCategoryItems(
                 LibraryBrowserItem(
                     id = "artist_$artist",
                     title = artist,
-                    subtitle = "${tracks.map { it.album }.distinct().size} Albums · ${tracks.size} Tracks",
+                    subtitle = "${tracks.map { it.album }.distinct().size} Albums, ${tracks.size} Tracks",
                     codecLabel = lead.codec.name,
                     isHiRes = tracks.any { it.codec.isLossless() },
                     durationLabel = formatDurationMs(tracks.sumOf { it.durationMs }),
@@ -309,7 +317,8 @@ fun buildCategoryItems(
             // Saved playlists belong to the Library. Filter by sourceTag below, independently
             // of the Home feed, even when the current playback queue omits their tracks.
             val customItems = customPlaylists.mapNotNull { pl ->
-                val plTracks = pl.trackIds.mapNotNull { trackById[it] }
+                val rows = pl.displayRows(trackById)
+                val plTracks = rows.mapNotNull { it.track }
                 if (cleanQuery.isNotEmpty() &&
                     !pl.name.lowercase(Locale.US).contains(cleanQuery) &&
                     plTracks.none(trackMatchesQuery)
@@ -327,7 +336,7 @@ fun buildCategoryItems(
                 LibraryBrowserItem(
                     id = "custom_playlist_${pl.id}",
                     title = pl.name,
-                    subtitle = "${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                    subtitle = "${rows.size} ${if (rows.size == 1) "Track" else "Tracks"}",
                     codecLabel = when (sourceTag) {
                         app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> "YOUTUBE"
                         app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> "SPOTIFY"
@@ -335,11 +344,12 @@ fun buildCategoryItems(
                     },
                     isHiRes = plTracks.isNotEmpty() && plTracks.all { it.codec.isLossless() },
                     durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
-                    bitrateLabel = if (plTracks.isEmpty()) "Local" else lead.format.formatted(),
+                    bitrateLabel = if (plTracks.isEmpty()) "Local" else sharedRate(plTracks),
                     letter = pl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'P',
                     primaryTrack = lead,
                     tracks = plTracks,
                     customPlaylistId = pl.id,
+                    playlistRows = rows,
                     playlistCoverKey = pl.id,
                     sourceFilterTag = sourceTag,
                 )
@@ -374,7 +384,7 @@ fun buildCategoryItems(
                         codecLabel = if (tracks.all { it.codec.isLossless() }) "LOSSLESS" else "MIXED",
                         isHiRes = tracks.all { it.codec.isLossless() },
                         durationLabel = formatDurationMs(tracks.sumOf { it.durationMs }),
-                        bitrateLabel = lead.format.formatted(),
+                        bitrateLabel = sharedRate(tracks),
                         letter = name.firstOrNull()?.uppercaseChar() ?: 'P',
                         primaryTrack = lead,
                         tracks = tracks,
@@ -402,7 +412,7 @@ fun buildCategoryItems(
                     LibraryBrowserItem(
                         id = "ytm_playlist_${ytPl.id}",
                         title = ytPl.name,
-                        subtitle = "YouTube · ${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                        subtitle = "YouTube, ${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
                         codecLabel = "YOUTUBE",
                         isHiRes = false,
                         durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
@@ -436,7 +446,7 @@ fun buildCategoryItems(
                     LibraryBrowserItem(
                         id = "spotify_playlist_${spPl.id}",
                         title = spPl.name,
-                        subtitle = "Spotify · $count ${if (count == 1) "Track" else "Tracks"}",
+                        subtitle = "Spotify, $count ${if (count == 1) "Track" else "Tracks"}",
                         codecLabel = "SPOTIFY",
                         isHiRes = false,
                         durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
@@ -531,42 +541,17 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.FOLDERS -> {
-            // Poweramp-style flat equal folder hierarchy: every nested folder with audio files
-            // appears as its own equal entry displaying its real folder name, directory path,
-            // song count, and total playback time.
-            val grouped = queue.groupBy { track ->
-                val uri = track.uri
-                when {
-                    track.isReferenceTone -> "Core Test Signals"
-                    uri == null -> "Local Library"
-                    else -> {
-                        val decoded = runCatching { android.net.Uri.decode(uri.toString()) }.getOrDefault(uri.lastPathSegment.orEmpty())
-                        val cleaned = decoded
-                            .substringAfterLast("primary:", decoded)
-                            .substringAfterLast("://", decoded)
-                            .substringAfterLast(':', decoded)
-                            .substringBeforeLast('/', "")
-                            .replace('\\', '/')
-                            .trim('/')
-                        cleaned.ifBlank { uri.authority ?: "Device Storage" }
-                    }
-                }
-            }
-            grouped.entries.mapNotNull { (fullDir, tracks) ->
-                val folderName = fullDir.substringAfterLast('/').ifBlank { fullDir }
-                if (cleanQuery.isNotEmpty() &&
-                    !folderName.lowercase(Locale.US).contains(cleanQuery) &&
-                    !fullDir.lowercase(Locale.US).contains(cleanQuery) &&
-                    tracks.none(trackMatchesQuery)
-                ) {
-                    return@mapNotNull null
-                }
+            // Every folder that holds songs is an equal entry, wherever it sits.
+            buildFolderList(queue, cleanQuery).map { folder ->
+                val tracks = folder.files
+                val folderName = folder.name
+                val fullDir = folder.fullPath.joinToString("/")
                 val lead = tracks.first()
                 val totalDur = formatDurationMs(tracks.sumOf { it.durationMs })
                 LibraryBrowserItem(
                     id = "folder_$fullDir",
                     title = folderName,
-                    subtitle = "$fullDir · ${tracks.size} ${if (tracks.size == 1) "song" else "songs"} · $totalDur",
+                    subtitle = "$fullDir, ${tracks.size} ${if (tracks.size == 1) "song" else "songs"}, $totalDur",
                     codecLabel = lead.codec.name,
                     isHiRes = tracks.any { it.codec.isLossless() },
                     durationLabel = totalDur,
@@ -640,21 +625,6 @@ fun buildCategoryItems(
     }
     val ordered = if (sortDescending) baseOrdered.reversed() else baseOrdered
     return header to ordered
-}
-
-fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
-    PlayerUiStyle.CASSETTE,
-    PlayerUiStyle.VINYL,
-    PlayerUiStyle.CD_PLAYER,
-    PlayerUiStyle.CD_TRAY,
-    -> true
-    PlayerUiStyle.DEFAULT,
-    PlayerUiStyle.COVERFLOW,
-    PlayerUiStyle.DAZU_OSU,
-    PlayerUiStyle.DAZHU_GD,
-    PlayerUiStyle.APPLE_MUSIC,
-    PlayerUiStyle.SPECTRUM,
-    -> false
 }
 
 /**
@@ -985,15 +955,6 @@ fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState {
  */
 fun Modifier.observeVerticalScrollForChrome(state: ScrollChromeCollapseState): Modifier = this
 
-/** Shared rounded top shape for the bottom dock deck across Home, Library, and Settings. */
-@Composable
-fun stitchDockDeckShape(): androidx.compose.ui.graphics.Shape =
-    if (LocalAppUiShell.current == AppUiShell.PIXEL) {
-        RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)
-    } else {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    }
-
 /** Keep the page inset stable while the dock changes height on every spring frame. */
 @Composable
 internal fun rememberDockPageHeight(
@@ -1087,19 +1048,16 @@ internal fun rememberDockBackdrop(): dev.chrisbanes.haze.HazeState? {
 }
 
 @Composable
-internal fun dockUnderlapsPage(): Boolean {
-    val finish = app.dazzit.player.ui.hig.LocalSurfaceFinish.current
-    return !app.dazzit.player.ui.hig.rememberHigSurfacePolicy().solidSurface &&
-        (finish.usesBlur || finish == app.dazzit.player.data.SurfaceFinish.TRANSLUCENT)
-}
-
-@Composable
 internal fun StitchDockDeck(
     backdrop: dev.chrisbanes.haze.HazeState?,
     modifier: Modifier,
+    scrolling: State<Boolean>? = null,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
-    androidx.compose.runtime.CompositionLocalProvider(app.dazzit.player.ui.hig.LocalHigHazeState provides backdrop) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        app.dazzit.player.ui.hig.LocalHigHazeState provides backdrop,
+        app.dazzit.player.ui.hig.LocalDockScrolling provides scrolling,
+    ) {
         Box(modifier = modifier, content = content)
     }
 }

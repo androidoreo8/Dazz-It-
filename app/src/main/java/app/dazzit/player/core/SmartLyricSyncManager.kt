@@ -17,7 +17,7 @@ enum class SmartLyricLanguage(val label: String) {
     ENGLISH("English"),
     JAPANESE("Japanese"),
     KOREAN("Korean"),
-    MANDARIN("Mandarin / Chinese"),
+    MANDARIN("Mandarin Chinese"),
 }
 
 enum class SmartLyricTier(val label: String) {
@@ -519,7 +519,7 @@ class SmartLyricSyncManager(private val context: Context) {
                     installed = true,
                     downloading = false,
                     progress = 1f,
-                    statusText = "Imported · SHA-256 $shortSha…",
+                    statusText = "Imported, SHA-256 $shortSha…",
                     verifiedSha256 = false,
                     sizeBytes = target.length(),
                 )
@@ -587,11 +587,6 @@ class SmartLyricSyncManager(private val context: Context) {
         }
         return aligned
     }
-
-    fun hasInstalledModel(selectedModelIds: Set<String>): Boolean =
-        selectedModelIds.any { id ->
-            id != SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID && modelFile(id).let { it.exists() && it.length() > 0L }
-        }
 
     private fun parseSimpleLrc(lrc: String): List<Pair<Long, String>> {
         val regex = Regex("""\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?](.*)""")

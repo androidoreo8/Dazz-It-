@@ -35,6 +35,9 @@ class DacItTransportTest {
             assertNull(label)
             policy.lost(route, true)
             kotlinx.coroutines.yield()
+            assertNull(label) // Saved wireless endpoints must not start a retry job.
+            policy.lost(route.copy(options = route.options.copy(link = DacLink.USB)), true)
+            kotlinx.coroutines.yield()
             assertNotNull(label)
             policy.cancel()
             assertNull(label)
@@ -43,7 +46,7 @@ class DacItTransportTest {
         assertEquals(0, attempts)
         assertEquals(30000L, retryDelay(50))
         assertEquals("USB DAC", usbType(false, true, false))
-        assertEquals("Android · USB accessory", usbType(true, true, false))
+        assertEquals("Android, USB accessory", usbType(true, true, false))
         assertEquals("USB device", usbType(false, false, false))
     }
 

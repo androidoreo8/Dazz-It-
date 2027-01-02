@@ -51,6 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.ui.components.rateSongOnHold
+import app.dazzit.player.ui.components.LocalTransportLocked
+import app.dazzit.player.ui.components.roomTransport
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -83,9 +86,9 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.CanvasLyricsStage
-import app.dazzit.player.ui.components.LocalLyricTranslation
 import app.dazzit.player.ui.components.lyricLines
 import app.dazzit.player.ui.components.miniLyricChange
+import app.dazzit.player.ui.components.miniCueIndex
 import app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs
 import app.dazzit.player.ui.components.LyricMeaning
 import app.dazzit.player.ui.components.FreeformEditableModule
@@ -157,6 +160,7 @@ fun AppleMusicNowPlayingScreen(
     onToggleLike: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
+    onShortcut: (String) -> Unit,
     modifier: Modifier = Modifier,
     onPlayFromUpNext: ((Int) -> Unit)? = null,
     onMoveUpNext: ((Int, Int) -> Unit)? = null,
@@ -194,6 +198,8 @@ fun AppleMusicNowPlayingScreen(
     val liveFrac = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val scrub = app.dazzit.player.ui.components.rememberSeekScrub(liveFrac, durationMs)
     val progress = scrub.shown(liveFrac)
+    val smooth = app.dazzit.player.ui.components.rememberSmoothProgress(uiState.positionMs, durationMs, uiState.isPlaying)
+    val drawnProgress = { scrub.shown(smooth.value) }
     val isLiked = track != null && track.id in uiState.settings.likedTrackIds
     val hasInlineQueueCallbacks = onPlayFromUpNext != null && onMoveUpNext != null &&
         onRemoveFromUpNext != null && onClearUpNext != null
@@ -206,8 +212,8 @@ fun AppleMusicNowPlayingScreen(
         ).coerceAtLeast(0L)
 
     // Compute active + upcoming lyric lines, auto-scrolling unsynced lyrics proportionally by progress.
-    data class DazzleLyricSnapshot(val original: String, val primary: String, val secondary: String?, val nextLine: String?)
-    val currentLines: Pair<String, String?>? = remember(lyrics, effectiveLyricsPosMs, durationMs) {
+    data class DazzleLyricSnapshot(val original: String, val primary: String, val secondary: String?, val nextLine: String?, val index: Int)
+    val currentLines: Triple<String, String?, Int>? = remember(lyrics, effectiveLyricsPosMs, durationMs) {
         val lines = lyrics?.lines.orEmpty()
         if (lines.isEmpty()) return@remember null
         val activeIdx = when {
@@ -234,13 +240,10 @@ fun AppleMusicNowPlayingScreen(
             }
         }
         if (activeIdx < 0) return@remember null
-        val safeIdx = activeIdx.coerceAtLeast(0)
-        val activeLine = lines.getOrNull(safeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
-            ?: lines.drop(safeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-            ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
-            ?: return@remember null
-        val nextText = lines.drop(safeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-        activeLine to nextText
+        val safeIdx = miniCueIndex(lines, activeIdx)
+        val activeLine = lines.getOrNull(safeIdx)?.text?.trim() ?: return@remember null
+        val nextText = lines.getOrNull(miniCueIndex(lines, safeIdx + 1))?.text?.trim()
+        Triple(activeLine, nextText, safeIdx)
     }
 
     // Romanised exactly as the full lyrics and the caption strip do it, with whole-song context.
@@ -265,7 +268,23 @@ fun AppleMusicNowPlayingScreen(
             null
         }
     }
-    val lyricSnapshot: DazzleLyricSnapshot? = currentLines?.let { (line, next) ->
+    // Before the first line the intro prompt takes the mini line's place, in the same look.
+    val waitingForLyrics = !uiState.isLoadingLyrics &&
+        app.dazzit.player.hardware.LyricsIntroQuips.shouldShowPreIntroQuip(lyrics, effectiveLyricsPosMs)
+    val introPrompt = if (!waitingForLyrics) null else remember(track?.title, track?.artist) {
+        app.dazzit.player.ui.components.introQuip(track?.title.orEmpty(), track?.artist.orEmpty()).text
+    }
+    app.dazzit.player.ui.components.AnnounceLyricIntro(
+        introPrompt.takeIf { uiState.settings.showBottomLyricsCaption && !uiState.showLyrics },
+    )
+    val lyricSnapshot: DazzleLyricSnapshot? = if (introPrompt != null) {
+        val first = lyrics?.lines?.firstOrNull { it.text.isNotBlank() }?.text?.trim()
+        DazzleLyricSnapshot(original = introPrompt, primary = introPrompt, secondary = null, nextLine =
+            if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                app.dazzit.player.ui.components.miniUpcomingText(first, autoRomanize, uiState.settings.swapRomanizationAsMain,
+                    songContext, japaneseReady)
+            else null, index = -1)
+    } else currentLines?.let { (line, next, index) ->
         val romanized = if (!autoRomanize) {
             null
         } else {
@@ -273,7 +292,11 @@ fun AppleMusicNowPlayingScreen(
                 ?.takeIf { it.isNotBlank() && it != line }
         }
         val (lead, support) = lyricLines(line, romanized, uiState.settings.swapRomanizationAsMain)
-        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine = next)
+        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine =
+            if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                app.dazzit.player.ui.components.miniUpcomingText(next, autoRomanize, uiState.settings.swapRomanizationAsMain,
+                    songContext, japaneseReady)
+            else null, index = index)
     }
 
     val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current
@@ -284,6 +307,18 @@ fun AppleMusicNowPlayingScreen(
     var lyricsButtonBounds by remember { mutableStateOf(Rect.Zero) }
     var openedFromButton by remember { mutableStateOf(false) }
     val lyricsOpen by androidx.compose.runtime.rememberUpdatedState(uiState.showLyrics)
+    val tool = playerToolHandler(uiState, LocalPlayerExtraActions.current)
+    HandleDockCommand { id ->
+        when (id) {
+            "queue" -> if (hasInlineQueueCallbacks) showQueueSheet = true else onOpenQueue()
+            "lyrics" -> if (!lyricsOpen) {
+                openedFromButton = true
+                onOpenLyrics()
+            }
+            "dac_it", "mixxit", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor" -> tool(id)
+            else -> onShortcut(id)
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -381,8 +416,8 @@ fun AppleMusicNowPlayingScreen(
         val roomForMiniLyrics = !split || maxHeight >= 440.dp
         var controlsHeight by remember { mutableStateOf(0) }
         val artworkFloor = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(controlsHeight) {
-            if (artworkFloor.value == 0f) artworkFloor.snapTo(controlsHeight.toFloat())
+        LaunchedEffect(controlsHeight, isPerformance, motion.enabled) {
+            if (artworkFloor.value == 0f || isPerformance || !motion.enabled) artworkFloor.snapTo(controlsHeight.toFloat())
             else artworkFloor.animateTo(controlsHeight.toFloat(), motion.smoothSpringSpec())
         }
         val floorKnown by remember { derivedStateOf { artworkFloor.value > 0f } }
@@ -402,12 +437,14 @@ fun AppleMusicNowPlayingScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .playerSideInsets()
                     .fillMaxWidth(if (split) 0.5f else 1f)
                     .fillMaxHeight()
                     .statusBarsPadding()
-                    .padding(top = if (tight) 12.dp else 40.dp)
+                    .then(if (split) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(top = if (tight) 0.dp else 40.dp)
                     .layout { measurable, constraints ->
-                        val floor = if (split) 24.dp.roundToPx() else artworkFloor.value.coerceAtLeast(0f).roundToInt()
+                        val floor = if (split) 0 else artworkFloor.value.coerceAtLeast(0f).roundToInt()
                         val content = measurable.measure(constraints.offset(vertical = -floor))
                         layout(content.width, constraints.constrainHeight(content.height + floor)) { content.place(0, 0) }
                     },
@@ -459,6 +496,7 @@ fun AppleMusicNowPlayingScreen(
         Column(
             modifier = Modifier
                 .align(if (split) Alignment.CenterEnd else Alignment.BottomCenter)
+                .playerSideInsets()
                 .fillMaxWidth(if (split) 0.5f else 1f)
                 .onSizeChanged { controlsHeight = it.height }
                 .navigationBarsPadding()
@@ -497,7 +535,6 @@ fun AppleMusicNowPlayingScreen(
                 val pillScale = (minOf(this@BoxWithConstraints.maxWidth.value / 390f, this@BoxWithConstraints.maxHeight.value / 800f)).coerceIn(0.76f, 1.25f)
                 val primaryFontSp = (21.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(13.5f, 25f)
                 val secondaryFontSp = (12.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(9.5f, 15f)
-                val nextFontSp = (14.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(10.5f, 17f)
                 val pillMinH = (56f * pillScale).coerceIn(44f, 76f).dp
                 val pillVPad = (8f * pillScale).coerceIn(6f, 12f).dp
                 val pillHPad = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else (14f * pillScale).coerceIn(10f, 18f).dp
@@ -518,60 +555,38 @@ fun AppleMusicNowPlayingScreen(
                     AnimatedContent(
                         targetState = lyricSnapshot,
                         transitionSpec = {
-                            miniLyricChange(motion, with(density) { (primaryFontSp.sp * 0.4f).roundToPx() })
+                            miniLyricChange(motion, if (uiState.settings.lyricsBehavior.miniLayout.minimal) 0 else with(density) { (primaryFontSp.sp * 0.4f).roundToPx() })
                         },
                         label = "dazzleAppleLyrics",
                         // A romanisation arriving late must not replay the line change.
                         contentKey = { it.original },
                     ) { snap ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = snap.primary,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = primaryFontSp.sp,
-                                    lineHeight = (primaryFontSp * 1.24f).sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.55).sp,
-                                    shadow = Shadow(
-                                        color = palette.vibrant.copy(alpha = 0.40f),
-                                        blurRadius = 16f,
-                                    ),
+                            val index = snap.index
+                            val line = lyrics?.lines?.getOrNull(index)?.takeIf { it.text.trim() == snap.original }
+                            app.dazzit.player.ui.components.MiniLyricContent(
+                                uiState.settings.lyricsBehavior.miniLayout, line, effectiveLyricsPosMs,
+                                lyrics?.lines?.getOrNull(index + 1)?.timeMs, snap.primary, snap.secondary, snap.nextLine,
+                                MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = primaryFontSp.sp, lineHeight = (primaryFontSp * 1.24f).sp,
+                                    fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.55).sp,
+                                    shadow = Shadow(color = palette.vibrant.copy(alpha = .40f), blurRadius = 16f),
                                 ),
-                                color = Color.White,
-                                maxLines = if (systemFontScale > 1.25f) 1 else 2,
-                                overflow = TextOverflow.Ellipsis,
+                                MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = secondaryFontSp.sp, lineHeight = (secondaryFontSp * 1.28f).sp,
+                                ),
+                                app.dazzit.player.ui.components.lyricInk(
+                                    app.dazzit.player.ui.components.isMythicPrompt(snap.original, line?.timeMs, lyrics?.isSynced == true),
+                                    Color.White,
+                                ),
+                                Color.White.copy(alpha = .72f), if (systemFontScale > 1.25f) 1 else 2,
                             )
-                            if (!snap.secondary.isNullOrBlank()) {
-                                Text(
-                                    text = snap.secondary,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = secondaryFontSp.sp,
-                                        lineHeight = (secondaryFontSp * 1.28f).sp,
-                                    ),
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            } else if (!snap.nextLine.isNullOrBlank() &&
-                                LocalLyricTranslation.current.lines[snap.original] == null
-                            ) {
-                                Text(
-                                    text = snap.nextLine,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontSize = nextFontSp.sp,
-                                        lineHeight = (nextFontSp * 1.28f).sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.25).sp,
-                                    ),
-                                    color = Color.White.copy(alpha = 0.46f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            LyricMeaning(snap.original, compact = true, align = TextAlign.Start)
+                            LyricMeaning(snap.original, compact = true,
+                                align = if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_CENTERED)
+                                    TextAlign.Center else TextAlign.Start)
                             if (isLyricsUnsynced) {
                                 Text(
-                                    text = "UNSYNCED · AUTO-SCROLL",
+                                    text = "AUTO-SCROLL",
                                     style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                                     color = Color(0xFFFFD166),
                                     modifier = Modifier
@@ -627,7 +642,7 @@ fun AppleMusicNowPlayingScreen(
                     tag = "apple_music_like_btn",
                     onClick = onToggleLike,
                 )
-                DazzleMoreButton(track = track, library = uiState.queue)
+                DazzleMoreButton(track = track, library = uiState.queue, tool = tool)
             }
             }
 
@@ -683,14 +698,14 @@ fun AppleMusicNowPlayingScreen(
                     val barStyle = uiState.settings.seekbarStyle
                     SlimSeekbar(
                         style = if (barStyle.isSlim) barStyle else SeekbarStyle.DAZZLE,
-                        progress = progress,
+                        progress = drawnProgress,
                         held = scrub.held,
                         ink = Color.White,
                         accent = elementColors.primaryAccent,
                         gesture = Modifier
                             .testTag("apple_music_seekbar")
                             .mixCueGlow(
-                                uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 6,
+                                uiState.automixStatus.outroCueMs, durationMs, drawnProgress, insetDp = 6,
                                 glowHeight = 14.dp, color = elementColors.primaryAccent,
                             )
                             .seekGesture(scrub, progress, durationMs, onSeekTo, inset = 6.dp),
@@ -710,7 +725,7 @@ fun AppleMusicNowPlayingScreen(
                     )
                     if (config.showLosslessBadge && track != null && track.codec.isLossless()) {
                         Text(
-                            text = "LOSSLESS · ${track.codec.name}",
+                            text = "LOSSLESS ${track.codec.name}",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
                             color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,
@@ -759,7 +774,7 @@ fun AppleMusicNowPlayingScreen(
                     glyph = 62.dp,
                     ink = ink,
                     tag = "apple_music_play_pause_btn",
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).rateSongOnHold(),
                     onClick = onTogglePlay,
                 )
                 DazzleTransportButton(Icons.Rounded.FastForward, "Next", 46.dp, ink, "apple_music_next_btn", Modifier.weight(1f, fill = false), onNext)
@@ -795,13 +810,16 @@ fun AppleMusicNowPlayingScreen(
                         )
                     }
                 }
+                val dockIcon = Modifier.size(PlayerDockSizing(LocalPlayerDockScale.current).action)
                 val openOutput = LocalPlayerExtraActions.current.onOpenOutputHub
                 Row(
-                    // On a narrow player the minimize button sits in the corner of this row.
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (small && !split) 44.dp else 0.dp),
+                    // The minimize button sits in the corner of this row.
+                    modifier = Modifier.fillMaxWidth().transportLine()
+                        .padding(horizontal = if (split) 0.dp else if (small) 44.dp else 36.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    app.dazzit.player.ui.components.ArtworkEntryButton(dockIcon, Color.White.copy(alpha = 0.72f))
                     IconButton(
                         onClick = {
                             openedFromButton = true
@@ -812,16 +830,16 @@ fun AppleMusicNowPlayingScreen(
                             .onGloballyPositioned { lyricsButtonBounds = it.boundsInRoot() }
                             .testTag("apple_music_lyrics_btn"),
                     ) {
-                        Icon(Icons.Outlined.Lyrics, "Open Lyrics", tint = Color.White.copy(alpha = 0.72f))
+                        Icon(Icons.Outlined.Lyrics, "Open Lyrics", modifier = dockIcon, tint = Color.White.copy(alpha = 0.72f))
                     }
                     IconButton(onClick = openOutput, modifier = Modifier.size(48.dp).testTag("dazzle_output_btn")) {
-                        Icon(Icons.Outlined.SpeakerGroup, "Sound output", tint = Color.White.copy(alpha = 0.72f))
+                        Icon(Icons.Outlined.SpeakerGroup, "Sound output", modifier = dockIcon, tint = Color.White.copy(alpha = 0.72f))
                     }
                     IconButton(
                         onClick = { if (hasInlineQueueCallbacks) showQueueSheet = true else onOpenQueue() },
                         modifier = Modifier.size(48.dp).testTag("apple_music_queue_btn"),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Open Queue", tint = Color.White.copy(alpha = 0.72f))
+                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Open Queue", modifier = dockIcon, tint = Color.White.copy(alpha = 0.72f))
                     }
                 }
             }
@@ -1087,7 +1105,7 @@ private fun DazzleGlassButton(
 }
 
 @Composable
-private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>) {
+private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>, tool: (String) -> Unit) {
     val actions = LocalPlayerExtraActions.current
     var open by remember { mutableStateOf(false) }
     var showVersion by remember(track?.id) { mutableStateOf(false) }
@@ -1109,6 +1127,10 @@ private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>) 
             )
             if (track.artist.isNotBlank()) item("Go to artist", Icons.Outlined.Person) { actions.onOpenArtist(track.artist) }
             if (track.album.isNotBlank()) item("Go to album", Icons.Outlined.Album) { actions.onOpenAlbum(track.album, track.artist) }
+            for (id in listOf("dac_it", "mixxit", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor")) {
+                val action = requireNotNull(app.dazzit.player.data.PlayerDockAction.byId(id)).toXmbDockAction()
+                item(action.label, action.icon) { tool(id) }
+            }
             item("Start radio", Icons.Outlined.Radio) { actions.onStartTrackRadio(track) }
             if (!hidden) item("Which version is this?", Icons.Outlined.Info) { showVersion = true }
             item("Share", Icons.Outlined.Share, last = true) { actions.onShareTrack(track) }
@@ -1130,7 +1152,8 @@ private fun DazzleTransportButton(
     Box(
         modifier = modifier
             .size(72.dp)
-            .higPressable(onClick = onClick, role = Role.Button, pressedScale = 0.86f)
+            .roomTransport()
+            .higPressable(onClick = onClick, enabled = !LocalTransportLocked.current, role = Role.Button, pressedScale = 0.86f)
             .semantics { contentDescription = label }
             .testTag(tag),
         contentAlignment = Alignment.Center,

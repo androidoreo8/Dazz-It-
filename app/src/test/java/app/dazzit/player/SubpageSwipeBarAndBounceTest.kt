@@ -1,6 +1,9 @@
 package app.dazzit.player
 
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.components.centeredNavPillTrack
+import app.dazzit.player.ui.components.subpageSlots
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.bounceRejectOffset
 import app.dazzit.player.ui.components.subpageRailHeight
@@ -12,6 +15,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubpageSwipeBarAndBounceTest {
+    @Test
+    fun settingsKeepsPeekGapsAndTouchWidthWhenThePillIsInset() {
+        for (scale in listOf(1f, 2.625f)) with(Density(scale)) {
+            val slots = subpageSlots(360.dp, vertical = false, stacked = false)
+            assertEquals(3.25f, 352f / (slots.extent.value + 4f), 0.001f)
+            assertEquals(if (scale == 1f) 352 else 923, slots.viewport)
+            assertEquals(if (scale == 1f) 108f else 285f, slots.stride, 0f)
+            val item = slots.extent.roundToPx().toFloat()
+            val pill = centeredNavPillTrack(slots.stride, item, 52.dp)
+            assertEquals(slots.stride, pill.stride, 0f)
+            assertEquals(item / 2f, pill.inset + pill.width / 2f, 0.001f)
+            assertEquals(4.dp.roundToPx().toFloat(), slots.stride - item, 0f)
+        }
+        with(Density(1f)) {
+            val narrow = subpageSlots(144.dp, vertical = false, stacked = false)
+            assertEquals(44.dp, narrow.extent)
+            assertEquals(48f, narrow.stride, 0f)
+            assertEquals(136, narrow.viewport)
+            val library = subpageSlots(360.dp, vertical = false, stacked = true)
+            assertEquals(120.dp, library.extent)
+            assertEquals(120f, library.stride, 0f)
+            assertEquals(360, library.viewport)
+        }
+    }
+
+    @Test
+    fun verticalRailKeepsThreeRowsAndTwoGapsInsideTheViewport() {
+        for (scale in listOf(1f, 2.625f)) with(Density(scale)) {
+            for (stacked in listOf(false, true)) {
+                val rail = subpageSlots(subpageRailHeight, vertical = true, stacked = stacked)
+                assertEquals(48.dp, rail.extent)
+                assertEquals(if (scale == 1f) 52f else 137f, rail.stride, 0f)
+                assertEquals(if (scale == 1f) 152 else 398, rail.viewport)
+            }
+        }
+    }
+
     @Test
     fun horizontalContentFollowsFingerAndReleaseMirrorsOnce() {
         for (rtl in listOf(false, true)) {

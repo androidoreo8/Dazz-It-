@@ -66,6 +66,7 @@ internal class VorbisComments(
     private val vendor: String,
     val fields: LinkedHashMap<String, MutableList<String>>,
     val end: Int,
+    private val lyricNames: Map<String, List<String>> = emptyMap(),
 ) {
     fun apply(edit: TagEdit) {
         set("TITLE", edit.title)
@@ -81,8 +82,9 @@ internal class VorbisComments(
         setNumbering("TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", edit.track, edit.trackTotal)
         setNumbering("DISCNUMBER", "DISCTOTAL", "TOTALDISCS", edit.disc, edit.discTotal)
         edit.lyrics?.let { lyrics ->
-            listOf("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS").forEach(fields::remove)
-            set(if (SYNCED_LINE.containsMatchIn(lyrics)) "SYNCEDLYRICS" else "LYRICS", lyrics)
+            val key = if (SYNCED_LINE.containsMatchIn(lyrics)) "SYNCEDLYRICS" else "LYRICS"
+            if (fields[key].orEmpty().size > 1) unsafeTags("This song has several matching lyrics")
+            set(key, lyrics)
         }
     }
 
@@ -111,7 +113,9 @@ internal class VorbisComments(
     }
 
     fun encode(): ByteArray {
-        val entries = fields.flatMap { (key, values) -> values.map { "$key=$it" } }
+        val entries = fields.flatMap { (key, values) ->
+            values.mapIndexed { index, value -> "${lyricNames[key]?.getOrNull(index) ?: key}=$value" }
+        }
         val out = ByteArrayOutputStream()
         fun write(text: String) {
             val bytes = text.toByteArray(Charsets.UTF_8)
@@ -142,16 +146,19 @@ internal class VorbisComments(
             }
             val vendor = text()
             val fields = linkedMapOf<String, MutableList<String>>()
+            val lyricNames = mutableMapOf<String, MutableList<String>>()
             val count = length()
             if (count !in 0..65_536) unsafeTags("Tags in this file are damaged")
             repeat(count) {
                 val entry = text()
                 val split = entry.indexOf('=')
                 if (split <= 0) unsafeTags("Tags in this file are damaged")
-                fields.getOrPut(entry.substring(0, split).uppercase()) { mutableListOf() }
-                    .add(entry.substring(split + 1))
+                val name = entry.substring(0, split)
+                val key = name.uppercase()
+                if ("LYRIC" in key) lyricNames.getOrPut(key) { mutableListOf() }.add(name)
+                fields.getOrPut(key) { mutableListOf() }.add(entry.substring(split + 1))
             }
-            return VorbisComments(vendor, fields, pos)
+            return VorbisComments(vendor, fields, pos, lyricNames)
         }
     }
 }

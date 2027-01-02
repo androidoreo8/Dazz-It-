@@ -16,12 +16,12 @@ data class AudioFormat(
                 22_579_200 -> "DSD512"
                 else -> String.format(java.util.Locale.US, "%.2f MHz DSD", sampleRate / 1_000_000.0)
             }
-            "$mult · 1-bit / ${channels}ch"
+            "$mult, 1-bit, ${channels}ch"
         }
-        sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz / $bitDepth-bit / ${channels}ch"
+        sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz, $bitDepth-bit, ${channels}ch"
         else -> {
             val khz = sampleRate / 1000.0
-            String.format(java.util.Locale.US, "%.1f kHz / %d-bit / %dch", khz, bitDepth, channels)
+            String.format(java.util.Locale.US, "%.1f kHz, %d-bit, %dch", khz, bitDepth, channels)
         }
     }
 }
@@ -158,10 +158,15 @@ sealed interface PlaybackState {
         is Stopped -> "Stopped"
         is Buffering -> "Buffering"
         is RenegotiatingHardware ->
-            "Renegotiating to ${targetFormat.sampleRate} Hz / ${targetFormat.bitDepth} bit"
-        is Playing -> "Playing $positionMs/$durationMs ms"
-        is Paused -> "Paused at $positionMs ms"
+            "Renegotiating to ${targetFormat.sampleRate} Hz, ${targetFormat.bitDepth} bit"
+        is Playing -> "Playing ${clock(positionMs)} of ${clock(durationMs)}"
+        is Paused -> "Paused at ${clock(positionMs)}"
     }
+}
+
+private fun clock(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 enum class FilterKind(val code: String, val displayName: String) {
@@ -190,7 +195,16 @@ data class PeqPreset(
     val rightBands: List<PeqBand> = emptyList(),
     val leftTrimDb: Float = 0f,
     val rightTrimDb: Float = 0f,
+    // Runtime only. EasyEQ appends the same tail to each fallback channel.
+    internal val easyEqTail: Int = 0,
 ) {
+    internal fun nativeBands(): List<PeqBand> {
+        if (!dualChannel) return bands
+        // The fidelity summary has one cascade. Keep independent manual filters,
+        // including deliberately identical ones, but send the shared tail once.
+        return bands.dropLast(easyEqTail) + rightBands
+    }
+
     fun copyLeftToRight() = copy(rightBands = bands.toList(), rightTrimDb = leftTrimDb)
     fun copyRightToLeft() = copy(bands = rightBands.toList(), leftTrimDb = rightTrimDb)
     fun resetChannelTrims() = copy(leftTrimDb = 0f, rightTrimDb = 0f)

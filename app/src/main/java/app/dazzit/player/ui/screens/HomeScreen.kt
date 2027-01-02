@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.shownTrack
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.BatchActionPopupHost
@@ -68,7 +68,6 @@ import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.rememberDockPageHeight
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.glassIconShadow
@@ -101,9 +100,9 @@ fun HomeScreen(
     onOpenExplore: (String) -> Unit = {},
     onOpenRadio: (String, String) -> Unit = { _, _ -> },
 ) {
-    val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
+    val activeOrFirst = uiState.shownTrack
     val vm = playerModel()
-    val feedState = rememberMusicHomeFeedState(vm)
+    val feedState = rememberMusicHomeFeedState(vm, uiState)
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val isObby = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
@@ -111,6 +110,16 @@ fun HomeScreen(
     val isCompactVertical = adaptive.isCompactVertical
     val density = LocalDensity.current
     val dockBackdrop = rememberDockBackdrop()
+    // Seed a remount before its first measure. Navigation's saver still handles recreation.
+    val homeList = androidx.compose.foundation.lazy.rememberLazyListState(
+        feedState.requests.anchor.first, feedState.requests.anchor.second,
+    )
+    androidx.compose.runtime.DisposableEffect(feedState, homeList) {
+        onDispose {
+            feedState.requests.leave(homeList.firstVisibleItemIndex, homeList.firstVisibleItemScrollOffset)
+        }
+    }
+    val scrolling = remember(homeList) { derivedStateOf { homeList.isScrollInProgress } }
     val landscape = adaptive.isLandscape
     val cornerMargins = if (landscape) rememberPortraitPlaySwipeCornerMargins() else null
     val extraActions = LocalPlayerExtraActions.current
@@ -130,7 +139,7 @@ fun HomeScreen(
     var homeFeedTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var showHomeHistorySheet by remember { mutableStateOf(false) }
     val speedDial = rememberSpeedDialState()
-    val speedDialTiles = rememberSpeedDialTiles(uiState, speedDial.pins)
+    val speedDialTiles = rememberSpeedDialTiles(uiState, speedDial.pins, feedState)
     val openPin: (SpeedDialTile) -> Unit = open@{ tile ->
         when (tile.pin.kind) {
             PinKind.SONG -> tile.art?.let(onSelectTrack)
@@ -156,6 +165,10 @@ fun HomeScreen(
         }
     }
 
+    BackHandler(enabled = feedState.query.isNotBlank()) {
+        feedState.clearSearch()
+    }
+
     BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
         batchSelection.clear()
     }
@@ -176,7 +189,7 @@ fun HomeScreen(
 
     val measuredDockHeight = remember(landscape) { mutableIntStateOf(0) }
     val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
-    val dockInset = if (landscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
+    val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
     val openHomeSpotlight: (LibraryTrack) -> Unit = { track ->
         spotlightTarget = SpotlightMenuTarget(
@@ -194,7 +207,6 @@ fun HomeScreen(
                     }
                 },
                 onPlayNext = extraActions.onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = extraActions.onOpenArtist,
                 onOpenAlbum = extraActions.onOpenAlbum,
@@ -205,6 +217,8 @@ fun HomeScreen(
     }
 
     SpotlightContextMenuHost(
+        dockHeightPx = measuredDockHeight.intValue,
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -224,13 +238,15 @@ fun HomeScreen(
                     )
                 }
 
-                BoxWithConstraints(
+                // Not BoxWithConstraints: as the first page after a cold start its content stopped following
+                // state, so the mini player kept the old song and the search box stayed under the keyboard.
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
                         .background(Color.Transparent),
                 ) {
-                    val fullHeight = maxHeight
+                    val fullHeight = adaptive.heightDp
 
                     Column(
                         modifier = Modifier
@@ -247,20 +263,23 @@ fun HomeScreen(
                                 modifier = Modifier.statusBarsPadding().padding(top = 6.dp),
                             )
                         }
-                        BoxWithConstraints(
+                        var feedHeight by remember(fullHeight) { mutableStateOf(fullHeight) }
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .onSizeChanged { feedHeight = with(density) { it.height.toDp() } },
                         ) {
                             // Keep the hero card fully legible above the bottom dock in both Daxx and Obby.
                             val heroCardHeight = if (adaptive.isShortWindow) {
-                                (maxHeight - dockInset - 12.dp).coerceIn(160.dp, 220.dp)
+                                (feedHeight - dockInset - 12.dp).coerceIn(160.dp, 220.dp)
                             } else {
-                                minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
+                                minOf(fullHeight * 0.65f, (feedHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
                             }
                             MusicHomeFeedList(
                                 uiState = uiState,
                                 feedState = feedState,
+                                homeListState = homeList,
                                 halfScreenHeroHeight = heroCardHeight,
                                 dockInset = dockInset,
                                 horizontalPadding = hPad,
@@ -283,13 +302,12 @@ fun HomeScreen(
                                     .nestedScroll(collapseState.nestedScrollConnection),
                             )
                         }
-
-                        if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
                     }
 
                     // In landscape the controls float above the feed, leaving the rail and list usable.
                     StitchDockDeck(
                         backdrop = dockBackdrop,
+                        scrolling = scrolling,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
@@ -385,6 +403,7 @@ fun HomeScreen(
                                     NavigationGlass(
                                         shape = CircleShape,
                                         hazeState = dockBackdrop,
+                                        coverTinted = true,
                                         modifier = Modifier
                                             .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                                             .size(diameter),
@@ -393,7 +412,6 @@ fun HomeScreen(
                                             onClick = { homeSearchExpanded = true },
                                             modifier = Modifier
                                                 .size(diameter)
-                                                .navMorphElement(NavMorphKeys.SEARCH_ACTION)
                                                 .testTag("home_search_toggle"),
                                         ) {
                                             Icon(

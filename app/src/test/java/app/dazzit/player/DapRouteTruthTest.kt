@@ -55,7 +55,7 @@ class DapRouteTruthTest {
         assertEquals("Wired Headphones", truth.actualLabel)
         assertTrue(
             truth.note.contains(
-                "Firmware exposes 1 logical wired port (physical 3.5 mm / 4.4 mm jack cannot be confirmed by Android)",
+                "Firmware exposes 1 logical wired port (physical 3.5 mm or 4.4 mm jack cannot be confirmed by Android)",
             ),
         )
         assertTrue(truth.note.contains("cannot be confirmed"))

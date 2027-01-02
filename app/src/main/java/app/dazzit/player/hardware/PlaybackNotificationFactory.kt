@@ -40,7 +40,7 @@ internal class PlaybackNotificationFactory(private val context: Context) {
         val stop = servicePendingIntent(5, PlaybackService.ACTION_STOP)
         return Notification.Builder(context, PlaybackService.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Dazz It · $route")
+            .setContentTitle("Dazz It, $route")
             .setContentText("Waiting for playback")
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setStyle(
@@ -106,7 +106,7 @@ internal class PlaybackNotificationFactory(private val context: Context) {
         val builder = Notification.Builder(context, PlaybackService.CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(track.title)
-            .setContentText("${track.artist} · $fidelityTag")
+            .setContentText("${track.artist}, $fidelityTag")
             .setSubText("${track.codec.name} ${track.format.formatted()}")
             .setContentIntent(openAppIntent)
             .setCategory(Notification.CATEGORY_TRANSPORT)
@@ -119,39 +119,45 @@ internal class PlaybackNotificationFactory(private val context: Context) {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setOngoing(snapshot.needsForeground)
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous,
-                    "Previous",
-                    prevPending,
-                ).build(),
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    if (snapshot.isPlaying) {
-                        android.R.drawable.ic_media_pause
-                    } else {
-                        android.R.drawable.ic_media_play
-                    },
-                    if (snapshot.isPlaying) "Pause" else "Play",
-                    playPausePending,
-                ).build(),
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_next,
-                    "Next",
-                    nextPending,
-                ).build(),
-            )
-            .setStyle(
-                Notification.MediaStyle()
-                    .setMediaSession(sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2),
-            )
+
+        if (snapshot.transportLocked) {
+            builder.setStyle(Notification.MediaStyle().setMediaSession(sessionToken))
+        } else {
+            builder
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_previous,
+                        "Previous",
+                        prevPending,
+                    ).build(),
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        if (snapshot.isPlaying || snapshot.buffering) {
+                            android.R.drawable.ic_media_pause
+                        } else {
+                            android.R.drawable.ic_media_play
+                        },
+                        if (snapshot.isPlaying || snapshot.buffering) "Pause" else "Play",
+                        playPausePending,
+                    ).build(),
+                )
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_next,
+                        "Next",
+                        nextPending,
+                    ).build(),
+                )
+                .setStyle(
+                    Notification.MediaStyle()
+                        .setMediaSession(sessionToken)
+                        .setShowActionsInCompactView(0, 1, 2),
+                )
+        }
 
         val hasQuickAdd = SpeedDial.load(context).quickAddId != null
-        PlayerControls.actions(context).forEachIndexed { i, item ->
+        PlayerControls.actions(context).filterNot { snapshot.transportLocked && it.id == "playback_mode" }.forEachIndexed { i, item ->
             builder.addAction(
                 Notification.Action.Builder(
                     shortcutIcon(item.id),

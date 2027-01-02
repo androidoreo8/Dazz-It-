@@ -4,7 +4,20 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Resolver { InnerTube, InnerTubeAlt }
+enum class Resolver {
+    InnerTube, InnerTubeAlt,
+    /** Asks YouTube as a guest for direct links. Always tried first. */
+    Direct,
+    /** The separate YouTube add-on app, a backup for [Direct] where it is installed. */
+    AddOn;
+
+    companion object {
+        /** Older ways, tried only when the ones before gave no clear answer. */
+        val CHOICES = listOf(InnerTube, InnerTubeAlt)
+
+        internal val first get() = if (YoutubeAddOn.installed) listOf(Direct, AddOn) else listOf(Direct)
+    }
+}
 
 const val DEFAULT_STREAM_BUFFER_SECONDS = 15
 const val MIN_STREAM_BUFFER_SECONDS = 5
@@ -33,17 +46,43 @@ data class StreamSettings(
         else -> "$limitMb MB"
     }
 
-    fun <T : Any> resolve(attempt: (Resolver) -> T): T {
+    fun <T : Any> resolve(first: List<Resolver> = emptyList(), attempt: (Resolver) -> T): T {
+        var answer: Exception? = null
+        for (resolver in first) {
+            try {
+                return attempt(resolver)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No connection, or asked to slow down: asking another way would not help.
+                if (isConnectionTrouble(e) || (e as? YouTubeAccessDenied)?.statusCode == 429) throw e
+                if (answer == null && (e.isTerminalProviderRefusal() || e is AddOnFailure)) answer = e
+            }
+        }
+        // YouTube said no to this song, and the older ways are refused more often, not less.
+        answer?.let { throw it }
+        return resolveOlder(attempt)
+    }
+
+    private fun <T : Any> resolveOlder(attempt: (Resolver) -> T): T {
         try {
             return attempt(preferred)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!fallback) throw e
+            // Typed explicit refusals (direct or wrapped) are terminal on every
+            // path: never retry through the other resolver. Transient and
+            // format failures may still fall back.
+            if (!fallback || e.isTerminalProviderRefusal()) throw e
             try {
-                return attempt(Resolver.entries.first { it != preferred })
+                return attempt(Resolver.CHOICES.first { it != preferred })
             } catch (fallbackError: Exception) {
-                if (fallbackError is CancellationException || !isConnectionTrouble(e)) throw fallbackError
+                if (fallbackError is CancellationException) throw fallbackError
+                // A sign-in refusal from the authorized primary path is the
+                // actionable cause; don't mask it with a generic fallback error.
+                if (streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED) throw e
+                if (fallbackError.isTerminalProviderRefusal()) throw fallbackError
+                if (!isConnectionTrouble(e)) throw fallbackError
                 throw e
             }
         }

@@ -26,7 +26,10 @@ enum class ArtResolution(
     FAST("Fast", 140),
     BALANCED("Balanced", 280),
     CRISP("Crisp", 480),
-    FULL("Full", 0),
+    FULL("Full", 0);
+
+    /** For a large card. More than this cannot be seen there and only costs memory and time. */
+    val cardPx: Int get() = if (maxDimPx == 0) 1200 else maxDimPx
 }
 
 /**
@@ -44,6 +47,7 @@ enum class PlayerUiStyle(
     CD_PLAYER("CD Player", "Disc"),
     CD_TRAY("CD Tray", "Deck"),
     DAZU_OSU("dazu!", "Rhythm"),
+    /** Retired Player UI. Stable ID kept so old saves, backups and share links still parse; never selectable. */
     DAZHU_GD("dazhu", "Dash"),
     SPECTRUM("Spectrum", "Visual"),
     ;
@@ -59,10 +63,23 @@ enum class PlayerUiStyle(
         else -> 0L
     }
 
+    /** True for Player UIs that were removed from the app and must never be shown or routed. */
+    val isRetired: Boolean
+        get() = this == DAZHU_GD
+
+    /** Maps a retired style to the designated fallback; live styles pass through unchanged. */
+    fun selectableOrDefault(): PlayerUiStyle = if (isRetired) DEFAULT else this
+
     companion object {
+        /** Player UIs the user can pick. Retired styles are excluded. */
+        val selectable: List<PlayerUiStyle> = entries.filterNot { it.isRetired }
+
+        /** Shown as buttons. CD Tray is a variation inside CD Player, with its own saved settings. */
+        val buttons: List<PlayerUiStyle> = selectable - CD_TRAY
+
         fun fromStoredName(raw: String?): PlayerUiStyle {
             if (raw == "VINYL_EDGE") return VINYL
-            return entries.firstOrNull { it.name == raw } ?: DEFAULT
+            return (entries.firstOrNull { it.name == raw } ?: DEFAULT).selectableOrDefault()
         }
     }
 }
@@ -204,7 +221,7 @@ enum class UiSoundOutputChannel(
     val badge: String,
 ) {
     MEDIA("Media", "Media"),
-    NOTIFICATION_SYSTEM("Notification / System", "System"),
+    NOTIFICATION_SYSTEM("System", "System"),
     ;
 
     companion object {
@@ -227,8 +244,8 @@ enum class LyricsAnimationStyle(
     val isWordEffect: Boolean = false,
 ) {
     SPOTLIGHT("Spotlight", "Main"),
-    VINYL_SCROLL("Line by Line", "Default"),
-    BIG_WORDS("Big Words", "Pop"),
+    VINYL_SCROLL("None", ""),
+    BIG_WORDS("Kinetic Poster", "Phrase"),
     APPLE_WORD_GLOW("Dazzle Flow", "Smooth", isWordEffect = true),
     RISE_AND_GLOW("Rise and glow", "Glow", isWordEffect = true),
     SHIMMER_SWEEP("Shimmer sweep", "Shimmer", isWordEffect = true),
@@ -237,7 +254,7 @@ enum class LyricsAnimationStyle(
     CUE_CARDS("Cue Cards", "Next"),
     TELETYPE("Teletype", "Type"),
     JAPANESE_KARAOKE("Karaoke", "Ball"),
-    MELODY_KARAOKE("Melody Karaoke", "Guide"),
+    MELODY_KARAOKE("Rhythm Bars", "Timing"),
     ;
 
     companion object {
@@ -340,7 +357,7 @@ enum class LibrarySortBy(
     val title: String,
     val subtitle: String,
 ) {
-    TITLE("Title", "Alphabetical A–Z / Z–A"),
+    TITLE("Title", "Alphabetical"),
     ARTIST("Artist", "Group and order by artist name"),
     ALBUM("Album", "Order by album title"),
     DATE_ADDED("Date Added", "Newest or oldest additions first"),

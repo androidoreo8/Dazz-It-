@@ -16,7 +16,7 @@ enum class OutputEndpointKind(val label: String) {
     BLUETOOTH("Bluetooth"),
     WIRED("Wired"),
     SPEAKER("Speaker"),
-    CAST("Wireless / Cast"),
+    CAST("Wireless"),
     OTHER("Audio Output"),
 }
 
@@ -49,7 +49,9 @@ class AudioOutputController(private val context: Context) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
         val rawDevices = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
             ?: return emptyList()
-        val activeId = DapDirectOutput.routedDevice()?.id ?: preferredDeviceId
+        val activeId = DapDirectOutput.mainPortIds().singleOrNull()
+            ?: DapDirectOutput.routedDevice()?.id
+            ?: preferredDeviceId
         val wiredCount = rawDevices.count { isWiredPort(it.type) }
         val mapped = rawDevices.mapNotNull { info ->
             val kind = classifyDeviceType(info.type) ?: return@mapNotNull null
@@ -98,26 +100,8 @@ class AudioOutputController(private val context: Context) {
         if (isWiredPort(device.type) || device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
             return DapDirectOutput.selectPort(context, device)
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { am.setCommunicationDevice(device) }.getOrDefault(false)
-        } else {
-            @Suppress("DEPRECATION")
-            when (device.type) {
-                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> {
-                    am.isSpeakerphoneOn = true
-                    true
-                }
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> {
-                    am.isSpeakerphoneOn = false
-                    am.startBluetoothSco()
-                    true
-                }
-                else -> {
-                    am.isSpeakerphoneOn = false
-                    true
-                }
-            }
-        }
+        // Media playback uses AudioTrack.setPreferredDevice (never voice-call setCommunicationDevice).
+        return DapDirectOutput.selectMediaDevice(context, device)
     }
 
     fun listCastRoutes(): List<CastRouteInfo> {
@@ -134,7 +118,7 @@ class AudioOutputController(private val context: Context) {
                             id = r.id,
                             name = r.name.toString().ifBlank { "Wireless Route" },
                             description = r.description?.toString()?.takeIf { it.isNotBlank() }
-                                ?: if (r.isSystemRoute) "System Audio Route" else "Cast / Wireless Receiver",
+                                ?: if (r.isSystemRoute) "System Audio Route" else "Wireless receiver",
                             isSelected = r.id in activeIds,
                             volume = r.volume,
                             maxVolume = r.volumeMax.coerceAtLeast(1),
@@ -278,7 +262,7 @@ class AudioOutputController(private val context: Context) {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
             AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headset"
             AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio DAC"
-            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB-C DAC / Headset"
+            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB-C headset"
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth Audio"
             else -> kind.label
         }

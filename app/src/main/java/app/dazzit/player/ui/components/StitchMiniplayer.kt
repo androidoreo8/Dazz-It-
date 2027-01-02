@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import app.dazzit.player.ui.hig.HigSpacing
@@ -32,7 +31,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,9 +47,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapButton
@@ -64,8 +67,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -86,26 +91,6 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlin.math.abs
-
-/** The mini player's progress. Kept apart so a tick updates these two bars and nothing else. */
-@Composable
-private fun BoxScope.MiniplayerSeekFill(played: State<Float>, scrub: State<Float?>, fillModifier: Modifier = Modifier) {
-    val progress = scrub.value ?: played.value
-    if (progress <= 0.002f) return
-    Box(
-        modifier = fillModifier
-            .fillMaxHeight()
-            .fillMaxWidth(progress)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-    )
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .height(2.dp)
-            .fillMaxWidth(progress)
-            .background(MaterialTheme.colorScheme.primary),
-    )
-}
 
 /**
  * Concentric corner radius for artwork nested inside a pill or rounded container:
@@ -165,11 +150,14 @@ internal fun rememberPortraitPlaySwipeCornerMargins(): CornerDockMargins {
     }
 }
 
+/** How wide the mini player gets in the corner of a landscape screen. */
+internal val SideMiniplayerWidth = 260.dp
+
 internal fun Modifier.miniplayerFrame(landscape: Boolean): Modifier =
     if (landscape) {
         fillMaxWidth()
             .wrapContentWidth(Alignment.End)
-            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3, max = 260.dp)
+            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3, max = SideMiniplayerWidth)
     } else this
 
 /**
@@ -193,6 +181,8 @@ fun StitchMiniplayerCard(
     ownerTab: PrimaryNavTab? = null,
     shareTransitionEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    /** The height of the buttons it sits beside, so both end level. */
+    minHeight: Dp = 0.dp,
 ) {
     val adaptive = LocalDazzitAdaptive.current
     if (LocalAppUiShell.current == AppUiShell.OBBY) {
@@ -209,6 +199,7 @@ fun StitchMiniplayerCard(
             coverUrl = track?.coverUrl.orEmpty(),
             isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
             modifier = modifier,
+            minHeight = minHeight,
         )
         return
     }
@@ -222,7 +213,7 @@ fun StitchMiniplayerCard(
     val artSize = if (isShort) 36.dp else if (isMini) 38.dp else 48.dp
     val playDiameter = if (isShort) 36.dp else if (isMini) 38.dp else 44.dp
     val isPixelShell = LocalAppUiShell.current == AppUiShell.PIXEL && !liquidSurfaceActive()
-    val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f)
+    val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f, minHeight)
     val artworkCorner = if (isPixelShell) 6.dp else concentricArtworkRadius(pillHeight, contentPadding, artSize)
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -231,6 +222,9 @@ fun StitchMiniplayerCard(
     val playIconTint = remember(primaryColor, playCircleBg, surfaceColor) {
         resolveTransportPlayTint(primaryColor, playCircleBg.compositeOver(surfaceColor))
     }
+    // Beside Library's tools a phone leaves little width. The cover and title matter more than Shuffle there.
+    var cardWidth by remember { mutableIntStateOf(0) }
+    val narrow = cardWidth > 0 && cardWidth < with(LocalDensity.current) { 220.dp.roundToPx() }
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
@@ -284,9 +278,11 @@ fun StitchMiniplayerCard(
             modifier = modifier.miniplayerFrame(adaptive.isLandscape)
                 .then(containerSharedMod)
                 .fillMaxWidth()
+                .onSizeChanged { cardWidth = it.width }
                 .testTag("miniplayer_card"),
             shape = cardShape,
             style = LiquidGlassStyle.MiniPlayer,
+            coverTinted = true,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = pillHeight).height(IntrinsicSize.Min),
@@ -361,7 +357,10 @@ fun StitchMiniplayerCard(
                         .testTag("miniplayer_body"),
                 ) {
                     // Subtle full-body seekbar progress fill behind track metadata
-                    MiniplayerSeekFill(played, scrubProgressState, Modifier.testTag("miniplayer_seek_fill"))
+                    MiniplayerSeekFill(
+                        played, scrubProgressState, Modifier.testTag("miniplayer_seek_fill"),
+                        corner = if (isPixelShell) 2.dp else Dp.Unspecified,
+                    )
 
                     AnimatedContent(
                         targetState = track,
@@ -382,7 +381,7 @@ fun StitchMiniplayerCard(
                         Row(
                             modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isMini || narrow) 8.dp else 12.dp),
                         ) {
                             StitchTrackArtwork(
                                 uri = currentTrack?.uri,
@@ -391,7 +390,8 @@ fun StitchMiniplayerCard(
                                 coverUrl = currentTrack?.coverUrl.orEmpty(),
                                 isUnavailable = currentTrack != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(currentTrack.id, currentTrack.videoId),
                                 modifier = Modifier
-                                    .size(artSize)
+                                    .sizeIn(maxWidth = artSize, maxHeight = artSize)
+                                    .aspectRatio(1f)
                                     .onGloballyPositioned { coords ->
                                         if (canShareMorph && coords.size.width > 0 && coords.size.height > 0) {
                                             sharedCtx?.onMiniplayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
@@ -427,7 +427,7 @@ fun StitchMiniplayerCard(
                 }
 
                 // Shuffle button (tap = shuffle, swipe left = prev, swipe right = next)
-                if (!adaptive.isLandscape) Box(
+                if (!adaptive.isLandscape && !narrow) Box(
                     modifier = Modifier
                         .width(actionWidth)
                         .fillMaxHeight()
@@ -485,6 +485,9 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .roomTransport()
+                        .rateSongOnHold()
+                        .semantics { onClick { latestToggle(); true } }
                         .dapButton { latestToggle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestToggle() })
@@ -654,6 +657,16 @@ internal fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .semantics {
+                    onClick(label = "Open player") {
+                        latestOpenNowPlaying()
+                        true
+                    }
+                }
+                .dapButton { latestOpenNowPlaying() }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { latestOpenNowPlaying() })
+                }
                 .pointerInput(Unit) {
                     var dragX = 0f
                     var dragY = 0f
@@ -778,6 +791,9 @@ internal fun StitchCompactNavMiniplayer(
                 .width(48.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .roomTransport()
+                .rateSongOnHold()
+                .semantics { onClick { latestToggle(); true } }
                 .dapButton { latestToggle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })

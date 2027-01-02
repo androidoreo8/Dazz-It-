@@ -81,7 +81,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -182,11 +181,13 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
     val session = muzo.session
     val error = muzo.error
     val busy = muzo.busy
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsRowSurface(nested = true)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -200,9 +201,9 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
                     Text("Muzo Connect", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = if (session != null) {
-                            "Connected · ${session.user}"
+                            "Connected as ${session.user}"
                         } else {
-                            "data.kouzu.in · PKCE"
+                            "data.kouzu.in"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -278,7 +279,6 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
                     }
                 }
             }
-        }
     }
 }
 
@@ -302,15 +302,14 @@ internal fun SpotifyConnectCard(
     var spDcDraft by remember { mutableStateOf("") }
     var spDcValidationError by remember { mutableStateOf<String?>(null) }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .searchTarget("spotify_streaming_card").testTag("spotify_streaming_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -351,7 +350,7 @@ internal fun SpotifyConnectCard(
                     text = if (isSignedIn) {
                         val name = spotify.displayName?.takeIf { it.isNotBlank() } ?: "Spotify Account"
                         val plan = spotify.product?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
-                        if (plan != null) "Connected · $name ($plan)" else "Connected · $name"
+                        if (plan != null) "Connected as $name ($plan)" else "Connected as $name"
                     } else {
                         "sp_dc + client-token"
                     },
@@ -364,7 +363,7 @@ internal fun SpotifyConnectCard(
             if (isSignedIn) {
                 Text(
                     text = if (playlistsCount > 0) {
-                        "$playlistsCount playlists · $trackCount tracks · ${spotify.canvasCacheCount} Canvases"
+                        "$playlistsCount playlists, $trackCount tracks, ${spotify.canvasCacheCount} Canvases"
                     } else {
                         "Tap Sync Playlists to import"
                     },
@@ -629,7 +628,6 @@ internal fun SpotifyConnectCard(
                 }
             }
             }
-        }
     }
 
     if (showPasteSpDcDialog && settings.spotifyUnofficialEnabled) {

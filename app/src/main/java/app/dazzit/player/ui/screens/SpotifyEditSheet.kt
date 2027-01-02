@@ -50,7 +50,7 @@ internal fun SpotifyEditSheet(target: SpotifyEditTarget, vm: DazzitViewModel, on
     }
     HigSheet(onDismissRequest = onDismiss) {
         LazyColumn {
-            item { HigListRow("Edit on Spotify", subtitle = "${playlist.name} · ${track.title}") }
+            item { HigListRow("Edit on Spotify", subtitle = "${playlist.name}, ${track.title}") }
             when {
                 !vm.spotify.isSignedIn -> item { HigListRow("Connect Spotify first") }
                 vm.spotify.isSyncing -> item { HigListRow("Syncing Spotify…") }

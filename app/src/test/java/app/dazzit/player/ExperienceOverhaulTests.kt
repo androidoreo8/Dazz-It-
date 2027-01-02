@@ -56,15 +56,11 @@ import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.ScrollChromeCollapseState
 import app.dazzit.player.ui.components.XmbAudioPipelineTelemetry
-import app.dazzit.player.ui.components.XmbWaveState
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.computeScrubTargetIndex
-import app.dazzit.player.ui.components.computeTargetSplashWaveFactor
 import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
 import app.dazzit.player.ui.components.evaluateQuestLogoLoopMotion
-import app.dazzit.player.ui.components.evaluateQuestLogoMotion
-import app.dazzit.player.ui.components.evaluateSplashWavePulse
 import app.dazzit.player.ui.components.resolveActiveScrollbarLetter
 import app.dazzit.player.ui.components.resolveBatteryTierColor
 import app.dazzit.player.ui.components.resolveCollapsedLeftNavTab
@@ -215,9 +211,55 @@ class ExperienceOverhaulTests {
         assertEquals(4, nodes.size)
         assertEquals("FLAC 24/96k", nodes[0].stageDetail)
         assertEquals("32f Bypass", nodes[1].stageDetail)
-        assertEquals("Tier B USB", nodes[2].stageDetail)
-        assertEquals("96k Lock", nodes[3].stageDetail)
+        // A connected DAC, saved preference and even a previous lock do not prove the active route.
+        assertEquals("Tier A Direct", nodes[2].stageDetail)
+        assertEquals("EPZ TP65", nodes[3].stageDetail)
+        val direct = XmbAudioPipelineTelemetry.buildNodes(uiState.copy(
+            outputFacts = facts.copy(mixerBehaviorGranted = MixerBehavior.EXCLUSIVE_DIRECT),
+        ))
+        assertEquals("Tier B USB", direct[2].stageDetail)
+        assertEquals("96k Lock", direct[3].stageDetail)
+        val cd = uiState.copy(
+            outputFacts = facts.copy(
+                mixerBehaviorGranted = MixerBehavior.EXCLUSIVE_DIRECT,
+                actualFormat = track.format.copy(sampleRate = 44_100),
+            ),
+            usbLockedRateHz = 44_100,
+        )
+        assertEquals("44.1k Lock", XmbAudioPipelineTelemetry.buildNodes(cd)[3].stageDetail)
+        val stale = cd.copy(usbLockedRateHz = 96_000)
+        assertEquals("EPZ TP65", XmbAudioPipelineTelemetry.buildNodes(stale)[3].stageDetail)
+        assertTrue(XmbAudioPipelineTelemetry.buildFlowStages(stale, null)[3].detailLine.contains("44.1 kHz"))
+        val speaker = XmbAudioPipelineTelemetry.buildNodes(uiState.copy(
+            activeOutputDeviceName = "Speaker",
+            outputFacts = facts.copy(deviceType = OutputDeviceType.SPEAKER, mixerBehaviorGranted = MixerBehavior.DEFAULT),
+            outputStatus = OutputStatus.PROCESSING,
+        ))
+        assertEquals("Android output", speaker[2].stageDetail)
+        assertEquals("Speaker", speaker[3].stageDetail)
+        assertFalse(speaker[3].highlighted)
         assertTrue(nodes[2].highlighted)
+
+        val pending = uiState.copy(
+            activeOutputDeviceName = "EPZ TP65", activeOutputDeviceType = OutputDeviceType.USB_DAC,
+            outputFacts = facts.copy(verification = Verification.ASSUMED),
+            outputStatus = OutputStatus.PROCESSING,
+        )
+        val unknown = pending.copy(outputFacts = facts.copy(
+            deviceId = -1, deviceType = OutputDeviceType.OTHER,
+            mixerBehaviorGranted = MixerBehavior.DEFAULT, verification = Verification.ASSUMED,
+        ))
+        for (state in listOf(pending, unknown)) {
+            val path = XmbAudioPipelineTelemetry.buildNodes(state)
+            assertEquals("Route unconfirmed", path[2].stageDetail)
+            assertFalse(path[3].highlighted)
+            assertEquals("Route unconfirmed", XmbAudioPipelineTelemetry.buildFlowStages(state, null)[3].detailLine)
+        }
+        val rerouted = pending.copy(outputFacts = facts.copy(
+            deviceId = 3, deviceType = OutputDeviceType.SPEAKER,
+            mixerBehaviorGranted = MixerBehavior.DEFAULT, verification = Verification.ASSUMED,
+        ))
+        assertEquals("Speaker", XmbAudioPipelineTelemetry.buildNodes(rerouted)[3].stageDetail)
 
         val geqState = uiState.copy(
             settings = uiState.settings.copy(
@@ -281,6 +323,10 @@ class ExperienceOverhaulTests {
         )
         assertNull(InnerTubeCookieParser.extractPageIdFromDatasync("||998877665544332211"))
         assertNull(InnerTubeCookieParser.extractPageIdFromDatasync("12345||12345"))
+        assertNull(InnerTubeCookieParser.extractPageIdFromDatasync("998877665544332211||"))
+        assertNull(InnerTubeCookieParser.cleanPageId("998877665544332211", "998877665544332211||"))
+        assertEquals("brand1", InnerTubeCookieParser.cleanPageId("brand1", "brand1||gaia2"))
+        assertEquals("brand1", InnerTubeCookieParser.cleanPageId("brand1", null))
 
         val menuJson = JSONObject(
             """
@@ -721,41 +767,6 @@ class ExperienceOverhaulTests {
     }
 
     @Test
-    fun splashQuestLogoKeyframesMatchHtmlAnimation() {
-        val start = evaluateQuestLogoMotion(0f)
-        assertEquals(180f, start.dRotationDeg, 0.01f)
-        assertEquals(0f, start.dTranslateY, 0.01f)
-        assertEquals(0f, start.dotAlpha, 0.01f)
-        assertEquals(0f, start.ringAlpha, 0.01f)
-
-        val preDot = evaluateQuestLogoMotion(0.42f)
-        assertEquals(140f, preDot.dotTranslateY, 0.01f)
-        assertEquals(0f, preDot.dotAlpha, 0.01f)
-
-        val dSettledSpin = evaluateQuestLogoMotion(0.45f)
-        assertEquals(360f, dSettledSpin.dRotationDeg, 0.01f)
-        assertEquals(0f, dSettledSpin.dTranslateY, 0.01f)
-
-        val dRecoil = evaluateQuestLogoMotion(0.76f)
-        assertEquals(-5f, dRecoil.dTranslateY, 0.01f)
-
-        val peakRing = evaluateQuestLogoMotion(0.74f)
-        assertEquals(1.0f, peakRing.ringScale, 0.01f)
-        assertEquals(0.7f, peakRing.ringAlpha, 0.01f)
-        assertEquals(-10f, peakRing.dotTranslateY, 0.01f)
-        assertEquals(1.16f, peakRing.dotScale, 0.01f)
-
-        val end = evaluateQuestLogoMotion(1f)
-        assertEquals(360f, end.dRotationDeg, 0.01f)
-        assertEquals(0f, end.dTranslateY, 0.01f)
-        assertEquals(0f, end.dotTranslateY, 0.01f)
-        assertEquals(1f, end.dotScale, 0.01f)
-        assertEquals(1f, end.dotAlpha, 0.01f)
-        assertEquals(2.2f, end.ringScale, 0.01f)
-        assertEquals(0f, end.ringAlpha, 0.01f)
-    }
-
-    @Test
     fun loadingQuestLogoLoopKeyframesAndHomeModeSwitchStateBehaveCorrectly() {
         val start = evaluateQuestLogoLoopMotion(0f)
         assertEquals(180f, start.dRotationDeg, 0.01f)
@@ -826,31 +837,6 @@ class ExperienceOverhaulTests {
         vm.recordActiveNavTab(PrimaryNavTab.LIBRARY)
         assertEquals(PrimaryNavTab.SETTINGS, vm.uiState.value.previousNavTab)
         assertEquals(PrimaryNavTab.SETTINGS, resolveCollapsedLeftNavTab(PrimaryNavTab.LIBRARY, vm.uiState.value.previousNavTab))
-
-        val waveState = XmbWaveState()
-        assertTrue(waveState.splashBoostActive)
-        waveState.splashBoostActive = false
-        assertFalse(waveState.splashBoostActive)
-    }
-
-    @Test
-    fun splashWaveSyncAcceleratesWithPulseAndDeceleratesAfterSplash() {
-        val earlyPulse = evaluateSplashWavePulse(0.10f)
-        val midPulse = evaluateSplashWavePulse(0.50f)
-        val launchPeak = evaluateSplashWavePulse(0.74f)
-        val settledPulse = evaluateSplashWavePulse(1.0f)
-
-        assertTrue("Splash wave pulse should surge toward dot launch", launchPeak > midPulse)
-        assertTrue("Launch burst should exceed idle start", launchPeak > earlyPulse)
-        assertTrue("End of splash sequence stays smoothly damped >= 0", settledPulse >= 0f)
-
-        val idleFactor = computeTargetSplashWaveFactor(splashBoostActive = false, splashPulse = 1.0f)
-        assertEquals(0f, idleFactor, 0.0001f)
-
-        val holdFactorLow = computeTargetSplashWaveFactor(splashBoostActive = true, splashPulse = 0.25f)
-        val holdFactorPeak = computeTargetSplashWaveFactor(splashBoostActive = true, splashPulse = 1.0f)
-        assertTrue("Splash boost must accelerate background waves", holdFactorLow > 0.7f)
-        assertTrue("Higher splash pulse must increase wave velocity", holdFactorPeak > holdFactorLow)
     }
 
     @Test
@@ -1334,6 +1320,18 @@ class ExperienceOverhaulTests {
         }
     }
 
+    /** Brings a list item below the fold into the composition. */
+    private fun scrollListsTo(composeView: ComposeView, tag: String) {
+        for (index in 0..8) {
+            if (findByTag(composeView, tag) != null) return
+            allSemanticsNodes(composeView).forEach { node ->
+                val rows = node.config.getOrNull(SemanticsProperties.CollectionInfo)?.rowCount ?: return@forEach
+                if (rows != 1) runCatching { node.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) }
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(64L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+    }
+
     private fun clickByTag(composeView: ComposeView, tag: String, afterAdvanceMs: Long = 32L): Boolean {
         val node = findByTag(composeView, tag) ?: return false
         val action = node.config.getOrNull(SemanticsActions.OnClick)?.action ?: return false
@@ -1360,7 +1358,7 @@ class ExperienceOverhaulTests {
     @Test
     fun uiSoundChannelRoutingAndFourSettingsTogglesPersistAndUpdateViewModel() {
         val defaults = UserSettings()
-        assertTrue(defaults.libraryUiSoundsEnabled)
+        assertFalse(defaults.libraryUiSoundsEnabled)
         assertEquals(UiSoundOutputChannel.NOTIFICATION_SYSTEM, defaults.libraryUiSoundChannel)
         assertTrue(defaults.playerUiSoundsEnabled)
         assertEquals(UiSoundOutputChannel.MEDIA, defaults.playerUiSoundChannel)
@@ -1521,6 +1519,9 @@ class ExperienceOverhaulTests {
             assertNotNull(findByTag(composeView, "settings_ui_sounds_toggle"))
             assertTrue(clickByTag(composeView, "settings_library_ui_sound_channel_media"))
             assertEquals(UiSoundOutputChannel.MEDIA, getSettings().libraryUiSoundChannel)
+            assertFalse(getSettings().libraryUiSoundsEnabled)
+            assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
+            assertTrue(getSettings().libraryUiSoundsEnabled)
             assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
             assertFalse(getSettings().libraryUiSoundsEnabled)
             assertTrue(getSettings().playerUiSoundsEnabled)
@@ -1947,43 +1948,56 @@ class ExperienceOverhaulTests {
         var studioSettings by mutableStateOf(
             UserSettings(animationsEnabled = false, playerUiStyle = PlayerUiStyle.VINYL),
         )
-        val playerStudioView = ComposeView(activity)
-        activity.setContentView(playerStudioView)
-        playerStudioView.setContent {
-            DazzitTheme(
-                darkTheme = true,
-                motionConfig = DazzitMotionConfig(enabled = false),
-            ) {
-                ProvideDazzitAdaptive {
-                    PlayerUiStudioScreen(
-                        uiState = DazzitUiState(activeTrack = sampleTrack, settings = studioSettings),
-                        onBack = {},
-                        onSelectPlayerUiStyle = { studioSettings = studioSettings.copy(playerUiStyle = it) },
-                        onSelectSeekbarStyle = { studioSettings = studioSettings.copy(seekbarStyle = it) },
-                        onSetPlayerUiSoundsEnabled = { studioSettings = studioSettings.copy(playerUiSoundsEnabled = it) },
-                        onSetPlayerUiSoundChannel = { studioSettings = studioSettings.copy(playerUiSoundChannel = it) },
-                        onUpdateDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = it) },
-                        onResetDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = DefaultPlayerConfig()) },
-                        onUpdateCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = it) },
-                        onResetCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = CoverFlowPlayerConfig()) },
-                        onUpdateCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = it) },
-                        onResetCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = CassettePlayerConfig()) },
-                        onUpdateVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = it) },
-                        onResetVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = VinylPlayerConfig()) },
-                        onUpdateCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = it) },
-                        onResetCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = CdPlayerConfig()) },
-                        onUpdateCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = it) },
-                        onResetCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = CdTrayPlayerConfig()) },
-                    )
+        // Each call opens the screen afresh with whatever was chosen so far.
+        fun openStudio() = ComposeView(activity).also { view ->
+            activity.setContentView(view)
+            view.setContent {
+                DazzitTheme(
+                    darkTheme = true,
+                    motionConfig = DazzitMotionConfig(enabled = false),
+                ) {
+                    ProvideDazzitAdaptive {
+                        PlayerUiStudioScreen(
+                            uiState = DazzitUiState(activeTrack = sampleTrack, settings = studioSettings),
+                            onBack = {},
+                            onSelectPlayerUiStyle = { studioSettings = studioSettings.copy(playerUiStyle = it) },
+                            onSelectSeekbarStyle = { studioSettings = studioSettings.copy(seekbarStyle = it) },
+                            onSetPlayerUiSoundsEnabled = { studioSettings = studioSettings.copy(playerUiSoundsEnabled = it) },
+                            onSetPlayerUiSoundChannel = { studioSettings = studioSettings.copy(playerUiSoundChannel = it) },
+                            onUpdateDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = it) },
+                            onResetDefaultPlayerConfig = { studioSettings = studioSettings.copy(defaultPlayerConfig = DefaultPlayerConfig()) },
+                            onUpdateCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = it) },
+                            onResetCoverFlowPlayerConfig = { studioSettings = studioSettings.copy(coverFlowPlayerConfig = CoverFlowPlayerConfig()) },
+                            onUpdateCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = it) },
+                            onResetCassettePlayerConfig = { studioSettings = studioSettings.copy(cassettePlayerConfig = CassettePlayerConfig()) },
+                            onUpdateVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = it) },
+                            onResetVinylPlayerConfig = { studioSettings = studioSettings.copy(vinylPlayerConfig = VinylPlayerConfig()) },
+                            onUpdateCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = it) },
+                            onResetCdPlayerConfig = { studioSettings = studioSettings.copy(cdPlayerConfig = CdPlayerConfig()) },
+                            onUpdateCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = it) },
+                            onResetCdTrayPlayerConfig = { studioSettings = studioSettings.copy(cdTrayPlayerConfig = CdTrayPlayerConfig()) },
+                        )
+                    }
                 }
             }
         }
+        var playerStudioView = openStudio()
         assertNotNull(findByTag(playerStudioView, "player_studio_preview"))
         assertTrue(clickByTag(playerStudioView, "vinyl_full_disc_artwork_toggle"))
         assertTrue(studioSettings.vinylPlayerConfig.fullDiscArtwork)
         assertTrue(clickByTag(playerStudioView, "vinyl_disable_tonearm_seekbar_toggle"))
         assertTrue(studioSettings.vinylPlayerConfig.disableTonearmSeekbar)
-        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_tray"))
+        // The tray is a variation inside CD Player, and CD Player comes back to it.
+        assertNull(findByTag(playerStudioView, "player_studio_style_cd_tray"))
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
+        assertEquals(PlayerUiStyle.CD_PLAYER, studioSettings.playerUiStyle)
+        playerStudioView = openStudio()
+        scrollListsTo(playerStudioView, "cd_deck_variation_tray")
+        assertTrue(clickByTag(playerStudioView, "cd_deck_variation_tray"))
+        assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
+        playerStudioView = openStudio()
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_vinyl"))
+        assertTrue(clickByTag(playerStudioView, "player_studio_style_cd_player"))
         assertEquals(PlayerUiStyle.CD_TRAY, studioSettings.playerUiStyle)
 
         // 5. Library UI Studio Screen: live preview & theme switching

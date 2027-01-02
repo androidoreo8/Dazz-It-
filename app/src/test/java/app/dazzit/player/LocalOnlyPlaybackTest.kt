@@ -47,6 +47,18 @@ class LocalOnlyPlaybackTest {
         assertFalse(file.copy(uri = Uri.parse("https://music.example/audio")).canPlayOffline())
     }
 
+    @Test fun mixedModeCanUseDownloadsWithoutOpeningAPartialStreamOrPeerCover() {
+        val part = online.copy(uri = Uri.parse("file:///cache/songs/.part-abc.0123/audio"))
+        val mixed = DazzitUiState(queue = listOf(part, file.copy(id = "peer:art"), online),
+            savedTracks = listOf(download))
+        assertTrue(download.copy(durationMs = 0L).isOfflineDownload())
+        assertFalse(part.copy(id = "dl:abc").isOfflineDownload())
+        assertFalse(online.isOfflineDownload())
+        assertEquals(download, mixed.matchOfflineRecording(online))
+        assertNull(mixed.matchOfflineRecording(online.copy(title = "Different recording")))
+        assertNull(mixed.copy(savedTracks = emptyList()).matchOfflineRecording(online))
+    }
+
     @Test fun remotePlaceholderCannotHideACompleteSavedCopy() {
         val state = local.copy(savedTracks = listOf(cache), youtubeLikedTracks = listOf(online))
         assertEquals(cache, state.localCandidates().single { it.id == online.id })
@@ -64,7 +76,7 @@ class LocalOnlyPlaybackTest {
         assertEquals(listOf(download), flow.value.upNextQueue)
         assertEquals(download, queue.take(0))
         assertEquals(download, nextTrack(flow.value)?.track)
-        assertEquals(file, nextTrack(flow.value.copy(activeTrack = download), manual = true)?.track)
+        assertEquals(file, nextTrack(flow.value.copy(activeTrack = download, libraryRun = true), manual = true)?.track)
         assertNull(nextTrack(local.copy(activeTrack = online, playbackMode = PlaybackMode.REPEAT_ONE)))
     }
 

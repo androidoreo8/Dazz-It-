@@ -1,5 +1,7 @@
 package app.dazzit.player
 
+import app.dazzit.player.ui.wheel.LocalWheelHost
+import app.dazzit.player.ui.wheel.WheelShell
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.fadeIn
@@ -41,6 +43,10 @@ object HomeRoute
 
 @Serializable
 object NowPlayingRoute
+
+/** The ordinary Home or Library, opened from the wheel list. */
+@Serializable
+data class WheelClassicRoute(val library: Boolean = false)
 
 @Serializable
 object LibraryRoute
@@ -126,11 +132,48 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         CompositionLocalProvider(
             app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
         ) {
-            renderHomeScreen(
+            val wheel = LocalWheelHost.current
+            if (wheel != null) WheelShell(uiState, vm, wheel) else renderHomeScreen(
                 uiState = uiState,
                 vm = vm,
                 navController = navController,
                 onNavigateTab = selectTab,
+                onOpenNowPlaying = { onSetPlayerExpanded(true) },
+                onShareRecap = shareDazzWazzItSummary,
+            )
+        }
+    }
+
+    composable<WheelClassicRoute> { entry ->
+        // Home and Library tabs lead back to the wheel list underneath.
+        val leaveToList: (PrimaryNavTab) -> Unit = { tab ->
+            if (tab == PrimaryNavTab.SETTINGS) selectTab(tab) else navController.popBackStack()
+        }
+        CompositionLocalProvider(
+            app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
+        ) {
+            if (entry.toRoute<WheelClassicRoute>().library) renderLibraryScreen(
+                uiState = uiState,
+                vm = vm,
+                navController = navController,
+                onNavigateTab = leaveToList,
+                onOpenNowPlaying = { onSetPlayerExpanded(true) },
+                onAddFiles = { onPickMultipleAudio() },
+                onAddFolder = launchAddFolder,
+                onScanAllStorage = launchScanAllStorage,
+                onImportPlaylist = { onImportPlaylistFile() },
+                onExportPlaylist = launchExportPlaylist,
+                onOpenEq = {
+                    onSetReturnToPlayerAfterEq(false)
+                    navController.navigate(EqRoute)
+                },
+                pendingLibraryJump = null,
+                onConsumePendingLibraryJump = {},
+            ) else renderHomeScreen(
+                uiState = uiState,
+                vm = vm,
+                navController = navController,
+                onNavigateTab = leaveToList,
                 onOpenNowPlaying = { onSetPlayerExpanded(true) },
                 onShareRecap = shareDazzWazzItSummary,
             )
@@ -191,7 +234,17 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         CompositionLocalProvider(
             app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
         ) {
-            renderLibraryScreen(
+            val wheel = LocalWheelHost.current
+            if (wheel != null) {
+                val jump = pendingLibraryJump()
+                LaunchedEffect(jump) {
+                    if (jump != null) {
+                        wheel.state.jump(jump.first, jump.second.removePrefix("find:"))
+                        onConsumePendingLibraryJump()
+                    }
+                }
+                WheelShell(uiState, vm, wheel)
+            } else renderLibraryScreen(
                 uiState = uiState,
                 vm = vm,
                 navController = navController,
@@ -215,7 +268,19 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         }
     }
 
-    composable<SettingsRoute> {
+    composable<SettingsRoute> { entry ->
+        val reopenPlayer by entry.savedStateHandle.getStateFlow(SETTINGS_JUMP_PLAYER_KEY, false)
+            .collectAsStateWithLifecycle()
+        val playerOpen = isPlayerExpanded()
+        // Opening the player again by hand ends the promise to reopen it on Back.
+        LaunchedEffect(playerOpen) {
+            if (playerOpen) entry.savedStateHandle[SETTINGS_JUMP_PLAYER_KEY] = false
+        }
+        // Registered before the screen, so its own search Back still comes first.
+        BackHandler(enabled = reopenPlayer && !playerOpen) {
+            navController.popBackStack()
+            onSetPlayerExpanded(true)
+        }
         CompositionLocalProvider(
             app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
         ) {
@@ -280,8 +345,8 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         popExitTransition = { motion.sheetDownExit() },
     ) {
         InnerTubeLoginScreen(
-            onCompleteSignIn = { cookies, datasync, pageId ->
-                val ok = vm.musicLogin.completeCookieSignIn(cookies, datasync, pageId)
+            onCompleteSignIn = { cookies, datasync, pageId, authUser ->
+                val ok = vm.musicLogin.completeCookieSignIn(cookies, datasync, pageId, authUser)
                 if (ok) {
                     vm.refreshYoutubeLikedTracks()
                     vm.setTransientStatus("Signed in with YouTube session")

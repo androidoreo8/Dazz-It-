@@ -54,6 +54,7 @@ internal fun PlayerUiStudioStyleControls(
     onUpdateCassettePlayerConfig: (CassettePlayerConfig) -> Unit,
     onUpdateVinylPlayerConfig: (VinylPlayerConfig) -> Unit,
     onUpdateCdPlayerConfig: (CdPlayerConfig) -> Unit,
+    onSelectCdTray: (Boolean) -> Unit,
     onUpdateCdTrayPlayerConfig: (CdTrayPlayerConfig) -> Unit,
     onUpdateDazuVisualizerConfig: (DazuVisualizerConfig) -> Unit,
     onUpdateDazhuVisualizerConfig: (DazhuVisualizerConfig) -> Unit,
@@ -61,14 +62,28 @@ internal fun PlayerUiStudioStyleControls(
     onSetPlayerBackdropStyle: (PlayerBackdropStyle) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (activeStyle == PlayerUiStyle.CD_PLAYER || activeStyle == PlayerUiStyle.CD_TRAY) SegmentedOptionRow(
+            label = "Deck variation",
+            options = listOf(false to "Lid", true to "Tray"),
+            selected = activeStyle == PlayerUiStyle.CD_TRAY,
+            tagPrefix = "cd_deck_variation",
+            onSelect = onSelectCdTray,
+        )
         when (activeStyle) {
             PlayerUiStyle.SPECTRUM -> Unit
 
             PlayerUiStyle.DEFAULT -> {
                 val cfg = settings.defaultPlayerConfig
+                SegmentedOptionRow(
+                    label = "Artwork",
+                    options = listOf(false to "Cover", true to "Drum"),
+                    selected = cfg.coverDrum,
+                    tagPrefix = "default_player_artwork",
+                    onSelect = { onUpdateDefaultPlayerConfig(cfg.copy(coverDrum = it)) },
+                )
                 SettingsSwitchRow(
                     icon = Icons.Outlined.AutoAwesome,
-                    title = "Silk Wave Overlay",
+                    title = "Waves in Player",
                     checked = cfg.showArtworkWaveOverlay,
                     tag = "default_player_wave_toggle",
                     onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showArtworkWaveOverlay = it)) },
@@ -583,7 +598,7 @@ internal fun PlayerUiStudioStyleControls(
                         .fillMaxWidth()
                         .testTag("dazu_import_beatmap_button"),
                 ) {
-                    Text("Import Beatmap (.osu / .osz)")
+                    Text("Import beatmap")
                 }
                 SettingsSwitchRow(
                     icon = Icons.Outlined.TouchApp,
@@ -717,7 +732,7 @@ internal fun PlayerUiStudioStyleControls(
                     onValueChange = { onUpdateDazuVisualizerConfig(cfg.copy(beatDensity = it)) },
                 )
                 StudioSliderCard(
-                    title = "Visual Offset (DAC / BT)",
+                    title = "Visual offset",
                     valueText = "${if (cfg.visualOffsetMs > 0) "+" else ""}${cfg.visualOffsetMs} ms",
                     value = cfg.visualOffsetMs.toFloat(),
                     range = -150f..150f,
@@ -744,7 +759,7 @@ internal fun PlayerUiStudioStyleControls(
                 val cfg = settings.dazhuVisualizerConfig
                 SettingsSwitchRow(
                     icon = Icons.Outlined.TouchApp,
-                    title = "Interactive Play Mode (Tap to Jump / Fly)",
+                    title = "Play by tapping",
                     checked = cfg.interactiveMode,
                     tag = "dazhu_interactive_mode_toggle",
                     onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(interactiveMode = it)) },
@@ -786,7 +801,7 @@ internal fun PlayerUiStudioStyleControls(
                 )
                 SettingsSwitchRow(
                     icon = Icons.Outlined.Layers,
-                    title = "Mode Portals (Cube / Ship / Wave / UFO)",
+                    title = "Mode portals",
                     checked = cfg.enableModePortals,
                     tag = "dazhu_mode_portals_toggle",
                     onToggle = { onUpdateDazhuVisualizerConfig(cfg.copy(enableModePortals = it)) },
@@ -817,7 +832,7 @@ internal fun PlayerUiStudioStyleControls(
                     }
                 }
                 app.dazzit.player.ui.hig.HigButton(
-                    text = "Import dazhu Course (.json / .csv)",
+                    text = "Import dazhu course",
                     onClick = { dazhuCoursePicker.launch(arrayOf("*/*")) },
                     style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
                     modifier = Modifier.fillMaxWidth().testTag("dazhu_import_course_button"),
@@ -830,7 +845,7 @@ internal fun PlayerUiStudioStyleControls(
                         val payload = """{"title":"$title","artist":"$artist","elements":[]}"""
                         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                             type = "application/json"
-                            putExtra(android.content.Intent.EXTRA_SUBJECT, "dazhu Course · $title")
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, "dazhu course: $title")
                             putExtra(android.content.Intent.EXTRA_TEXT, payload)
                         }
                         dazhuCtx.startActivity(android.content.Intent.createChooser(intent, "Export dazhu Course"))

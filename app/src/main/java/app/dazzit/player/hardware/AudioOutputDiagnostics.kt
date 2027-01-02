@@ -110,15 +110,15 @@ fun diagnoseAudioRoute(
         )
         add(
             when (wiredTopology) {
-                WiredPortTopology.NONE -> "Wired/line ports visible: 0."
+                WiredPortTopology.NONE -> "Wired ports visible: 0."
                 WiredPortTopology.SINGLE_LOGICAL_PORT -> {
                     val only = wiredPorts.single()
-                    "Wired/line ports visible: 1 logical port (#${only.id} ${formatPortLabel(only)}). " +
+                    "Wired ports visible: 1 logical port (#${only.id} ${formatPortLabel(only)}). " +
                         "Separate physical sockets cannot be distinguished or confirmed in software."
                 }
                 WiredPortTopology.MULTIPLE_PORTS -> {
                     val list = wiredPorts.joinToString { "#${it.id} ${formatPortLabel(it)}" }
-                    "Wired/line ports visible: ${wiredPorts.size} logical ports ($list). " +
+                    "Wired ports visible: ${wiredPorts.size} logical ports ($list). " +
                         "Physical socket mapping depends on firmware and cannot be inferred from device type."
                 }
             },

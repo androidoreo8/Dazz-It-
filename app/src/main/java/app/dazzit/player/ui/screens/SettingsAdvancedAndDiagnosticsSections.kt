@@ -1,40 +1,31 @@
 package app.dazzit.player.ui.screens
 
-import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.BuildConfig
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
-import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigRadius
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,9 +44,7 @@ import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.theme.XmbColorTheme
 import app.dazzit.player.ui.theme.XmbGradientVariant
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.data.PerformanceTelemetry
@@ -64,6 +53,7 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
 import androidx.compose.foundation.lazy.LazyListScope
 
+@OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.settingsAdvancedSection(
     uiState: DazzitUiState,
     settings: app.dazzit.player.data.UserSettings,
@@ -75,6 +65,8 @@ internal fun LazyListScope.settingsAdvancedSection(
     onSelectAppUiShell: (AppUiShell) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectXmbColorTheme: (XmbColorTheme) -> Unit,
+    onSelectCustomAccent: (Long) -> Unit,
+    onSetCoverColoursEnabled: (Boolean) -> Unit,
     onSelectXmbGradientVariant: (XmbGradientVariant) -> Unit,
     onSetSurfaceFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit,
     onSetWoodSpecies: (app.dazzit.player.data.WoodSpecies) -> Unit,
@@ -92,11 +84,6 @@ internal fun LazyListScope.settingsAdvancedSection(
     onSnoozeUpdateLater: () -> Unit,
     onSetAllowLocalHttpForModules: (Boolean) -> Unit,
     onSetPerformanceTelemetryEnabled: (Boolean) -> Unit,
-    onScanMetadataConflicts: () -> Unit,
-    onOpenConflictsSheet: () -> Unit,
-    onScanPotentialDuplicates: () -> Unit,
-    onOpenDuplicatesSheet: () -> Unit,
-    onOpenBatchEnrichSheet: () -> Unit,
     onOpenLicencesSheet: () -> Unit,
     onShowTransientStatus: (String) -> Unit,
 ) {
@@ -104,273 +91,75 @@ internal fun LazyListScope.settingsAdvancedSection(
         SettingsGroup("Appearance") {
             SettingsSubmenuGroupCard(
                 title = "Theme & Status",
-                valueBadge = "${settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
+                valueBadge = "${if (settings.customAccent != 0L) "Custom" else settings.xmbColorTheme.title}, ${if (settings.darkTheme) "Dark" else "Light"}",
                 icon = Icons.Outlined.DarkMode,
                 expanded = expandedSubmenuId == "appearance_status",
                 tag = "settings_group_appearance_status",
                 onClick = { onToggleSubmenu("appearance_status") },
             ) {
-                SettingsSwitchRow(
-                    icon = Icons.Outlined.DarkMode,
-                    title = "Dark Surface",
-                    checked = settings.darkTheme,
-                    tag = "settings_dark_theme_toggle",
-                    onToggle = onToggleDarkTheme,
-                )
+                SettingsGroup("Theme") {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.DarkMode,
+                        title = "Dark Surface",
+                        checked = settings.darkTheme,
+                        tag = "settings_dark_theme_toggle",
+                        onToggle = onToggleDarkTheme,
+                    )
+
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.DarkMode,
+                        title = "Cover Colours",
+                        subtitle = "Tint the bars with the album cover",
+                        checked = settings.coverColoursEnabled,
+                        tag = "settings_cover_colours_toggle",
+                        onToggle = onSetCoverColoursEnabled,
+                    )
+                }
 
                 // Theme palette
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Theme Colors",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = settings.xmbColorTheme.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Text(
-                        text = settings.xmbColorTheme.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        XmbColorTheme.entries.forEach { colorTheme ->
-                            val isSelected = settings.xmbColorTheme == colorTheme
-                            Row(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
-                                        },
-                                    )
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                        },
-                                        shape = RoundedCornerShape(999.dp),
-                                    )
-                                    .clickable { onSelectXmbColorTheme(colorTheme) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    .testTag("xmb_color_swatch_${colorTheme.name.lowercase()}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(colorTheme.swatchColor)
-                                        .border(
-                                            width = 1.dp,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                                            shape = CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "${colorTheme.title} selected",
-                                            tint = app.dazzit.player.ui.theme.contrastingInk(colorTheme.swatchColor),
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = colorTheme.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
+                ThemeAccentCard(settings, onSelectXmbColorTheme, onSelectCustomAccent)
 
-                // Daxx background gradients
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Daxx Background",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                SettingsGroup("Daxx Background") {
                     XmbGradientVariant.entries.forEach { variant ->
-                        val isSelected = settings.xmbGradientVariant == variant
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.55f)
-                                    },
-                                )
-                                .border(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                )
-                                .clickable { onSelectXmbGradientVariant(variant) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("xmb_gradient_${variant.name.lowercase()}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            HigCheckmark(
-                                visible = isSelected,
-                                size = 16.dp,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = variant.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = variant.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        SelectableOptionCard(
+                            icon = Icons.Outlined.DarkMode,
+                            title = variant.title,
+                            subtitle = variant.subtitle,
+                            badge = null,
+                            selected = settings.xmbGradientVariant == variant,
+                            tag = "xmb_gradient_${variant.name.lowercase()}",
+                            onClick = { onSelectXmbGradientVariant(variant) },
+                        )
                     }
                 }
-
-                // Modular App UI Shell Switcher
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "App UI Shell",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    AppUiShell.entries.forEach { shell ->
+                SettingsGroup("App UI Shell") {
+                    AppUiShell.entries.filter { it.isAvailable }.forEach { shell ->
                         val isSelected = settings.appUiShell == shell
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                                    },
-                                )
-                                .clickable(enabled = shell.isAvailable) {
-                                    onSelectAppUiShell(shell)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("app_ui_shell_${shell.name.lowercase()}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Apps,
-                                contentDescription = null,
-                                tint = if (shell.isAvailable) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                },
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = shell.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (shell.isAvailable) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                                Text(
-                                    text = shell.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                text = if (isSelected) "Active" else if (shell.isAvailable) "Select" else "Ready",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
+                        SelectableOptionCard(
+                            icon = Icons.Outlined.Apps,
+                            title = shell.title,
+                            subtitle = shell.subtitle,
+                            badge = if (isSelected) "Active" else "Select",
+                            selected = isSelected,
+                            tag = "app_ui_shell_${shell.name.lowercase()}",
+                            onClick = { onSelectAppUiShell(shell) },
+                        )
                     }
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .settingsRowSurface()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
                         text = "Output Status",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = app.dazzit.player.ui.hig.HigType.body,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     FidelityStatusPill(status = uiState.outputStatus)
                 }
@@ -460,17 +249,19 @@ internal fun LazyListScope.settingsAdvancedSection(
                     onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
                     onCheckNow = {
                         val slug = settings.githubUpdaterRepoSlug
+                        val requestedChannel = updateChannel
                         checkingUpdate = true
-                        updateMsg = "Checking ${updateChannel.label} releases…"
+                        updateMsg = "Checking ${requestedChannel.label} releases…"
                         updaterScope.launch {
                             val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
                                 repoSlug = slug,
                                 currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
                                 neverRemindVersion = settings.updaterNeverRemindVersion,
                                 snoozedUntilMs = settings.updaterSnoozedUntilMs,
-                                channel = updateChannel,
+                                channel = requestedChannel,
                             )
                             checkingUpdate = false
+                            if (requestedChannel != updateChannel) return@launch
                             res.onSuccess { checked ->
                                 if (checked.updateAvailable) {
                                     updateMsg = "Update ${checked.latestVersion} available"
@@ -548,6 +339,9 @@ internal fun LazyListScope.settingsAdvancedSection(
                     )
                 }
             }
+            SettingsNavRow(
+                Icons.Outlined.Devices, "My devices", "Wi-Fi", MyDevices::open, "my_devices_row",
+            )
             SettingsSubmenuGroupCard(
                 title = "Backup and restore",
                 valueBadge = "Settings, playlists, history",
@@ -585,6 +379,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                 )
             }
             SettingsSubmenuGroupCard(
+                groupRows = true,
                 title = "Security & Privacy",
                 valueBadge = if (settings.allowLocalHttpForModules) "Local HTTP On" else "HTTPS Only",
                 icon = Icons.Outlined.Security,
@@ -604,15 +399,15 @@ internal fun LazyListScope.settingsAdvancedSection(
                     if (settings.allowLocalHttpForModules) {
                         "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
                     } else {
-                        "Strict HTTPS only · loopback/RFC1918/link-local blocked"
+                        "Secure web addresses only"
                     },
                 )
                 val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 FactLine(
                     "About",
-                    "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
+                    "Dazz It! v${BuildConfig.VERSION_NAME}, maintained by androidoreo8 (jjjbal123@gmail.com)",
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -652,160 +447,75 @@ internal fun LazyListScope.settingsAdvancedSection(
                 expanded = expandedSubmenuId == "diagnostics",
                 onClick = { onToggleSubmenu("diagnostics") },
             ) { telemetry ->
-                SettingsSwitchRow(
-                    icon = Icons.Outlined.Analytics,
-                    title = "Telemetry",
-                    checked = settings.performanceTelemetryEnabled,
-                    tag = "settings_telemetry_toggle",
-                    onToggle = onSetPerformanceTelemetryEnabled,
-                )
-                DiagnosticsActionRow(
-                    onCopyReport = {
-                        val report = PerformanceTelemetry.formatReport(telemetry)
-                        clipboardManager.setText(AnnotatedString(report))
-                        onShowTransientStatus("Diagnostics copied")
-                    },
-                    onResetStats = {
-                        PerformanceTelemetry.reset()
-                        onShowTransientStatus("Diagnostics reset")
-                    },
-                )
-                SettingsNavRow(
-                    icon = Icons.Outlined.ManageSearch,
-                    title = "Songs with differing metadata and cover",
-                    value = if (uiState.isScanningConflicts) {
-                        "Scanning..."
-                    } else {
-                        "${uiState.metadataConflicts.size} flagged"
-                    },
-                    onClick = {
-                        onOpenConflictsSheet()
-                        if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
-                            onScanMetadataConflicts()
-                        }
-                    },
-                    tag = "settings_diagnostics_conflicts",
-                )
-                SettingsNavRow(
-                    icon = Icons.Outlined.ContentCopy,
-                    title = "Potential Duplicates",
-                    value = if (uiState.isScanningDuplicates) {
-                        "Scanning..."
-                    } else {
-                        "${uiState.potentialDuplicates.size} groups"
-                    },
-                    onClick = {
-                        onOpenDuplicatesSheet()
-                        if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
-                            onScanPotentialDuplicates()
-                        }
-                    },
-                    tag = "settings_diagnostics_duplicates",
-                )
-                SettingsNavRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "Add lyrics, cover, and metadata to all songs if matched",
-                    value = uiState.batchEnrichProgress?.let { prog ->
-                        if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
-                    } ?: "Batch",
-                    onClick = { onOpenBatchEnrichSheet() },
-                    tag = "settings_diagnostics_batch_enrich",
-                )
-                if (BuildConfig.DEBUG) {
-                    SettingsNavRow(
-                        icon = Icons.Outlined.AutoAwesome,
-                        title = "Component Gallery (Debug)",
-                        value = "Preview",
-                        onClick = onOpenHigGallery,
-                        tag = "settings_diagnostics_hig_gallery",
+                SettingsGroup("Recording") {
+                    FlightControls(onShowTransientStatus)
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Analytics,
+                        title = "Telemetry",
+                        checked = settings.performanceTelemetryEnabled,
+                        tag = "settings_telemetry_toggle",
+                        onToggle = onSetPerformanceTelemetryEnabled,
                     )
+                    DiagnosticsActionRow(
+                        onCopyReport = {
+                            val report = PerformanceTelemetry.formatReport(telemetry)
+                            clipboardManager.setText(AnnotatedString(report))
+                            onShowTransientStatus("Diagnostics copied")
+                        },
+                        onResetStats = {
+                            PerformanceTelemetry.reset()
+                            onShowTransientStatus("Diagnostics reset")
+                        },
+                    )
+                    if (BuildConfig.DEBUG) {
+                        SettingsNavRow(
+                            icon = Icons.Outlined.AutoAwesome,
+                            title = "Component Gallery (Debug)",
+                            value = "Preview",
+                            onClick = onOpenHigGallery,
+                            tag = "settings_diagnostics_hig_gallery",
+                        )
+                    }
                 }
                 DiagnosticsOverviewCard(telemetry = telemetry)
                 val diagContext = androidx.compose.ui.platform.LocalContext.current
-                remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
-                val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
-                val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
-                Surface(
-                    shape = ContinuousRoundedShape(HigRadius.group),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
-                            TextButton(
-                                onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
-                                modifier = Modifier.searchTarget("settings_dazzer_points_mode_btn").testTag("settings_dazzer_points_mode_btn"),
-                            ) {
-                                Text(dazzerMode.title)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Play Counts Pill", style = MaterialTheme.typography.bodyMedium)
-                            app.dazzit.player.ui.hig.HigSwitch(
-                                checked = showPlayCountPill,
-                                onCheckedChange = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
-                                modifier = Modifier.testTag("settings_play_counts_pill_switch"),
-                            )
-                        }
-                    }
-                }
                 var playbackDiagRefresh by remember { mutableIntStateOf(0) }
                 val playbackDiagText = remember(playbackDiagRefresh) {
                     app.dazzit.player.hardware.PlaybackDiagnosticsLog.readAll(diagContext)
                 }
                 val clipboardManager = LocalClipboardManager.current
-                Surface(
-                    shape = ContinuousRoundedShape(HigRadius.group),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .settingsRowSurface()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Playback & Crash Log",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = {
-                                    clipboardManager.setText(AnnotatedString(playbackDiagText))
-                                    onShowTransientStatus("Playback log copied")
-                                }) { Text("Copy") }
-                                TextButton(onClick = {
-                                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
-                                    playbackDiagRefresh += 1
-                                }) { Text("Clear") }
-                            }
-                        }
                         Text(
-                            text = playbackDiagText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Playback & Crash Log",
+                            style = MaterialTheme.typography.titleSmall,
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                clipboardManager.setText(AnnotatedString(playbackDiagText))
+                                onShowTransientStatus("Playback log copied")
+                            }) { Text("Copy") }
+                            TextButton(onClick = {
+                                app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
+                                playbackDiagRefresh += 1
+                            }) { Text("Clear") }
+                        }
                     }
+                    Text(
+                        text = playbackDiagText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (telemetry.locations.isNotEmpty()) {
                     SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
@@ -838,5 +548,144 @@ internal fun DiagnosticsSubmenu(
         onClick = onClick,
     ) {
         content(telemetry)
+    }
+}
+
+
+@Composable
+internal fun PlayerBadgeSettings() {
+    val diagContext = androidx.compose.ui.platform.LocalContext.current
+    remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
+    val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+    val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
+    SettingsNavRow(
+        icon = Icons.Outlined.AutoAwesome,
+        title = "Dazzer Points Badge",
+        value = dazzerMode.title,
+        onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
+        tag = "settings_dazzer_points_mode_btn",
+    )
+    SettingsSwitchRow(
+        icon = Icons.Outlined.Analytics,
+        title = "Play counts",
+        checked = showPlayCountPill,
+        tag = "settings_play_counts_pill_switch",
+        onToggle = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
+    )
+}
+
+@Composable
+internal fun LibraryReviewActions(
+    uiState: DazzitUiState,
+    onScanMetadataConflicts: () -> Unit,
+    onOpenConflictsSheet: () -> Unit,
+    onScanPotentialDuplicates: () -> Unit,
+    onOpenDuplicatesSheet: () -> Unit,
+    onOpenBatchEnrichSheet: () -> Unit,
+) {
+    SettingsNavRow(
+        icon = Icons.Outlined.ManageSearch,
+        title = "Conflicting tags and covers",
+        value = if (uiState.isScanningConflicts) {
+            "Scanning..."
+        } else {
+            "${uiState.metadataConflicts.size} flagged"
+        },
+        onClick = {
+            onOpenConflictsSheet()
+            if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
+                onScanMetadataConflicts()
+            }
+        },
+        tag = "settings_diagnostics_conflicts",
+    )
+    SettingsNavRow(
+        icon = Icons.Outlined.ContentCopy,
+        title = "Review duplicate groups",
+        value = if (uiState.isScanningDuplicates) {
+            "Scanning..."
+        } else {
+            "${uiState.potentialDuplicates.size} groups"
+        },
+        onClick = {
+            onOpenDuplicatesSheet()
+            if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
+                onScanPotentialDuplicates()
+            }
+        },
+        tag = "settings_diagnostics_duplicates",
+    )
+    SettingsNavRow(
+        icon = Icons.Outlined.AutoAwesome,
+        title = "Add lyrics, covers and tags",
+        value = uiState.batchEnrichProgress?.let { prog ->
+            if (prog.isRunning) "${prog.processed} of ${prog.total}" else "Done"
+        } ?: "Batch",
+        onClick = { onOpenBatchEnrichSheet() },
+        tag = "settings_diagnostics_batch_enrich",
+    )
+}
+
+@Composable
+private fun FlightControls(status: (String) -> Unit) {
+    val recorder = app.dazzit.player.data.flight
+    val enabled by recorder.enabled.collectAsStateWithLifecycle()
+    var revision by remember { mutableIntStateOf(0) }
+    val summary by androidx.compose.runtime.produceState("", enabled, revision) {
+        value = if (enabled) "" else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            recorder.report().lineSequence().take(4).joinToString("\n")
+        }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val report = recorder.report()
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                        it.write(report)
+                    }
+                }.isSuccess
+            }
+            status(if (saved) "Recording saved" else "Could not save recording")
+        }
+    }
+    SettingsSwitchRow(
+        icon = Icons.Outlined.Analytics,
+        title = "Flight recorder",
+        checked = enabled,
+        tag = "settings_flight",
+        onToggle = { on ->
+            app.dazzit.player.data.recorderConsent.choose(on) {
+                context.getSharedPreferences("dazzit_recorder", 0).edit().putBoolean("consent_v1", it).apply()
+            }
+        },
+    )
+    Text(
+        "Stays on until you stop it. Up to 256 events and 60 timing summaries stay in memory only. Stop to freeze, start to replace.",
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
+    if (!enabled && summary.isNotEmpty()) {
+        Text(summary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+    }
+    androidx.compose.foundation.layout.Column {
+        TextButton(onClick = {
+            scope.launch {
+                val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { recorder.report() }
+                clipboard.setText(AnnotatedString(report))
+                status("Recording copied")
+            }
+        }) { Text("Copy recording") }
+        TextButton(onClick = { export.launch("DazzIt-timing.txt") }) { Text("Export recording") }
+        TextButton(onClick = {
+            recorder.clear()
+            revision++
+            status("Recording cleared")
+        }) { Text("Clear recording") }
     }
 }

@@ -37,7 +37,9 @@ internal fun DiagnosticsActionRow(
     onResetStats: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (LocalGroupedRows.current) Modifier.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
@@ -45,9 +47,7 @@ internal fun DiagnosticsActionRow(
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .applePressScale(0.97f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .settingsRowSurface(nested = true, shape = SettingsControlShape)
                 .clickable(onClick = onCopyReport)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("diagnostics_copy_report"),
@@ -71,9 +71,7 @@ internal fun DiagnosticsActionRow(
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .applePressScale(0.97f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .settingsRowSurface(nested = true, shape = SettingsControlShape)
                 .clickable(onClick = onResetStats)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("diagnostics_reset_stats"),
@@ -100,8 +98,7 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("diagnostics_overview_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -110,11 +107,11 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
         FactLine("Active Location", telemetry.currentLocation)
         FactLine(
             "Memory Heap",
-            String.format(Locale.US, "%.1f / %.0f MB", telemetry.heapUsedMb, telemetry.heapMaxMb),
+            String.format(Locale.US, "%.1f of %.0f MB", telemetry.heapUsedMb, telemetry.heapMaxMb),
         )
         FactLine(
             "Art Cache",
-            "${telemetry.artHitRatePercent}% (${telemetry.artCacheHits} hits / ${telemetry.artCacheMisses} miss)",
+            "${telemetry.artHitRatePercent}% (${telemetry.artCacheHits} hits, ${telemetry.artCacheMisses} miss)",
         )
         FactLine("Total Frames", "${telemetry.totalFramesRecorded}")
 
@@ -137,7 +134,7 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Primary Bottleneck",
+                        text = "Top frame overrun score",
                         style = MonoSmStyle,
                         color = highlightColor,
                     )
@@ -152,9 +149,9 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
                 Text(
                     text = String.format(
                         Locale.US,
-                        "%.1f ms · %.0f%% jank",
+                        "%.1f ms\n%s",
                         worst.avgFrameMs,
-                        worst.jankPercent,
+                        worst.budgetLabel,
                     ),
                     style = MonoSmStyle,
                     color = highlightColor,
@@ -176,15 +173,21 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
         stat.lagginessScore >= 20f -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
+    val hasWarningBorder = stat.frameCount >= 10 && stat.lagginessScore >= 20f
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                width = 1.dp,
-                color = statusColor.copy(alpha = 0.30f),
-                shape = RoundedCornerShape(14.dp),
+            .settingsRowSurface()
+            .then(
+                if (hasWarningBorder) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = statusColor.copy(alpha = 0.30f),
+                        shape = SettingsCardShape,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("diagnostics_loc_${stat.location.lowercase().replace(' ', '_')}"),
@@ -213,14 +216,11 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = String.format(
                     Locale.US,
-                    "Avg %.1f ms · Max %.1f ms",
+                    "Avg %.1f ms, Max %.1f ms",
                     stat.avgFrameMs,
                     stat.maxFrameMs,
                 ),
@@ -230,9 +230,9 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
             Text(
                 text = String.format(
                     Locale.US,
-                    "%.0f fps · %.1f%% slow",
-                    stat.estFps,
-                    stat.jankPercent,
+                    "%s, %s",
+                    stat.fpsLabel,
+                    stat.budgetLabel,
                 ),
                 style = MonoSmStyle,
                 color = statusColor,
@@ -241,7 +241,7 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
         Text(
             text = String.format(
                 Locale.US,
-                "Layout %.2f ms · Draw %.2f ms · %d frames (%d slow / %d jank)",
+                "Layout %.2f ms, Draw %.2f ms, %d frames (%d over budget, %d over 2×)",
                 stat.avgLayoutMs,
                 stat.avgDrawMs,
                 stat.frameCount,
@@ -261,8 +261,7 @@ internal fun DiagnosticsOperationsCard(ops: List<FeatureOpStats>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("diagnostics_ops_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -282,7 +281,7 @@ internal fun DiagnosticsOperationsCard(ops: List<FeatureOpStats>) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = String.format(Locale.US, "%.1f ms avg · %.1f max", op.avgMs, op.maxMs),
+                    text = String.format(Locale.US, "%.1f ms avg, %.1f max", op.avgMs, op.maxMs),
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )

@@ -33,7 +33,7 @@ enum class CjkLanguageContext {
  * full-Kanji Japanese lines inside Japanese songs are accurately romanized with Kuromoji
  * rather than being mistaken for Chinese Pinyin.
  *
- * The Japanese dictionary is downloaded on first need ([JapaneseDictionary]). Until then kana-only
+ * The Japanese dictionary is downloaded only on request ([JapaneseDictionary]). Until then kana-only
  * lines are romanized by rule and lines with Kanji are left as they are.
  *
  * Heavy tokenizer initialization is lazily executed on [Dispatchers.Default] so startup and the
@@ -180,6 +180,7 @@ object LyricsRomanizer {
      */
     fun clearCache() {
         lineCache.clear()
+        RomanizedTiming.clear()
     }
 
     private fun cacheKey(text: String, context: CjkLanguageContext): String =
@@ -216,7 +217,6 @@ object LyricsRomanizer {
             val result = if (treatAsJapanese) {
                 romanizeJapaneseLine(text) ?: run {
                     // Not cached, so the line is redone once the dictionary is here.
-                    JapaneseDictionary.request()
                     return@withContext romanizeWithoutDictionary(text)
                 }
             } else {
@@ -296,6 +296,7 @@ object LyricsRomanizer {
         if (tokens.isEmpty()) return text
 
         val out = StringBuilder(text.length * 2)
+        val boundaries = ArrayList<RomanizedTiming.Token>()
         var lastWasWord = false
 
         for (token in tokens) {
@@ -342,11 +343,14 @@ object LyricsRomanizer {
             if (isWordToken && lastWasWord && out.isNotEmpty() && !out.last().isWhitespace() && !isOpeningPunctuation(out.last())) {
                 out.append(' ')
             }
+            boundaries += RomanizedTiming.Token(surface, out.length until out.length + converted.length)
             out.append(converted)
             lastWasWord = isWordToken && !isOpeningPunctuation(converted.last())
         }
 
-        return out.toString().trim()
+        val reading = out.toString().trim()
+        if (out.firstOrNull()?.isWhitespace() != true) RomanizedTiming.remember(text, reading, boundaries)
+        return reading
     }
 
     private fun romanizeKoreanAndChineseSegments(text: String): String {

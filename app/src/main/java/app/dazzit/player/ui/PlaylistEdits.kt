@@ -1,5 +1,9 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.data.references
+import app.dazzit.player.data.withReferences
+import app.dazzit.player.data.appendUnique
+
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.stream.YoutubeMusicPlaylistSync
 import app.dazzit.player.stream.spotify.SpotifyPlaylistEdit
@@ -21,15 +25,14 @@ internal class PlaylistEdits(
         val clean = name.trim()
         if (clean.isEmpty()) return
         val newPl = CustomPlaylist(
-            id = "pl_${System.currentTimeMillis()}_${clean.hashCode()}",
+            id = "pl_${java.util.UUID.randomUUID()}",
             name = clean,
-            trackIds = initialTracks.map { it.id }.distinct(),
-        )
+        ).withReferences(app.dazzit.player.data.snapshotReferences(initialTracks))
         change { state ->
             val updated = listOf(newPl) + state.customPlaylists
             state.copy(
                 customPlaylists = updated,
-                transientStatus = "Created $clean",
+                statusEvent = statusMessage("Created $clean"),
             )
         }
     }
@@ -48,7 +51,7 @@ internal class PlaylistEdits(
     fun appendTrackIds(playlistId: String, trackIds: List<String>) {
         change { state ->
             state.copy(customPlaylists = state.customPlaylists.map { pl ->
-                if (pl.id == playlistId) pl.copy(trackIds = (pl.trackIds + trackIds).distinct()) else pl
+                if (pl.id == playlistId) pl.appendUnique(trackIds) else pl
             })
         }
     }
@@ -67,7 +70,7 @@ internal class PlaylistEdits(
     fun deletePlaylist(playlistId: String) {
         change { state ->
             val updated = state.customPlaylists.filterNot { it.id == playlistId }
-            state.copy(customPlaylists = updated, transientStatus = "Deleted playlist")
+            state.copy(customPlaylists = updated, statusEvent = statusMessage("Deleted playlist"))
         }
     }
 
@@ -75,11 +78,19 @@ internal class PlaylistEdits(
         change { state ->
             val updated = state.customPlaylists.map { pl ->
                 if (pl.id == playlistId && track.id !in pl.trackIds) {
-                    pl.copy(trackIds = pl.trackIds + track.id)
+                    pl.appendUnique(listOf(track.id))
                 } else pl
             }
             val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
-            state.copy(queue = mergeTracks(state.queue, sequenceOf(track)), customPlaylists = updated, transientStatus = "Added to $plName")
+            state.copy(queue = mergeTracks(state.queue, sequenceOf(track)), customPlaylists = updated, statusEvent = statusMessage("Added to $plName"))
+        }
+    }
+
+    fun removeOccurrence(playlistId: String, key: String) {
+        change { state ->
+            state.copy(customPlaylists = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId) pl.withReferences(pl.references().filterNot { it.key == key }) else pl
+            })
         }
     }
 
@@ -97,12 +108,12 @@ internal class PlaylistEdits(
             val updated = state.customPlaylists.map { pl ->
                 if (pl.id != playlistId) pl
                 else {
-                    val list = pl.trackIds.toMutableList()
+                    val list = pl.references().toMutableList()
                     if (fromIndex in list.indices && toIndex in list.indices && fromIndex != toIndex) {
                         val moved = list.removeAt(fromIndex)
                         list.add(toIndex, moved)
                     }
-                    pl.copy(trackIds = list)
+                    pl.withReferences(list)
                 }
             }
             state.copy(customPlaylists = updated)
@@ -143,15 +154,14 @@ internal class PlaylistEdits(
                 if (pl.id != playlistId) {
                     pl
                 } else {
-                    val mergedIds = (pl.trackIds + tracks.map { it.id }).distinct()
-                    pl.copy(trackIds = mergedIds)
+                    pl.appendUnique(tracks.map { it.id })
                 }
             }
             val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
             state.copy(
                 queue = mergedQueue,
                 customPlaylists = updated,
-                transientStatus = "Added ${tracks.size} track(s) to $plName",
+                statusEvent = statusMessage("Added ${tracks.size} track(s) to $plName"),
             )
         }
     }
@@ -179,9 +189,7 @@ internal class PlaylistEdits(
                     // Append only new arrivals, even after the source cache is restored.
                     val previous = state.spotifyPlaylists.firstOrNull { "spotify_${it.id}" == stableId }
                         ?.tracks?.mapTo(hashSetOf()) { "spotify:${it.spotifyId}" }.orEmpty()
-                    val ids = (existing.trackIds.asSequence() + incomingIds.filterNot { it in previous })
-                        .distinct().toList()
-                    updatedList[idx] = existing.copy(trackIds = ids)
+                    updatedList[idx] = existing.appendUnique(incomingIds.filterNot { it in previous }.toList())
                 } else {
                     val created = CustomPlaylist(
                         id = stableId,

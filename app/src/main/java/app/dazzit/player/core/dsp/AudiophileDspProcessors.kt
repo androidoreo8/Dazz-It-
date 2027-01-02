@@ -42,10 +42,10 @@ data class Tuning432Settings(
         else -> "A4 ${referenceHz.toString().removeSuffix(".0")} Hz"
     }
     val summaryLabel: String get() = when {
-        !enabled -> "Off \u00b7 A4 440 Hz"
-        speedChangeEnabled -> "$referenceLabel \u00b7 Varispeed"
-        tempo == 1f -> "$referenceLabel \u00b7 Tempo lock"
-        else -> "$referenceLabel \u00b7 ${(tempo * 100).roundToInt()}%"
+        !enabled -> "Off"
+        speedChangeEnabled -> "$referenceLabel, varispeed"
+        tempo == 1f -> "$referenceLabel, tempo lock"
+        else -> "$referenceLabel, ${(tempo * 100).roundToInt()}%"
     }
 
     companion object {

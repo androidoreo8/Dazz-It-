@@ -7,7 +7,6 @@ import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.core.PlaybackState
-import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.stream.server.ServerBytes
 import app.dazzit.player.stream.server.ServerLinks
@@ -19,6 +18,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
+
+// Android can reroute an already open track without a device being unplugged.
+private fun DazzitViewModel.followRoomRoute(facts: OutputFacts) {
+    val state = _uiState.value
+    if (facts.deviceId > 0 && facts.deviceId != state.outputFacts?.deviceId &&
+        (state.settings.headphoneRooms.outputs.isNotEmpty() || state.roomPreview != null)
+    ) {
+        mainHandler.post { refreshActiveOutputDevice(autoApplyEq = false) }
+    }
+}
 
 internal fun DazzitViewModel.hardwareTargetFormatFor(track: LibraryTrack, settings: UserSettings): AudioFormat {
     if (!track.codec.isDsd() || track.format.bitDepth != 1) return track.format
@@ -40,6 +49,19 @@ internal fun DazzitViewModel.hardwareTargetFormatFor(track: LibraryTrack, settin
     }
 }
 
+internal fun DazzitViewModel.countPlay(track: LibraryTrack) {
+    if (track.videoId != null && !_uiState.value.settings.mergeListeningStats) return
+    val hour = LocalTime.now().hour
+    val date = LocalDate.now().toString()
+    statsPersistScope.launch { statsRepo.recordPlayStart(track, hour, date) }
+}
+
+internal fun DazzitViewModel.recordPlaybackStart(track: LibraryTrack, positionMs: Long) {
+    smartMemory = smartMemory.recordPlay(track)
+    listening.begin(track, positionMs)
+    countPlay(track)
+}
+
 internal fun DazzitViewModel.startPreparedTrack(
     track: LibraryTrack,
     tierA: AudioProbe.TierANegotiation?,
@@ -47,77 +69,100 @@ internal fun DazzitViewModel.startPreparedTrack(
     bypassMechanicalGate: Boolean = false,
 ) {
     if (outgoing.get() != null) return
+    fun unavailable(message: String) {
+        if (!recoverSharedTrack(selectionId)) {
+            if (bufferingAdvance) markQueueStopped()
+            setTransientStatus(message)
+        }
+    }
     val serverSource = ServerLinks.parse(track.id)?.let { ref ->
         val server = _uiState.value.settings.resolveServer(ref)
-            ?: return setTransientStatus("Reconnect your music server in Settings")
+            ?: return unavailable("Reconnect your music server in Settings")
         val request = runCatching { server.streamRequest(ref.songId) }.getOrNull()
-            ?: return setTransientStatus("Check your music server settings")
+            ?: return unavailable("Check your music server settings")
         val session = onlineScope.coroutineContext[Job]
         ServerBytes(request) { session?.isActive == true && !_uiState.value.localOnly }
             .also { serverBytes = it }
     }
-    smartMemory = smartMemory.recordPlay(track)
-    listening.begin(track)
-    val playHour = LocalTime.now().hour
-    val playDate = LocalDate.now().toString()
-    if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
-        statsRepo.recordPlayStart(track, playHour, playDate)
+    val advancing = bufferingAdvance
+    if (advancing && track.uri == null) return markQueueStopped()
+    val continuation = deckLoad?.startPositionMs != null || resumeSource != null
+    fun recordStart() {
+        smartMemory = smartMemory.recordPlay(track)
+        listening.begin(track)
+        if (_uiState.value.widditPlayback.joined) {
+            widditPlays.prepare(track.id, continuation)
+        } else countPlay(track)
     }
+    if (!advancing) recordStart()
 
+    guestStartPending = guestSelection == selectionId
+    hostStartPending = _uiState.value.widditPlayback.onlineHost && deckLoad?.startPositionMs == null &&
+        deckLoad?.resume != false && resumeSource == null
     val currentSettings = _uiState.value.settings
-    val shouldGatePlayback = deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
-    val allocatedGateToken = if (shouldGatePlayback) nextMechanicalGateToken++ else 0L
+    // A paused skip must load silently even if preparation outlives the deck or the screen.
+    val keepPaused = deckLoad?.resume == false
+    val room = if (deckLoad?.roomSync == true && _uiState.value.widditPlayback.joined)
+        widditController.state.value.room else null
+    // Stream resolution and output negotiation can take several seconds.
+    val start = room?.let {
+        app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
+            it.positionMs, it.playbackEpochMs, it.playing, it.trackDurationMs,
+        )
+    } ?: deckLoad?.startPositionMs
+    start?.let { resumeSource = if (it > 0L) track.id to it else null }
+    deckLoad = null
+    val requestPlay = !keepPaused && deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
+    val shouldGatePlayback = keepPaused || requestPlay
+    val allocatedGateToken = if (requestPlay) nextMechanicalGateToken++ else 0L
+
+    val trackDurationMs = if (track.durationMs > 0L) track.durationMs else room?.trackDurationMs?.coerceAtLeast(0L) ?: 0L
 
     _uiState.update {
         it.copy(
             activeTrack = track,
-            durationMs = track.durationMs,
+            durationMs = trackDurationMs,
             positionMs = 0L,
             outputFacts = observedFacts,
             outputStatus = corePlayer.currentStatus(),
             isMiniplayerVisible = true,
-            mechanicalGateToken = if (shouldGatePlayback) allocatedGateToken else it.mechanicalGateToken,
-            mechanicalGateKind = if (shouldGatePlayback) MechanicalGateKind.TRACK_LOAD else MechanicalGateKind.NONE,
-            isMechanicalGatePending = shouldGatePlayback,
+            mechanicalGateToken = if (requestPlay) allocatedGateToken else it.mechanicalGateToken,
+            mechanicalGateKind = if (requestPlay) MechanicalGateKind.TRACK_LOAD else MechanicalGateKind.NONE,
+            isMechanicalGatePending = requestPlay,
         )
     }
 
     if (track.uri != null) {
-        val initialPlaybackState = if (shouldGatePlayback) {
-            PlaybackState.Paused(0L)
-        } else {
-            PlaybackState.Playing(0L, track.durationMs)
+        val initialPlaybackState = when {
+            shouldGatePlayback -> PlaybackState.Paused(0L)
+            advancing -> PlaybackState.Buffering
+            else -> PlaybackState.Playing(0L, trackDurationMs)
         }
+        val playing = initialPlaybackState is PlaybackState.Playing
         corePlayer.updatePlaybackState(initialPlaybackState)
         _uiState.update {
             it.copy(
-                isPlaying = !shouldGatePlayback,
+                isPlaying = playing,
                 playbackState = initialPlaybackState,
             )
         }
-        if (!shouldGatePlayback) {
-            scrobbleManager.onTrackSelected(track, track.durationMs)
+        if (playing) {
+            scrobbleManager.onTrackSelected(track, trackDurationMs)
         }
         discordClient.onPlaybackChanged(
             track = track,
-            playing = !shouldGatePlayback,
+            playing = playing,
             posMs = 0L,
-            durMs = track.durationMs,
+            durMs = trackDurationMs,
         )
         syncMediaSession(force = true)
         val current = _uiState.value
         val isDsd = track.codec.isDsd() && track.format.bitDepth == 1
-        val dspChangesAudio = DspChainComposer.changesAudio(
-            peqEnabled = current.audible().eqEnabled,
-            peqPreset = current.audible().eqPreset,
-            extras = current.dspExtras(),
-        )
-        val wantsTierBDirectPcm = !isDsd &&
-            !track.isReferenceTone &&
-            current.settings.tierBUsbExclusiveEnabled &&
-            current.usbDacName != null &&
-            !dspChangesAudio &&
-            (current.volume >= 0.995f || current.dacAppVolume)
+        // Eligibility is independent of Android media volume and mixer support.
+        val usbDevice = if (current.settings.tierBUsbExclusiveEnabled && !isDsd && !track.isReferenceTone)
+            usbProbe.playbackDeviceId() else null
+        val usbEpoch = usbSession
+        val wantsTierBDirectPcm = usbDevice != null
         val dacAppVolume = current.dacAppVolume
         val nativeId = if (current.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) approvedDac else null
         val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
@@ -125,7 +170,12 @@ internal fun DazzitViewModel.startPreparedTrack(
         _uiState.update { it.copy(
             directDsdPath = null,
             dsdReport = null,
-            usbLockedRateHz = if (nativeId != null) null else it.usbLockedRateHz,
+            usbLockedRateHz = null,
+            usbSelectedAltSummary = null,
+            streamBufferMs = 0,
+            streamUnderruns = 0,
+            usbHardwareVolumeRange = null,
+            usbHardwareMuted = false,
             outputFacts = observedFacts,
             outputStatus = corePlayer.currentStatus(),
         ) }
@@ -134,6 +184,8 @@ internal fun DazzitViewModel.startPreparedTrack(
         // recheck during progress, including delayed routing and later reroutes.
         var mixerEncoding: Int? = null
         var lastMixerCheck = -400L
+        var awaitingAudio = advancing
+        val selection = selectionId
         localEngine.playUri(
             uri = track.uri,
             trackId = track.id,
@@ -145,11 +197,11 @@ internal fun DazzitViewModel.startPreparedTrack(
             allowDop = current.allowDopFallback,
             startPaused = shouldGatePlayback,
             onDsdReport = { report ->
-                appendProbeLog("DSD · ${track.title} · $report")
+                appendProbeLog("DSD, ${track.title}, $report")
                 _uiState.update { if (it.activeTrack?.id == track.id) it.copy(dsdReport = report) else it }
             },
             onUsbDsd = { path, rate, bits ->
-                appendProbeLog("$path · ${track.format.sampleRate} Hz source · $rate Hz USB clock · $bits bit")
+                appendProbeLog("$path, ${track.format.sampleRate} Hz source, $rate Hz USB clock, $bits bit")
                 val facts = observedFacts.copy(
                     deviceType = app.dazzit.player.core.OutputDeviceType.USB_DAC,
                     mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
@@ -160,9 +212,9 @@ internal fun DazzitViewModel.startPreparedTrack(
                 )
                 corePlayer.setDsdDecimating(false)
                 corePlayer.reportOutputFacts(facts)
-                _uiState.update { it.copy(directDsdPath = "$path · $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
+                _uiState.update { it.copy(directDsdPath = "$path, $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
                     usbSelectedAltSummary = path, outputFacts = facts, outputStatus = corePlayer.currentStatus(),
-                    transientStatus = "$path · $rate Hz") }
+                    statusEvent = playbackNote("$path, $rate Hz")) }
             },
             fadeInMs = fadeIn,
             tierABitPerfectEncoding = tierA?.androidEncoding,
@@ -172,7 +224,8 @@ internal fun DazzitViewModel.startPreparedTrack(
                 openUsb@{ usbFormat ->
                     val generation = Thread.currentThread()
                     val routes = localEngine.mainRoutes ?: return@openUsb null
-                    if (generation !== localEngine.playbackThread) return@openUsb null
+                    if (generation !== localEngine.playbackThread || usbEpoch != usbSession ||
+                        !_uiState.value.settings.tierBUsbExclusiveEnabled) return@openUsb null
                     when (
                         val opened = UsbDirectPcmSink.open(
                             context = getApplication(),
@@ -180,52 +233,39 @@ internal fun DazzitViewModel.startPreparedTrack(
                             bitDepth = usbFormat.bitDepth,
                             channels = usbFormat.channels,
                             useFeedback = true,
-                            softwareGain = if (dacAppVolume) localEngine::softwareGain else null,
+                            expectedDevice = usbDevice,
+                            initialVolume = { _uiState.value.volume },
+                            forceSoftware = dacAppVolume,
+                            duck = localEngine::usbDuckGain,
+                            onLevel = ::postUsbLevel,
+                            onClosed = ::postUsbClosed,
                         )
                     ) {
                         is UsbDirectPcmSink.OpenResult.Ready -> {
                             val sink = opened.sink
-                            if (routes !== localEngine.mainRoutes) {
+                            if (routes !== localEngine.mainRoutes || usbEpoch != usbSession) {
                                 sink.closeQuietly()
                                 return@openUsb null
                             }
+                            pcmRequest = generation
                             directMain = java.lang.ref.WeakReference(sink)
                             routes.onDirectUsb(sink.deviceId)
-                            val directFacts = OutputFacts(
-                                deviceId = sink.deviceId,
-                                deviceType = OutputDeviceType.USB_DAC,
-                                mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
-                                actualFormat = usbFormat,
-                                effectsActive = false,
-                                volumeMode = if (dacAppVolume) app.dazzit.player.core.VolumeMode.SOFTWARE
-                                else app.dazzit.player.core.VolumeMode.HARDWARE,
-                                verification = app.dazzit.player.core.Verification.VERIFIED,
-                            )
-                            mainHandler.post {
-                                if (routes !== localEngine.mainRoutes || !sink.isNativeTransportActive) return@post
-                                appendProbeLog("Tier B USB PCM · ${usbFormat.formatted()} · alt ${sink.activeAltSetting?.altSetting ?: "-"}")
-                                corePlayer.reportOutputFacts(directFacts)
-                                _uiState.update {
-                                    if (it.activeTrack?.format == usbFormat) {
-                                        it.copy(
-                                            usbLockedRateHz = usbFormat.sampleRate,
-                                            outputFacts = directFacts,
-                                            outputStatus = corePlayer.currentStatus(),
-                                        )
-                                    } else it
-                                }
-                                syncMediaSession(force = true)
-                            }
+                            // Opening and queueing PCM are not proof of delivery.
+                            appendProbeLog("USB PCM, ${usbFormat.formatted()}, alt ${sink.activeAltSetting?.altSetting}")
                             sink
                         }
                         is UsbDirectPcmSink.OpenResult.Unavailable -> {
+                            appendProbeLog("USB open, ${opened.reason}")
+                            if (usbEpoch != usbSession || pcmRequest === generation) {
+                                error("USB unavailable. Check the output and press Play.")
+                            }
                             if (tierA == null) {
                                 mainHandler.post {
                                     if (routes !== localEngine.mainRoutes) return@post
-                                    appendProbeLog("Tier B PCM fallback · ${opened.reason}")
+                                    appendProbeLog("Tier B PCM fallback, ${opened.reason}")
                                     _uiState.update {
                                         if (it.activeTrack?.format == usbFormat) {
-                                            it.copy(transientStatus = "Direct USB unavailable (${opened.reason}) — AudioTrack")
+                                            it.copy(statusEvent = statusMessage("Direct USB unavailable (${opened.reason}) — Android output"))
                                         } else it
                                     }
                                 }
@@ -237,13 +277,17 @@ internal fun DazzitViewModel.startPreparedTrack(
             } else null,
             onUsbOutput = { id, facts ->
                 val generation = Thread.currentThread()
+                val sink = directMain?.get()
                 mainHandler.post {
                     if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
+                    if (sink == null || !sink.isNativeTransportActive || sink !== directMain?.get()) return@post
                     if (_uiState.value.activeTrack?.id != id || outgoing.get() != null || castActive) return@post
+                    appendProbeLog("USB PCM, ${sink.completedFrames()} frames completed, ${facts.volumeMode}, ${facts.verification}")
                     corePlayer.reportOutputFacts(facts)
                     _uiState.update {
                         it.copy(
                             usbLockedRateHz = facts.actualFormat?.sampleRate,
+                            usbSelectedAltSummary = sink.activeAltSetting?.let { "alt ${it.altSetting}, ${it.bitResolution} bit" },
                             outputFacts = facts,
                             outputStatus = corePlayer.currentStatus(),
                         )
@@ -255,7 +299,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                 val generation = Thread.currentThread()
                 mainHandler.post {
                     if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
-                    appendProbeLog("Tier B PCM fallback · $reason")
+                    appendProbeLog("Tier B PCM fallback, $reason")
                     // A mix may have moved on from the song that opened the DAC.
                     val playing = _uiState.value.activeTrack ?: return@post
                     val audioFacts = audioProbe.observeActiveOutputFacts(playing.format)
@@ -265,7 +309,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                             usbLockedRateHz = null,
                             outputFacts = audioFacts,
                             outputStatus = corePlayer.currentStatus(),
-                            transientStatus = reason,
+                            statusEvent = statusMessage(reason),
                         )
                     }
                 }
@@ -281,13 +325,13 @@ internal fun DazzitViewModel.startPreparedTrack(
             startPositionMs = track.cueStartMs,
             endPositionMs = track.cueEndMs,
             onOpusDecoded = { rate ->
-                _uiState.update { it.copy(opusReport = "Decoded · $rate Hz") }
+                _uiState.update { it.copy(opusReport = "Decoded, $rate Hz") }
             },
             onDsdPathSelected = { decimating, transportFmt ->
                 val route = if (decimating) "Filtered PCM" else "Android DoP"
-                val details = "$route · ${transportFmt.sampleRate} Hz"
-                appendProbeLog("DSD · ${track.title} · $details · Android output")
-                _uiState.update { it.copy(directDsdPath = details, dsdReport = "Android · USB CRC unavailable",
+                val details = "$route, ${transportFmt.sampleRate} Hz"
+                appendProbeLog("DSD, ${track.title}, $details, Android output")
+                _uiState.update { it.copy(directDsdPath = details, dsdReport = "Android, USB CRC unavailable",
                     usbLockedRateHz = null, usbSelectedAltSummary = null) }
                 corePlayer.setDsdDecimating(decimating)
                 val freshFacts = audioProbe.observeActiveOutputFacts(transportFmt)
@@ -300,7 +344,8 @@ internal fun DazzitViewModel.startPreparedTrack(
                 }
                 mainHandler.post { syncMediaSession(force = true) }
             },
-            onTierChanged = { isBitPerfect, encoding, sampleRate, channels ->
+            onTierChanged = tierChanged@{ isBitPerfect, encoding, sampleRate, channels ->
+                if (Thread.currentThread() !== localEngine.playbackThread || localEngine.mainRoutes == null) return@tierChanged
                 val currentActive = _uiState.value.activeTrack ?: track
                 val reportedFmt = if (currentActive.codec.isDsd() && sampleRate > 0 && channels > 0) {
                     val bits = when (encoding) {
@@ -317,8 +362,9 @@ internal fun DazzitViewModel.startPreparedTrack(
                         sampleRate == tierA.negotiatedFormat.sampleRate && channels == tierA.negotiatedFormat.channels
                 }
                 lastMixerCheck = -400L
-                val freshFacts = audioProbe.observeActiveOutputFacts(reportedFmt)
+                val freshFacts = audioProbe.observeActiveOutputFacts(reportedFmt, routedPorts = androidMainPorts())
                 corePlayer.reportOutputFacts(freshFacts)
+                followRoomRoute(freshFacts)
                 _uiState.update { st ->
                     st.copy(
                         outputFacts = freshFacts,
@@ -328,23 +374,59 @@ internal fun DazzitViewModel.startPreparedTrack(
                 syncMediaSession(force = true)
             },
             onStreamStats = ::postStreamStats,
-            onPosition = { pos, dur ->
+            onPosition = position@{ pos, dur ->
+                if (awaitingAudio) {
+                    if (pos <= 0L) return@position
+                    awaitingAudio = false
+                    val generation = Thread.currentThread()
+                    mainHandler.post {
+                        if (generation !== localEngine.playbackThread || selection != selectionId ||
+                            _uiState.value.activeTrack?.id != track.id || (!bufferingAdvance && !_uiState.value.isPlaying)
+                        ) return@post
+                        recordStart()
+                        if (bufferingAdvance) {
+                            val started = PlaybackState.Playing(pos, dur)
+                            corePlayer.updatePlaybackState(started)
+                            _uiState.update { it.copy(isPlaying = true, playbackState = started, positionMs = pos) }
+                            scrobbleManager.onTrackSelected(track, dur)
+                            discordClient.onPlaybackChanged(track, playing = true, posMs = pos, durMs = dur)
+                            // Background position throttling can skip this first tick.
+                            syncMediaSession(force = true)
+                        }
+                        onLocalPosition(track, pos, dur)
+                    }
+                    return@position
+                }
                 val encoding = mixerEncoding
-                if (tierA != null && encoding != null && Thread.currentThread() === localEngine.playbackThread &&
+                if (Thread.currentThread() === localEngine.playbackThread && localEngine.mainRoutes != null &&
                     directUsbId() == null && _uiState.value.isPlaying && outgoing.get() == null && !castActive
                 ) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastMixerCheck >= 400L) {
                         lastMixerCheck = now
-                        val facts = audioProbe.observeActiveOutputFacts(
-                            activeFormat = tierA.negotiatedFormat,
-                            hardwareVolumeBypassed = true,
-                            tierAActiveEncoding = encoding,
-                            negotiatedTierAPort = tierA.facts.deviceId,
-                            routedPorts = androidMainPorts(),
-                        )
-                        if (facts != _uiState.value.outputFacts && Thread.currentThread() === localEngine.playbackThread) {
+                        val ports = androidMainPorts()
+                        val currentFacts = _uiState.value.outputFacts
+                        val negotiated = tierA?.takeIf { encoding != null }
+                        // Ordinary Android playback may acquire or change its route after start.
+                        // Skip device enumeration when the same managed port is still active.
+                        val facts = if (negotiated != null) {
+                            audioProbe.observeActiveOutputFacts(
+                                activeFormat = negotiated.negotiatedFormat,
+                                hardwareVolumeBypassed = true,
+                                tierAActiveEncoding = encoding,
+                                negotiatedTierAPort = negotiated.facts.deviceId,
+                                routedPorts = ports,
+                            )
+                        } else if (currentFacts?.deviceId != (ports.singleOrNull() ?: -1) ||
+                            currentFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.BIT_PERFECT
+                        ) {
+                            audioProbe.observeActiveOutputFacts(currentFacts?.actualFormat, routedPorts = ports)
+                        } else null
+                        if (facts != null && facts != currentFacts && Thread.currentThread() === localEngine.playbackThread &&
+                            localEngine.mainRoutes != null && directUsbId() == null
+                        ) {
                             corePlayer.reportOutputFacts(facts)
+                            followRoomRoute(facts)
                             _uiState.update { it.copy(outputFacts = facts, outputStatus = corePlayer.currentStatus()) }
                             syncMediaSession(force = true)
                         }
@@ -355,7 +437,7 @@ internal fun DazzitViewModel.startPreparedTrack(
             onCompleted = ::postPlaybackCompletion,
             onError = ::postPlaybackFailure,
         )
-        resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
+        resumeSource?.takeIf { it.first == track.id }?.let { seekToImpl(it.second, fromRoom = true) }
         resumeSource = null
         persistPlaybackCheckpoint(force = true)
         scheduleAutomixBpmAnalysis(track)
@@ -372,7 +454,7 @@ internal fun DazzitViewModel.startPreparedTrack(
         syncMediaSession(force = true)
         persistPlaybackCheckpoint(force = true)
     }
-    if (shouldGatePlayback && !isPlayerScreenExpanded) {
+    if (requestPlay && !isPlayerScreenExpanded) {
         scheduleMiniplayerMechanicalGate(
             token = allocatedGateToken,
             style = currentSettings.playerUiStyle,
@@ -384,7 +466,13 @@ internal fun DazzitViewModel.startPreparedTrack(
 internal fun DazzitViewModel.postStreamStats(bufferMs: Int, underruns: Int) {
     // Keep underrun diagnostics, but don't wake the UI to move an unseen buffer gauge.
     if (AppPowerPolicy.shouldThrottleBackgroundPosition() && underruns == _uiState.value.streamUnderruns) return
-    mainHandler.post { corePlayer.reportStreamStats(bufferMs, underruns) }
+    val generation = Thread.currentThread()
+    val sink = directMain?.get()
+    mainHandler.post {
+        if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
+        if (sink !== directMain?.get() || sink?.isNativeTransportActive == false) return@post
+        corePlayer.reportStreamStats(bufferMs, underruns)
+    }
 }
 
 internal fun DazzitViewModel.skipHiddenPosition(st: DazzitUiState, position: Long, duration: Long): Boolean =
@@ -410,13 +498,36 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     }
     // Account for every delta, even between background position updates.
     scrobbleManager.onPositionProgress(track, position, duration)
-    if (skipHiddenPosition(st, position, duration)) return
-    if (position > 0) prefetchUpcomingStreamTrack(position, duration)
+    if (!hostStartPending && !guestStartPending && skipHiddenPosition(st, position, duration)) return
+    if (position > 0) {
+        if (st.widditPlayback.joined && widditPlays.heard(track.id)) countPlay(track)
+        continueWithStation()
+        prefetchUpcomingStreamTrack(position, duration)
+    }
     val playback = PlaybackState.Playing(position, duration)
     corePlayer.updatePlaybackState(playback)
     _uiState.update {
         if (it.activeTrack?.id != track.id || !it.isPlaying || it.isMechanicalGatePending) it
         else it.copy(positionMs = position, durationMs = duration, playbackState = playback)
+    }
+    if ((guestStartPending || hostStartPending) && position > 0L) {
+        val generation = Thread.currentThread()
+        mainHandler.post {
+            val live = _uiState.value
+            if (generation !== localEngine.playbackThread || !live.isPlaying || live.activeTrack?.id != track.id) return@post
+            if (hostStartPending && live.widditPlayback.onlineHost) {
+                hostStartPending = false
+                widditController.publishCommand()
+            } else if (guestStartPending && guestSelection == selectionId && live.widditPlayback == WidditPlayback.GUEST_CONTROL) {
+                guestStartPending = false
+                guestRequest?.let { item ->
+                    val index = widditController.state.value.room?.typedSharedQueue()?.indexOf(item) ?: -1
+                    if (index >= 0) widditController.removeFromSharedQueue(index)
+                }
+                guestRequest = null
+                publishGuestCommand()
+            }
+        }
     }
     syncMediaSession(force = false)
     persistPlaybackCheckpoint(force = false)
@@ -425,9 +536,16 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
 internal fun DazzitViewModel.postPlaybackCompletion() {
     val generation = Thread.currentThread()
     mainHandler.post {
-        if (generation !== localEngine.playbackThread || outgoing.get() != null || castActive || !_uiState.value.isPlaying) return@post
+        if (generation !== localEngine.playbackThread || outgoing.get() != null || castActive) return@post
+        if (bufferingAdvance) return@post markQueueStopped()
+        if (!_uiState.value.isPlaying) return@post
         unreadable.reset()
-        if (streamJob?.isActive == true) markQueueStopped() else onTrackFinished()
+        val refusal = songReader?.refusal()
+        if (refusal != null) {
+            if (recoverSharedTrack(selectionId)) return@post
+            markQueueStopped()
+            setTransientStatus(playbackFailureMessage(refusal, PlaybackAuthOutcome.GUEST))
+        } else if (streamJob?.isActive == true) markQueueStopped() else onTrackFinished()
     }
 }
 
@@ -435,15 +553,19 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
     mainHandler.post {
         val state = _uiState.value
         val track = state.activeTrack ?: return@post
-        if (!failure.appliesTo(localEngine.playbackThread, track.id, state.isPlaying) ||
+        if (!failure.appliesTo(localEngine.playbackThread, track.id, state.isPlaying || bufferingAdvance) ||
             outgoing.get() != null || castActive) return@post
         if (failure.outputLost) {
+            if (bufferingAdvance) return@post markQueueStopped()
             pauseForOutputLoss()
             return@post
         }
         listening.flush()
         persistPlaybackCheckpoint(force = true)
-        appendProbeLog("Playback error: ${failure.message}")
+        clearDirectFacts()
+        val message = songReader?.refusal()?.let { playbackFailureMessage(it, PlaybackAuthOutcome.GUEST) }
+            ?: if (track.videoId != null) "Stream stopped. Try again." else failure.message
+        appendProbeLog("Playback error: $message")
         corePlayer.updatePlaybackState(PlaybackState.Stopped)
         _uiState.update {
             it.copy(
@@ -451,15 +573,15 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
                 playbackState = PlaybackState.Stopped,
                 directDsdPath = if (track.codec.isDsd()) "Stopped" else null,
                 usbLockedRateHz = null,
-                transientStatus = failure.message,
+                statusEvent = statusMessage(message),
             )
         }
+        if (streamJob?.isActive != true && !recoverSharedTrack(selectionId) && failure.decoder) skipUnreadable(track)
         syncMediaSession(force = true)
-        if (failure.decoder && streamJob?.isActive != true) skipUnreadable(track)
     }
 }
 
-private fun DazzitViewModel.skipUnreadable(track: LibraryTrack) {
+internal fun DazzitViewModel.skipUnreadable(track: LibraryTrack) {
     val settings = _uiState.value.settings
     if (track.videoId != null || ServerLinks.isServerTrack(track.id) || castActive || outgoing.get() != null ||
         settings.tierBUsbExclusiveEnabled || _uiState.value.stopAfterTrackId == track.id) return

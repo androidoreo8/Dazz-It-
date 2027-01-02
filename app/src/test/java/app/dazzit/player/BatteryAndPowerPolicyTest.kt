@@ -33,13 +33,9 @@ class BatteryAndPowerPolicyTest {
         assertEquals(Long.MAX_VALUE, foreground.visualizerMinIntervalMs(true))
         assertEquals(1_000L, foreground.sessionPositionSyncIntervalMs())
         val home = foreground.copy(playing = false)
-        assertTrue(home.wallpaperAwake(5_999))
-        assertFalse(home.wallpaperAwake(6_000))
-        assertFalse(home.copy(playerExpanded = true).isHomeBackdropActive())
+        assertTrue(home.isUiActivelyVisible())
         val weak = home.copy(weakChipset = true, maxVisualizerFps = 30)
         assertEquals(33L, weak.visualizerMinIntervalMs(false))
-        assertFalse(weak.wallpaperAwake(250))
-        assertTrue(weak.copy(playing = true).wallpaperAwake(250))
         assertTrue(background.shouldThrottleBackgroundPosition())
         assertFalse(background.copy(weakChipset = true).shouldRunBackgroundEnrichment())
         assertEquals(4_000L, background.sessionPositionSyncIntervalMs())
@@ -50,7 +46,7 @@ class BatteryAndPowerPolicyTest {
         assertEquals(Long.MAX_VALUE, locked.visualizerMinIntervalMs(false))
         assertEquals(8_000L, locked.sessionPositionSyncIntervalMs())
         assertFalse(locked.shouldRunBackgroundEnrichment())
-        assertFalse(locked.copy(appVisible = true).isHomeBackdropActive())
+        assertFalse(locked.copy(appVisible = true).isUiActivelyVisible())
     }
 
     @Test fun checkpointIntervalsAndImmediateTransportSaves() {
@@ -101,6 +97,30 @@ class BatteryAndPowerPolicyTest {
         progress.flush() // stop
         progress.flush()
         assertEquals(listOf("a" to 900L, "b" to 400L, "b" to 600L), writes.takeLast(3))
+    }
+
+    @Test fun nativeMeterWindowIsReadOnlyAndFollowsVisibility() {
+        val bus = LiveAudioTelemetryBus
+        bus.resetAll()
+        val pcm = java.nio.ByteBuffer.allocate(2048 * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        repeat(2048) { pcm.putFloat(if (it == 1024) 0.5f else 0f).putFloat(0f) }
+        val original = pcm.array().copyOf()
+        AppPowerPolicy.update { background }
+        assertFalse(bus.hasReaders())
+        bus.pushNativePcm(pcm.array(), 96_000, 2)
+        AppPowerPolicy.update { foreground }
+        assertFalse(bus.computeSnapshot().isActive)
+        assertTrue(bus.hasReaders())
+        bus.pushNativePcm(pcm.array(), 96_000, 2)
+        val frame = bus.readFrame(LiveAudioTelemetryBus.Display(160))
+        assertTrue(frame.isActive)
+        assertEquals(96_000, frame.sampleRateHz)
+        assertEquals(-6.02f, frame.leftPeakDb, 0.01f)
+        assertEquals(-60f, frame.rightPeakDb, 0f)
+        assertTrue(frame.spectrumBinsDb.any { it > -72f })
+        assertArrayEquals(original, pcm.array())
+        bus.markIdle()
+        assertFalse(bus.computeSnapshot().isActive)
     }
 
     @Test fun fftCacheIsPerWidthAndUnseenSamplesAreSkipped() {

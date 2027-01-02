@@ -1,6 +1,10 @@
 package app.dazzit.player.ui.screens
 
 import android.content.Intent
+import app.dazzit.player.share.MatchStart
+import app.dazzit.player.share.SongChallenge
+import app.dazzit.player.share.SongChallengeRecap
+import app.dazzit.player.share.SongChallengeStart
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -30,6 +34,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -50,16 +56,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -89,6 +102,7 @@ import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 internal fun IzDazzItGameScreen(
@@ -292,7 +306,7 @@ internal fun IzDazzItGameScreen(
             isAudioReady = vm.isRoundAudioReady,
             isBuffering = vm.isBuffering,
             isPlayingSnippet = vm.isPlayingSnippet,
-            showStartToggle = target.previewUrl.isNullOrBlank(),
+            showStartToggle = target.previewUrl.isNullOrBlank() && vm.rival == null,
             previewClipMode = vm.previewClipMode,
             accent = stageAccent,
             isTiny = isTiny,
@@ -305,7 +319,6 @@ internal fun IzDazzItGameScreen(
             },
             onPlayStop = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                vm.sfx.playOrb()
                 if (vm.isPlayingSnippet || vm.isBuffering) {
                     vm.stopSnippet(currentOnStopLibraryPlayback)
                 } else {
@@ -324,7 +337,6 @@ internal fun IzDazzItGameScreen(
             onPlaySegment = { segIdx ->
                 if (segIdx <= vm.stepIndex || vm.revealed) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    vm.sfx.playOrb()
                     val segStart = if (segIdx == 0) 0L else IZ_SNIPPET_STEPS_MS[segIdx - 1]
                     val segEnd = IZ_SNIPPET_STEPS_MS[segIdx]
                     vm.playCurrentSnippet(
@@ -343,31 +355,43 @@ internal fun IzDazzItGameScreen(
 
     @Composable
     fun revealCardBlock(target: QuizTrack) {
-        AnimatedVisibility(
-            visible = vm.revealed,
-            enter = if (animate) {
-                fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = higSnappySpring())
-            } else {
-                fadeIn(snap())
-            },
-            exit = if (animate) fadeOut(tween(120)) else fadeOut(snap()),
-        ) {
-            IzRevealFeedbackCard(
-                title = target.title,
-                artist = target.artist,
-                album = target.album,
-                artworkUrl = target.artworkUrl,
-                localUri = target.libraryTrack?.uri,
-                won = vm.lastRoundWon,
-                stepLabel = IZ_SNIPPET_LABELS[vm.stepIndex],
-                pointsDelta = vm.lastRoundPoints,
-                currentStreak = vm.session.streak,
-                roundIndex = vm.roundIndex,
-                totalRounds = vm.pool.size,
-                colors = colors,
-                isTiny = isTiny,
-            )
+        // A new round drops the old card at once. Fading it out would show the next answer.
+        key(vm.roundIndex, target.title, target.artist) {
+            AnimatedVisibility(
+                visible = vm.revealed,
+                enter = if (animate) {
+                    fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = higSnappySpring())
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (animate) fadeOut(tween(120)) else fadeOut(snap()),
+            ) {
+                IzRevealFeedbackCard(
+                    title = target.title,
+                    artist = target.artist,
+                    album = target.album,
+                    artworkUrl = target.artworkUrl,
+                    localUri = target.libraryTrack?.uri,
+                    won = vm.lastRoundWon,
+                    stepLabel = IZ_SNIPPET_LABELS[vm.stepIndex],
+                    pointsDelta = vm.lastRoundPoints,
+                    currentStreak = vm.session.streak,
+                    roundIndex = vm.roundIndex,
+                    totalRounds = vm.pool.size,
+                    colors = colors,
+                    isTiny = isTiny,
+                )
+            }
         }
+    }
+
+    // Suggestions grow above the answer and push it down, so follow it while typing.
+    val answer = remember { BringIntoViewRequester() }
+    var answering by remember { mutableStateOf(false) }
+    val below = with(LocalDensity.current) { (if (isLandscape) 56.dp else 128.dp).toPx() }
+    LaunchedEffect(answering, below) {
+        if (answering) snapshotFlow { gameScroll.maxValue to gameScroll.viewportSize }
+            .collectLatest { answer.bringIntoView(Rect(0f, 0f, 1f, below)) }
     }
 
     @Composable
@@ -456,7 +480,8 @@ internal fun IzDazzItGameScreen(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { handleSubmitGuess() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(answer)
+                    .onFocusChanged { answering = it.isFocused },
             )
 
             Row(
@@ -572,12 +597,12 @@ internal fun IzDazzItGameScreen(
                     Text(
                         text = when {
                             selectedMode == null -> "Guess tracks from 9 clip tiers (0.01s–30s)"
-                            vm.sessionComplete -> if (vm.isDailyMode) "$dailyDateDisplay · Local Library" else "Round summary"
+                            vm.sessionComplete -> if (vm.isDailyMode) dailyDateDisplay else "Round summary"
                             vm.pool.isNotEmpty() -> {
                                 val base = "Round ${vm.roundIndex + 1} of ${vm.pool.size}"
                                 if (vm.isDailyMode) {
                                     val tag = if (vm.dailyIsScoredRun) dailyDateDisplay else "Practice"
-                                    "$tag · $base"
+                                    "$tag, $base"
                                 } else base
                             }
                             else -> "Preparing tracks…"
@@ -658,6 +683,31 @@ internal fun IzDazzItGameScreen(
                                 )
                             }
                         }
+                        SongChallengeStart(localTracks) { challenge, songs ->
+                            vm.startMode(
+                                mode = IzDazzItMode.LOCAL,
+                                localTracks = localTracks,
+                                customPlaylists = emptyList(),
+                                onlineFallbackTracks = emptyList(),
+                                localOnly = true,
+                                innerTubeSession = null,
+                                onStopLibrary = currentOnStopLibraryPlayback,
+                                challenge = challenge,
+                                challengeSongs = songs,
+                            )
+                        }
+                        MatchStart { hook ->
+                            vm.startMode(
+                                mode = IzDazzItMode.LOCAL,
+                                localTracks = localTracks,
+                                customPlaylists = emptyList(),
+                                onlineFallbackTracks = emptyList(),
+                                localOnly = true,
+                                innerTubeSession = null,
+                                onStopLibrary = currentOnStopLibraryPlayback,
+                                localChallengeHook = hook,
+                            )
+                        }
                         IzModeListSection(
                             modes = availableQuizModes(localOnly),
                             isTiny = isTiny,
@@ -712,7 +762,7 @@ internal fun IzDazzItGameScreen(
                 val shareLabel = if (vm.isDailyMode) "Daily Challenge (${vm.activeDayKey})" else modeLabel
                 val unscoredTag = when {
                     vm.isDailyMode && !vm.dailyIsScoredRun && vm.dailyAttemptState == IzDailyAttemptState.FORFEITED ->
-                        "Forfeited · Practice"
+                        "Practice after forfeit"
                     vm.isDailyMode && !vm.dailyIsScoredRun ->
                         "Unscored Practice"
                     else -> null
@@ -751,7 +801,7 @@ internal fun IzDazzItGameScreen(
                         vm.sfx.playTap()
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Iz Dazz It? · $shareLabel")
+                            putExtra(Intent.EXTRA_SUBJECT, "Iz Dazz It? $shareLabel")
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         runCatching {
@@ -773,6 +823,7 @@ internal fun IzDazzItGameScreen(
                                 onlineFallbackTracks = onlineFallbackTracks,
                                 localOnly = localOnly,
                                 innerTubeSession = innerTubeSession,
+                                localChallengeHook = vm.challengeHook,
                                 onStopLibrary = currentOnStopLibraryPlayback,
                             )
                         }
@@ -783,6 +834,11 @@ internal fun IzDazzItGameScreen(
                         vm.exitToLobby(currentOnStopLibraryPlayback)
                     },
                 )
+                if (!vm.isDailyMode && selectedMode == IzDazzItMode.LOCAL) {
+                    SongChallengeRecap(vm.rival, remember(vm.pool, vm.session, vm.previewClipMode) {
+                        SongChallenge.from(vm.previewClipMode, vm.pool.map { it.title to it.artist }, vm.session.history)
+                    })
+                }
                 if (!vm.feedback.isNullOrBlank()) {
                     Text(
                         text = vm.feedback.orEmpty(),

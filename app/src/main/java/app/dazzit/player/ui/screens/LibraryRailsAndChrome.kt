@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,7 +84,7 @@ internal fun LiveScrollRail(
             VerticalAzRail(
                 items = items,
                 activeIndex = activeIndex,
-                scrollPos = scrollPos(),
+                scrollPos = scrollPos,
                 onSelectIndex = onSelectIndex,
                 onToggleSort = onToggleSort,
                 onLongPressSort = onLongPressSort,
@@ -140,7 +141,7 @@ internal fun DrillScrollRail(
             VerticalAzRail(
                 items = items,
                 activeIndex = activeIndex,
-                scrollPos = scrollPos,
+                scrollPos = { scrollPos },
                 onSelectIndex = onSelectIndex,
                 onToggleSort = onToggleSort,
             )
@@ -168,7 +169,7 @@ private fun KeyLetterJumpButton(onClick: () -> Unit) {
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-            .clickable(onClickLabel = "Jump to letter", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = "Jump to letter", onClick = onClick)
             .testTag("az_jump_button"),
         contentAlignment = Alignment.Center,
     ) {
@@ -258,6 +259,7 @@ internal fun LibraryCategoryTabs(
     val vertical = LocalDazzitAdaptive.current.isLandscape
     SubpageSwipePillBar(
         count = LibraryCategory.entries.size,
+        usePrimarySlots = true,
         selectedIndex = selected.ordinal,
         label = { LibraryCategory.entries[it].label },
         tag = { index ->

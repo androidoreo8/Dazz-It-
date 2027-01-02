@@ -47,7 +47,6 @@ import app.dazzit.player.core.dsp.DitherBitDepth
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DitherShape
-import app.dazzit.player.core.dsp.DspLatencySnapshot
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.R2rTopology
@@ -73,8 +72,7 @@ fun GraphicEqDeckCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -88,7 +86,7 @@ fun GraphicEqDeckCard(
                 Text(
                     text = when {
                         enabled -> "${bandsDb.size}-band active"
-                        otherDspActiveSummary.isNotBlank() -> "GEQ off · Other DSP active: $otherDspActiveSummary"
+                        otherDspActiveSummary.isNotBlank() -> "GEQ off, other effects on: $otherDspActiveSummary"
                         else -> "Bypassed"
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -113,7 +111,7 @@ fun GraphicEqDeckCard(
         }
 
         var count by remember(bandsDb.size) { mutableStateOf(bandsDb.size) }
-        Text("Bands · $count", style = MaterialTheme.typography.labelMedium)
+        Text("$count bands", style = MaterialTheme.typography.labelMedium)
         HigSlider(
             value = count.toFloat(),
             onValueChange = { count = it.roundToInt() },
@@ -281,8 +279,7 @@ fun ToneAndDitherCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .settingsRowSurface()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -294,7 +291,7 @@ fun ToneAndDitherCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Bass and Treble", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "100 Hz · 10 kHz",
+                        text = "100 Hz and 10 kHz",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -402,8 +399,7 @@ fun DitherCustomizableCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("dsp_dither_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -417,7 +413,7 @@ fun DitherCustomizableCard(
                 Text("Output Dither", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (settings.enabled) {
-                        "${settings.shape.title} · ${settings.bitDepth.title}"
+                        "${settings.shape.title}, ${settings.bitDepth.title}"
                     } else {
                         "Off (Bit-Perfect safe)"
                     },
@@ -449,7 +445,7 @@ fun DitherCustomizableCard(
                 val selected = settings.shape == shape
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "ditherShape_${shape.name}",
                 )
@@ -483,7 +479,7 @@ fun DitherCustomizableCard(
                 val selected = settings.bitDepth == depth
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "ditherDepth_${depth.name}",
                 )
@@ -527,8 +523,7 @@ fun TubeAmpSimulatorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("dsp_tube_amp_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -542,7 +537,7 @@ fun TubeAmpSimulatorCard(
                 Text("Tube Amplifier Simulator", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (settings.isAudiblyChanging()) {
-                        "${settings.topology.title} · ${(settings.wetMix * 100f).roundToInt()}% mix"
+                        "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
                     } else {
                         "Bypassed (Asymmetric harmonic & transformer voicing)"
                     },
@@ -557,9 +552,9 @@ fun TubeAmpSimulatorCard(
             )
         }
         val eqRelationTube = when (eqActiveInChain) {
-            true -> "Does not use EQ bands · Applied after active EQ in DSP chain"
-            false -> "Does not use EQ bands · Running standalone (EQ is off)"
-            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+            true -> "Runs after the EQ"
+            false -> "Runs without the EQ"
+            null -> "Works with or without the EQ"
         }
         Text(
             text = eqRelationTube,
@@ -578,7 +573,7 @@ fun TubeAmpSimulatorCard(
                 val selected = settings.topology == topo
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "tubeTopo_${topo.name}",
                 )
@@ -638,7 +633,7 @@ fun TubeAmpSimulatorCard(
         pctSlider("Transformer Warmth", settings.transformerWarmth, "tube_amp_warmth_slider") {
             onUpdate(settings.copy(transformerWarmth = it))
         }
-        pctSlider("Dry / Wet Mix", settings.wetMix, "tube_amp_mix_slider") {
+        pctSlider("Mix", settings.wetMix, "tube_amp_mix_slider") {
             onUpdate(settings.copy(wetMix = it))
         }
     }
@@ -654,8 +649,7 @@ fun R2rDacSimulatorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("dsp_r2r_dac_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -669,9 +663,9 @@ fun R2rDacSimulatorCard(
                 Text("R2R DAC Simulator", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (settings.isAudiblyChanging()) {
-                        "${settings.topology.title} · ${(settings.wetMix * 100f).roundToInt()}% mix"
+                        "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
                     } else {
-                        "Bypassed (Discrete resistor-ladder NOS / OS voicing)"
+                        "Bypassed (Discrete resistor-ladder voicing)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -684,9 +678,9 @@ fun R2rDacSimulatorCard(
             )
         }
         val eqRelationR2r = when (eqActiveInChain) {
-            true -> "Does not use EQ bands · Applied after active EQ in DSP chain"
-            false -> "Does not use EQ bands · Running standalone (EQ is off)"
-            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+            true -> "Runs after the EQ"
+            false -> "Runs without the EQ"
+            null -> "Works with or without the EQ"
         }
         Text(
             text = eqRelationR2r,
@@ -705,7 +699,7 @@ fun R2rDacSimulatorCard(
                 val selected = settings.topology == topo
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "r2rTopo_${topo.name}",
                 )
@@ -765,171 +759,8 @@ fun R2rDacSimulatorCard(
         r2rSlider("Analog Stage Warmth", settings.analogWarmth, "r2r_dac_warmth_slider") {
             onUpdate(settings.copy(analogWarmth = it))
         }
-        r2rSlider("Dry / Wet Mix", settings.wetMix, "r2r_dac_mix_slider") {
+        r2rSlider("Mix", settings.wetMix, "r2r_dac_mix_slider") {
             onUpdate(settings.copy(wetMix = it))
-        }
-    }
-}
-
-@Composable
-fun DspLatencyLoadCard(
-    snapshot: DspLatencySnapshot,
-    modifier: Modifier = Modifier,
-) {
-    val maxStageMs = snapshot.stageBreakdown.maxOfOrNull { it.second }?.coerceAtLeast(0.1f) ?: 1f
-    val loadColor = when {
-        snapshot.estimatedLoadPercent >= 75 -> MaterialTheme.colorScheme.error
-        snapshot.estimatedLoadPercent >= 45 -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(16.dp)
-            .testTag("dsp_latency_load_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("DSP Latency & Load", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "${snapshot.activeStageCount} active stage${if (snapshot.activeStageCount == 1) "" else "s"} · est. only",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                NumericReadout(
-                    text = String.format(Locale.US, "%.1f ms", snapshot.estimatedLatencyMs),
-                    style = MonoMdStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                NumericReadout(
-                    text = "${snapshot.estimatedLoadPercent}% load",
-                    style = MonoSmStyle,
-                    color = loadColor,
-                )
-            }
-        }
-
-        if (snapshot.stageBreakdown.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                snapshot.stageBreakdown.forEach { (label, ms) ->
-                    val fraction = (ms / maxStageMs).coerceIn(0.04f, 1f)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(72.dp),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction)
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.primary),
-                            )
-                        }
-                        NumericReadout(
-                            text = String.format(Locale.US, "%.2f ms", ms),
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(64.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun DspProjectBundleRow(
-    onExportBundle: () -> Unit,
-    onImportBundle: () -> Unit,
-    statusMessage: String? = null,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(16.dp)
-            .testTag("dsp_project_bundle_row"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("DSP Project Bundle", style = MaterialTheme.typography.titleMedium)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onExportBundle)
-                    .testTag("dsp_bundle_export_button"),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Export Bundle",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onImportBundle)
-                    .testTag("dsp_bundle_import_button"),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Import Bundle",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-            }
-        }
-        if (!statusMessage.isNullOrBlank()) {
-            Text(
-                text = statusMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,14 +49,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -64,24 +71,25 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.dazzit.player.data.CardDeckConfig
 import app.dazzit.player.data.CardGradientStyle
 import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.LibraryScrollMode
+import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCardArtworkLayer
 import app.dazzit.player.ui.components.LocalClusterLaunch
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
-import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
+import app.dazzit.player.ui.components.systemMotionOff
 import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
@@ -147,348 +155,6 @@ internal fun computeFiniteGridDimensions(totalItems: Int, columns: Int): Pair<In
     val safeCols = columns.coerceIn(1, 12).coerceAtMost(totalItems)
     val rows = ceil(totalItems / safeCols.toFloat()).toInt().coerceAtLeast(1)
     return safeCols to rows
-}
-
-/**
- * Stacked physical card deck:
- * - Forward swipe (drag right) follows the finger seamlessly and launches out from the exact release point.
- * - Backward swipe (drag left) keeps the top card anchored in place (never slides left) and animates
- *   the previous card placing cleanly back down onto the top of the deck.
- */
-@Composable
-fun CardDeckLibraryStage(
-    scrollMode: LibraryScrollMode,
-    config: CardDeckConfig,
-    items: List<LibraryBrowserItem>,
-    activeIndex: Int,
-    onActiveIndexChange: (Int) -> Unit,
-    onActivateItem: (LibraryBrowserItem) -> Unit,
-    onHeaderReadout: (String?) -> Unit,
-    onLiveScrollPos: ((Float) -> Unit)? = null,
-    onLongPressItem: ((LibraryBrowserItem) -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val safeConfig = config.clamped()
-    val remaining = (items.size - activeIndex).coerceAtLeast(0)
-    LaunchedEffect(remaining) {
-        onHeaderReadout("$remaining LEFT")
-    }
-    LaunchedEffect(activeIndex) {
-        onLiveScrollPos?.invoke(activeIndex.toFloat())
-    }
-
-    val dragAnim = remember { Animatable(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    var liveDragX by remember { mutableFloatStateOf(0f) }
-    val flyProgress = remember { Animatable(0f) }
-    var flyingItemIdx by remember { mutableStateOf<Int?>(null) }
-    var flyDirection by remember { mutableIntStateOf(1) }
-    var flyStartXPx by remember { mutableFloatStateOf(0f) }
-    var flyStartYDp by remember { mutableFloatStateOf(0f) }
-    var flyStartRotZ by remember { mutableFloatStateOf(0f) }
-
-    val motion = LocalDazzitMotion.current
-    val deepPerf = LocalDeepPerformanceMode.current
-    val emitUiTick = LocalUiSoundTick.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val latestIdx by rememberUpdatedState(activeIndex)
-    val latestItems by rememberUpdatedState(items)
-    val latestOnIdx by rememberUpdatedState(onActiveIndexChange)
-    val latestScrollMode by rememberUpdatedState(scrollMode)
-    val latestMotion by rememberUpdatedState(motion)
-    val latestDeepPerf by rememberUpdatedState(deepPerf)
-    val latestConfig by rememberUpdatedState(safeConfig)
-
-    BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        XmbSilkWaveBackdrop(modifier = Modifier.fillMaxSize(), alpha = 0.25f)
-
-        val fitW = min(safeConfig.cardWidthDp, (maxWidth.value * 0.86f).coerceAtLeast(140f))
-        val fitH = min(safeConfig.cardHeightDp, (maxHeight.value * 0.86f).coerceAtLeast(160f))
-        val aspectScale = min(fitW / safeConfig.cardWidthDp, fitH / safeConfig.cardHeightDp).coerceIn(0.45f, 1.35f)
-        val deckWidthDp = (safeConfig.cardWidthDp * aspectScale).dp
-        val deckHeightDp = (safeConfig.cardHeightDp * aspectScale).dp
-
-        Box(
-            modifier = Modifier
-                .width(deckWidthDp)
-                .height(deckHeightDp)
-                .pointerInput(Unit) {
-                    val velocityTracker = VelocityTracker()
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            liveDragX = dragAnim.value
-                            velocityTracker.resetTracking()
-                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { dragAnim.stop() }
-                        },
-                        onHorizontalDrag = { change, delta ->
-                            change.consume()
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val sens = latestConfig.throwSensitivity
-                            liveDragX += delta * sens
-                        },
-                        onDragEnd = {
-                            val list = latestItems
-                            val idx = latestIdx
-                            val dx = liveDragX
-                            val vx = velocityTracker.calculateVelocity().x * latestConfig.throwSensitivity
-                            val mode = latestScrollMode
-
-                            val threshold = 32f
-                            if (abs(dx) > threshold || (mode != LibraryScrollMode.ONE_STEP && abs(vx) > 420f)) {
-                                val dir = if (abs(dx) > 12f) sign(dx) else sign(vx)
-                                val steps = when (mode) {
-                                    LibraryScrollMode.EXPONENTIAL -> {
-                                        val speedBonus = (exp(min(abs(vx) / 950f, 1.8f)) - 1f) * 1.15f
-                                        (1 + speedBonus.roundToInt()).coerceIn(1, 5)
-                                    }
-                                    LibraryScrollMode.LINEAR -> {
-                                        (1 + (abs(vx) / 1100f).roundToInt()).coerceIn(1, 3)
-                                    }
-                                    LibraryScrollMode.FIXED -> {
-                                        if (abs(dx) > 190f) 2 else 1
-                                    }
-                                    LibraryScrollMode.ONE_STEP -> 1
-                                }
-                                if (dir > 0f && idx < list.lastIndex) {
-                                    val releasedX = dx.coerceAtLeast(0f)
-                                    val releasedXdp = releasedX / density.density
-                                    val releasedYdp = -min(30f, releasedXdp * 0.14f)
-                                    val releasedRot = min(20f, releasedXdp * 0.08f)
-                                    flyStartXPx = releasedX
-                                    flyStartYDp = releasedYdp
-                                    flyStartRotZ = releasedRot
-                                    flyingItemIdx = idx
-                                    flyDirection = 1
-                                    liveDragX = 0f
-                                    isDragging = false
-                                    val nextIdx = (idx + steps).coerceAtMost(list.lastIndex)
-                                    emitUiTick()
-                                    latestOnIdx(nextIdx)
-                                    scope.launch {
-                                        dragAnim.snapTo(0f)
-                                        if (latestMotion.enabled && !latestDeepPerf) {
-                                            flyProgress.snapTo(0f)
-                                            flyProgress.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = latestMotion.iceGlideKeyframes(
-                                                    from = 0f,
-                                                    to = 1f,
-                                                    baseMs = 420,
-                                                ),
-                                            )
-                                        }
-                                        if (flyingItemIdx == idx && flyDirection == 1) flyingItemIdx = null
-                                    }
-                                } else if (dir < 0f && idx > 0) {
-                                    val prevIdx = (idx - steps).coerceAtLeast(0)
-                                    flyStartXPx = with(density) { 220.dp.toPx() }
-                                    flyStartYDp = -52f
-                                    flyStartRotZ = 15f
-                                    flyingItemIdx = prevIdx
-                                    flyDirection = -1
-                                    liveDragX = 0f
-                                    isDragging = false
-                                    emitUiTick()
-                                    latestOnIdx(prevIdx)
-                                    scope.launch {
-                                        dragAnim.snapTo(0f)
-                                        if (latestMotion.enabled && !latestDeepPerf) {
-                                            flyProgress.snapTo(0f)
-                                            flyProgress.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = latestMotion.iceGlideKeyframes(
-                                                    from = 0f,
-                                                    to = 1f,
-                                                    baseMs = 440,
-                                                ),
-                                            )
-                                        }
-                                        if (flyingItemIdx == prevIdx && flyDirection == -1) flyingItemIdx = null
-                                    }
-                                } else {
-                                    isDragging = false
-                                    scope.launch {
-                                        dragAnim.snapTo(dx)
-                                        if (latestMotion.enabled && !latestDeepPerf && abs(dx) > 0.5f) {
-                                            dragAnim.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
-                                                initialVelocity = vx.coerceIn(-4000f, 4000f),
-                                            )
-                                        } else {
-                                            dragAnim.snapTo(0f)
-                                        }
-                                    }
-                                }
-                            } else {
-                                isDragging = false
-                                scope.launch {
-                                    dragAnim.snapTo(dx)
-                                    if (latestMotion.enabled && !latestDeepPerf && abs(dx) > 0.5f) {
-                                        dragAnim.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
-                                            initialVelocity = vx.coerceIn(-4000f, 4000f),
-                                        )
-                                    } else {
-                                        dragAnim.snapTo(0f)
-                                    }
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            val curDrag = liveDragX
-                            isDragging = false
-                            scope.launch {
-                                dragAnim.snapTo(curDrag)
-                                if (latestMotion.enabled && !latestDeepPerf && abs(curDrag) > 0.5f) {
-                                    dragAnim.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
-                                    )
-                                } else {
-                                    dragAnim.snapTo(0f)
-                                }
-                            }
-                        },
-                    )
-                }
-                .testTag("card_deck_stage"),
-        ) {
-            val visibleLayers = (remaining - 1).coerceIn(0, safeConfig.stackLayers)
-            val spread = safeConfig.stackSpread
-            for (layer in visibleLayers downTo 1) {
-                val offX = layer * 1.2f * spread
-                val offY = layer * 3.5f * spread
-                val layerScale = (1f - layer * 0.014f).coerceAtLeast(0.80f)
-                val layerAlpha = (0.92f - layer * 0.06f).coerceAtLeast(0.20f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = offX.dp.toPx()
-                            translationY = offY.dp.toPx()
-                            scaleX = layerScale
-                            scaleY = layerScale
-                            alpha = layerAlpha
-                        }
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
-                )
-            }
-
-            val safeIdx = wrapIndex(activeIndex, items.size)
-            val isPuttingCardBack = flyingItemIdx != null && flyDirection < 0
-            val deckSlots = buildList {
-                if (items.size > 1 && safeIdx < items.lastIndex) add(safeIdx + 1)
-                add(safeIdx)
-            }
-
-            deckSlots.forEach { slotIdx ->
-                key(slotIdx) {
-                    val item = items[slotIdx]
-                    val isTop = slotIdx == safeIdx
-                    // While a returned previous card is landing back on top during backward seek, keep the previous-top card slightly beneath
-                    val showUnderOverlay = isTop && isPuttingCardBack
-                    DeckRichCard(
-                        item = item,
-                        gradientStyle = safeConfig.gradientStyle,
-                        artResolutionPx = safeConfig.artResolution.maxDimPx,
-                        showGlow = safeConfig.showGlow && isTop && !showUnderOverlay,
-                        borderColor = if (isTop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        onClick = { if (isTop) onActivateItem(item) },
-                        onLongClick = if (isTop) onLongPressItem?.let { cb -> { cb(item) } } else null,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .zIndex(if (isTop) 2f else 1f)
-                            .graphicsLayer {
-                                val currentDragX = if (isDragging) liveDragX else dragAnim.value
-                                if (isTop && !isPuttingCardBack) {
-                                    if (currentDragX > 0f && activeIndex < items.lastIndex) {
-                                        val dxDp = currentDragX / density.density
-                                        translationX = currentDragX
-                                        translationY = -min(30f, dxDp * 0.14f).dp.toPx()
-                                        rotationZ = min(20f, dxDp * 0.08f)
-                                        scaleX = 1f
-                                        scaleY = 1f
-                                    } else {
-                                        // Left drag never pulls the top card left! Just a subtle tactile settle while triggering back-seek.
-                                        val press = (abs(currentDragX.coerceAtMost(0f)) / 220f).coerceIn(0f, 1f)
-                                        translationX = 0f
-                                        translationY = 0f
-                                        rotationZ = 0f
-                                        val s = 1f - press * 0.025f
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                } else if (showUnderOverlay) {
-                                    // Returning card settles onto top while underlying card drops smoothly to deck height
-                                    val t = flyProgress.value
-                                    val s = 0.96f + 0.04f * (1f - t)
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = 0.96f - 0.08f * t
-                                } else {
-                                    val pull = (max(currentDragX, 0f) / 220f).coerceIn(0f, 1f)
-                                    val s = 0.96f + 0.04f * pull
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = 0.85f + 0.15f * pull
-                                }
-                            }
-                            .then(if (isTop) Modifier.testTag("card_deck_top") else Modifier),
-                    )
-                }
-            }
-
-            val departedIdx = flyingItemIdx
-            if (departedIdx != null) {
-                key("fly_$departedIdx") {
-                    val departed = items[wrapIndex(departedIdx, items.size)]
-                    val t = flyProgress.value
-                    DeckRichCard(
-                        item = departed,
-                        gradientStyle = safeConfig.gradientStyle,
-                        artResolutionPx = safeConfig.artResolution.maxDimPx,
-                        showGlow = safeConfig.showGlow,
-                        borderColor = MaterialTheme.colorScheme.primary,
-                        onClick = {},
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .zIndex(3f)
-                            .graphicsLayer {
-                                if (flyDirection > 0) {
-                                    // Smoothly continues directly from the exact finger release position
-                                    val exitXPx = 340.dp.toPx()
-                                    val endX = max(flyStartXPx + 220.dp.toPx(), exitXPx)
-                                    translationX = flyStartXPx + (endX - flyStartXPx) * t
-                                    translationY = (flyStartYDp + (-48f - flyStartYDp) * t).dp.toPx()
-                                    rotationZ = flyStartRotZ + (24f - flyStartRotZ) * t
-                                    alpha = (1f - t * t).coerceIn(0f, 1f)
-                                } else {
-                                    // Physically place the returned card smoothly from air down onto top of deck
-                                    val inv = 1f - t
-                                    translationX = flyStartXPx * inv
-                                    translationY = (flyStartYDp * inv).dp.toPx()
-                                    rotationZ = flyStartRotZ * inv
-                                    val landScale = 1f + 0.11f * inv
-                                    scaleX = landScale
-                                    scaleY = landScale
-                                    alpha = (0.35f + 0.65f * t).coerceIn(0f, 1f)
-                                    shadowElevation = (18f * inv).dp.toPx()
-                                }
-                            },
-                    )
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -605,7 +271,7 @@ fun ClusterHoneycombStage(
 
     LaunchedEffect(userZoom, visibleCount, safeConfig.zoomEnabled) {
         if (safeConfig.zoomEnabled && abs(userZoom - 1.0f) > 0.03f) {
-            onHeaderReadout(String.format("%.1f× · %d", userZoom, visibleCount))
+            onHeaderReadout(String.format("%.1f×, %d", userZoom, visibleCount))
         } else {
             onHeaderReadout("$visibleCount TRACKS")
         }
@@ -690,11 +356,12 @@ fun ClusterHoneycombStage(
         }
     }
 
+    val dockPx = with(LocalDensity.current) { LocalStageDock.current.toPx() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .pointerInput(coords, hexRadiusPx, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
+            .pointerInput(coords, hexRadiusPx, dockPx, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
                 val velocityTracker = VelocityTracker()
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -770,7 +437,7 @@ fun ClusterHoneycombStage(
                                 val pivot = event.calculateCentroid(useCurrent = false)
                                 val correction = 1f / userZoom - 1f / before
                                 accumX += (pivot.x - size.width * 0.5f) * correction
-                                accumY += (pivot.y - size.height * 0.5f) * correction
+                                accumY += (pivot.y - (size.height - dockPx) * 0.5f) * correction
                             }
 
                             val mode = latestScrollMode
@@ -934,13 +601,15 @@ fun ClusterHoneycombStage(
             .testTag("cluster_honeycomb_stage"),
     ) {
         val cx = constraints.maxWidth * 0.5f
-        val cy = constraints.maxHeight * 0.5f
+        // The covers fill the screen, and the focused one sits midway between the header and the buttons.
+        val cy = (constraints.maxHeight - dockPx) * 0.5f
+        val halfH = constraints.maxHeight - cy
         val activeZoom = if (safeConfig.zoomEnabled) userZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom) else 1.0f
         val effZoom = activeZoom.coerceAtLeast(0.25f)
         // Allow for the fisheye pulling the outer ring inward, plus one moving ring.
         val warpMargin = 1f / (1f - 0.14f * safeConfig.fisheyeStrength.coerceIn(0f, 1.8f))
         val cullHalfW = cx / effZoom * warpMargin + nodeHalfPx
-        val cullHalfH = cy / effZoom * warpMargin + nodeHalfPx
+        val cullHalfH = halfH / effZoom * warpMargin + nodeHalfPx
         val useCascade = motion.enabled && !deepPerf
         val moving = isGesturing || panXAnim.isRunning || panYAnim.isRunning || settlingTargetIdx >= 0
         val useGpuBlur = Build.VERSION.SDK_INT >= 31 && motion.enabled && !deepPerf && !moving
@@ -965,6 +634,7 @@ fun ClusterHoneycombStage(
                 .graphicsLayer {
                     scaleX = activeZoom
                     scaleY = activeZoom
+                    transformOrigin = TransformOrigin(0.5f, if (size.height > 0f) cy / size.height else 0.5f)
                 },
         ) {
             val sharp = coverPixels(nodeHalfPx * 2f * activeZoom, safeConfig.artResolution.maxDimPx)
@@ -1026,7 +696,7 @@ fun ClusterHoneycombStage(
                                     val fp = hexToPixel(fc.first, fc.second)
                                     focusDx = fp.x + activePanX
                                     focusDy = fp.y + activePanY
-                                    val fEdge = clusterEdge(focusDx, focusDy, cx, cy, activeZoom)
+                                    val fEdge = clusterEdge(focusDx, focusDy, cx, halfH, activeZoom)
                                     focusExtra = (clusterFisheyeScale(fEdge, safeConfig.fisheyeStrength) - 1f).coerceAtLeast(0f)
                                 } else {
                                     focusDx = 0f
@@ -1038,7 +708,7 @@ fun ClusterHoneycombStage(
                                     rawDy = basePos.y + nodePanY,
                                     hexRadiusPx = hexRadiusPx,
                                     halfWidth = cx,
-                                    halfHeight = cy,
+                                    halfHeight = halfH,
                                     zoom = activeZoom,
                                     fisheyeStrength = safeConfig.fisheyeStrength,
                                     hasFocusAnchor = hasFocus,
@@ -1087,6 +757,7 @@ fun ClusterHoneycombStage(
                                     Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                 } else Modifier,
                             )
+                            .spotlightAnchorBounds(item.primaryTrack.id)
                             .combinedClickable(
                                 onClick = {
                                     if (firstTapInstaPlay || isCentered) {
@@ -1178,12 +849,12 @@ fun DoorFlipLibraryStage(
     val numText = (activeIndex + 1).toString().padStart(2, '0')
     val totalText = items.size.toString().padStart(2, '0')
     LaunchedEffect(numText, totalText) {
-        onHeaderReadout("$numText / $totalText")
+        onHeaderReadout("$numText of $totalText")
     }
 
     val doorPos = remember(items.size) { Animatable(activeIndex.toFloat()) }
-    var isDragging by remember { mutableStateOf(false) }
-    var settlingTarget by remember { mutableStateOf<Int?>(null) }
+    var isDragging by remember(doorPos) { mutableStateOf(false) }
+    var settlingTarget by remember(doorPos) { mutableStateOf<Int?>(null) }
     var liveDoorPos by remember(items.size) { mutableFloatStateOf(activeIndex.toFloat()) }
     var shakeEnergy by remember { mutableFloatStateOf(0f) }
     var impactEnergy by remember { mutableFloatStateOf(0f) }
@@ -1200,7 +871,7 @@ fun DoorFlipLibraryStage(
     val outlineColor = MaterialTheme.colorScheme.outline
 
     val motion = LocalDazzitMotion.current
-    val deepPerf = LocalDeepPerformanceMode.current
+    val deepPerf = LocalDeepPerformanceMode.current || systemMotionOff()
     val emitUiTick = LocalUiSoundTick.current
     val latestItems by rememberUpdatedState(items)
     val latestOnIdx by rememberUpdatedState(onActiveIndexChange)
@@ -1229,7 +900,7 @@ fun DoorFlipLibraryStage(
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
             settlingTarget = null
             val curWrapped = wrapIndex(doorPos.value.roundToInt(), items.size)
-            if (curWrapped != activeIndex) {
+            if (curWrapped != activeIndex || doorPos.isRunning || doorPos.value != doorPos.value.roundToInt().toFloat()) {
                 val target = shortestWrapTarget(doorPos.value, activeIndex, items.size)
                 if (latestMotion.enabled && !latestDeepPerf && abs(target - doorPos.value) <= 3.5f) {
                     doorPos.animateTo(
@@ -1248,7 +919,7 @@ fun DoorFlipLibraryStage(
     }
 
     // Running-down-hallway camera shake + heavy door threshold bash/slam impact simulation (dt-independent)
-    LaunchedEffect(motion.enabled, deepPerf) {
+    LaunchedEffect(doorPos, motion.enabled, deepPerf) {
         if (!motion.enabled || deepPerf) {
             shakeEnergy = 0f
             impactEnergy = 0f
@@ -1339,7 +1010,8 @@ fun DoorFlipLibraryStage(
                 var dragStartDoor = 0f
                 var totalDragX = 0f
                 val velocityTracker = VelocityTracker()
-                val dragScale = 210f * (0.75f + safeConfig.doorWeight * 0.25f)
+                // One door per good pull on any screen, so its swing stays under the finger.
+                val dragScale = 130.dp.toPx() * (0.75f + safeConfig.doorWeight * 0.25f)
                 detectHorizontalDragGestures(
                     onDragStart = {
                         val currentPos = doorPos.value
@@ -1361,11 +1033,8 @@ fun DoorFlipLibraryStage(
                             val continuous = latestConfig.continuousScroll && mode != LibraryScrollMode.ONE_STEP
                             liveDoorPos = if (continuous) {
                                 val stepDelta = when (mode) {
-                                    LibraryScrollMode.EXPONENTIAL -> {
-                                        val raw = -sensDelta / dragScale
-                                        sign(raw) * (abs(raw) + 0.45f * (exp(min(abs(raw) * 2.6f, 2.0f)) - 1f))
-                                    }
-                                    LibraryScrollMode.LINEAR -> -sensDelta / dragScale
+                                    // Only a throw accelerates. Under the finger the door keeps pace with it.
+                                    LibraryScrollMode.EXPONENTIAL, LibraryScrollMode.LINEAR -> -sensDelta / dragScale
                                     LibraryScrollMode.FIXED -> -sensDelta / (dragScale * 1.1f)
                                     LibraryScrollMode.ONE_STEP -> -sensDelta / (dragScale * 1.1f)
                                 }
@@ -1491,12 +1160,14 @@ fun DoorFlipLibraryStage(
             .testTag("door_flip_stage"),
         contentAlignment = Alignment.Center,
     ) {
+        val dock = LocalStageDock.current
         if (safeConfig.showHallwayLines) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
-                val sy = size.height / 760f
+                val open = size.height - dock.toPx()
+                val sy = open / 760f
                 val vx = 195f * sx
-                val vy = 345f * sy
+                val vy = open * 0.5f
                 val corners = listOf(
                     Offset(0f, 0f),
                     Offset(size.width, 0f),
@@ -1534,7 +1205,7 @@ fun DoorFlipLibraryStage(
                         val w = 322f * sx * s
                         val h = 560f * sy * s
                         val left = vx - w * 0.5f
-                        val top = vy - h * 0.51f
+                        val top = vy - h * 0.5f
                         val fade = when {
                             depth < 0f -> (1f + depth / 0.8f).coerceIn(0f, 1f)
                             depth > safeConfig.hallwayDepth - 0.5f -> (1f - (depth - (safeConfig.hallwayDepth - 0.5f)) / 1.5f).coerceIn(0f, 1f)
@@ -1557,31 +1228,60 @@ fun DoorFlipLibraryStage(
             }
         }
 
-        val doorFitW = min(safeConfig.doorWidthDp, (maxWidth.value * 0.86f).coerceAtLeast(150f))
-        val doorFitH = min(safeConfig.doorHeightDp, (maxHeight.value * 0.88f).coerceAtLeast(180f))
+        if (!deepPerf) {
+            // The next room is lit, so opening a door lets its colour through.
+            val nextSlot by remember(doorPos) {
+                derivedStateOf { floor(if (isDragging) liveDoorPos else doorPos.value).toInt() + 1 }
+            }
+            val room = items.getOrNull(wrapIndex(nextSlot, items.size))?.primaryTrack?.uri
+                ?.let { EmbeddedArtCache.getAccentColor(it) } ?: primaryColor
+            Canvas(Modifier.fillMaxSize()) {
+                val p = if (isDragging) liveDoorPos else doorPos.value
+                val open = sin((p - floor(p)) * PI.toFloat())
+                if (open < 0.01f) return@Canvas
+                val middle = Offset(size.width / 2f, (size.height - dock.toPx()) / 2f)
+                val reach = size.minDimension * (0.55f + 0.35f * open)
+                drawCircle(Brush.radialGradient(listOf(room, room.copy(alpha = 0f)), middle, reach), reach, middle, alpha = 0.6f * open)
+            }
+        }
+
+        // Narrow screens leave room for the letter strip on both sides, so the door stays centred.
+        val doorFitW = min(safeConfig.doorWidthDp, min(maxWidth.value * 0.86f, maxWidth.value - 92f).coerceAtLeast(150f))
+        val doorFitH = min(safeConfig.doorHeightDp, ((maxHeight - dock).value * 0.88f).coerceAtLeast(180f))
         val doorScale = min(doorFitW / safeConfig.doorWidthDp, doorFitH / safeConfig.doorHeightDp).coerceIn(0.45f, 1.30f)
 
         Box(
             modifier = Modifier
+                .offset(y = -dock / 2)
                 .width((safeConfig.doorWidthDp * doorScale).dp)
                 .height((safeConfig.doorHeightDp * doorScale).dp),
             contentAlignment = Alignment.Center,
         ) {
-            val curDoorPos = if (isDragging) liveDoorPos else doorPos.value
-            val lowSlot = floor(curDoorPos).toInt() - 1
-            val highSlot = ceil(curDoorPos).toInt() + safeConfig.hallwayDepth
+            // Doors move in the draw phase. Only passing one changes what is on screen.
+            val span by remember(doorPos, safeConfig.hallwayDepth) {
+                derivedStateOf {
+                    val p = if (isDragging) liveDoorPos else doorPos.value
+                    floor(p).toInt() - 1..ceil(p).toInt() + safeConfig.hallwayDepth
+                }
+            }
+            val frontSlot by remember(doorPos) {
+                derivedStateOf {
+                    val p = if (isDragging) liveDoorPos else doorPos.value
+                    val near = p.roundToInt()
+                    if (abs(near - p) < 0.35f) near else Int.MIN_VALUE
+                }
+            }
 
-            for (slot in lowSlot..highSlot) {
+            for (slot in span) {
                 key(slot) {
                     val item = items[wrapIndex(slot, items.size)]
                     val opensRight = (abs(slot) % 2 == 0)
-                    val relNow = slot - curDoorPos
-                    val isFrontDoor = abs(relNow) < 0.35f
+                    val isFrontDoor = slot == frontSlot
 
                     DeckRichCard(
                         item = item,
                         gradientStyle = safeConfig.gradientStyle,
-                        artResolutionPx = safeConfig.artResolution.maxDimPx,
+                        artResolutionPx = safeConfig.artResolution.cardPx,
                         showGlow = isFrontDoor,
                         borderColor = if (isFrontDoor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         onClick = {
@@ -1612,7 +1312,7 @@ fun DoorFlipLibraryStage(
                         onLongClick = onLongPressItem?.let { cb -> { cb(item) } },
                         modifier = Modifier
                             .fillMaxSize()
-                            .zIndex(20f - relNow)
+                            .zIndex(-slot.toFloat())
                             .graphicsLayer {
                                 val activeDoorPos = if (isDragging) liveDoorPos else doorPos.value
                                 val r = slot - activeDoorPos
@@ -1622,9 +1322,8 @@ fun DoorFlipLibraryStage(
                                     val hallScale = 0.54f.pow(r)
                                     val depthLimit = safeConfig.hallwayDepth.toFloat()
                                     val hallAlpha = when {
-                                        r <= 1f -> 1f
-                                        r <= depthLimit -> (1f - (r - 1f) / depthLimit * 0.72f).coerceIn(0.20f, 1f)
-                                        else -> (0.20f - (r - depthLimit) * 0.20f).coerceIn(0f, 0.20f)
+                                        // Solid until the end of the hall. Distance is shade, not glass.
+                                        else -> (depthLimit - r).coerceIn(0f, 1f)
                                     }
                                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                                     scaleX = hallScale
@@ -1655,7 +1354,11 @@ fun DoorFlipLibraryStage(
                                     alpha = passAlpha
                                 }
                             }
-                            .then(if (isFrontDoor) Modifier.testTag("door_flip_front") else Modifier),
+                            .clip(RoundedCornerShape(16.dp))
+                            .doorLight(opensRight) { slot - (if (isDragging) liveDoorPos else doorPos.value) }
+                            .then(if (isFrontDoor) Modifier.testTag("door_flip_front")
+                                .pageActions(wrapIndex(slot, items.size), items.size, onActiveIndexChange)
+                            else Modifier.clearAndSetSemantics {}),
                     )
                 }
             }
@@ -1666,9 +1369,31 @@ fun DoorFlipLibraryStage(
 
 
 
+/** Shade, a lit edge and a handle that dips just before the door gives way. [away] is 0 in front of you, 1 a door further. */
+private fun Modifier.doorLight(hingeRight: Boolean, away: () -> Float): Modifier = drawWithContent {
+    drawContent()
+    val r = away()
+    val swing = (-r / 0.6f).coerceIn(0f, 1f)
+    drawRect(Color.Black, alpha = if (r >= 0f) (r * 0.3f).coerceAtMost(0.62f) else 0.42f * swing)
+    val edge = if (hingeRight) 0f else size.width
+    val inward = if (hingeRight) 1f else -1f
+    if (swing > 0f) drawLine(Color.White, Offset(edge, 0f), Offset(edge, size.height), 5.dp.toPx(), alpha = 0.55f * swing)
+    // A short door keeps its handle above the title.
+    val high = minOf(size.height / 2f, size.height - 165.dp.toPx()).coerceAtLeast(28.dp.toPx())
+    val hub = Offset(edge + inward * 24.dp.toPx(), high)
+    val arm = Offset(inward * 30.dp.toPx(), 0f)
+    val drop = Offset(0f, 1.5.dp.toPx())
+    rotate(inward * 30f * (-r / 0.12f).coerceIn(0f, 1f), hub) {
+        drawLine(Color.Black, hub + drop, hub + arm + drop, 9.dp.toPx(), StrokeCap.Round, alpha = 0.35f)
+        drawLine(Color(0xFFE9E9EE), hub, hub + arm, 6.dp.toPx(), StrokeCap.Round)
+    }
+    drawCircle(Color(0xFFE9E9EE), 7.dp.toPx(), hub)
+    drawCircle(Color.Black, 2.dp.toPx(), hub, alpha = 0.45f)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DeckRichCard(
+internal fun DeckRichCard(
     item: LibraryBrowserItem,
     gradientStyle: CardGradientStyle,
     artResolutionPx: Int,
@@ -1684,6 +1409,8 @@ private fun DeckRichCard(
 
     Box(
         modifier = modifier
+            // Kept as a picture. Otherwise every tilt draws the cover, corners and text from scratch.
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(
@@ -1691,6 +1418,7 @@ private fun DeckRichCard(
                 color = borderColor,
                 shape = shape,
             )
+            .spotlightAnchorBounds(item.primaryTrack.id)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -1734,10 +1462,15 @@ private fun DeckRichCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CodecChip(label = item.codecLabel, isHiRes = item.isHiRes)
+                // Half a time reads as a wrong one, so a narrow card leaves it out.
+                var fits by remember { mutableStateOf(true) }
                 Text(
                     text = item.durationLabel,
                     style = MonoSmStyle,
-                    color = titleColor,
+                    color = titleColor.copy(alpha = if (fits) titleColor.alpha else 0f),
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { fits = !it.hasVisualOverflow },
                 )
             }
         }

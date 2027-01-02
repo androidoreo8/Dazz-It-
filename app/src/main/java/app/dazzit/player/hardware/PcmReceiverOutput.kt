@@ -96,7 +96,7 @@ class PcmReceiverOutput(
     private val tubeAmpRef = AtomicReference(TubeAmpSettings())
     private val r2rDacRef = AtomicReference(R2rDacSettings())
 
-    private var consumerThread: Thread? = null
+    @Volatile private var consumerThread: Thread? = null
     private var tierABitPerfectEnabled = true
     private var tierBUsbExclusiveEnabled = true
     private var usbTakeoverEnabled = false
@@ -128,10 +128,11 @@ class PcmReceiverOutput(
         callbacks: Callbacks,
         requireDirectUsb: Boolean = false,
         preferences: LinkPreferences = LinkPreferences(),
+        offlineRoom: Boolean = false,
     ) {
         stop()
         val format = track.format
-        val session = Bpa1RingSession(format = format, targetMs = preferences.buffer.target, capacityMs = preferences.buffer.capacity)
+        val session = preferences.openRing(format, offlineRoom)
         session.reset(track.startingSequence)
         synchronized(lock) {
             this.ringSession = session
@@ -187,9 +188,15 @@ class PcmReceiverOutput(
         LiveAudioTelemetryBus.markIdle()
     }
 
-    fun resume() {
+    /** A disconnected sender can leave its last track on screen. Only a live,
+     * primed receiver can report immediate playback. Otherwise wait for data. */
+    fun resume(): Boolean = synchronized(lock) {
+        val session = ringSession ?: return false
+        if (!running.get() || drained.get() || consumerThread?.isAlive != true) return false
+        val ready = session.isPrimed()
         lastPacketNs = 0L
         paused.set(false)
+        ready
     }
 
     fun flush() {
@@ -248,8 +255,10 @@ class PcmReceiverOutput(
         val vendor = prefs.path == ReceiverPath.VENDOR
         var mixerId: Int? = null
         var usbSink: UsbDirectPcmSink? = null
+        var pendingUsbFacts: OutputFacts? = null
         var audioTrack: AudioTrack? = null
         var audioTrackEncoding = AndroidFormat.ENCODING_PCM_16BIT
+        val effects = PcmEffects()
 
         try {
             check(!requireDirectUsb || allowDirectPaths) { "Disable EQ, dither and effects for USB direct." }
@@ -267,7 +276,7 @@ class PcmReceiverOutput(
                     is UsbDirectPcmSink.OpenResult.Ready -> {
                         usbSink = res.sink
                         val altText = res.sink.activeAltSetting?.let { alt ->
-                            "alt ${alt.altSetting} · ${alt.bitResolution}b/${alt.subslotBytes}B"
+                            "alt ${alt.altSetting}, ${alt.bitResolution}b/${alt.subslotBytes}B"
                         }
                         val facts = OutputFacts(
                             deviceId = res.sink.deviceId,
@@ -276,8 +285,9 @@ class PcmReceiverOutput(
                             actualFormat = format,
                             effectsActive = false,
                             volumeMode = VolumeMode.HARDWARE,
-                            verification = Verification.VERIFIED,
+                            verification = Verification.ASSUMED,
                         )
+                        pendingUsbFacts = facts
                         cb.onOutputFactsObserved(facts, format.sampleRate, altText)
                     }
                     is UsbDirectPcmSink.OpenResult.Unavailable -> {
@@ -314,7 +324,7 @@ class PcmReceiverOutput(
                     tierAActiveEncoding = null,
                 )
                 cb.onOutputFactsObserved(if (vendor) observedFacts.copy(verification = Verification.ASSUMED) else observedFacts,
-                    null, if (vendor) "Direct requested · unverified" else null)
+                    null, if (vendor) "Direct requested, unverified" else null)
             }
 
             val ch = format.channels.coerceAtLeast(1)
@@ -342,7 +352,6 @@ class PcmReceiverOutput(
                 )
             }
             var framesPlayed = 0L
-            val effects = PcmEffects()
             var appliedLevel = 20
             var lastVarispeedRate = format.sampleRate
             var ditherStates = PcmDither.buildChannelStates(ch)
@@ -352,6 +361,36 @@ class PcmReceiverOutput(
                 if (scratch.size != samples.size) scratch = FloatArray(samples.size)
                 for (i in samples.indices) scratch[i] = samples[i].toFloat() / 2147483648f
                 return scratch
+            }
+
+            fun writeProcessed(outTrack: AudioTrack, floats: FloatArray, samples: IntArray, dither: DitherSettings) {
+                LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
+                if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_FLOAT) {
+                    writeComplete(floats.size) { offset, count ->
+                        outTrack.write(floats, offset, count, AudioTrack.WRITE_BLOCKING)
+                    }
+                    return
+                }
+                val need = floats.size * 4
+                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
+                val written = when (audioTrackEncoding) {
+                    AndroidFormat.ENCODING_PCM_16BIT -> PcmDither.floatToPcm16LeWithTpdf(
+                        floats, floats.size, ch, ditherStates, outByteBuf, dither.shape,
+                    )
+                    AndroidFormat.ENCODING_PCM_24BIT_PACKED -> PcmDither.floatToPcm24PackedLeWithTpdf(
+                        floats, floats.size, ch, ditherStates, outByteBuf, dither.shape,
+                    )
+                    else -> {
+                        for (i in floats.indices) {
+                            samples[i] = (floats[i].coerceIn(-1f, 0.99999994f) * 2147483647f).toInt()
+                        }
+                        packMsbI32ToLeBytes(samples, 4, outByteBuf)
+                        need
+                    }
+                }
+                writeComplete(written) { offset, count ->
+                    outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING)
+                }
             }
 
             while (running.get()) {
@@ -420,6 +459,11 @@ class PcmReceiverOutput(
                             null,
                         )
                     } else if (activeUsb.writeMsbI32(samples)) {
+                        if (pendingUsbFacts != null && activeUsb.completedFrames() > 0L) {
+                            cb.onOutputFactsObserved(pendingUsbFacts.copy(verification = Verification.VERIFIED),
+                                format.sampleRate, activeUsb.activeAltSetting?.let { "alt ${it.altSetting}, ${it.bitResolution}b/${it.subslotBytes}B" })
+                            pendingUsbFacts = null
+                        }
                         LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         wroteViaUsb = true
                     } else if (running.get()) {
@@ -443,6 +487,7 @@ class PcmReceiverOutput(
                     check(!requireDirectUsb) { "USB direct stopped." }
                     if (reportingDirectTierA && dspNowActive) {
                         reportingDirectTierA = false
+                        lastMixerFacts = null
                         cb.onOutputFactsObserved(
                             audioProbe.observeActiveOutputFacts(
                                 activeFormat = format,
@@ -471,47 +516,7 @@ class PcmReceiverOutput(
                     if (dspNowActive) {
                         val floats = asFloat(samples)
                         effects.process(floats)
-                        LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
-                        when (audioTrackEncoding) {
-                            AndroidFormat.ENCODING_PCM_FLOAT -> {
-                                writeComplete(floats.size) { offset, count -> outTrack.write(floats, offset, count, AudioTrack.WRITE_BLOCKING) }
-                            }
-                            AndroidFormat.ENCODING_PCM_16BIT -> {
-                                val need = floats.size * 2
-                                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
-                                val written = PcmDither.floatToPcm16LeWithTpdf(
-                                    samples = floats,
-                                    sampleCount = floats.size,
-                                    channels = ch,
-                                    channelStates = ditherStates,
-                                    outBytes = outByteBuf,
-                                    shape = curDither.shape,
-                                )
-                                writeComplete(written) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
-                            }
-                            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
-                                val need = floats.size * 3
-                                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
-                                val written = PcmDither.floatToPcm24PackedLeWithTpdf(
-                                    samples = floats,
-                                    sampleCount = floats.size,
-                                    channels = ch,
-                                    channelStates = ditherStates,
-                                    outBytes = outByteBuf,
-                                    shape = curDither.shape,
-                                )
-                                writeComplete(written) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
-                            }
-                            else -> {
-                                val need = floats.size * 4
-                                if (outByteBuf.size < need) outByteBuf = ByteArray(need)
-                                for (i in floats.indices) {
-                                    samples[i] = (floats[i].coerceIn(-1f, 0.99999994f) * 2147483647f).toInt()
-                                }
-                                packMsbI32ToLeBytes(samples, 4, outByteBuf)
-                                writeComplete(need) { offset, count -> outTrack.write(outByteBuf, offset, count, AudioTrack.WRITE_BLOCKING) }
-                            }
-                        }
+                        writeProcessed(outTrack, floats, samples, curDither)
                     } else if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_FLOAT) {
                         val floats = asFloat(samples)
                         LiveAudioTelemetryBus.pushInterleavedFloat(floats, floats.size, format.sampleRate, ch)
@@ -534,18 +539,22 @@ class PcmReceiverOutput(
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 if (resumed || nowMs - lastTelemetryMs >= 400L) {
                     lastTelemetryMs = nowMs
-                    if (reportingDirectTierA && !vendor) {
-                        val ports = audioTrack?.let(DapDirectOutput::routedPortIds).orEmpty()
-                        val facts = audioProbe.observeActiveOutputFacts(
-                            activeFormat = format,
-                            hardwareVolumeBypassed = true,
-                            tierAActiveEncoding = audioTrackEncoding,
-                            negotiatedTierAPort = mixerId,
-                            routedPorts = ports,
-                        )
-                        if (facts != lastMixerFacts) {
-                            lastMixerFacts = facts
-                            cb.onOutputFactsObserved(facts, null, null)
+                    val managedTrack = audioTrack
+                    if (!wroteViaUsb && managedTrack != null && running.get()) {
+                        val ports = DapDirectOutput.routedPortIds(managedTrack)
+                        val checkMixer = reportingDirectTierA && !vendor
+                        if (checkMixer || lastMixerFacts?.deviceId != (ports.singleOrNull() ?: -1)) {
+                            val facts = audioProbe.observeActiveOutputFacts(
+                                activeFormat = format,
+                                hardwareVolumeBypassed = checkMixer,
+                                tierAActiveEncoding = audioTrackEncoding.takeIf { checkMixer },
+                                negotiatedTierAPort = mixerId.takeIf { checkMixer },
+                                routedPorts = ports,
+                            )
+                            if (facts != lastMixerFacts) {
+                                lastMixerFacts = facts
+                                cb.onOutputFactsObserved(facts, null, if (vendor) "Direct requested, unverified" else null)
+                            }
                         }
                     }
                     val posMs = (framesPlayed * 1000L) / format.sampleRate.coerceAtLeast(1)
@@ -553,13 +562,25 @@ class PcmReceiverOutput(
                     reportHealth()
                 }
             }
+            val lastTrack = audioTrack
+            if (lastTrack != null && eofSignaled.get() && managed) {
+                var words = IntArray(0)
+                while (running.get() && !paused.get()) {
+                    val tail = effects.takeTail() ?: break
+                    if (audioTrackEncoding == AndroidFormat.ENCODING_PCM_32BIT && words.size != tail.size) {
+                        words = IntArray(tail.size)
+                    }
+                    writeProcessed(lastTrack, tail, words, ditherSettingsRef.get())
+                }
+            }
             usbSink?.markEndOfStream()
             drained.set(eofSignaled.get() && running.get())
         } catch (e: Exception) {
             if (running.get()) {
-                cb.onError(if (requireDirectUsb) "USB ${format.sampleRate} Hz/${format.bitDepth} bit: ${e.message ?: e.javaClass.simpleName}" else e.message ?: "Receiver playback failure")
+                cb.onError(if (requireDirectUsb) "USB ${format.sampleRate} Hz, ${format.bitDepth} bit: ${e.message ?: e.javaClass.simpleName}" else e.message ?: "Receiver playback failure")
             }
         } finally {
+            effects.close()
             managed = false
             mixerId?.let { audioProbe.clearReceiverMixer(it) }
             usbSink?.closeQuietly()

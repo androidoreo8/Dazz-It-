@@ -13,6 +13,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+internal fun widditRelayRequest(raw: String): Request? {
+    val url = raw.trim()
+    if (!url.startsWith("ws://") && !url.startsWith("wss://")) return null
+    return try {
+        Request.Builder().url(url).build()
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
 /**
  * Lightweight optional WebSocket party relay client for self-hosted Widdit servers.
  * Mirrors the same room/playback/shared-queue contract as Firestore cloud rooms.
@@ -33,24 +43,19 @@ class WidditWebSocketRelay(
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     fun connect(
-        serverUrl: String,
+        request: Request,
         roomCode: String,
         userId: String,
         displayName: String,
         asHost: Boolean,
         onRoomSync: (WidditRoom) -> Unit,
         onStatus: (String) -> Unit,
+        initialRoom: WidditRoom? = null,
     ) {
         disconnect()
-        val normalizedUrl = serverUrl.trim()
-        if (!normalizedUrl.startsWith("ws://") && !normalizedUrl.startsWith("wss://")) {
-            _lastError.value = "Server URL must start with ws:// or wss://"
-            return
-        }
         _lastError.value = null
-        val req = Request.Builder().url(normalizedUrl).build()
         socket = httpClient.newWebSocket(
-            req,
+            request,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     _connected.value = true
@@ -61,6 +66,7 @@ class WidditWebSocketRelay(
                         put("displayName", displayName)
                     }
                     webSocket.send(hello.toString())
+                    initialRoom?.let { sendPlaybackUpdate(it, webSocket) }
                     onStatus("Connected to custom Widdit server")
                 }
 
@@ -136,7 +142,10 @@ class WidditWebSocketRelay(
     }
 
     fun sendPlaybackUpdate(room: WidditRoom) {
-        val ws = socket ?: return
+        sendPlaybackUpdate(room, socket ?: return)
+    }
+
+    private fun sendPlaybackUpdate(room: WidditRoom, ws: WebSocket) {
         val payload = JSONObject().apply {
             put("type", "sync")
             put("roomCode", room.roomCode)

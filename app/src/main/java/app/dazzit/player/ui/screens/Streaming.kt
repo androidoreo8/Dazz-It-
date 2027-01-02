@@ -57,6 +57,7 @@ import java.util.Locale
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,6 +136,7 @@ internal fun MusicHomeFeedList(
     uiState: DazzitUiState,
     feedState: MusicHomeFeedState,
     halfScreenHeroHeight: Dp,
+    homeListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     dockInset: Dp = 0.dp,
     horizontalPadding: Dp,
     onSelectTrack: (LibraryTrack) -> Unit,
@@ -217,8 +219,8 @@ internal fun MusicHomeFeedList(
     }
 
     val pagerState = rememberPagerState(pageCount = { recommendationSlides.size.coerceAtLeast(1) })
-    LaunchedEffect(pagerState.currentPage, recommendationSlides.size, mode) {
-        if (recommendationSlides.isNotEmpty() && pagerState.currentPage >= recommendationSlides.lastIndex - 1) {
+    LaunchedEffect(feedState, pagerState.currentPage, recommendationSlides.size) {
+        if (feedState.requests.pageChanged(pagerState.currentPage, recommendationSlides.size)) {
             feedState.requestMorePages()
         }
     }
@@ -341,14 +343,27 @@ internal fun MusicHomeFeedList(
         onDisplayedSongsChanged(vibeFilteredSongs)
     }
 
-    val homeListState = rememberLazyListState()
     // A row added above the hero would otherwise sit just off screen.
-    LaunchedEffect(topContent != null) {
-        if (topContent != null && homeListState.firstVisibleItemIndex <= 1 &&
+    LaunchedEffect(feedState, topContent != null) {
+        if (feedState.requests.insertedSpeedDial(topContent != null) && homeListState.firstVisibleItemIndex <= 1 &&
             homeListState.firstVisibleItemScrollOffset == 0
         ) {
             homeListState.scrollToItem(0)
         }
+    }
+
+    // A search drops the tall rows above its header, so results start on screen.
+    val searching = feedState.query.isNotBlank()
+    val searchQuery = feedState.query
+    val searchReload = feedState.reload
+    // Runs before the next measure, so the old position is still readable. Always a jump.
+    SideEffect {
+        feedState.requests.searchScroll(
+            searchQuery,
+            searchReload,
+            homeListState.firstVisibleItemIndex,
+            homeListState.firstVisibleItemScrollOffset,
+        )?.let { (index, offset) -> homeListState.requestScrollToItem(index, offset) }
     }
 
     BrowseList(
@@ -368,8 +383,8 @@ internal fun MusicHomeFeedList(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
-        if (topContent != null) item(key = "home_speed_dial") { topContent() }
-        item(key = "home_soundscape_hero") {
+        if (topContent != null && !searching) item(key = "home_speed_dial") { topContent() }
+        if (!searching) item(key = "home_soundscape_hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -491,6 +506,8 @@ internal fun MusicHomeFeedList(
                             expanded = modeMenuExpanded,
                             onDismissRequest = { modeMenuExpanded = false },
                         ) {
+                            // Local and signed-out listeners have no account avatar.
+                            if (!isSignedIn) DazzMeMenuItem { modeMenuExpanded = false }
                             HomeFeedMode.entries.forEach { option ->
                                 DropdownMenuItem(
                                     text = {
@@ -580,10 +597,8 @@ internal fun MusicHomeFeedList(
             if (mode != HomeFeedMode.LOCAL) item(key = "home_ref_moods") {
                 HomeFindYourMoodShelf(
                     horizontalPadding = horizontalPadding,
-                    onSelectMood = { title, query ->
-                        feedState.query = query
-                        onOpenRadio(title, query)
-                    },
+                    // The station has its own page. Searching here too would replace Home behind it.
+                    onSelectMood = { title, query -> onOpenRadio(title, query) },
                 )
             }
             if (vibeFilteredSongs.size > 4) {
@@ -646,6 +661,7 @@ internal fun MusicHomeFeedList(
                                     .border(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
                                     .applePressScale(0.96f)
                                     .clip(MixCardShape)
+                                    .spotlightAnchorBounds(lead?.id.orEmpty())
                                     .combinedClickable(
                                         onClick = {
                                             if (slide.tracks.isNotEmpty()) {
@@ -691,7 +707,7 @@ internal fun MusicHomeFeedList(
                                             .padding(10.dp),
                                     ) {
                                         Text(
-                                            text = "${slide.sourceTag.uppercase()} · ${slide.tracks.size}",
+                                            text = "${slide.sourceTag.uppercase()} ${slide.tracks.size}",
                                             style = MonoSmStyle.copy(fontSize = 9.sp),
                                             color = Color.White.copy(alpha = 0.92f),
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
@@ -857,6 +873,7 @@ internal fun MusicHomeFeedList(
                                 modifier = Modifier
                                     .width(110.dp)
                                     .applePressScale(0.95f)
+                                    .spotlightAnchorBounds(track.id)
                                     .combinedClickable(
                                         onClick = { onSelectTrack(track) },
                                         onLongClick = { onLongPressTrack(track) },
@@ -872,6 +889,7 @@ internal fun MusicHomeFeedList(
                                 ) {
                                     StitchTrackArtwork(
                                         uri = track.uri,
+                                        coverUrl = track.coverUrl,
                                         contentDescription = track.title,
                                         maxDimPx = 336,
                                         modifier = Modifier.fillMaxSize(),
@@ -918,9 +936,12 @@ internal fun MusicHomeFeedList(
 
         // Section Header for Mode-Driven Song List
         item(key = "home_feed_header") {
+            val clearStatusBar = searching &&
+                app.dazzit.player.ui.components.LocalAppUiShell.current != app.dazzit.player.ui.components.AppUiShell.OBBY
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (clearStatusBar) Modifier.statusBarsPadding() else Modifier)
                     .padding(horizontal = horizontalPadding),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -929,7 +950,7 @@ internal fun MusicHomeFeedList(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = if (feedState.query.isNotBlank()) "SEARCH RESULTS" else "HI-FI CRATE PICKS",
                             style = MonoSmStyle,
@@ -955,8 +976,11 @@ internal fun MusicHomeFeedList(
                         }
                     } else if (vibeFilteredSongs.isNotEmpty()) {
                         Text(
-                            text = "Hold & slide",
+                            text = "hold & slide",
                             style = MonoSmStyle,
+                            modifier = Modifier.padding(start = 12.dp),
+                            maxLines = 1,
+                            softWrap = false,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1149,6 +1173,7 @@ internal fun MusicHomeFeedList(
                 if (izVm.showSplash) {
                     app.dazzit.player.ui.components.IzDazzItSplashOverlay(
                         originPx = izVm.logoOrigin,
+                        soundEnabled = uiState.settings.interfaceSoundsEnabled,
                         onRevealGame = { izVm.revealGameFromSplash() },
                         onFinished = { izVm.finishSplash() },
                     )

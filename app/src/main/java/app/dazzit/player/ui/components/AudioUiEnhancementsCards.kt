@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -34,16 +33,17 @@ import app.dazzit.player.core.AudioUiEnhancementPrefs
 import app.dazzit.player.core.GLASS_VOLUME_HUD_FINISHES
 import app.dazzit.player.core.HeadphoneJackOverride
 import app.dazzit.player.core.resolveVolumeHudFinish
-import app.dazzit.player.stream.QobuzClient
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigSegmentedControl
 import app.dazzit.player.ui.hig.HigToggleRow
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.screens.SettingsGroup
+import app.dazzit.player.ui.screens.SettingsSwitchRow
 import app.dazzit.player.ui.hig.LocalSurfaceFinish
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.MonoSmStyle
-import kotlinx.coroutines.launch
 
 /**
  * Displays the active audio path clearly (Direct USB Exclusive / Android 14+ Bit-Perfect Mixer /
@@ -89,7 +89,7 @@ fun AudioPathStatusAndControlsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "SELECTED PATH · $pathTitle",
+            text = pathTitle,
             style = MonoSmStyle,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -167,335 +167,150 @@ fun AudioPathStatusAndControlsCard(
 }
 
 @Composable
-fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
+fun DisplayArtworkAndVolumeTogglesCard(
+    modifier: Modifier = Modifier,
+    artwork: @Composable () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
     val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        HigToggleRow(
-            title = "Fit Artwork (No Crop)",
-            subtitle = "Shows full track artwork using fit scaling instead of cropping.",
-            checked = prefs.fitArtworkNoCrop,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(fitArtworkNoCrop = on) }
-            },
-            modifier = Modifier.searchTarget("settings_fit_artwork_toggle").testTag("settings_fit_artwork_toggle"),
-        )
-        HigToggleRow(
-            title = "Drag-Only Volume Sliders",
-            subtitle = "Requires horizontal drag to change volume, ignoring stray taps.",
-            checked = prefs.dragOnlyVolumeSliders,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(dragOnlyVolumeSliders = on) }
-            },
-            modifier = Modifier.searchTarget("settings_drag_only_volume_toggle").testTag("settings_drag_only_volume_toggle"),
-        )
-        HigToggleRow(
-            title = "Custom Volume HUD (Replace System Popup)",
-            subtitle = "Intercepts volume buttons inside the app to show Dazz It!'s sleek volume pill.",
-            checked = prefs.customVolumeHudEnabled,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(customVolumeHudEnabled = on) }
-            },
-            modifier = Modifier.searchTarget("settings_custom_volume_hud_toggle").then(if (prefs.customVolumeHudEnabled) Modifier else Modifier.searchTarget("volume_bar_side")).testTag("settings_custom_volume_hud_toggle"),
-        )
-        if (prefs.customVolumeHudEnabled) VolumeHudPositionControls(prefs.volumeHudPlacement)
-        val appFinish = LocalSurfaceFinish.current
-        val activeVolumeFinish = resolveVolumeHudFinish(prefs.volumeHudFinish, appFinish)
-        val isMatchAppOpaqueFallback = prefs.volumeHudFinish == null && appFinish !in GLASS_VOLUME_HUD_FINISHES
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (prefs.customVolumeHudEnabled) 1f else 0.55f)
-                .searchTarget("settings_volume_hud_finish_picker").testTag("settings_volume_hud_finish_picker"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "Volume Bar Surface",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.label,
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroup("Artwork") {
+            artwork()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Album,
+                title = "Fit Artwork (No Crop)",
+                subtitle = "Shows the whole cover.",
+                checked = prefs.fitArtworkNoCrop,
+                onToggle = { on ->
+                    AudioUiEnhancementPrefs.update(ctx) { it.copy(fitArtworkNoCrop = on) }
+                },
+                tag = "settings_fit_artwork_toggle",
             )
-            Text(
-                text = "Glass finishes only; opaque app textures use Translucent.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryLabel,
+        }
+        SettingsGroup("Volume") {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.VolumeUp,
+                title = "Drag-Only Volume Sliders",
+                subtitle = "Requires horizontal drag to change volume, ignoring stray taps.",
+                checked = prefs.dragOnlyVolumeSliders,
+                onToggle = { on ->
+                    AudioUiEnhancementPrefs.update(ctx) { it.copy(dragOnlyVolumeSliders = on) }
+                },
+                tag = "settings_drag_only_volume_toggle",
             )
-            if (isMatchAppOpaqueFallback) {
-                Text(
-                    text = "Active: ${activeVolumeFinish.title}",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            SettingsSwitchRow(
+                icon = Icons.Outlined.VolumeUp,
+                title = "Custom Volume HUD",
+                subtitle = "Use the in-app volume bar in place of the system popup.",
+                checked = prefs.customVolumeHudEnabled,
+                onToggle = { on ->
+                    AudioUiEnhancementPrefs.update(ctx) { it.copy(customVolumeHudEnabled = on) }
+                },
+                tag = "settings_custom_volume_hud_toggle",
+                modifier = if (prefs.customVolumeHudEnabled) Modifier else Modifier.searchTarget("volume_bar_side"),
+            )
+            if (prefs.customVolumeHudEnabled) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    VolumeHudPositionControls(prefs.volumeHudPlacement)
+                }
             }
-            Row(
+            val appFinish = LocalSurfaceFinish.current
+            val activeVolumeFinish = resolveVolumeHudFinish(prefs.volumeHudFinish, appFinish)
+            val isMatchAppOpaqueFallback = prefs.volumeHudFinish == null && appFinish !in GLASS_VOLUME_HUD_FINISHES
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .alpha(if (prefs.customVolumeHudEnabled) 1f else 0.55f)
+                    .searchTarget("settings_volume_hud_finish_picker").testTag("settings_volume_hud_finish_picker"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                HigButton(
-                    text = "Match App",
-                    style = if (prefs.volumeHudFinish == null) HigButtonStyle.Filled else HigButtonStyle.Gray,
-                    size = HigButtonSize.Small,
-                    enabled = prefs.customVolumeHudEnabled,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = null) }
-                    },
-                    modifier = Modifier.testTag("settings_volume_hud_finish_match_app"),
+                Text(
+                    text = "Volume Bar Surface",
+                    style = HigType.body,
+                    color = colors.label,
                 )
-                GLASS_VOLUME_HUD_FINISHES.forEach { finish ->
+                Text(
+                    text = "Glass finishes only; opaque app textures use Translucent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryLabel,
+                )
+                if (isMatchAppOpaqueFallback) {
+                    Text(
+                        text = "Active: ${activeVolumeFinish.title}",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     HigButton(
-                        text = finish.title,
-                        style = if (prefs.volumeHudFinish == finish) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                        text = "Match App",
+                        style = if (prefs.volumeHudFinish == null) HigButtonStyle.Filled else HigButtonStyle.Gray,
                         size = HigButtonSize.Small,
                         enabled = prefs.customVolumeHudEnabled,
                         onClick = {
-                            AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = finish) }
+                            AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = null) }
                         },
-                        modifier = Modifier.testTag("settings_volume_hud_finish_${finish.name.lowercase()}"),
+                        modifier = Modifier.testTag("settings_volume_hud_finish_match_app"),
                     )
+                    GLASS_VOLUME_HUD_FINISHES.forEach { finish ->
+                        HigButton(
+                            text = finish.title,
+                            style = if (prefs.volumeHudFinish == finish) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                            size = HigButtonSize.Small,
+                            enabled = prefs.customVolumeHudEnabled,
+                            onClick = {
+                                AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = finish) }
+                            },
+                            modifier = Modifier.testTag("settings_volume_hud_finish_${finish.name.lowercase()}"),
+                        )
+                    }
                 }
             }
-        }
-        Text(
-            modifier = Modifier.searchTarget("seekbar_volume_dist"),
-            text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
-            style = MonoSmStyle,
-            color = colors.secondaryLabel,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(360f to "Short", 620f to "Normal", 900f to "Long", 1200f to "Very Long").forEach { (px, label) ->
-                HigButton(
-                    text = label,
-                    style = if (kotlin.math.abs(prefs.seekbarVolumeDragDistancePx - px) < 40f) HigButtonStyle.Filled else HigButtonStyle.Gray,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeDragDistancePx = px) }
-                    },
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    modifier = Modifier.searchTarget("seekbar_volume_dist"),
+                    text = "Seekbar Volume Drag Distance: ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
+                    style = HigType.body,
+                    color = colors.label,
                 )
-            }
-        }
-        Text(
-            text = "Seekbar Volume Sensitivity · ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
-            style = MonoSmStyle,
-            color = colors.secondaryLabel,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(0.5f to "0.5×", 1.0f to "1.0×", 1.5f to "1.5×").forEach { (sens, label) ->
-                HigButton(
-                    text = label,
-                    style = if (kotlin.math.abs(prefs.seekbarVolumeSensitivity - sens) < 0.05f) HigButtonStyle.Filled else HigButtonStyle.Gray,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeSensitivity = sens) }
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun QobuzStreamingSettingsCard(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val colors = rememberHigColors()
-    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    var tokenDraft by remember(prefs.qobuzAuthToken) { mutableStateOf(prefs.qobuzAuthToken) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_qobuz_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HigToggleRow(
-            title = "Direct Qobuz Hi-Res",
-            subtitle = "Stream lossless up to 24-bit/192 kHz with your Qobuz auth token.",
-            checked = prefs.qobuzEnabled,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(qobuzEnabled = on) }
-            },
-            modifier = Modifier.testTag("settings_qobuz_toggle"),
-        )
-        if (prefs.qobuzEnabled) {
-            OutlinedTextField(
-                value = tokenDraft,
-                onValueChange = { tokenDraft = it },
-                label = { Text("Qobuz Auth Token") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_qobuz_token_input"),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HigButton(
-                    text = if (checking) "Checking…" else "Save & Verify",
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(qobuzAuthToken = tokenDraft.trim()) }
-                        checking = true
-                        scope.launch {
-                            val res = QobuzClient.verifyAuthToken(tokenDraft)
-                            checking = false
-                            statusText = when {
-                                res.valid -> "Signed in as ${res.displayName} (${res.subscriptionLabel})"
-                                !res.regionNotice.isNullOrBlank() -> res.regionNotice
-                                else -> res.error ?: "Verification failed."
-                            }
-                        }
-                    },
-                )
-            }
-            statusText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
-            }
-        }
-    }
-}
-
-/**
- * Setup card for Serein / Ephemera manifest-driven streaming addons (https://serein.gaury.dev/).
- * Users sign in with Discord on serein.gaury.dev to generate a personal manifest URL, then paste it here.
- */
-@Composable
-fun SereinAddonSetupCard(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val colors = rememberHigColors()
-    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    var urlDraft by remember(prefs.sereinManifestUrl) { mutableStateOf(prefs.sereinManifestUrl) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_serein_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = "Serein Addon Directory (Ephemera)",
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.label,
-        )
-        Text(
-            text = "Sign in with Discord at serein.gaury.dev to get your private manifest URL, then paste it below.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.secondaryLabel,
-        )
-        OutlinedTextField(
-            value = urlDraft,
-            onValueChange = { urlDraft = it.trim() },
-            label = { Text("Serein / Ephemera Manifest URL") },
-            placeholder = { Text("https://serein.gaury.dev/...") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_serein_url_input"),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HigButton(
-                text = "Open Serein",
-                style = HigButtonStyle.Gray,
-                size = HigButtonSize.Small,
-                onClick = {
-                    runCatching {
-                        val intent = android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://serein.gaury.dev/"),
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(360f to "Short", 620f to "Normal", 900f to "Long", 1200f to "Very Long").forEach { (px, label) ->
+                        HigButton(
+                            text = label,
+                            style = if (kotlin.math.abs(prefs.seekbarVolumeDragDistancePx - px) < 40f) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                            size = HigButtonSize.Small,
+                            onClick = {
+                                AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeDragDistancePx = px) }
+                            },
                         )
-                        ctx.startActivity(intent)
                     }
-                },
-            )
-            HigButton(
-                text = "Save URL",
-                style = HigButtonStyle.Filled,
-                size = HigButtonSize.Small,
-                onClick = {
-                    val trimmed = urlDraft.trim()
-                    if (trimmed.isEmpty() || trimmed.startsWith("https://")) {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(sereinManifestUrl = trimmed) }
-                        statusText = if (trimmed.isEmpty()) "Cleared Serein manifest URL." else "Saved Serein manifest URL."
-                    } else {
-                        statusText = "Enter a valid https:// manifest URL."
-                    }
-                },
-            )
-        }
-        statusText?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
-        }
-    }
-}
-
-@Composable
-fun TidalStreamingSettingsCard(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val colors = rememberHigColors()
-    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    var tokenDraft by remember(prefs.tidalAccessToken) { mutableStateOf(prefs.tidalAccessToken) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_tidal_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HigToggleRow(
-            title = "Direct TIDAL Hi-Res",
-            subtitle = "Stream Lossless & Hi-Res FLAC with your TIDAL access token.",
-            checked = prefs.tidalEnabled,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(tidalEnabled = on) }
-            },
-            modifier = Modifier.testTag("settings_tidal_toggle"),
-        )
-        if (prefs.tidalEnabled) {
-            OutlinedTextField(
-                value = tokenDraft,
-                onValueChange = { tokenDraft = it },
-                label = { Text("TIDAL Access Token") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_tidal_token_input"),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HigButton(
-                    text = if (checking) "Checking…" else "Save & Verify",
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(tidalAccessToken = tokenDraft.trim()) }
-                        checking = true
-                        scope.launch {
-                            val res = app.dazzit.player.stream.TidalClient.verifyToken(tokenDraft)
-                            checking = false
-                            statusText = if (res.valid) {
-                                "Signed in as ${res.displayName} (${res.countryCode})"
-                            } else {
-                                res.error ?: "Verification failed."
-                            }
-                        }
-                    },
+                }
+                Text(
+                    text = "Seekbar Volume Sensitivity: ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
+                    style = HigType.body,
+                    color = colors.label,
                 )
-            }
-            statusText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.5f to "0.5×", 1.0f to "1.0×", 1.5f to "1.5×").forEach { (sens, label) ->
+                        HigButton(
+                            text = label,
+                            style = if (kotlin.math.abs(prefs.seekbarVolumeSensitivity - sens) < 0.05f) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                            size = HigButtonSize.Small,
+                            onClick = {
+                                AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeSensitivity = sens) }
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -531,7 +346,7 @@ fun GamingModeCard(modifier: Modifier = Modifier) {
             modifier = Modifier.testTag("settings_gaming_mode_toggle"),
         )
         Text(
-            text = "Music Mix Level · ${cfg.musicDuckPercent}%",
+            text = "Music Mix Level: ${cfg.musicDuckPercent}%",
             style = MonoSmStyle,
             color = colors.label,
         )

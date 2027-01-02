@@ -5,6 +5,8 @@ pub mod biquad;
 pub mod chain;
 pub mod convolver;
 pub mod crossfeed;
+pub mod dazzhhh;
+pub mod dazzmosphere;
 pub mod dither;
 pub mod gain;
 pub mod limiter;
@@ -62,14 +64,19 @@ impl AnalogVoicing {
                 voiced = memory.process(filter, voiced);
             }
         }
-        let x = input * (1.0 - wet) + voiced * wet;
-        if !x.is_finite() {
-            return 0.0;
-        }
-        if x.abs() <= 0.98 {
-            return x;
-        }
-        let over = (x.abs() - 0.98) / 0.02;
-        (0.98 + 0.02 * (over / (1.0 + over))).copysign(x)
+        peak_guard(input * (1.0 - wet) + voiced * wet)
     }
+}
+
+/// PeqProcessor.softLimitSample, also used after each analog stage.
+#[inline]
+fn peak_guard(x: f32) -> f32 {
+    if !x.is_finite() {
+        return 0.0;
+    }
+    if x.abs() <= 0.98 {
+        return x;
+    }
+    let over = (x.abs() - 0.98) / 0.02;
+    (0.98 + 0.02 * (over / (1.0 + over))).copysign(x)
 }

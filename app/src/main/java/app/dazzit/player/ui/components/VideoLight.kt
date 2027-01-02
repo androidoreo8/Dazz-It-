@@ -189,7 +189,7 @@ internal fun CastVideoLight(view: TextureView?, visible: Boolean, isPlaying: Boo
     if (view == null || !LocalDazzitMotion.current.enabled || LocalDeepPerformanceMode.current) return
     val context = LocalContext.current
     val everySteps = remember(context) { if (LowEndChipsetProfile.detect(context).disableHeavyBlur) 10 else 4 }
-    DisposableEffect(light, view) { onDispose { light.release(view) } }
+    DisposableEffect(light, view, visible) { onDispose { light.release(view) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(light, view, visible, isPlaying, lifecycle) {
         if (!visible) return@LaunchedEffect

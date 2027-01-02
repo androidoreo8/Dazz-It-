@@ -24,7 +24,6 @@ import app.dazzit.player.ui.components.litByVideo
 import app.dazzit.player.ui.theme.InterFontFamily
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -229,15 +228,6 @@ fun HigMaterial.tintColor(isDark: Boolean, transparency: Float = 1f): Color {
     return base.copy(alpha = alpha)
 }
 
-fun HigMaterial.toHazeStyle(isDark: Boolean, transparency: Float = 1f): HazeStyle {
-    val base = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    return HazeStyle(
-        backgroundColor = base,
-        tint = HazeTint(tintColor(isDark, transparency)),
-        blurRadius = blurRadius,
-    )
-}
-
 /**
  * Shared surface tint resolver keeping sheets, dialogs, popovers, and material modifiers
  * consistent across opaque (deep perf / Tonal / Matte / glass-off) and translucent modes.
@@ -290,11 +280,12 @@ fun Modifier.higMaterial(
         val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy)
         val animatedTint = if (progress >= 0.999f) targetTint else targetTint.copy(alpha = targetTint.alpha * focusCurve(progress))
         val targetRadius = material.blurRadius * stepFraction
+        val scale = dockBlurScale()
         val hazeTints = remember(animatedTint) { listOf(HazeTint(animatedTint)) }
         this
             .clip(shape)
             .hazeEffect(state = activeHaze) {
-                inputScale = HalfHazeInputScale
+                inputScale = scale
                 backgroundColor = if (progress >= 0.999f) base else Color.Transparent
                 tints = hazeTints
                 blurRadius = targetRadius

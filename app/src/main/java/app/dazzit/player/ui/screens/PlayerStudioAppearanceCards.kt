@@ -495,7 +495,7 @@ internal fun VisualizerBlurControlsCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> SegmentedOptionRow(
+internal fun <T> SegmentedOptionRow(
     label: String,
     options: List<Pair<T, String>>,
     selected: T,
@@ -693,7 +693,7 @@ internal fun DeclarativeThemePackCard(
                 color = colorScheme.onSurface,
             )
             Text(
-                text = "Declarative layout/color presets only — no executable code.",
+                text = "Declarative layout and color presets only — no executable code.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
             )

@@ -31,6 +31,8 @@ TAG_RE = re.compile(rf"v(?P<version>{_VERSION_BODY})")
 ASSET_RE = re.compile(
     rf"DazzIt\.-v(?P<version>{_VERSION_BODY})-(?P<abi>armv7|armv8)-Android8\+\.apk"
 )
+# The optional YouTube add-on has its own version and no CPU-specific part.
+ADDON_RE = re.compile(r"DazzIt\.-YouTube-AddOn-v(?P<version>\d+\.\d+\.\d+)\.apk")
 _SIGNER_SHA256_RE = re.compile(r"certificate SHA-256 digest:\s*([0-9A-Fa-f:]+)")
 
 ABI_ANDROID = {
@@ -160,6 +162,8 @@ def validate_release_assets(
     for asset in assets:
         name = str(asset.get("name", ""))
         if not name.lower().endswith(".apk"):
+            continue
+        if ADDON_RE.fullmatch(name):
             continue
         try:
             parsed = parse_release_filename(name)
@@ -315,6 +319,20 @@ def stage_apks(
         tmp.replace(dest)
         staged[abi] = dest
     return staged, signer_identity
+
+
+def stage_addon(version: str, source: Path, out_dir: Path, apksigner: str) -> Path:
+    name = f"DazzIt.-YouTube-AddOn-v{version}.apk"
+    if not ADDON_RE.fullmatch(name):
+        raise ValidationError(f"invalid add-on version {version!r}")
+    if not source.is_file():
+        raise ValidationError(f"missing add-on APK artifact: {source}")
+    digests = apk_signer_digests(source, apksigner)
+    if len(digests) != 1:
+        raise ValidationError(f"add-on APK has {len(digests)} signers, expected 1")
+    require_release_signer(digests[0])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.copyfile(source, out_dir / name))
 
 
 def _read_json_objects(path: Path) -> list[dict[str, Any]]:
@@ -631,6 +649,14 @@ def run_dry_run() -> int:
     assert link32 == selected32["browser_download_url"]
     ok("fixture with both architectures selects exact armv7/armv8 assets and URLs")
 
+    addon = {"name": "DazzIt.-YouTube-AddOn-v0.2.0.apk", "size": 1, "state": "uploaded"}
+    assert validate_release_assets(tag, [*fixtures["both"]["assets"], addon]) == []
+    assert select_updater_asset(tag, [addon, *fixtures["both"]["assets"]], True)["name"] == armv8_name
+    assert validate_release_assets(
+        tag, [*fixtures["both"]["assets"], {**addon, "name": "DazzIt.-YouTube-AddOn.apk"}]
+    )
+    ok("YouTube add-on may sit beside the app APKs and is never picked as the app")
+
     missing_armv8_errors = validate_release_assets(
         tag, fixtures["missing_armv8"]["assets"]
     )
@@ -719,6 +745,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Optional apksigner executable; verifies both APKs share one signing identity.",
     )
 
+    addon = subparsers.add_parser(
+        "stage-addon", help="Validate and rename the CI-built YouTube add-on APK."
+    )
+    addon.add_argument("--version", required=True)
+    addon.add_argument("--apk", required=True, type=Path)
+    addon.add_argument("--out", required=True, type=Path)
+    addon.add_argument("--apksigner", required=True)
+
     check = subparsers.add_parser(
         "check-release", help="Validate a GitHub Releases API JSON manifest."
     )
@@ -741,6 +775,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"  - {staged[abi]}")
             if signer:
                 print(f"[PASS] both APKs share signing certificate SHA-256 {signer}")
+            return 0
+        if args.command == "stage-addon":
+            print(f"[PASS] staged {stage_addon(args.version, args.apk, args.out, args.apksigner)}")
             return 0
         if args.command == "check-release":
             return check_release_manifest(args.tag, args.manifest)

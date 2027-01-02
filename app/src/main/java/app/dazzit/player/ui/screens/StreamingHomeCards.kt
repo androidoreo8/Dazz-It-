@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -52,10 +55,15 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.share.DazzMeHub
 import app.dazzit.player.stream.HomeCardSlide
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.AppUpdateState
@@ -96,6 +104,7 @@ internal fun RabbitHoleCard(
             )
             .applePressScale(0.96f)
             .clip(MixCardShape)
+            .spotlightAnchorBounds(track.id)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag(tag),
     ) {
@@ -208,6 +217,7 @@ internal fun HomeRecommendationCardPage(
                     uri = slide.localCoverUri,
                     contentDescription = slide.title,
                     maxDimPx = 512,
+                    fillFrame = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -359,9 +369,11 @@ internal fun HomeRecommendationCardPage(
 
                 if (pageCount > 1) {
                     Text(
-                        text = "${pageIndex + 1} / $pageCount",
+                        text = "${pageIndex + 1} of $pageCount",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -373,6 +385,7 @@ internal fun HomeRecommendationCardPage(
  * Top-right Sign-In / Signed-In Account Display Picture button.
  * Morphs smoothly into a rounded Pill with a Download icon next to it when an update is available.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeAccountAndUpdateControl(
     isSignedIn: Boolean,
@@ -409,8 +422,7 @@ internal fun HomeAccountAndUpdateControl(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.padding(
-                    horizontal = if (appUpdate.updateAvailable || !isSignedIn) 8.dp else 4.dp,
-                    vertical = 4.dp,
+                    horizontal = if (appUpdate.updateAvailable || !isSignedIn) 4.dp else 0.dp,
                 ),
             ) {
                 if (appUpdate.updateAvailable) {
@@ -418,8 +430,11 @@ internal fun HomeAccountAndUpdateControl(
                         modifier = Modifier
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button, onClick = onUpdateClick)
+                            .heightIn(min = HigSpacing.minTouch)
+                            .padding(vertical = 4.dp)
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable(onClick = onUpdateClick)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("home_app_update_download_btn"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -427,7 +442,7 @@ internal fun HomeAccountAndUpdateControl(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Download,
-                            contentDescription = "Download app update",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -443,12 +458,23 @@ internal fun HomeAccountAndUpdateControl(
                 if (isSignedIn) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(HigSpacing.minTouch)
                             .applePressScale(0.92f)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable { showAccountMenu = true }
-                            .testTag("home_account_avatar_btn"),
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "Account menu",
+                                onClick = { showAccountMenu = true },
+                                onLongClickLabel = "Open Dazz Me!",
+                                onLongClick = { DazzMeHub.open() },
+                            )
+                            .testTag("home_account_avatar_btn")
+                            .clearAndSetSemantics {
+                                contentDescription = accountName?.takeIf { it.isNotBlank() } ?: "Signed-in account"
+                            }
+                            .padding(5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
                         val initial = accountName?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
@@ -471,7 +497,8 @@ internal fun HomeAccountAndUpdateControl(
                         modifier = Modifier
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onSignInClick)
+                            .clickable(role = Role.Button, onClick = onSignInClick)
+                            .heightIn(min = HigSpacing.minTouch)
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                             .testTag("home_signin_btn"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +506,7 @@ internal fun HomeAccountAndUpdateControl(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AccountCircle,
-                            contentDescription = "Sign in",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -498,6 +525,7 @@ internal fun HomeAccountAndUpdateControl(
             alignEnd = true,
             onDismissRequest = { showAccountMenu = false },
         ) {
+            DazzMeMenuItem { showAccountMenu = false }
             DropdownMenuItem(
                 text = { Text("Friend Leaderboards") },
                 leadingIcon = { Icon(Icons.Outlined.Explore, contentDescription = null) },
@@ -537,4 +565,17 @@ internal fun HomeAccountAndUpdateControl(
             )
         }
     }
+}
+
+@Composable
+internal fun DazzMeMenuItem(dismiss: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Dazz Me!") },
+        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+        onClick = {
+            dismiss()
+            DazzMeHub.open()
+        },
+        modifier = Modifier.testTag("home_dazz_me"),
+    )
 }

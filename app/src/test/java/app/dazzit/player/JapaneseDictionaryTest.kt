@@ -20,13 +20,23 @@ class JapaneseDictionaryTest {
     val temp = TemporaryFolder()
 
     @Test
-    fun downloadWaitsForUnmeteredWifiUnlessAskedAndNeverRunsInLocalMode() {
-        assertTrue(JapaneseDictionary.mayDownload(true, VideoNetwork.WIFI, userAsked = false))
+    fun downloadRequiresConsentEvenOnWifiAndNeverRunsInLocalMode() {
+        assertFalse(JapaneseDictionary.mayDownload(true, VideoNetwork.WIFI, userAsked = false))
+        assertTrue(JapaneseDictionary.mayDownload(true, VideoNetwork.WIFI, userAsked = true))
         assertFalse(JapaneseDictionary.mayDownload(true, VideoNetwork.METERED_WIFI, userAsked = false))
         assertFalse(JapaneseDictionary.mayDownload(true, VideoNetwork.MOBILE, userAsked = false))
         assertTrue(JapaneseDictionary.mayDownload(true, VideoNetwork.MOBILE, userAsked = true))
         assertFalse(JapaneseDictionary.mayDownload(true, VideoNetwork.NONE, userAsked = true))
         assertFalse(JapaneseDictionary.mayDownload(false, VideoNetwork.WIFI, userAsked = true))
+    }
+
+    @Test
+    fun onlyMissingOrFailedDataNeedsAPrompt() {
+        assertTrue(JapaneseDictionary.needsDownload(JapaneseDictionary.State.Missing))
+        assertTrue(JapaneseDictionary.needsDownload(JapaneseDictionary.State.Failed("Offline")))
+        assertFalse(JapaneseDictionary.needsDownload(JapaneseDictionary.State.Checking))
+        assertFalse(JapaneseDictionary.needsDownload(JapaneseDictionary.State.Downloading(25)))
+        assertFalse(JapaneseDictionary.needsDownload(JapaneseDictionary.State.Ready))
     }
 
     @Test

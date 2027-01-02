@@ -136,14 +136,23 @@ object LyricsIntroQuips {
 
     private val totalWeight: Int = QuipRarity.entries.sumOf { it.weight }
 
+    /** A shorter wait than this would only flash the prompt. */
+    const val MIN_INTRO_MS = 2_000L
+
+    /** When synced lyrics start after an intro long enough for a prompt, else null. */
+    fun introEndMs(lyrics: TrackLyrics?): Long? {
+        if (lyrics == null || !lyrics.isSynced) return null
+        val firstStartMs = lyrics.lines.firstOrNull { it.text.isNotBlank() }?.timeMs ?: return null
+        return firstStartMs.takeIf { it >= MIN_INTRO_MS }
+    }
+
     /**
-     * Returns true ONLY when the track has synced lyrics with at least one
-     * timestamped line and playback is currently before the first lyric line.
+     * Returns true ONLY when the track has synced lyrics with a long enough intro
+     * and playback is currently before the first lyric line.
      */
     fun shouldShowPreIntroQuip(lyrics: TrackLyrics?, effectivePositionMs: Long): Boolean {
-        if (lyrics == null || !lyrics.isSynced || lyrics.lines.isEmpty()) return false
-        val firstStartMs = lyrics.lines.firstOrNull { it.text.isNotBlank() }?.timeMs ?: return false
-        return firstStartMs > 0L && effectivePositionMs < firstStartMs
+        val endMs = introEndMs(lyrics) ?: return false
+        return effectivePositionMs < endMs
     }
 
     /**

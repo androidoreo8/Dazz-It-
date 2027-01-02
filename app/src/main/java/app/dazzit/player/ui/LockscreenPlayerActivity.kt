@@ -16,10 +16,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,15 +28,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.core.content.ContextCompat
+import app.dazzit.player.applyPreferredRefreshRate
 import app.dazzit.player.hardware.PlaybackOwner
+import app.dazzit.player.ui.components.AppUiShellHost
 import app.dazzit.player.ui.components.NowPlayingDeckHost
 import app.dazzit.player.ui.components.ProvidePlayerSurroundings
 import app.dazzit.player.ui.hig.LocalUnlockFirst
 import app.dazzit.player.ui.screens.LocalPlayerExtraActions
 import app.dazzit.player.ui.screens.PlayerExtraActions
+import app.dazzit.player.ui.screens.PlayerControls
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
+import app.dazzit.player.withPerformance
 
 /**
  * The player chosen in Player UI settings, shown over the lock screen.
@@ -74,7 +78,12 @@ class LockscreenPlayerActivity : ComponentActivity() {
         setContent {
             val power by AppPowerPolicy.state.collectAsState()
             if (!power.screenInteractive || !power.lockscreenVisible) return@setContent
-            val uiState by player.uiState.collectAsState()
+            val live by player.uiState.collectAsState()
+            val performance by PlayerControls.performance(this@LockscreenPlayerActivity)
+            val uiState = remember(live, performance) { live.withPerformance(performance) }
+            LaunchedEffect(uiState.settings.displayRefreshRateTarget) {
+                applyPreferredRefreshRate(this@LockscreenPlayerActivity, uiState.settings.displayRefreshRateTarget)
+            }
             val motion = remember(uiState.settings.animationsEnabled, uiState.settings.animationSpeed) {
                 DazzitMotionConfig(
                     enabled = uiState.settings.animationsEnabled,
@@ -86,6 +95,7 @@ class LockscreenPlayerActivity : ComponentActivity() {
             DazzitTheme(
                 darkTheme = uiState.settings.darkTheme,
                 xmbColorTheme = uiState.settings.xmbColorTheme,
+                customAccent = uiState.settings.customAccent,
                 motionConfig = motion,
                 onUiSoundTick = player::playUiNavigationTick,
                 onPlayerUiSfx = player::playPlayerUiSfx,
@@ -96,8 +106,9 @@ class LockscreenPlayerActivity : ComponentActivity() {
                         LocalPlayerExtraActions provides remember { lockedActions(leave) },
                     ) {
                         ProvideDazzitAdaptive {
-                            Box(
-                                Modifier
+                            AppUiShellHost(
+                                activeShell = uiState.settings.appUiShell,
+                                modifier = Modifier
                                     .fillMaxSize()
                                     .background(MaterialTheme.colorScheme.background)
                                     .testTag("lockscreen_player"),

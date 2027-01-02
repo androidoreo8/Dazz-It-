@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -45,19 +46,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.PlayerDockAction
@@ -66,6 +72,8 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.applePressScale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal class TransportLayout(
@@ -100,10 +108,19 @@ internal fun app.dazzit.player.ui.DazzitUiState.showSideLyrics(visible: Boolean)
     !visible && isPlaying && !showLyrics && !activeLyrics?.lines.isNullOrEmpty() &&
         (settings.fadeActionDock || settings.fadeSeekbar || settings.fadeBottomButtons)
 
+/** In portrait the lyrics take the controls' place once all of them have faded. A part you keep visible stays. */
+internal fun app.dazzit.player.ui.DazzitUiState.showLowerLyrics(visible: Boolean) =
+    settings.showBottomLyricsCaption && settings.fadeActionDock && settings.fadeSeekbar &&
+        settings.fadeBottomButtons && showSideLyrics(visible)
+
+/** The controls are away and lyrics have the screen. Scrolling keeps it that way; a tap or Back ends it. */
+internal fun app.dazzit.player.ui.DazzitUiState.readingLyrics(visible: Boolean, split: Boolean) =
+    !visible && isPlaying && (showLyrics || if (split) showSideLyrics(visible) else showLowerLyrics(visible))
+
 @Composable
 internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) -> Unit, modifier: Modifier) {
     val settings = state.settings
-    Box(modifier.clipToBounds().wakeOnly(true)) {
+    Box(modifier.clipToBounds().scrollOnly()) {
         app.dazzit.player.ui.components.CanvasLyricsStage(
             track = state.activeTrack, lyrics = state.activeLyrics, positionMs = state.positionMs,
             isLoading = state.isLoadingLyrics, isPlaying = state.isPlaying, controlsVisible = false,
@@ -212,6 +229,43 @@ internal fun Modifier.horizontalTrackSkipSwipe(
 }
 
 /**
+ * The middle of the bottom button row. The minimize button sits on the same line, whatever the row's size.
+ * Positions are compared with each other, so a sliding player never shakes it.
+ */
+internal class TransportLine {
+    private var row: LayoutCoordinates? = null
+    private var button: LayoutCoordinates? = null
+    var shift by mutableIntStateOf(0)
+        private set
+
+    fun row(at: LayoutCoordinates) {
+        row = at
+        align()
+    }
+
+    fun button(at: LayoutCoordinates) {
+        button = at
+        align()
+    }
+
+    private fun align() {
+        val line = row?.takeIf { it.isAttached } ?: return
+        val own = button?.takeIf { it.isAttached } ?: return
+        val middle = own.localPositionOf(line, Offset(0f, line.size.height / 2f)).y
+        shift = (middle - own.size.height / 2f).roundToInt()
+    }
+}
+
+internal val LocalTransportLine = staticCompositionLocalOf<TransportLine?> { null }
+
+/** Marks the row that the minimize button lines up with. */
+@Composable
+internal fun Modifier.transportLine(): Modifier {
+    val line = LocalTransportLine.current ?: return this
+    return onGloballyPositioned(line::row)
+}
+
+/**
  * Shared bottom-left minimize/close button for all Player UIs.
  * Respects user position customization and automatically lifts above conflicting bottom buttons
  * in landscape mode.
@@ -234,6 +288,7 @@ internal fun BoxScope.PlayerMinimizeButton(
     // In landscape mode, if the minimize button shares the same horizontal zone as the swipe buttons,
     // lift it cleanly above the conflicting row so neither obscures the other.
     val conflictsWithSwipe = isLandscape && layout.minAnchor == layout.swipeAnchor
+    val line = LocalTransportLine.current.takeIf { !conflictsWithSwipe && (layout.minAnchor == 0 || isLandscape) }
     val extraLandscapeLift = if (conflictsWithSwipe) avoidBottomConflictDp else 0.dp
     val bottomPadding = (layout.minBottomDp.dp + extraLandscapeLift).coerceAtLeast(0.dp)
     val startPad = if (layout.minAnchor == 0) (12 + layout.minEdgeDp).dp else 0.dp
@@ -244,6 +299,10 @@ internal fun BoxScope.PlayerMinimizeButton(
             .align(horizontalAlign)
             .padding(start = startPad, end = endPad, bottom = bottomPadding)
             .zIndex(8f)
+            .then(if (line == null) Modifier else Modifier.onGloballyPositioned(line::button).offset {
+                // A row the listener moved far away in Edit Player Layout is left alone.
+                IntOffset(0, line.shift.takeIf { abs(it) <= 48.dp.roundToPx() }?.minus(bottomPadding.roundToPx()) ?: 0)
+            })
             .size(48.dp)
             .applePressScale(0.90f)
             .clip(CircleShape)
@@ -398,8 +457,33 @@ internal fun Modifier.wakeOnly(faded: Boolean) = composed {
     }
 }
 
+/** Lets a scroll through and keeps taps from doing anything here. */
+internal fun Modifier.scrollOnly() = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(false, pass = PointerEventPass.Initial)
+        var moved = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) moved = true
+            val held = event.changes.any { it.pressed }
+            if (!held && !moved) event.changes.forEach { it.consume() }
+        } while (held)
+    }
+}
+
+internal data class StudioPreview(val mechanismOpen: Boolean)
+internal val LocalStudioPreview = compositionLocalOf<StudioPreview?> { null }
+
+// The normal deck owns its door. Only Studio can supply an external position.
+@Composable
+internal fun rememberDeckDoorOpen(): MutableState<Boolean> {
+    val preview = LocalStudioPreview.current
+    return remember(preview) { mutableStateOf(preview?.mechanismOpen == true) }
+}
+
 @Composable
 internal fun HandleDockCommand(action: (String) -> Unit) {
+    if (LocalStudioPreview.current != null) return
     val current by rememberUpdatedState(action)
     LaunchedEffect(Unit) {
         PlayerControls.pending.collect { id ->
@@ -427,7 +511,7 @@ internal fun PlayerControlOptions() {
         for (key in listOf("bottom", "edge")) {
             if (key == "edge" && side == 1) continue
             var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
-            Text("${if (key == "edge") "Side" else "Bottom"} · $margin dp")
+            Text("${if (key == "edge") "Side" else "Bottom"} $margin dp")
             HigSlider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
 
@@ -449,7 +533,7 @@ internal fun PlayerControlOptions() {
         for ((key, label) in listOf("min_bottom" to "Bottom", "min_edge" to "Side")) {
             if (key == "min_edge" && minAnchor == 1) continue
             var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
-            Text("$label · $margin dp")
+            Text("$label $margin dp")
             HigSlider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
 
@@ -458,7 +542,7 @@ internal fun PlayerControlOptions() {
             var expanded by remember { mutableStateOf(false) }
             var id by remember { mutableStateOf(prefs.getString("slot$i", "").orEmpty()) }
             Box {
-                OutlinedButton({ expanded = true }) { Text("${i + 1} · ${PlayerDockAction.byId(id)?.label ?: "None"}") }
+                OutlinedButton({ expanded = true }) { Text("${i + 1}. ${PlayerDockAction.byId(id)?.label ?: "None"}") }
                 app.dazzit.player.ui.hig.HigPopoverMenu(expanded, { expanded = false }) {
                     (listOf(null) + PlayerDockAction.entries).forEach { item ->
                         DropdownMenuItem(text = { Text(item?.label ?: "None") }, onClick = {

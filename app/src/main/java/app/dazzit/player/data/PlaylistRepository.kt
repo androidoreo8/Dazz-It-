@@ -17,6 +17,7 @@ data class CustomPlaylist(
     val name: String,
     val trackIds: List<String> = emptyList(),
     val createdAtMs: Long = System.currentTimeMillis(),
+    val entries: List<PlaylistReference> = emptyList(),
 )
 
 class PlaylistRepository(private val context: Context) {
@@ -81,6 +82,7 @@ class PlaylistRepository(private val context: Context) {
                     }
                     tmp.delete()
                 }
+                app.dazzit.player.sync.profileEdited()
             } catch (e: Exception) {
                 runCatching { tmp.delete() }
                 throw e

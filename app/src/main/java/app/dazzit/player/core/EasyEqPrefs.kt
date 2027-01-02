@@ -1,6 +1,10 @@
 package app.dazzit.player.core
 
 import android.content.Context
+import app.dazzit.player.core.dsp.SoundIntent
+import app.dazzit.player.core.dsp.SoundCopy
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +37,7 @@ enum class EasyEqPreset(
     WARM_SMOOTH("Warm & Smooth", 0.42f, -0.15f, 0.28f, 0.20f, EasyEqCompressorMode.LIGHT),
     BRIGHT_AIRY("Bright & Airy", 0.05f, 0.70f, 0.40f, 0.15f, EasyEqCompressorMode.OFF),
     LATE_NIGHT("Late Night", 0.25f, 0.10f, 0.20f, 0.78f, EasyEqCompressorMode.NIGHT),
-    PODCAST("Podcast / Clear", 0.0f, 0.65f, 0.0f, 0.55f, EasyEqCompressorMode.LIGHT),
+    PODCAST("Podcast", 0.0f, 0.65f, 0.0f, 0.55f, EasyEqCompressorMode.LIGHT),
 }
 
 @Serializable
@@ -48,7 +52,19 @@ data class EasyEqRouteProfile(
     val loudnessLevelingAgc: Boolean = false,
     val compressorMode: EasyEqCompressorMode = EasyEqCompressorMode.OFF,
     val irConvolverLabel: String = "",
-)
+    val intent: SoundIntent = SoundIntent.FULLER,
+    val strength: Int = 0,
+    val baseline: Boolean = false,
+    val converted: SoundCopy? = null,
+    val useCopy: Boolean = false,
+) {
+    val activeCopy get() = converted?.takeIf { useCopy && it.valid() }
+    val dialActive get() = activeCopy?.let { copy ->
+        copy.preamp != 0f || copy.filters.any { it.gain != 0f } || copy.graphic.any { kotlin.math.abs(it) > .01f }
+    } ?: ((strength > 0 && (!baseline || intent.db > 0f)) ||
+        (enabled && (kotlin.math.abs(bassDepth) > .01f || kotlin.math.abs(clarityAir) > .01f ||
+            roomWidth > .01f || loudnessComfort > .01f || loudnessLevelingAgc)))
+}
 
 @Serializable
 data class EasyEqState(
@@ -56,6 +72,14 @@ data class EasyEqState(
     val activeRoute: EasyEqOutputRoute = EasyEqOutputRoute.SPEAKER,
     val profiles: Map<EasyEqOutputRoute, EasyEqRouteProfile> = EasyEqOutputRoute.entries.associateWith { EasyEqRouteProfile() },
 ) {
+    internal fun routeFor(device: OutputDeviceType): EasyEqOutputRoute =
+        if (!autoSwitchByDevice) activeRoute else when (device) {
+            OutputDeviceType.SPEAKER -> EasyEqOutputRoute.SPEAKER
+            OutputDeviceType.USB_DAC, OutputDeviceType.HEADSET -> EasyEqOutputRoute.WIRED
+            OutputDeviceType.BLUETOOTH -> EasyEqOutputRoute.BLUETOOTH
+            OutputDeviceType.OTHER -> activeRoute
+        }
+
     val activeProfile: EasyEqRouteProfile
         get() = profiles[activeRoute] ?: EasyEqRouteProfile()
 }
@@ -99,7 +123,8 @@ object EasyEqPrefs {
         require(next.profiles.keys == EasyEqOutputRoute.entries.toSet())
         require(next.profiles.values.all {
             it.bassDepth in -1f..1f && it.clarityAir in -1f..1f &&
-                it.roomWidth in 0f..1f && it.loudnessComfort in 0f..1f
+                it.roomWidth in 0f..1f && it.loudnessComfort in 0f..1f &&
+                it.strength in 0..100 && it.converted?.valid() != false
         })
         persist(context, next, sync = true)
         _state.value = next
@@ -112,6 +137,11 @@ object EasyEqPrefs {
             obj.put(
                 route.name,
                 JSONObject().apply {
+                    put("intent", prof.intent.name)
+                    put("strength", prof.strength)
+                    put("baseline", prof.baseline)
+                    put("useCopy", prof.useCopy)
+                    prof.converted?.let { put("converted", Json.encodeToString(it)) }
                     put("en", prof.enabled)
                     put("pr", prof.presetName)
                     put("bass", prof.bassDepth.toDouble())
@@ -156,10 +186,18 @@ object EasyEqPrefs {
         persist(context, next)
     }
 
+    internal fun followOutput(context: Context, device: OutputDeviceType) {
+        ensureLoaded(context)
+        val cur = _state.value
+        val route = cur.routeFor(device)
+        if (route != cur.activeRoute) selectRoute(context, route)
+    }
+
     fun applyPreset(context: Context, preset: EasyEqPreset) {
         updateActiveProfile(context) {
             it.copy(
                 enabled = true,
+                useCopy = false,
                 presetName = preset.name,
                 bassDepth = preset.bassDepth,
                 clarityAir = preset.clarityAir,
@@ -182,6 +220,13 @@ object EasyEqPrefs {
             EasyEqOutputRoute.entries.forEach { route ->
                 val p = root.optJSONObject(route.name) ?: return@forEach
                 defaults[route] = EasyEqRouteProfile(
+                    intent = SoundIntent.entries.firstOrNull { it.name == p.optString("intent") } ?: SoundIntent.FULLER,
+                    strength = p.optInt("strength", 0).coerceIn(0, 100),
+                    baseline = p.optBoolean("baseline", false),
+                    useCopy = p.optBoolean("useCopy", false),
+                    converted = p.optString("converted").takeIf { it.isNotBlank() }?.let {
+                        runCatching { Json.decodeFromString<SoundCopy>(it) }.getOrNull()?.takeIf { copy -> copy.valid() }
+                    },
                     enabled = p.optBoolean("en", false),
                     presetName = p.optString("pr", EasyEqPreset.BALANCED.name),
                     bassDepth = p.optDouble("bass", 0.0).toFloat().coerceIn(-1f, 1f),

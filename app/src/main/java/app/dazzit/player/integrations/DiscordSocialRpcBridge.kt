@@ -49,13 +49,23 @@ object DiscordSocialRpcBridge {
     @Volatile
     private var activeTrackId: String? = null
 
+    private val safeRpcToken = Regex("^[A-Z0-9_]{1,32}$")
+
+    internal fun rpcEventType(frame: String?): String =
+        runCatching {
+            val obj = JSONObject(frame.orEmpty())
+            val evt = obj.optString("evt").takeIf { safeRpcToken.matches(it) }
+            val cmd = obj.optString("cmd").takeIf { safeRpcToken.matches(it) }
+            evt ?: cmd
+        }.getOrNull() ?: "unknown"
+
     private val rpcCallback = object : IDiscordRpcCallback.Stub() {
         override fun onFrame(frame: String?) {
-            PlaybackDiagnosticsLog.record("DISCORD_RPC_FRAME", frame.orEmpty().take(160))
+            PlaybackDiagnosticsLog.record("DISCORD_RPC_FRAME", "event=${rpcEventType(frame)}")
         }
 
         override fun onClose(code: Int, message: String?) {
-            PlaybackDiagnosticsLog.record("DISCORD_RPC_CLOSE", "code=$code msg=${message.orEmpty()}")
+            PlaybackDiagnosticsLog.record("DISCORD_RPC_CLOSE", "code=$code")
             connection = null
         }
     }
@@ -158,7 +168,7 @@ object DiscordSocialRpcBridge {
                 put("name", config.appName.ifBlank { "Dazz It!" })
                 put("type", 2) // 2 = Listening
                 put("details", details)
-                put("state", if (isPlaying) state else "Paused · $state")
+                put("state", if (isPlaying) state else "Paused, $state")
                 if (largeText.isNotBlank() || coverUrl != null) {
                     put(
                         "assets",

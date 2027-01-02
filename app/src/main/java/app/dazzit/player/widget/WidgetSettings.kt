@@ -176,7 +176,7 @@ private fun PresetRow(preset: WidgetPreset, onOpen: (() -> Unit)?, onDelete: () 
         Column(Modifier.weight(1f)) {
             Text(preset.name, style = HigType.body, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${preset.kind.title} · ${summary(preset.kind, preset.config)}",
+                "${preset.kind.title}, ${summary(preset.kind, preset.config)}",
                 style = HigType.footnote, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

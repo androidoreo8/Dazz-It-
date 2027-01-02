@@ -123,8 +123,9 @@ fun AmbientAlbumMeshBackdrop(
         }
         if (!animate) return@LaunchedEffect
         val fullTurn = (2.0 * PI).toFloat()
-        runAmbientFrames(relaxed = { !isPlaying }, hidden = covered, homeOnly = false) { seconds ->
-            driftPhase = (driftPhase + fullTurn * seconds * 1000f / turnMs) % fullTurn
+        runAmbientFrames(relaxed = { !isPlaying }, hidden = covered) { seconds ->
+            // The colours move at 0.68 to 1.2 of this phase, and only meet their start again after 100 turns.
+            driftPhase = (driftPhase + fullTurn * seconds * 1000f / turnMs) % (fullTurn * 100f)
             if (followsMusic) {
                 val rms = LiveAudioTelemetryBus.currentRmsLevel().coerceIn(0f, 1f)
                 val target = maxOf(rms * 1.45f, (energyHint ?: 0f) * 0.55f).coerceIn(0f, 1f)

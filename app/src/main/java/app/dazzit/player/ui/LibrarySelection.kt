@@ -22,6 +22,16 @@ internal fun LibraryTrack.canPlayOffline(): Boolean {
 
 internal fun DazzitUiState.allowsPlayback(track: LibraryTrack) = !localOnly || track.canPlayOffline()
 
+/** The mini player and the full player name the same song. With nothing chosen, it is the one Play would start. */
+internal val DazzitUiState.shownTrack: LibraryTrack?
+    get() = activeTrack ?: queue.firstOrNull { allowsPlayback(it) }
+
+internal fun DazzitUiState.withShownTrack(): DazzitUiState {
+    if (activeTrack != null) return this
+    val next = shownTrack ?: return this
+    return copy(activeTrack = next, durationMs = next.durationMs)
+}
+
 internal fun DazzitUiState.playableTracks(tracks: List<LibraryTrack>) =
     if (localOnly) tracks.filter { it.canPlayOffline() } else tracks
 
@@ -51,6 +61,12 @@ internal fun buildAllTracksLookup(state: DazzitUiState): Map<String, LibraryTrac
 }
 
 /** Keep the first familiar tracks and a uniform sample of the other artists. */
+internal fun DazzitUiState.sameQueueSource(anchor: LibraryTrack, track: LibraryTrack) =
+    localOnly || streaming.mixed || (anchor.videoId == null) == (track.videoId == null)
+
+internal fun DazzitUiState.radioCandidates(seed: LibraryTrack) =
+    localCandidates().filter { sameQueueSource(seed, it) }
+
 internal fun radioQueue(
     candidates: Sequence<LibraryTrack>,
     seed: LibraryTrack,
@@ -77,4 +93,18 @@ internal fun radioQueue(
     }
     other.shuffle(random)
     return familiar + other
+}
+
+internal fun LibraryTrack.isOfflineDownload() = id.startsWith("dl:") && !isReferenceTone && canPlayOffline()
+
+internal fun DazzitUiState.matchOfflineRecording(track: LibraryTrack): LibraryTrack? {
+    if (!track.videoId.isNullOrBlank()) {
+        (queue.asSequence() + savedTracks.asSequence()).firstOrNull {
+            (track.durationMs <= 0 || it.durationMs <= 0) && it.videoId == track.videoId && it.isOfflineDownload()
+        }?.let { return it }
+    }
+    val target = track.recording()
+    return (queue.asSequence() + savedTracks.asSequence().filter { it.isOfflineDownload() })
+        .filter { !it.isReferenceTone && it.canPlayOffline() && target.matches(it.recording()) }
+        .maxByOrNull { if (it.codec.isLossless()) 1 else 0 }
 }

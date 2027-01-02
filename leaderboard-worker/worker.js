@@ -9,6 +9,12 @@
  *   3. npx wrangler d1 execute dazzit-leaderboards --remote --file=schema.sql
  *   4. npx wrangler deploy
  */
+import { online } from "./online.mjs";
+import { opaque } from "./match-auth.mjs";
+export { MatchRoom } from "./online.mjs";
+
+const MAX_SUBMIT_BYTES = 2048;
+
 const METRIC_COLUMNS = {
   minutes: "total_minutes",
   streak: "streak_days",
@@ -35,9 +41,48 @@ function clampInt(v, min, max) {
   return Math.max(min, Math.min(max, n));
 }
 
+async function readLimitedJson(request, maxBytes) {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return { error: "Payload too large", status: 413 };
+  }
+  if (!request.body) {
+    return { error: "Invalid JSON", status: 400 };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { error: "Payload too large", status: 413 };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { error: "Invalid JSON", status: 400 };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { body: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { error: "Invalid JSON", status: 400 };
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/match") return online(request, env);
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -52,7 +97,9 @@ export default {
     // GET /board?metric=abx&limit=100
     if (request.method === "GET" && url.pathname === "/board") {
       const metricKey = (url.searchParams.get("metric") || "minutes").toLowerCase();
-      const orderCol = METRIC_COLUMNS[metricKey] || METRIC_COLUMNS.minutes;
+      const orderCol = Object.hasOwn(METRIC_COLUMNS, metricKey)
+        ? METRIC_COLUMNS[metricKey]
+        : METRIC_COLUMNS.minutes;
       const limit = clampInt(url.searchParams.get("limit") || 100, 1, 200);
 
       const { results } = await env.DB.prepare(
@@ -69,10 +116,20 @@ export default {
 
     // POST /submit
     if (request.method === "POST" && url.pathname === "/submit") {
-      let body;
-      try {
-        body = await request.json();
-      } catch {
+      if (env?.MATCH_RATE?.limit) {
+        const clientIp = request.headers.get("CF-Connecting-IP") || "";
+        const key = await opaque("submit:" + clientIp);
+        if (!(await env.MATCH_RATE.limit({ key })).success) {
+          return json({ error: "Too many requests" }, 429);
+        }
+      }
+
+      const parsed = await readLimitedJson(request, MAX_SUBMIT_BYTES);
+      if (parsed.error) {
+        return json({ error: parsed.error }, parsed.status);
+      }
+      const body = parsed.body;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
         return json({ error: "Invalid JSON" }, 400);
       }
 

@@ -97,14 +97,14 @@ fun FullscreenPeqCurveDialog(
                         text = if (activeBand != null) {
                             String.format(
                                 Locale.US,
-                                "Band %d · %.0f Hz · %+.1f dB · Q %.2f",
+                                "Band %d, %.0f Hz, %+.1f dB, Q %.2f",
                                 safeSelected + 1,
                                 activeBand.freqHz,
                                 activeBand.gainDb,
                                 activeBand.q,
                             )
                         } else {
-                            "Drag to move Hz/dB · Pinch to adjust Q"
+                            "Drag to move, pinch to adjust Q"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -288,7 +288,7 @@ fun FullscreenPeqCurveDialog(
 
             Spacer(Modifier.size(8.dp))
             Text(
-                text = "Drag any node to tune Hz and dB · Pinch two fingers to adjust Q (0.1 – 12.0)",
+                text = "Drag a point to tune. Pinch to adjust Q.",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally),

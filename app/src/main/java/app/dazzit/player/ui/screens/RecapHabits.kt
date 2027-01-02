@@ -121,7 +121,7 @@ internal fun RecapRhythm(summary: DazzWazzItSummary) {
     val subline = when {
         !hasHourlyData && !hasPlays -> "Your 24-hour dial starts with your first play."
         !hasHourlyData -> "Plays are logged, but this range has no hour timestamps. Try All-Time or keep listening."
-        else -> "${playCountLabel(totalHourlyPlays).uppercase(Locale.US)} · PEAK AT ${peakMoment?.time ?: "—"}"
+        else -> "${playCountLabel(totalHourlyPlays).uppercase(Locale.US)}, PEAK AT ${peakMoment?.time ?: "—"}"
     }
 
     val peakValue = peakMoment?.time ?: "—"
@@ -343,7 +343,7 @@ internal fun RecapSound(summary: DazzWazzItSummary) {
         buildList {
             if (totalListeningMs > 0L) add(formatWrappedDuration(totalListeningMs))
             add(playCountLabel(totalPlays))
-        }.joinToString(" · ")
+        }.joinToString(", ")
     } else {
         "No plays in this range yet. Press play to cut your first pressing."
     }
@@ -374,7 +374,7 @@ internal fun RecapSound(summary: DazzWazzItSummary) {
                 verticalArrangement = Arrangement.spacedBy(sectionGap),
             ) {
                 PosterMasthead(
-                    kicker = "PERSONA · FORMAT",
+                    kicker = "PERSONA",
                     tag = "SOUND",
                     modifier = Modifier.habitReveal(rememberHabitReveal(order = 0)),
                 )
@@ -1632,7 +1632,7 @@ private fun resolvePeakMoment(summary: DazzWazzItSummary, computedHour: Int): Pe
         rawLabel.isNotEmpty() &&
         !rawLabel.equals("Anytime", ignoreCase = true)
     if (useProvided) {
-        val parts = rawLabel.split("·", limit = 2).map { it.trim() }
+        val parts = rawLabel.split(",", limit = 2).map { it.trim() }
         val providedTime = parts.getOrNull(0).orEmpty().takeIf { it.isNotEmpty() }
         val providedMood = parts.getOrNull(1).orEmpty().takeIf { it.isNotEmpty() }
         return PeakMoment(
@@ -1671,9 +1671,9 @@ private fun stackPersonaWords(persona: String): String {
     return words.joinToString("\n") { word -> word.uppercase(Locale.US) }
 }
 
-private fun playCountLabel(count: Int): String = playCountLabel(count.toLong())
+internal fun playCountLabel(count: Int): String = playCountLabel(count.toLong())
 
-private fun playCountLabel(count: Long): String {
+internal fun playCountLabel(count: Long): String {
     val safeCount = count.coerceAtLeast(0L)
     val formatted = NumberFormat.getIntegerInstance(Locale.US).format(safeCount)
     return "$formatted ${if (safeCount == 1L) "play" else "plays"}"

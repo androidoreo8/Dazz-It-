@@ -219,7 +219,7 @@ private fun PositionSlider(
     save: (VolumeHudPlacement) -> Unit,
 ) {
     Text(
-        "$label · ${(value * 100).roundToInt()}% from top",
+        "$label, ${(value * 100).roundToInt()}% from top",
         style = MaterialTheme.typography.bodySmall,
         color = rememberHigColors().secondaryLabel,
     )

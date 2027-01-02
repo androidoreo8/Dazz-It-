@@ -1,6 +1,814 @@
 # Status
 
-## v2.0.0-beta.2 (159) — release candidate
+## Stable 3.0.0 (planned as 2.5.0)
+
+- 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
+- Device checks on that build, Lenovo Y700 and Samsung A04: local and online playback, online songs changing in the background (two of three runs passed), online Widdit join, leave and own-song restore, matching settings cards.
+- The one failed background change stopped the queue. YouTube began asking both devices for a verification check soon after. That is the likely cause, not proven. Consider one delayed retry after a passing network fault.
+- `bb76e493` passed CI run 53292472782 as 3.0.0. Widdit guests now search songs only first and accept repeated titles or partial artists when lengths match within 3 seconds.
+- On that build a guest found the host's file on YouTube, but YouTube asked both devices for a verification check, so hearing it is still unverified. Check again from another network.
+- Casting was last checked on an earlier 2.5.0 build because the TV was in use. Online Widdit playback was checked on `f06c1b7c`.
+- Later, not in this release: preset rooms, PC pairing, leaderboard signing, cast queue, slow-device scrolling, video bar trimming, Android TV.
+
+## Online Widdit song sharing for 2.5.0, unreleased
+- 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
+- Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. Build f06c1b7c passed on both devices with two online songs: the guest joined partway through at the right place, paused within about half a second of the host, resumed, and followed a song change. A guest YouTube refuses stays silent and shows the reason; signing in to YouTube Music on that phone fixed it.
+## Background playback and library fixes for 2.5.0, unreleased
+
+- Online queue advances stay in the foreground through buffering and retries, with play counts deferred until progress.
+- Playback service starts now post a notification even when Stop arrives before startup.
+- Pause for Other Media respects the setting while calls and USB focus release still interrupt playback.
+- Folder rescans check missing MediaStore IDs and remember folder imports separately from whole-storage songs.
+- Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. The new build is not yet tested on the devices.
+- 2027-01-02: Unified settings and sub-page card surfaces onto `settingsRowSurface()` (`secondaryGroupedBackground` / nested `tertiaryGroupedBackground`, `ContinuousRoundedShape(HigRadius.group)`, no border), keeping popup glass and selected/error accents intact; pending CI and device checks.
+- 2027-01-02 Gemini Helium: Fixed online Widdit guest restore/stop/checkpoint/no-play-count on leave/end/sign-out, detached leave write with timeout, transactional guest leave matching Firestore rules, cloud room creation history/echo seed, shared queue revert preserving newer snapshots, unknown-duration join seek clamp, live room resume `roomSync`, guest YouTube refusal handling, and damaged saved-views JSON fallback; awaiting CI and device checks.
+- Review fixes: music-server advances buffer before playing or counting, blocked idle starts post no leftover notification, paused commands do not request `START_STICKY`, and empty `null`-intent restarts stop cleanly.
+- 2027-01-02 Gemini Helium: online Widdit guests now search once for a host's local-only song using strict cleaned title/artist, edition and 3 s duration matching (cancelling on skip/leave, respecting Local Only, keeping library copies local, never opening room URLs or reporting lossless/Bit-Perfect); unit tests added, device check pending.
+
+## Privacy and safety fixes for 2.5.0, unreleased
+
+- 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).
+- All 29 leaderboard worker Node tests passed. Focused Kotlin unit tests added; Android/Rust builds, tests, R8 and device checks not run.
+- 2027-01-02: Moved "Filter AI music" and "Reset AI filter allowlist" from Advanced to Library settings, renamed Player UI/Library Interface/Widgets UI page titles to Player/Library/Widgets (keeping old names in search keywords), removed the duplicate Player group heading; not built.
+
+## Status pills for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.
+- Added layout tests for 320 and 384 dp widths, including notification swaps, ellipsis and the Stop target. Source, syntax and whitespace checks only. CI builds, tests and device checks pending.
+
+## Cast fixes for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Connecting restarts Google Cast discovery for up to ten seconds. Matching TV addresses show Google Cast first and reveal DLNA on connection failure. Paused songs show a Play hint. Only Mirror screen opens Android mirroring.
+- Both routes prepare the phone's next choice in the last 25 seconds and replace the song directly. DLNA retries with Stop on refusal. Volume keys and sliders show the latest request immediately and then check the speaker.
+- 13 standalone offline JVM tests passed with fakes. Checked the Cast controller against cached Android and Cast SDK APIs with stand-ins for track and source classes. Full build, R8 and live TV checks are pending, including song transitions, late connection, receiver volume and play counts.
+
+## Playlist sync for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Sync keeps existing playlist rows when a song is unavailable. YouTube and Spotify collections help match incoming songs without adding those collections to the journal.
+- 12 standalone JVM tests passed with Android and native dependencies isolated. Full build and two-device checks pending.
+
+## Widdit fix for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Offline guests and the host monitor now start and refill at 400 ms of audio, up from 50 ms. Both sides need the update for matching timing. A beta.2 peer can still join but may play about 350 ms ahead of the updated side. DACIt Stream settings and the wire format are unchanged.
+- Guests see just the album and a notice only for repeated output skips during steady playback. Five standalone JVM fallback tests passed, including simulated 200 and 250 ms delays. CI builds, native tests, R8 and two-device timing and listening checks pending.
+
+## Video mode on `feature/video-mode-2`, unreleased
+
+- CI on `3bb332f1` reported four MusicVideoTest failures. Switched the class to Robolectric SDK 35 for Android JSON parsing. The two null sessions also pass through this parser, where the framework stub exception becomes null. Assertions unchanged; CI rerun pending.
+- 2027-01-02 review fixes by GPT-6.3 Astra: clip fallback respects Match Canvas for All Tracks. Artwork keeps the Spotify song ID, follows a changed YouTube match, checks featured credits and retries when the network allows it without resetting the two-request limit. Video follows effective speed, honors Android Remove Animations and seeks once to the final frame. Focused tests added; source and whitespace checks only. Builds, tests and device checks deferred.
+- 2027-01-02 GPT-6.3 Astra. Track Artwork Video keeps Off and existing clip-first choices. Music video tries the song's own moving picture or an official match, then a clip and cover. Matching cuts follow playback within a three-second length tolerance. Longer edits run independently. The editable Video action and fullscreen picker share one setting across shells. Landscape artwork fits the screen.
+- Full videos use one muted decoder and bounded memory reads. A guest media refusal or expired link can use the remaining player request, with two total per song. Song audio, cast, shared preset and device sync formats stay unchanged. Local backups retain both choices. Imported looks cannot grant video or data permission.
+- Source and whitespace checks only. Focused tests added but builds, tests and phone checks were explicitly deferred. Verify on armv7 and armv8 with a full video past the first megabyte, slow and metered links, seek, pause, repeat, speed, track changes, screen off, rotation and all shells. The earlier A04 media 403 was on a direct signed URL. Its precise server-side cause is unconfirmed.
+
+## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
+
+- MQA by GPT-6.3 Astra. The shared codec badge checks local FLAC tags when shown and lists the original rate if known. Existing libraries need no rescan. Names alone no longer trigger the label. Playback and fidelity are unchanged. Rust and Android tests added. Binding generation, builds, tests and phone checks pending.
+
+- Online Dazz Off by GPT-6.3 Astra is merged and hidden. Five shared song-title clues, invite codes, rough skill matching, timed server scoring and reconnect use the existing Widdit sign-in. The button needs a build address and the Firebase config. Server tests, app tests and both phone builds passed in run 53241148526. Nothing is deployed. [Owner setup and phone checks](docs/DAZZ-OFF-SETUP.md).
+
+- 2027-01-02 Dazz Off pre-deployment review. Fixed guest retries, waiting seat renewal, answer taps during a countdown refresh, account limits before Firebase lookup, and room cleanup and score retries during D1 outages. All 26 Node tests passed, including two schema runs over an existing leaderboard row in local SQLite. Public board and submission handlers unchanged from `9128e485`. No deployment, live configuration check, Android build or phone test in this review.
+
+- 2027-01-02: the owner wants a stable release. `release/2.5.0` (build 210) is beta.2 plus bug fixes, Video mode and MQA tags, at the owner's choice. Not published. Waiting for the Video mode fixes, phone checks and two-device checks.
+- Published `v2.5.0-beta.2` (build 209, commit `b4a3686b`) on 2027-01-02. Release run 53266105801 passed every gate and attached both APKs and the add-on. Next: Video mode on `feature/video-mode-2`, MQA tags on `feature/mqa-tags` (checks green, run 53265023577), then Android TV. Any further release needs new approval.
+- 2027-01-02 on 2.5.0 build 210 (`c2ffed2b`, full CI run 53269108361 passed): full-length Music video plays on the A04 in step with its song through a seek, a pause and sideways. A04 and Y700 offline Widdit: approval, song and cover, guest pause and resume, song change and leaving all work, but the guest had about 20 short audio gaps in two minutes on Wi-Fi. Fix in progress on `fix/widdit-gaps`. The Cloudflare server now has the Dazz Off! match code and tables. It stays off until its Firebase secrets are set. Released builds have no `google-services.json`, so Google sign-in and online Widdit rooms do not work in them yet. Still to check: My devices, Cast, online Widdit, online Dazz Off!.
+- 2027-01-02 A04 pass on build 209: My devices up to its code, Draw sharing, presets, challenge code, playlist create and delete, tape playback, reduced motion, settings search and all three shells. It found and fixed the Iz Dazz It? answer behind the keyboard, artwork video vanishing on a seek, a squashed Obby play button, Draw light edges and a cut-off playlist label. GPT-6.3 Astra reviewed the fixes and caught four video edge cases. Unproven: a full-length YouTube video in step with its song (YouTube answered 403), and anything that needs two devices. MQA tag detection continues on `feature/mqa-tags` for after beta.2.
+- Build 209 is `v2.5.0-beta.2`. An earlier full run, 53214894951, passed every gate before the last sync changes and online Dazz Off were merged.
+- Verified on the A04, 2027-01-02: Book and Card Deck stand clear of everything sideways, rolling covers follow the finger and settle both ways, a mixed ten pull brought an online song, and Dazzmosphere and Dazzhhh stay locked without headphones. Fixed from that check, not seen on a phone yet: the cut-off microphone note, settings search missing Library UI Studio by name, and a hard edge on Draw's light.
+- Not checked on a phone: My devices, sharing a Draw card, playing a tape, buttons or a wheel in the new views, reduced motion, and the Obby and Pixel shells.
+- My devices sits beside Backup and restore in Advanced. After pairing, library edits are noted off the main thread, and plays are only counted when a sync or history backup starts. Follow-up by GPT-6.3 Astra, reviewed and adjusted by Claude Opus 5.6: recoverable undo, missing songs as rows, syncing with a VPN on, and a fresh review when something changed. Needs two phones to check. See [device sync](docs/DEVICE-SYNC-PLAN.md).
+- Owner decisions 2027-01-02: beta.2 is approved and aims for stable-ready, with every parked idea before Android TV. "Release now" from the owner ships what is ready and moves the rest later.
+- Startup profile shipped. Verified on the A04: content shows after 1.4 to 1.5 s once Android has compiled the profile, 2.9 to 3.3 s right after a sideload.
+- Widdit: the host's pause, seek and skip reach the room, a cancelled request stays cancelled, and only the server can end a waiting request. Needs two phones to check.
+- Backup also keeps MixxIt! switches, Draw sounds, keep screen on, auto pause rules and the update channel, and checks a file before changing anything. Device check pending.
+- Rolling cover drum: Player UI Studio, Default, Artwork. Verified on the A04.
+- Review by GPT-6.3 Astra merged: Wheel and Tray carried over and shared correctly, Mixtape stays inside the open category and available files, screen reader page actions, Book and Door Flip alignment. About 3,500 lines of unused code removed.
+- Seen sideways on the A04: the mini player covered Card Deck, Door Flip, Book and Default. Fixed and verified there.
+- Merged: Dazzmosphere, YouTube songs on Google Cast, online and mixed Draw, player features inside Widdit, and Dazz Me extras (named presets, Draw and Listening Pressing cards, same-songs challenges for Iz Dazz It?). Lyric posters and choosing backup parts already existed. Sending song files between devices waits for device sync stage 2, because DACIt carries sound, not files. Device checks pending.
+- Merged: Mixxit+ core (hidden until a good, clearly licensed, phone-sized separation model exists) and Dazzhhh, noise compensation from the phone microphone on headphones only. The microphone sound is never saved. Listening checks pending.
+- Moved after beta.2: word-timed lyrics, because no small licensed model has measured timing yet ([research](docs/LYRIC-MODELS.md)), and online Dazz Off, which needs the owner to set up the server and Google sign-in.
+- Dazzmosphere is off by default beside Crossfeed. Each headphone output can save a speaker layout, light reflections and an ear fit in the equalizer backup. Match my ears replays a six-second phrase with three fits. The Rust chain replaces crossfeed while active and reports processing. Passive headphones on the same jack or DAC share the same fit. Source review only. Builds, binding generation, tests, listening and device checks are pending.
+
+- Dazz Draw defaults to This phone and adds Online and Mixed. A guest or signed-in recommendation batch stays in memory while Draw is open. Local mode disables online pulls. Hidden, unavailable, explicitly disliked and one-star-or-lower songs are excluded. Mixed Queue is required to play or add a mixed batch. Selection, filter, request-limit and fallback tests added. CI and device checks pending.
+- Google Cast and UPnP now relay public YouTube audio through a receiver-only phone address. Google prefers AAC with Opus fallback. UPnP uses AAC. Added range, renewal, receiver and format tests. Source review only, pending CI and speaker checks including seeking, queue changes and Local mode.
+- Widdit player integration by GPT-6.3 Astra. Shared requests lead the host queue, MixxIt! publishes at handoff, and guest controls follow room permission. Normal speed and pitch are temporary. Offline rooms use one song at a time. See [Widdit features](docs/WIDDIT-FEATURES.md). Source review only. Build, JVM tests and two-phone checks pending.
+
+- Beta 2 performance work by GPT-6.3 Astra: XMB builds its mesh in one pass per ribbon at the existing frame rate. Default arcs and the letter rail update less often during scrolling, cover preloads match card limits, and the mini player and navigation bars do less work. Source review and separate checks of mesh coordinates and card ordering passed. CI, visual checks and A04 frame times pending.
+- Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
+- Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.
+- New library views: Mixtape and Book. Card Deck rebuilt (pull left for the next song, right to take the last one back). Door Flip gains shade, light and handles. Wheel is now a style inside Default, and CD Tray a variation inside CD Player; old choices move over. Verified on the A04 in portrait: all six open and follow the finger, Mixtape keeps, swaps and saves, Lid and Tray switch. Fixed from that check, awaiting a build: Door Flip opening too fast and sitting under the letter strip, faint seams on a bending Book page, the tape title over bright covers. Not checked: landscape, tablet, wheel, reduced motion, other shells.
+- The launch intro is gone (owner request, fastest startup). The app stays on its wallpaper only until saved settings and library are read, then shows at once.
+- Holding a playlist, album or artist no longer offers "Remove", which took its first song out of the library. Playlists offer "Delete playlist" instead.
+- Card Deck draws fewer covers and shadows after measuring 150 ms per frame on the A04. Remeasure pending.
+- Work by Claude Opus 5.6, with the original Draw effects by GPT-6.3 Astra.
+
+## `v2.5.0-beta.1` (build 208, replaces the unpublished nightly.9)
+
+- Published 2027-01-02 (local time) as a pre-release after run 53182722066 passed every gate; both APKs and the YouTube add-on are attached. Notes cover everything since v2.0.0-beta.3 with credits per model. Not checked: Draw sounds by ear, rarest pulls, landscape, a real wheel player, a real USB DAC. Next: remove slash and dot dividers across the app.
+
+- Verified on the Y700 (CI builds `c071e654` and `2834fb8b`, all tests green on the second): Library views centred, one background wave in Card Deck, waves keep moving, real folder names for songs from Android's media list, Dazz Draw from a hold on the Player tab with a pull that returns a song even when the whole library is queued, play mode button keeps the song (paused), Repeat One skip restarts without a disc change, normal skip still changes the disc, studio previews for five styles, grouped Player display sheet. CD Tray portrait centred. Not yet: listening checks of the shared Rust EQ and effects engine, other player styles, landscape, phones.
+- Verified on the Y700 and A04 (builds `b1fe50b0` and `43cd1c6d`, all tests green): quarter-star rating from a hold on play (3.25 kept, playback untouched), the liquid mini player seekbar, Dazz Draw entry, a ten pull, skip and results grid, and the Dazz Wazzit! record: unwrap, disc, back cover, share preview and hidden names. Not yet: single pulls with gold or violet, draw sounds by ear, landscape, 480x640, the wheel.
+- Background waves follow the bass hits and energy of the song (Move with Music, off by default on weak chips). The app's own output level only, no system audio capture.
+- Next, after this beta: remove text dividers such as slashes and dots app-wide.
+- Settings sheets group related controls and sliders. Library Indexing and Add & Scan count device tracks only. Build and compact-screen checks pending.
+- Dazz Wazzit! Card now opens a record sleeve made from local or cached covers. Turn it over for the songs and credits, or preview a PNG and hide names and covers. Totals QR format unchanged. Source reviewed only; CI, touch, wheel, memory and device checks pending.
+- Player UI Studio now scales the real music players with saved layouts, artwork and lyrics. Preview controls are silent, rhythm previews stay still. Build and device checks pending.
+- Changing the play order keeps the current song and the listener's queue. Smart DJ lines up its picks behind them.
+- A skip with nowhere to go (first song, a single song with no queue, Repeat One, Repeat All around one song) stays on the song: no random pick and no deck animation. In Repeat One it starts the song again. Tests added; build and device checks pending.
+- Dazz Draw now opens from the held Player control, including the wheel list. Pull one record or up to ten different local songs, reveal each cover or skip to the best pick and the grid. Verified the nine original effects at 205,240 bytes total with a peak of -7.54 dBFS. Selection tests added. Build, tests, rotation, sound and compact-screen checks await CI and devices.
+- The function audit's fixes for Widdit follow, player shortcuts, Pidazz It!, the MixxIt! pair editor and smart queue order are merged. Not device tested.
+- Reviewed all 11 player layouts and corrected cover, deck and inset alignment. Enlarged navigation, chapter and layout editor targets and let tutorial buttons grow with text. Build, tests and compact device checks pending.
+- Offline analysis moved to Rust with Android decoding and cache v3 retained. Verified by source and signature review only. Numerical parity, memory use and cancellation remain assumptions pending CI and device checks.
+- EQ/effects: verified equations, routing and Rust formatting in source; mono/stereo PCM now uses Rust except residual pitch shifts, unsupported rates or missing bindings. Sound match, bit-exact bypass, allocation cost and both ARM builds await CI/device checks.
+- UI source review only. Home account controls and Pixel tabs reserve more touch space. Settings, navigation, Output, Widdit, DACIt, Library, search, recap and Dazz Off! expose clearer names or selection states. Build, TalkBack, wheel and compact screen checks pending.
+- Share lyrics: pick up to six lines, then Image or Video. Videos are 1080x1920 at 30 fps (720x1280 if the phone refuses), drawn through the encoder's own surface. Words light up at their real time when the lyrics have it, otherwise evenly. Lines that follow each other play through without cuts. Export shows a percentage and can be cancelled.
+- Video sound is on by default for timed lyrics. Rust decodes the chosen lines (FLAC, WAV, DSF, DFF and the rest it reads; DST is not supported), eases both ends, and Android makes 256 kbps AAC. An online song uses the same recording from the library when there is one, or a file the listener picks. No streamed sound is captured or fetched.
+- Fixed in code, device check pending: after a cold start Home (and Settings) stopped updating, so the mini player kept the old song and search stayed under the keyboard. Seen every time on the Y700 and A04 with nightly.8; opening Library and going back cleared it. Assumed cause: the first page's measuring container. It is replaced.
+- The player's minimize button sits on the same line as the other bottom buttons.
+- Big Words lyrics: the dark tone reaches every edge in the full lyrics window and is gone beside the player, the bottom no longer fades, and the second line sits higher.
+- Stopping auto-scroll and starting it again now scrolls the original lyrics line by line, without guessed word times and without the chosen style (Spotlight and the others). It lasts for that song. Lyrics tools has "Back to my lyric style".
+- After a refused YouTube link the next try uses a new guest ID, two tries at most (owner approved). Still to prove: a song playing past two minutes on a refused ID.
+- From the function audit, merged and not device tested: tag, lyric, playlist and speed dial data loss (D1-D7); refused links renewed by identity, complete downloads only, network quality limits, Repeat All order, DJ refills, Radio races, Mixed Queue rules, and USB reopening for wider audio (Y1-Y5, P1-P3, U1). Not done: U2.
+- Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.
+- Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
+
+### Quarter-star ratings on `star-rating`
+
+- Hold play/pause and slide or tap across five stars. Lifting without choosing keeps the current rating. The song menu, minimum rating filter, saved views and App data backups support quarter stars and older whole stars.
+- Checked the geometry separately at 320, 384 and 640 dp and in landscape. Added gesture, migration and backup tests. Build, test run, TalkBack, touch, haptics and wheel checks await CI and devices.
+
+### Pre-beta function audit, 2027-01-02
+
+Source review on `audit-function` from `dd0bfab6`. Steps below describe the failures before the fixes. Locations refer to the reviewed branch. Added regression cases for queue order, MixxIt!, sleep, lyrics, backups and Widdit. No build, test run or device use in this review.
+
+| Priority | Steps to reproduce | Fix and source |
+|---|---|---|
+| High | Open “Better lyrics found” on line-timed lyrics, wait for word timing to arrive, then tap Replace. The file could receive a different version from the one offered. | `c10fdabc` ties both decisions to the visible song and original lyrics, including while scrolling. `LyricsComponents.kt:479`, `DazzitLyrics.kt:55` |
+| High | Set Sleep and let it expire while a stream is loading, the deck is starting or the DAC is changing rates. Playback could start after expiry. | `aa060b43` cancels delayed play or finishes loading paused. `DazzitSessionAndVisuals.kt:757` |
+| High | Open Output → Widdit → Online → Custom server, enter `ws://`, then start a party. Building the request threw an exception. | `50282854` validates the full address before host or join. `WidditWebSocketRelay.kt:16` |
+| High | Request a room, edit Up Next while waiting, get declined or cancel, then join and leave another room. Old songs could replace the edited queue. | `e5c325c8` saves the queue at entry and ignores late relay messages. `WidditSessionController.kt:490,569` |
+| High | Join a playing Widdit room from a paused song. A change could pause the new song, or seek the old one if the song was missing. | `9b8d1ee6` binds position and play intent to the match. `DazzitCast.kt:22` |
+| High | Swipe for Pidazz It! and immediately skip or pause during the search. A late match could start the old song again. | `80442cae` checks the playback request and corrects the local search description. `DazzitSessionAndVisuals.kt:476` |
+| Medium | In Live MixxIt!, turn on Smart queue order with analyzed songs. Nothing sorted. In Smart DJ, tap Queue → Match, then Next. Playback could ignore the sorted list. | `a1bd57de`, `6b46fde4` use the same order for display and playback. Automatic matching runs on enable and song changes. `DazzitStartupInit.kt:48`, `PlaybackQueue.kt:30` |
+| Medium | Play the second of three songs in Sequential with Auto Continue on and Up Next empty. Open MixxIt! and save. The player paired song two with itself. | `1e77acf6` follows the playback preview and blocks saving placeholder pairs. `PlaybackQueue.kt:180`, `DixxitMixerSheet.kt:99` |
+| Medium | Select Dazzle and tap Queue, Lyrics or Output on a widget, or assign Sleep to a notification shortcut and tap it. The player opened without the action. | `510a79ce` routes the shortcut to the existing controls. `AppleMusicNowPlayingScreen.kt:308`, `PlayerShortcuts.kt:44` |
+| Medium | On Default, Cover Flow or a mechanical player, tap More → Rive. Nothing opened. | `296f091e` opens Library → Playlists like the Rive widget. `XmbNowPlayingScreen.kt:279`, `CoverFlowNowPlayingScreen.kt:266`, `AnalogPlayerChrome.kt:378` |
+| Medium | Change notification shortcuts and button positions, export Settings, change them again, then restore. The later values remained. | `d00d3634` restores the saved shortcuts and positions. `BackupActions.kt:58,228` |
+| Medium | Check for Nightly updates on a slow connection, switch to Stable before the result arrives. A nightly could still be offered. | `6cc2ad1c` drops stale results at startup and in Settings. `StartupUpdateCheck.kt:59`, `SettingsAdvancedAndDiagnosticsSections.kt:384` |
+| Medium | Select a PCM → DSD ratio or enable Direct Source Stream and play another song. Neither choice changes playback. | `7adf116a`, `80442cae` clarify the saved-only settings. Processing and automatic source selection remain unimplemented. `SettingsAudioAndDspSections.kt:322`, `BackupAndUpdaterCards.kt:88` |
+
+**Open before beta**
+
+- High. Host an online Widdit party and use the ordinary player to pause, seek or skip. No caller sends those actions through `WidditSessionController.kt:351`. Shared queue selections have their own path. Sending live changes needs a two-phone check for messages echoing back.
+- High. Join a cloud room, tap Cancel Request and look at the host's pending list. `WidditSessionController.kt:232` stops watching locally and leaves the request on the server. Host approval writes membership before the approval result in `WidditRepository.kt:167`. Cancellation and approval need one consistent server operation.
+- Medium. Export Settings with a custom update channel and MixxIt! switches, change both and import. Those separate stores remain outside Settings backup (`GitHubReleaseUpdater.kt:77`, `DixxitMixStore.kt:432`, `BackupActions.kt:156`). Portability of release channels and automatic playback choices needs a product decision.
+
+Device checks in order — validate lyric file contents after rapid skips and upgrades, test sleep during buffering and DAC relock, check two-phone Widdit and Cast, then verify MixxIt!, updater, backup, shortcuts, rotation and process restart across phone, tablet and wheel. Check lossless → YouTube → mixed output with a DAC. No new false Bit-Perfect path was confirmed in the inspected code.
+
+### Owner requests, 2027-01-02
+
+- Library Folders is one flat list again: every folder that holds songs is an equal entry, however deep it sits, with its own songs only and its location underneath. Going back returns to the same row. Tests added; device check pending.
+- Dazz Draw opens full screen. Pull the record, tap it or press OK to pick a song. The colour and odds reflect the songs still eligible in this view. Tier tests added. Build, tests and device checks pending.
+- Needle down means the record can't be turned. It gives a little under the finger and springs back while the spin and the song carry on. Verified on the Y700 by measuring frames: Edge Deck and Full Platter keep the same speed through a drag. On the Edge Deck a record swipe no longer changes the song while playing, same as Full Platter.
+- Reading lyrics in the immersive view: scrolling stays there, Back brings the controls back. Verified on the A04 (line by line) and the Y700.
+- Lyrics order: word timing, then line timing, then plain text, whether from the song or online. A better online version takes the place of the song's own lyrics on screen only. "Better lyrics found" offers Replace or Keep mine; files change only after Replace. Timed lyrics are replaced only when the lines match.
+- Swiping the full player's play button right is the next song, left the last one, like the mini player.
+- Library: cards, lists and folders run behind the bottom buttons in every view, no flat cut above them or beside the letter strip. The mini player is as tall as the buttons beside it. The page bar takes the cover colour like the bars around it.
+- Online songs now show their cover on records, tapes, discs, the 3D wall, batch selection and the other places that only looked inside the file.
+- Advert text seen in HUMANLIKE's lyrics is in the owner's own `.lrc` and tag. Left alone as asked.
+
+### Edge Deck in landscape (`feature/edge-landscape`)
+
+- After all controls fade, main lyrics take the right half. Without lyrics the left-cropped record grows across the split. Tap the arm, press D-pad centre or Enter, or use TalkBack to return.
+- Verified by arithmetic at 2340x1080, 2560x1600 and 640x480 that the settled arm and outline fit both layouts. Added geometry tests for CI. Nothing compiled or run on a device.
+- Assumed the measured layout and gestures match on hardware. Check late lyrics, arm taps and drags, record swipes and scratches, Hint Highlights off, reduced motion and deep performance mode.
+
+## nightly.8 candidate: what is proven so far (`candidate/nightly-8`, 2027-01-01)
+
+- Verified on the Galaxy S24, signed in, build `2dafce43`, add-on not used: YouTube search, two Kevin MacLeod songs (CC BY) playing inside Dazz It!, a jump to 38 seconds, and playing on with the home screen in front. No crash. This is the first time YouTube is proven inside the app.
+- Verified on the same build: the Edge Deck fades, moves and grows, and a tap on the tonearm brings the controls back. The outline was loose around the arm and is redrawn since (not seen yet).
+- Verified on the S24, build `b80f45bc`: 25 similar YouTube songs joined the queue in Shuffle and the next one started by itself; swiping the full screen button turned the screen left, right and back; Open Reel fades, grows and comes back with a tap, in portrait and landscape.
+- Found there and fixed since, not run yet: similar songs never joined in Smart DJ, or when Play was pressed while the account was still loading; the album line could show raw data; queue rows had no online covers; a tap beside the faded reels opened Stream Info; the minimize button covered the lyrics bar in landscape.
+- New, not run yet: in the immersive view the cassette, reel, CD and Full Platter machines keep to the upper half when the song has lyrics and take the whole screen when it has none. The Edge Deck keeps its approved golden-ratio place.
+- Removed at the owner's request: the Smart DJ mood tags on the players ("Deep Textures" and the others) and the Discovery/Library tags in the queue. Smart DJ still opens from the action dock or More.
+- **YouTube cut-off, cause found from a PC:** some guest IDs are refused (403) for every byte after about the first 1 MB, in Opus and AAC, and a new link for the same guest ID is refused at the same place. In one run of 8 new guest IDs, 3 were refused and 5 were not. All 3 refused links, and none of the others, had `52227522` in `fexp`. Headers, speed and time made no difference. The link renewal in nightly.8 keeps the same guest ID, so it does not fix this. Using a new guest ID after such a refusal is not done: it waits for the owner's decision.
+- Audit: `docs/function-audit` @ `18e8fdee` (17 findings, not reviewed in full). Edge Deck landscape: `feature/edge-landscape` @ `475f7de5` (not reviewed, not built). Both by GPT-6.3 Astra, local branches.
+- Swiping up on the full screen button turns the screen with the phone's left side down, swiping down with its right side down, and either swipe in landscape goes back to portrait. It works while auto-rotate is off, and closing the player gives rotation back to the phone. dazu! and dazhu keep their own button. Assumed: large tablets on Android 16 follow it through the manifest property; check on the Y700.
+- Cloud builds have a quick mode: one 64-bit app plus every test, without the release lint. Releases still run both ABIs and all gates, and now attach the YouTube add-on.
+- The sections below were written before the builds; "not built" there means at the time of writing.
+
+Built by: Claude Opus 5.6, Claude Sonnet 5.6.
+
+## Immersive view on the cassette and CD players (`feature/immersive-machines`, on `candidate/nightly-8`, not built)
+
+- Classic, Portable, Open Reel, CD Player and CD Tray now join the immersive view. An outline of the machine replaces the full screen button's ring; a tap anywhere on the machine except its own buttons brings the controls back.
+- These five also do it in landscape: the machine stays left when lyrics take the right side, otherwise it goes to the middle. The vinyl decks are still portrait only.
+- A machine that already fills the width moves but hardly grows, as on most phones in portrait. The Portable sideways already fills the screen and is unchanged.
+- Materials, in its own commit: soft light on the Classic, Portable, CD and tray bodies, a faint pool on the reel deck, a lit edge on both vinyl records, and no brushed grain on the Portable's upper half. Corner screws stay tied to their existing setting.
+- Nothing compiled or run. The new geometry tests are for CI.
+- Phone check, each player: fade and return; button presses while faded (no return); tap on the body (returns, and opens nothing); seek drag, door, lid and tray while faded; Open Reel unmounted swipe stays paused; landscape with and without lyrics; 480x640; Hint Highlights off; Reduced motion.
+
+Built by: Claude Sonnet 5.6.
+
+## USB Direct decodes in Rust for local lossless songs (`feature/rust-usb-path`, not built)
+
+- Local FLAC, WAV and ALAC, 16 to 24 bits, on Exclusive USB are now decoded by Rust and queued to the USB driver inside Rust. No sample passes through Kotlin or MediaCodec. Gapless, seek, CUE ranges, app volume (now applied in Rust on this path) and the visualizer follow.
+- Everything else keeps the Android decoder on the same open DAC: effects, ReplayGain, MixxIt!, 432 Hz, streams, lossy files, 32-bit and float files, and any format Rust reads differently from what the app read. Turning an effect on mid-song hands over at the same position. AIFF is not included: the app does not yet recognise it as lossless.
+- The Android decoder is now asked for float on sources over 16 bits (not for raw WAV, Tier A or PCM sending). Float output reaches the DAC as 24 bits and is never called verified. Tier A asks for what it did before.
+- The Settings badge says "On", not "Bit-Perfect", when the mixer switch is on.
+- Assumed, not verified: nothing was compiled, formatted or run, and no DAC was used. Check on a DAC: 24-bit FLAC shows Bit-Perfect at hardware volume; pause, resume, seek, CUE, gapless, unplug; lossless into a lossy next song (the only join where a short gap is possible); turning EQ on mid-song.
+
+## Home keeps its place, and the pages opened from it (`feature/home-pages`, on `candidate/nightly-8`, not built)
+
+- Home no longer reloads after you play a song, open a page and come back, or when the account profile refreshes. Only a refresh, a changed account or a changed source reloads it. A mood card opens its station without also searching Home.
+- Explore keeps its search, filter and sort on Back and rotation.
+- Artist, album and station pages share one layout: collapsing artwork header, Play and Shuffle, one More menu, tidy rows, loading placeholders, and offline/error messages with Retry. Their online results stay with the page.
+- The Library drill-down (playlists, and the other groups opened there) has artwork, Play and Shuffle, and one More menu for download, export and sorting.
+- Removed from those pages: "Sonic DNA" pills, "After This Album", "Start Here", "Similar" (random library artists), codec badges and the bit/kHz strip.
+- Not shown because the data is missing: disc headings and track numbers from tags, artist biography, playlist owner.
+
+Verified by reading only: nothing was compiled, tested or run. Assumed: CI compiles and passes the new tests; layouts fit.
+
+Phone checks:
+1. Home: search, scroll the list and a shelf, play a result, go back (same place, no reload). Repeat via a result's artist, album, a feed card, radio, the open player and the system Back, then rotate.
+2. Home: tap a mood card, go back; Home is unchanged.
+3. Explore: search, pick a filter and sort, open a result, go back.
+4. Artist, album and station pages: scroll to collapse the title, Play, Shuffle, More, long-press selection, light and dark, landscape, largest text.
+5. Same pages offline and in local-only mode; Retry after reconnecting.
+6. A playlist with more than 10 songs and one with 2: scroll, drag to reorder, sort, export, download, fast-scroll rail.
+
+Built by: Claude Sonnet 5.6.
+
+## YouTube plays from the app itself, plus an optional add-on (`feature/youtube-addon`, on `candidate/nightly-8`)
+
+- The Rust core now asks YouTube as a guest Vision Pro with a guest ID and gets direct links. The client values come from YouTube.js (MIT). No JavaScript, no account and no extra download. Tried first for playing, caching, moving artwork and downloads.
+- A robot check gets one more try with a new guest ID. YouTube's other refusals are final, unless the add-on can play the song.
+- Copies with evened-out loudness ("DRC") or another language are skipped. They can have a slightly higher bitrate than the original.
+- Whole-file downloads ask for a range. Without one YouTube sends the file at about playing speed.
+- The Stream Resolver and Auto Fallback settings are gone: the order is now automatic.
+- New separate app in `youtube-addon/` (GPL-3.0, own licence, no shared code) built on InnerTubeX: an optional backup with install, update and test rows in Streaming settings. It never gets the account.
+- Search results show the artist again instead of "Song" or "Video".
+- Verified from a PC, signed out: a Creative Commons film and six Kevin MacLeod tracks (CC BY) answered in under 0.2 seconds and arrived whole, Opus at 144 to 206 kbps. Without the guest ID the same request is refused.
+- Verified on the Galaxy S24, signed out, in the add-on's own test page (0.1.0): the film started after about 2 seconds, arrived whole, and kept playing after a jump.
+- Not checked: playing inside Dazz It!, signed-in use, age-restricted songs (expected to fail), long sessions, the swap to the add-on. YouTube can change this at any time.
+
+Built by: Claude Opus 5.6.
+
+## Wheel layout for the Surfans F20 Pro+ (`feature/wheel-shell`, on `candidate/nightly-8`, not built)
+
+- New list layout in the chosen shell look and theme: Auto (DAP keys on, small portrait screen), On or Off in DAP controls. The player itself is unchanged.
+- In it: Play selects, hold Play opens the item menu, Back goes back, hold Back goes to Now Playing, Previous and Next stay song keys. Text is typed with a wheel letter picker.
+- Key map and focus rules: [docs/WHEEL-NAVIGATION.md](docs/WHEEL-NAVIGATION.md). The classic layout keeps the old F20 mapping.
+- Still needs touch: web sign-in, Android's own screens (folder picker, permission and install prompts), graph and mixer dragging, games, deck scratch gestures.
+- Nothing compiled or run. Check first on the player: what the wheel and side volume buttons send, that Back arrives as a key, focus on Settings and sheets, typing in a field.
+
+Built by: Claude Opus 5.6, Claude Sonnet 5.6.
+
+## Gold intro line, custom accent, Open Reel preview (`feature/accent-preview-gold`, on `candidate/nightly-8`, not built)
+
+- The Mythic "Dazz It!" intro line is gold again in the lyric styles and mini lyrics; darker gold on paper and light surfaces. The unused views in `ui/components/lyrics/` were left alone.
+- Theme Colors has a Custom chip: hue, saturation, brightness and hex, saved on Done. Too dark or too pale colours are shifted until readable. The Daxx background, widgets set to "App theme", backups and theme packs follow it.
+- The Player Studio preview shows a still reel-to-reel for the Open Reel layout.
+- Nothing compiled or run. Phone check: CI tests; a Mythic intro is a rare roll (unit-tested), so check an ordinary intro still looks as before; pick black, blue and yellow in light and dark, and restart the app; Custom sheet on a 480x640 screen with the keyboard up; Open Reel preview in the studio, and an Open Reel widget.
+
+Built by: Claude Sonnet 5.6.
+
+## Immersive view on the vinyl decks (`feature/immersive-view`, on `candidate/nightly-8`, not built)
+
+- Portrait, with Dock, Seekbar and Bottom Buttons all set to fade: once they fade, Full Platter moves to the golden point and stays whole; Edge grows and stays cut off by the screen edge. The title, badge and minimize button go too, and the lyrics take the free space.
+- Only a tap on the tonearm, D-pad centre/Enter or TalkBack's "Show player controls" brings the controls back. Dragging the arm still seeks.
+- A faint outline leaves the full screen button and settles on the tonearm. New setting "Hint Highlights" (on) turns it off. The button has no filled background to lose, so the outline starts as a ring around it.
+- Full Platter usually fills the width already, so on most phones it moves without growing.
+- A soft edge around both record labels. Cassette and CD decks are not wired yet (`ImmersiveStage.kt` is ready for them).
+- Nothing compiled or run. Check on a phone: both decks fading and returning, arm drag and tap while immersive, swipes on the moved record, lyrics with and without words, Hint Highlights off, Reduced motion, and rotation.
+
+## Published: v2.0.5-nightly.7 (2027-01-01)
+
+- Tag run 53124934695 passed every job, and both signed APKs are attached. The ARMv8 file was installed on the Samsung A04 and opened with no crash.
+
+## P2.5 QR scanning and status message buttons (`fix/p25-qr-and-pill`, not built)
+
+- "Scan with camera" and DACIt fingerprint scanning now read a full-size photo (kept in app cache, deleted after each result) instead of the small preview picture.
+- "Audio Settings" and "Sources" on an expanded status message open the Audio and Streaming pages; Back returns to the screen or player underneath.
+- Nothing compiled or run. Open: CI, then camera scanning and Back on a device.
+
+## YouTube signed-in session fixes (`fix/youtube-session-gaps`, no version yet)
+
+- The chosen account number is read from the signed-in page; it was always the first account.
+- Only music.youtube.com cookies are kept and sent. google.com ones are no longer collected, and are dropped from saved sessions.
+- Cookies YouTube refreshes are saved for the same sign-in only, at most one write per 30 seconds.
+- A signed-in user is no longer told to sign in when a request without the account is refused. Unselected accounts no longer supply the page ID.
+- Not built or run here: CI and a signed-in phone check are open. Sign out and in again once to pick up the account number. No claim that songs play.
+
+Built by: Claude Sonnet 5.6.
+
+## Intro prompt as a lyric line (`feature/lyric-intro-line`, on `candidate/nightly-8`, not built)
+
+- The prompt before the first line is no longer a pill. Each lyric style and mini layout draws it as its own current line and hands over with its own line change. It cannot be tapped or shared.
+- All 87 existing lines and their odds are kept: 62% common (36 lines), 24% uncommon (24), 10% rare (16), 3.5% epic (10), 0.5% "Dazz It!".
+- A song used to show the same line forever, and the mini and main lyrics could differ. Now each listen rolls afresh and both show the same line.
+- New: intros shorter than 2 s show no prompt (there was no minimum before).
+- The Dazzle mini lyrics now show the prompt too; before, that spot was empty.
+- Open: CI build and tests, and a look on a device. Nothing was compiled.
+
+## Next nightly candidate — streaming repair joined with the decks (`candidate/nightly-7`, no version yet)
+
+- `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.
+- Open: CI for the joined code, and a check of the join by another model before any release.
+
+## P2 phone leftovers (`fix/p2-leftovers`, on `candidate/nightly-7`, no build yet)
+
+- The full player names the same song as the mini player when none is chosen.
+- The saved song shows as soon as the player starts (offline songs; streamed ones still wait for the settings). An early Play is kept and used once. The cause of the 12 second delay was found by reading only, not timed on a phone.
+- Settings sliders keep Android's Back gesture off their own bounds.
+- A soft shade sits behind the status bar on Home and in the player.
+- Nothing here is compiled, tested or seen on a device yet. Claude Sonnet 5.6.
+
+## Next: 2.0.5-nightly.8 (owner requests, 2027-01-01, not started)
+
+Resume here.
+
+1. Immersive view for the players that copy a real machine (Edge Deck, Full Platter, Cassette decks, CD Player, CD Tray). When the lower controls fade, the machine moves down and grows, placed by the golden ratio. Edge keeps its record cut off by the screen edge; the others stay centred and whole. The main lyrics style moves to the space left. All gestures stay and follow the moved parts. On vinyl, pressing the tonearm brings the controls back, hinted by a glow on the arm with no text or icons. The other machines need an equal part to press.
+2. Mini player and navigation bar take the album cover's colour and blend from song to song. Own design, not a copy.
+3. Any accent colour.
+4. Player UI Studio preview for Open Reel still shows a cassette.
+
+## 2.0.5-nightly.7 · build 205 — player touches, Open Reel redraw, streaming repair join (`candidate/nightly-7`, `feature/player-touches`)
+
+Release tag `v2.0.5-nightly.7`. Based on nightly.6, and joins the streaming repair (`fix/streaming-round3`).
+
+- Full screen button moved to the lower controls of every player. Seek bars glide between position reports. In portrait the main lyrics style takes the controls' place once they have all faded.
+- Open Reel: new machined reels with light that stays still, head and rollers never covered, no metal sheet or screws (owner's choice). Lifted reels are held apart, drift slightly and never overlap. The second reel follows the first by a beat when mounting and changing songs. The bare-reel swipe still keeps playback paused. If a song plays with the reels off for 1.5 s, the deck mounts them.
+- Edge Vinyl: portrait framing by the golden ratio, base plate centred, parked arm exactly upright. Tonearm finish and style now change the whole arm on both decks and in the studio preview.
+- No more jumps: disc shine, soft colour backdrop, cassette meter, lyrics picture on pause.
+- Routine notes ("Locking 96 kHz", "Playing local", "Auto-EQ") are a setting, Playback Notes, off by default. Problems and replies to a tap always show.
+- Small fixes: floating search button over the first Settings tab, "1 play", FLAC heading wrap, Queue artist beside the source tag.
+- Seen on a Galaxy S24 in earlier builds of this branch: full screen button on Edge Vinyl and Open Reel, and the new reels. Everything else here is still unchecked on a device.
+- Seen on the Galaxy S24 with `d029055d`: Open Reel without the metal sheet, and a headset skip where both reels leave and land as an overlapping pair. No crashes.
+- Background wave redrawn on the owner's request: three narrow, folding silk sheets with a bright crest instead of four tall outlined arcs, and it visibly moves. One shaded mesh per layer on Android 10 and up, flat layers below. Not seen on a device yet.
+- Edge Deck: a long title no longer runs over the arm's base. It scrolls past a few times instead (cut short with reduced motion).
+- Seen on the Galaxy S24 with `95c4b7a5` (CI 53121071390, all jobs passed): Home banner fills its frame, search results start at the top, Back returns to Home, Library cards fit, Playback Notes off by default, Edge framing and parked arm, gold and straight tonearm on the deck and in the studio preview.
+- Seen on the Galaxy S24 with `8f0458e6` (CI 53122822929, all jobs passed): the new wave on Home, Settings and the Default player, long Edge titles, the full screen button in the lower half of Default, Dazzle, Flow, Cassette (Open Reel), Vinyl (Edge), CD Player, CD Tray and Spectrum, and lower lyrics on the CD Player. No crashes.
+- Known gap: Edge Deck keeps the one-line lyric when its controls fade. Its own immersive view is planned next.
+- Not checked: a signed-in YouTube account and real streaming, each seek bar style in motion, sideways Walkman, Queue drag, 480x640 for the new Edge framing, the F20 and Y700.
+- YouTube sign-in: a personal account's own ID was read as a Brand Account page ID and sent with every signed-in request. It is now left out, and a wrong one saved by an older build is dropped. Needs a check with a signed-in account; no claim yet that songs play.
+- YouTube, Galaxy S24, signed out (earlier build of this branch): search works, but a song from YouTube's own Audio Library was refused with "YouTube didn't return a playable stream". Native playback signed out is still broken.
+- Home: the banner picture fills its frame even with "Fit artwork" on, so there is no hard edge near the top. Search results start at the top of the screen instead of under the banner; Back returns to the old spot.
+- Library card fit (`fix/library-card-fit`), approved by the owner: the focused card in the default Library view no longer runs past the screen edges on narrow or short screens. The width part was seen on the A04 (720x1600 and 480x640). The height part and the F20 itself are not checked yet.
+
+Built by: Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra, Gemini Helium. Reviewed by: Claude Sonnet 5.6, DeepSeek V4.1 Flash Free (streaming join).
+
+## 2.0.5-nightly.6 · build 204 — interruptible decks, popup glass, faster opening (`candidate/nightly-6`)
+
+Published 2027-01-01 as a prerelease from `21a1cead`, tag run 53119605375 (all jobs passed). The ARMv8 release file was installed over the candidate on a Samsung A04 and opened without a crash.
+
+Based on v2.0.5-nightly.5. The owner approved decks and popup glass for this nightly once they pass the same test, and approved faster opening and the build-time changes.
+
+- Joins `candidate/motion-glass`, `feature/fast-open` and `ci/faster-checks`. Details are in the sections below.
+- Left out: the streaming repair (`fix/streaming-round3`, needs a careful join with the deck changes) and the Library card fit (`fix/library-card-fit`).
+- Popup glass on a Samsung A04: all finishes readable at 720x1600 and 480x640, and at the highest Card transparency. Opening Queue is as smooth as nightly.5 (about 18% late frames against 19%).
+- Galaxy S24, clean install: first start, look chooser, tutorial and adding songs all work.
+- Fixed from that test: on a phone in light mode, panels had a white navigation bar over their last row.
+- Fixed from that test: a touch blocker behind the open player cancelled swipes that began with a small finger movement, so most normal-speed swipes did nothing. In the app since 2026-12-22.
+- Fixed from that test: pausing just after a headset or lock screen skip on Open Reel left the song playing with both reels off.
+- Verified: [CI 53117724607](https://github.com/androidoreo8/Dazz-It-/actions/runs/53117724607) passed (Rust, both APKs, app tests). On the S24: Vinyl Full Platter and Edge Deck, Cassette Classic, Portable and Open Reel, CD Player and CD Tray end on the right song and state after quick skips, Next then Previous, and pause and play during a swap. Swipes of 150 to 500 ms all work (checked on Edge Deck). Bare-reel swipes change the song and stay paused. No crash logged.
+- Not verified: Surfans, Y700, and streamed songs on the decks.
+
+Built by: Gemini Helium, GPT-6.3 Astra, Claude Opus 5.6. Reviewed by: GPT-6.3 Astra, DeepSeek V4.1 Flash Free (decks and popup glass), Claude Opus 5.6.
+
+## Faster opening on `feature/fast-open` (candidate only, no version bump/tag/release)
+
+Built on `0075e297` (v2.0.5-nightly.5).
+
+- The launch logo no longer holds the app back. It fades as soon as the saved library is ready.
+- Scrobbling, Discord and listening stats start after the first screen can be used.
+- Removed the "home playlists" list, which was built at every start and library change but never shown.
+- Verified: [CI 53105779832](https://github.com/androidoreo8/Dazz-It-/actions/runs/53105779832) passed. Samsung A04 with 451 songs, median time until the bottom bar shows: 2543 ms on nightly.5 and 1838 ms here once Android had fully compiled both apps. Right after an install there was no gain (2758 ms and 2823 ms).
+- Not verified: Surfans, Y700, and startup with scrobbling or Discord signed in. No second-model review yet.
+
+Built by: Claude Opus 5.6.
+
+## 2.0.5-nightly.5 · build 203 — missing-cover shimmer crash (`candidate/shimmer-crash`)
+
+Based on `b3e9868e` (v2.0.5-nightly.4, 202) with only this fix. The owner approved publishing it on 2027-01-01. Not merged to main.
+
+- Cause: on a 60 Hz screen the 900 ms shimmer lands 36 ns before its end, and Compose cannot solve `CubicBezierEasing(0.35, 0, 0.65, 1)` there, so the app closed. The missing-cover sweep new in 202 can land there. The older 1300 ms loading shimmer used the same curve.
+- Fix: both sweeps use a plain ease in and out that looks the same and cannot fail. Loading, missing and ready artwork, reduced motion, Deep Performance Mode and weak players behave as before.
+- The other easing curves the app uses were checked with the same arithmetic and have no such gap.
+- A new test runs both sweeps at 60, 90 and 120 Hz, including the last 200 nanoseconds.
+- Verified: [CI 53097981838](https://github.com/androidoreo8/Dazz-It-/actions/runs/53097981838) passed for `f30eb988` (Rust, both APKs, app tests). The same emulator tour with coverless songs crashed 202 37 times at 480x640 and 5 times at 720x1600 ([53099705685](https://github.com/androidoreo8/Dazz-It-/actions/runs/53099705685)). The fix had none on either ([53099683204](https://github.com/androidoreo8/Dazz-It-/actions/runs/53099683204)).
+- Not verified: real hardware, and the player screens, which the tour did not reach.
+- Seen in the tour, not investigated: 12 seconds after a forced stop the song was not back yet, so Play did nothing. It was back by the next Library check.
+
+Built by: Claude Opus 5.6.
+
+## candidate — interruptible decks (`feature/interruptible-decks`, review only)
+
+Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing published.
+
+- Vinyl, Edge Vinyl, CD player, CD Tray, Cassette, Walkman and Open Reel accept a new press while they move. Open, close and eject turn around from where the door, lid or tray is. Quick next or previous presses land only the last song's disc.
+- Play pressed while a door closes is kept, also when a skip cuts the closing short. Touching a tape in flight does nothing; its keys still work.
+- Fixed while reviewing: music left paused on Edge Vinyl after next then previous, Open Reel turning around on its own track change, a skip right after a record landed, and resist shakes that had become slow.
+- Plain fades in Dazz Wazz It, the visualizers and the wave background now use springs. Lyric word timing, Cinema lyrics and Iz Dazz It! keep their newer versions.
+- Found by CI, older than this work: an occasional DACIt pairing code could not be read back from a picture. The reader now tries two more ways before giving up.
+- Follow-up on `fix/deck-intent` keeps the requested Play or Pause through rapid skips, automatic changes and leaving the deck. Stop clears the waiting motion. Swiping with reels off stays paused, and Eject reverses a closing cassette door immediately.
+- A burst of skips now selects one destination before loading. Added coordinator and queue tests for these cases, including delayed online loads.
+- Second follow-up on `fix/deck-intent-2` after an independent review. A choice made elsewhere during a swap (Stop, Pause, the queue, the lock screen, a USB prompt) now wins over the moving deck. Play while an online song loads no longer goes back to the old song. Open Reel with lyrics open no longer waits for ever at the next song. Previous during an unfinished Next returns to the song you hear. Shuffle bursts skip songs already passed. Ejecting while a swap closes the cassette door turns it around.
+- CI 53109196095 compiled the follow-ups and caught one fault in 1,257 tests: cancelling Play by tapping the vinyl arm could start it again. Every deck now answers a waiting Play only once. Added a coordinator test.
+- Review by DeepSeek V4.1 Flash Free found the same fault plus two small ones, now fixed: next then previous while paused could leave the door, lid or tray open, and Deep Performance Mode still ran the slow cassette rewind. It found no fault in rapid skips, bare-reel swipes, automatic changes or popup glass.
+- Known and kept: Next from the notification or headset starts the next song even when paused. Open Reel loads every press at once. CD and CD Tray skip keys are off while open.
+- Verified by reading only in this follow-up. Traced the shared controls in Daxx and Obby, the live playback request, queue selection and screen disposal. Build and test execution are pending.
+- Check on a device with local and online tracks, normal and reduced motion and Deep Performance Mode. Try rapid Next/Previous, rotation or minimizing during a swap, auto-advance, late Play/Pause and Stop, bare-reel swipes and reversing Eject before the latch moves.
+
+Built by: Gemini Helium (animation pass), GPT-6.3 Astra (playback intent, both follow-ups), Claude Opus 5.6 (review, fixes, move to the current build), DeepSeek V4.1 Flash Free (review).
+
+## candidate — clearer popup glass (`feature/popup-glass`, review only)
+
+Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing published.
+
+- Liquid, Acrylic, Frost and Prism popups let more of the cover's colour through. At the default Card transparency the tint now hides about half of the picture, down from roughly 77–82%.
+- Very bright covers are toned down before they go behind a popup (very dark ones are lifted in the light theme). A test holds main text at 4.5:1 and grey text at 3:1 or better over any cover colour, at every Card transparency.
+- Still one picture taken as the popup opens, with no live blur. Prism no longer needs its own colour filter layer.
+- Glass sheets run down behind the navigation bar with their content padded, and the lens no longer bends along a sheet's bottom edge.
+- Audio Pipeline's score card and its Equalizer and Hardware Probe buttons match the glass around them.
+- Checked by reading and contrast calculations only. CI and a look on a device are still needed.
+
+Built by: Claude Opus 5.6.
+
+## Streaming refusals, round 3 on `fix/streaming-round3` (candidate only, no version bump/tag/release)
+
+Built on `25581112`, which passed CI 53106777423 but failed independent review. All eleven review items are addressed:
+
+- One `StreamAttempt` holds the account and cache generation for a whole job, so searches, retries, downloads and writes stop when either changes.
+- HTTP 429 now ends an attempt like 401 and 403, with its own message. Server trouble such as 503 is never treated as a refusal and never marks a song unavailable.
+- Automatic advance waits for the song already loading instead of giving up after 1.5 seconds. Any other action ends the wait and returns the song to the queue.
+- A crossfade only becomes the playing song if the account and selection are still the ones it was prepared for.
+- A download batch stops at the first refusal. Songs with unknown length still match their downloaded copy.
+- The module security log keeps only the site name and clears paths saved by older builds.
+
+Independent review by DeepSeek V4.1 Flash Free found four gaps, now fixed:
+
+- A preload that failed for a passing reason stopped the music at the end of the song. It now gets a normal try.
+- A download module answering 401, 403 or 429 now stops the batch with its own message.
+- Saving a finished song to the cache is now one step with the account check, so an old account's file can't replace a good one.
+- Old module request paths are cleared on disk at once, not at the next change.
+
+Kept on purpose: a crossfade you can already hear finishes, even after a queue edit or account change, and its reader stays open.
+
+Verified: diff and call sites read line by line, whitespace. Assumed until CI: compilation, tests and register counts. Not checked: a signed-in account, real playback and crossfade timing. Contributors: GPT-6.3 Astra (most of the code), Claude Opus 5.6 (log fix, review fixes, tests, review), DeepSeek V4.1 Flash Free (review).
+
+## Streaming-session repair on `cloud/datwo-streaming-session-repair` (candidate only, no version bump/tag/release)
+
+Second review of `f18ac1c7` on `feature/streaming-refusals` confirmed eleven more gaps. Switching accounts now drops pending audio, links and intros while keeping the playing deck and title. Stale preparations close their reader and restore an unchanged queue. Decoder recovery respects refusals. Late range denials invalidate the link and pending deck. Saved replacements use one video ID. Automatic advance checks for an offline copy after refusal and stops cleanly if none exists. Downloads keep one session. Downloads and playlist sync stop at a refusal. Account and download details are redacted, failure messages are fixed, and profile and radio calls propagate cancellation.
+
+Added 13 Robolectric cases (27 total in StreamRefusalPathTest), including in-flight sign-out, claimed readers, late 403, decoder recovery and saved replacements. Reviewed source, call signatures and whitespace only. Automatic advance waits up to 1.5 seconds for an existing preload, then offers a retry without duplicating the request. This timing is an assumption. A retained reader stops before sending an expired link and the next play resolves again. Compilation, tests, register counts, real account switches, local playback and crossfade timing still need CI or device checks.
+
+Follow-up on `feature/streaming-refusals` from `aabe5799`. Source review confirmed all ten gaps. Guest 401s, full-song 401/403s, refused picture requests and matching refusals now stop the attempt. Search, repair and downloads stop trying alternatives. Refused matches keep the original song and restore an unchanged queue. Messages reflect the request that actually ran and avoid blaming a new account. Preloading and automatic advance remember refusals per song until a new session or manual play. Account changes discard prepared crossfades. Stream links expire at the earlier of the provider's numeric `expire` time (assumed Unix seconds) and twelve minutes.
+
+Added 14 Robolectric tests using simulated HTTP responses and the player paths. Checked call sites, response fixtures and whitespace locally. No build, test execution, device or live account checks in this follow-up. Compilation, retry timing, playback, queue restoration and account changes during playback remain unverified until CI and device checks.
+
+Based on exact published 202 (`b3e9868ec2ed2a06a0f6502cc2d249de8b9eb885`). Build 153→154 removed the NewPipe fallback (see candidate 192 note); that removal stands — no GPL integration, licensing change or deciphering/extraction is part of this patch, and native YouTube streaming is **not** claimed restored. Fixes confirmed source defects only: playback failures now distinguish a saved session that was actually used and rejected from guest/unknown/stale sessions (no saved-account blame for anonymous-client, alt-resolver or mid-attempt-changed sessions), the queue is retained on those failures, and typed explicit provider refusals (403/401/playability) are terminal across the primary request loop, the alt resolver clients, player-picture lookup, matching and range/prefetch paths — no retry through another origin, client, resolver or range request. Transient/transport/format failures still fall back as before, and permission-controlled `CatalogAudio` authorized media is unchanged. The user-tapped official-player handoff is unchanged. Synthetic tests added (auth outcomes, stale detection, wrapped/fallback refusals, no range retry); existing synthetic seek/playback coverage (`ReadAheadTest.seekAndComplete`) unchanged. No local Android SDK/cargo on this host, so compile/Kotlin tests rely on exact-branch CI for the committed head — run link reported in the handoff, not hardcoded here. Next legitimate step: physical-device check with the owner's authorized account (valid playback/seek, sign-out/sign-in switch mid-attempt, refused track keeps queue) plus checking whether the provider interface itself refuses our supported clients — a genuine service refusal or missing authorization is not a code defect and must not be worked around. Owner decision noted for later (not this patch): MIT for first-party app code with current integrations retained; an independently licensed provider component only if independence and compatible distribution are proven.
+
+## 2.0.5-nightly.4 · candidate 202 — P2.5 finish on `cloud/datwo-p25-final` (candidate only, no tag/release)
+
+Based on exact `5645ff0` (shimmer on `892d1924`, candidate 201). Build 201 (`cfe87f1c`) passed [CI 53070657516](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516) (Rust, both Android jobs, Kotlin tests); build 200 passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560). Home return, expanded pill, navigation geometry, Library search (#1 only), local Draw and Dazhu retirement are integrated in 200/201 code. This candidate adds: the confirmed-miss artwork shimmer (`5645ff0`, reviewed: one bounded ~900 ms-base sweep in the draw phase, then static; ongoing loading keeps its continuous sweep; ready art untouched; static under reduced motion, Deep Performance Mode and weak chipsets via the cached `LowEndChipsetProfile`; no retries or network), the owner-approved docs-only main commit `cb64c72` (README/BRIEF/DESIGN/`docs/INSPIRATIONS.md`, existing DESIGN §14 audit preserved), and the P2.5 checklist commits `29c17af8`+`037f2d41` with updated facts. Version 202 / `v2.0.5-nightly.4` verified clear against remote heads/tags at integration time. Exact-branch CI (Rust + both APKs/Kotlin) is dispatched for this head — the run link is reported in the handoff, not hardcoded here. No tag, release, merge to main or install. Physical QA remains open: streaming playback, QR/Draw, compact navigation, expanded pill, Home return, shimmer visuals, USB/TP65, Surfans/Y700 performance and MixxIt. License unchanged; no new streamers, MV feature, unapproved #2/#3/P3/DNC or live-game work.
+
+## candidate — one settling sweep for confirmed missing artwork (review only)
+
+Based on `892d1924` (201). Tiles with confirmed missing artwork now get one subtle bounded shimmer sweep in the shared placeholder, then settle to the original static note/gradient. Ongoing loading keeps its continuous sweep, so the two states stay distinct; ready/cached art is untouched. Reduced motion, Deep Performance Mode and weak DAPs stay fully static, and the sweep runs only in the draw phase, never recomposing the tile. Focused effect tests added but not run here (no Android SDK on this machine). No version number assigned.
+
+## 2.0.5-nightly.3 · candidate 201 — interrupted work recovery
+
+Build 200 (`0f4b3a24`) passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560) with both debug APKs. Nightly 198 remains public. Candidate 201 (`cfe87f1c`) passed [CI 53070657516](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516) including Rust, both Android jobs and Kotlin tests. Verified debug artifacts [ARMv8](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516/artifacts/18373822756) and [ARMv7](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516/artifacts/18372719759). No release tag or deployment. Main 1 reviewed the final cache fix and found no further blocker. Preserve this checkpoint for owner review.
+
+Ten numeric layout checks passed using the extracted adaptive metrics with float dp values, 36 dp of system bars and both orientations. Phone 390×844, Y700 853×1365 and 800×1280, Surfans 384×512 and 320×427. Y700 portrait switches from rail to bottom navigation below 840 dp. These are modeled dimensions. ADB found no devices. No rendered layout, audio or battery verification.
+
+- Cloud lead traced eight interrupted Ember/DeepSeek threads. The three recent tasks are in 200 (Home return, Library search, expanded status and related P2.5 work). The original worktrees remain intact.
+- Earlier audit follow-up (`f4f8753`) leaves startup preference reads and five Inter weights (1,629,964 bytes) as measurement candidates. Rust MixxIt FX and tests are present in automix.rs. Android FX routing remains unchanged.
+- Codex Fwod reduced Home shelf and arc allocations (`ced6f629`). Codex Gadget adjusted PEQ label contrast and selection hairlines (`8fe36e49`). Main 1 repeated the safety review, caught a provider mismatch and verified the Cloud fix (`5b607c9c`). Playlist QR and Draw now share a device-source check.
+- Launcher and lock follow-up to `202c6f34` covers DAC It! Wi-Fi boost pause/resume (`33695efa`, Fwod) and deferred remote artwork requests (`ed28670a`, Gadget). Cloud follow-up keeps playback waits outside the cache lock and guards failed Canvas lookups against sign-out after independent review. In-flight requests may finish. No new playback or transfer path.
+- Local checks passed for 24 isolated JVM cases, three additional extracted Wi-Fi boost tests and 14 offline challenge tests. Device checks remain open on phone, Y700 and compact Surfans, including the 200 matrix below, artwork on pause/resume, lock release and screen-off behavior. No measured battery or frame-time claims. Scan progress and playlist Undo remain unapproved.
+
+## 2.0.5-nightly.2 · candidate 200 — P2.5 integration for review
+
+Cloud branch `cloud/astra-p25`. Published nightly 198 (`d1cb556f`) passed 197/198 CI and tag run 53005768254. Both ARM APKs verified. Native YouTube playback still needs a signed-in device check. Recovered 199 (`9c78a826`) passed CI 53008343171 after the first R8 failure. These are separate from device acceptance.
+
+- Ported only the appearance preview and admission checks from 187 (`91178551`). Build 188 was parked work, recovered through 199. Preserve pair163 and the interrupted T3 candidate tree with its STATUS conflict. Keep their version files out of integration.
+- Preview the outgoing EQ snapshot and selected appearance fields. Playlist codes contain salted references for up to 32 tracks and require a local match preview. Stats QR contains totals only. The official link points to published 198. Listening Pressing Side B now shows counts in place of private rankings.
+- Wheel (`4d1303d2`) is optional. Dazhu’s player route and selection are retired, with fallback for saved choices. Preserve the separate dazu! mode. Navigation geometry (`2f92787c`) retains the Settings peek. Only Library typing was approved in [the wait audit](docs/WAIT-TIME-AUDIT.md).
+- Local Draw (`cc30b144`) adds a user-started 15-second preview and device-only picks with saved/liked filters. Online and Mixed Draw remain disabled. Dazz Off shows scoring rules. Competitive play needs authentication, verified scoring and secure consent. No deployment, private transfers, complex Mixtape visuals, P3 or DNC.
+- Resume interrupted Home Back state (`1ab79172`) and pinned expanded status (`c9e9e30b`). Test identical consecutive messages, expired actions, returning from an album and artist after paging, and explicit refresh.
+- Local checks passed for 24 isolated JVM tests (including extracted wheel and dock logic) and 14 Dazz Off tests. Independent review caught a cancelled Home page request getting consumed before delivery. Commit the nonce after processing the response and retry on Back. Supersede run 53068209102 with the revised candidate. T3 reported zero ADB devices. No phone, Y700 or compact Surfans run. Check wheel alignment, DAP focus, large text, QR preview and cancellation, Draw audio ownership and saved picks, and Home return on hardware. No new publication approved.
+
+## 2.0.5-nightly.1 · candidate 199 — P2.5 recovery checkpoint: playlist QR sharing and local Draw hardening (review only)
+
+Based on exact 198 (`d1cb556`). Recovers the parked pair163 build-188 source (5 modified + 3 new Kotlin files, applied with `git apply --3way` onto 198 with no conflicts; the original pair163 tree is untouched). Playlist sharing is salted, local-only matching with an on-screen preview before the QR is shown and before any incoming match is saved; it carries no files, paths, secrets or network transfer, and ambiguous or changed tracks never match automatically. Local Draw now skips the current track, the Up Next queue and prior previews in the same session, and re-checks the live library before accepting a preview. Review fix: playlist matching keys now lowercase with a fixed locale, so sender and receiver devices in different locales still match, with a regression test. No newer build existed when 199 was selected (highest remote tag/line was 198). First exact-commit CI (53006686060) passed Kotlin compilation but R8 rejected a non-local-return synthetic from the share panel; the panel was restructured to a plain if/else and CI re-dispatched on the new head. Device QR scan, Draw preview playback and compact-screen layout remain unverified. Live matches/private transfer stay gated; Dazhu removal, new Library UI, the wait-time audit, and Mixtape/P3/DNC work stay on separate branches. No release approved.
+
+## 2.0.4-nightly.9 · candidate 198 — retired resolver preference (review only)
+
+Includes 197. A stored NewPipeExtractor selection previously migrated to guest-only InnerTubeAlt, even after a fresh YouTube Music login. Use the normal session-capable default for retired choices and show the account behavior of each resolver. Preserve explicit current preferences and fallback settings. The migration cannot distinguish an already rewritten InnerTubeAlt setting from an explicit selection. Test with an authorized account on device. Native streaming remains unverified.
+
+
+## 2.0.4-nightly.8 · candidate 197 — portrait Library and playback session fixes (review only)
+
+Reserve the measured dock once for the default portrait wheel and its rail. The stacked Library categories use the primary navigation pill geometry and an unmasked rim. Distinguish account verification, age checks, 401 and 403, keep access refusals from clearing a saved account, and isolate cached playback URLs per session. Explicit player refusals stop resolution. Native playback remains unverified. Test on device with the original portrait layout, all three category positions, and an authorized account. No release approved for 197.
+
+
+## 2.0.4-nightly.7 · candidate 196 — Keep Up Next on stream failures and honor offline downloads in Mixed mode (published nightly.7)
+
+Based on 195 (6898cf87), which reused the internal nightly.6 display name with a unique version code. Restore the consumed Up Next selection on temporary stream or connection failures if the queue has not changed. Route explicit downloads locally, match saved downloads, and detach an unused remote reader when switching to a local match. Includes synthetic queue and URI regression tests. Native online service playback and device behavior remain unverified. Release CI 52962733175 passed.
+
+## 2.0.4-nightly.6 · candidate 195 — Search Squig catalogs locally, select IEM targets and save graphs offline (Cloud review only)
+
+Choose a source under Models. Under Targets, select an IEM or a reviewer target. A first visit indexes available reviewer metadata. Refresh updates the index, and the download icon saves individual normalized curves for offline use. Search separates reviewer names from model generations. Eleven focused JVM tests passed locally for search and persistence. Verify Android CI, compact screens, offline selection after restart, and real-device EQ separately. No release approved.
+
+## 2.0.4-nightly.6 · candidate 194 — stale YouTube taps (Cloud review only)
+
+Based on 193 (`fc0599fb`). Stop-after and other actions can replace the status directly, leaving an unrelated YouTube button. A delayed tap could also open a newer track. Show the action only for its refusal message and consume the exact displayed offer once. Synthetic tests use the production refusal transition and cover status replacement, consecutive refusals, invalid IDs and repeated taps. No changes to native resolution or playback. Device check pending. Verify CI on the exact branch commit before integration. No release approved.
+
+## 2.0.4-nightly.5 · candidate 193 — stale official-offer fix (not published)
+
+Review held 192: `choose(B)` set "Loading song…"/"Finding a match…" via copy, retaining track A's refused-stream offer, so the pill could open the wrong song. Fix: `choose()` now starts with the production `beginTrackSelection()` transition that clears the offer on every path (including early/local returns), the selection status updates in this file also clear it, and `setTransientStatus` already cleared it. Regression test drives the real entry transition and the production status setter, then asserts the tap launches nothing. Queue state unchanged. Also corrects build 191's record: CI 52954014660 ultimately passed Rust + both Android jobs (release job skipped, as expected off-tag) — it was not stuck permanently, only slow to report. Nightly.2 remains held/unpublished; nothing tagged or published pending separate review.
+
+## 2.0.4-nightly.4 (held by review) · candidate 192 — official-player fallback for refused streams (not published)
+
+Regression audit result: the 153→154 boundary (`0f9eb18`) changed only the fallback resolver — NewPipe's deciphering/client rotation was replaced by direct-URL-only Rust clients. No post-boundary diffs exist in the resolver, cache, policy or network files, and the queue/session wiring is unchanged. So every-song failure is the provider refusing all currently supported native player requests; restoring deciphering/extraction is out of scope and forbidden. What 192 adds: when native resolution is refused, the status pill offers a user-tapped "Open in YouTube" button that opens the official YouTube Music watch page for that exact track (nothing launches automatically). Queue retention from 191 stays, the status says playback happens there not in Dazz It!, and no queue/active/playing state changes. Synthetic/Robolectric tests cover URL validation, no-auto-launch, tap-only launch, and queue-state preservation. Build 191 CI (52954014660) ultimately passed all jobs (release skipped off-tag). Nightly.2 remains held/unpublished. Not tagged or published pending separate review; device playback unverified.
+
+## 2.0.4-nightly.3 · candidate 191 — hold nightly.2, remove retry-on-refusal
+
+Independent review held candidate 190 (tag v2.0.4-nightly.2 left unpublished): retrying other origins/versions/anonymous after an explicit playability/access refusal could circumvent provider restrictions. That retry is removed — an explicit refusal is preserved and surfaced with an actionable status. Kept from 190: generic UNPLAYABLE no longer drops tracks, expired sign-in is reported instead of masked, and queue retention for non-confirmed failures. No protected media fetching, no bypass.
+
+## 2.0.4-nightly.2 (held, unpublished) · candidate 190 — every-song streaming refusal follow-up
+
+Owner confirmed nightly.1 still failed on every song with "YouTube can't play this track". That classification was wrong: generic UNPLAYABLE/"Video unavailable" is also YouTube's refusal for blocked/sign-in-gated player requests (verified with a known-playable CC video), so it no longer marks/drops tracks — only a positively private video does. An expired sign-in is surfaced instead of being masked by a generic fallback error, and the fallback resolver prefers a sign-in cause. (An earlier 190 draft also retried after explicit refusals; review held it and nightly.3 removes that.) No session forwarding to other client endpoints and no provider bypass. Playback can still be refused by YouTube (e.g. dead sign-in or network block); the app now says so truthfully and keeps the queue intact.
+
+## 2.0.4-nightly.1 · candidate 189 — [published](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.4-nightly.1) urgent streaming hotfix
+
+Published from exact `ae3f69b`: candidate CI 52942846351 and tag CI 52945800740 all four jobs green; final attached APKs verified (signer = beta.3, package/version/ABI) and both downloads HTTP 200. Nightly .4, .8 and beta.4 drafts remain private.
+
+Owner report (Redmi Note 14 Pro Plus, YouTube feature): "Stream unavailable (metadata found in addon)" — metadata/search worked, playback failed. That message came from probing whether *any* enabled addon was reachable; it never queried the track, so the claim was false, and the track was marked unavailable and dropped from the queue. Fixes: the primary resolver surfaces playabilityStatus/reason and cipher-only failures instead of dying on a missing `streamingData` key; a stale cached stream URL is invalidated after a failed prepare; failures are classified (sign-in needed / track unavailable / no playable stream) with a truthful message, and only a positively confirmed unavailable track is marked and dropped — sign-in refusals and transient/unknown failures keep the track queued for retry. No session is forwarded to alternative client endpoints and no access refusal is worked around; a provider sign-in refusal is reported as such. Synthetic-fixture tests only; no protected media fetched. Live proof still needed on the Redmi — if playback still fails, the new message states the real reason. Base is exact 186 (Startup Volume device-only safeguards included); P2.5 work in pair163 untouched; version code 189 leaves 188 for that WIP.
+
+## 2.0.3-nightly.8 · candidate 186
+
+Require device-local Startup Volume consent and cancel delayed requests on pause. Preserve sparse recorder samples. Test Dazz Off room rules offline without enabling live play.
+
+## 2.0.3-nightly.7 · candidate 185
+
+Share listening totals by QR after preview. Local Library ignores hidden streaming filters, and Draw stays out of folders without a reliable scope. The official link points to public build 184.
+
+## 2.0.3-nightly.6 · candidate 184
+
+Review appearance, inactive EQ, DACIt pairing and local quiz QR codes in Dazz Me. Preview local Dazz Draw songs before queueing. No online matching or private transfers.
+
+## 2.0.3-nightly.5 · candidate 183
+
+Remember explicit Flight recorder consent on this device, retain short timing summaries and exclude Startup Volume from backups. Y700 slowdown still under investigation.
+
+## 2.0.3-nightly.4 · candidate 182
+
+Limit Add Folder to the selected tree, make all-storage scanning one-time, keep Search visible during dock transitions and ask before downloading Japanese readings.
+
+## 2.0.3-nightly.3 · candidate 181
+
+Preserve signed PCM16 samples, trace managed output formats and add optional Android media Startup Volume. Surfans distortion remains unconfirmed.
+
+## 2.0.3-nightly.2 · candidate 180
+
+Keep explicit USB volume gestures through duplicate callbacks and stop at queue end with Auto-Continue off. Hardware verification pending.
+
+## 2.0.3-nightly.1 · P2.5 foundation 179
+
+Home opens Dazz Me! for official release QR preview and sharing. Private sessions and curated catalog picks have consent tests only. Live private exchange, remote control and matches remain unavailable. P2 stays frozen at 973b2d1.
+
+## 2.0.3-beta.4 · P2 candidate 178 · device acceptance pending
+
+Includes scroll and refresh changes from 175–177. The optional recorder separates the Android USB interface release result from the driver reconnect request result. Neither establishes the active route. The intermittent slowdown, physical DAC handoff and compact controls still require device testing. Remote playback and simultaneous listening stay gated.
+
+## 2.0.2-nightly.8 · candidate 177 · scrolling glass
+
+Home and Settings use one-third resolution for the dock blur input while the list moves, returning to half resolution at rest. Rim, text, icons and lens stay native. Existing blur opt-outs remain. GPU timing and visual acceptance pending.
+
+## 2.0.2-nightly.7 · candidate 176 · display pacing
+
+Recheck the saved supported mode on resume and focus. Avoid requesting idle modes for interactive targets. Telemetry estimates cadence from consecutive intended timestamps, reports dropped samples and compares frame cost with the supplied deadline or display refresh. The cause of the owner’s intermittent slowdown is still unconfirmed.
+
+## 2.0.2-nightly.6 · candidate 175 · Settings scrolling
+
+The search dock follows the existing collapse spring at placement. Padding is measured without rebuilding the dock, and the scroll indicator fades in its layer. Device frame times pending.
+
+## 2.0.2-nightly.5 · candidate 174 · spectrum restart
+
+A silent 64-frame restart could inherit a 24 or 48 kHz cutoff from old samples. The analyzer now zero-pads the new window and refreshes every cached width on restart or rate change. No change to playback or clipping latches.
+
+## 2.0.2-nightly.4 · candidate 173 · USB clock display
+
+The pipeline displayed 44.1 kHz as 44k. It now preserves fractional rates, requires the displayed lock to agree with direct USB format, and favors current output facts over stale readings. Hardware verification pending.
+
+## After 172 · partial underrun test
+
+The mock callback requests 960 frames with only 480 ready. Progress stays at 10 ms and every stereo marker survives across both cues. All 434 Rust tests passed. No playback logic changed.
+
+## 2.0.2-nightly.3 · candidate 172 · compact lyrics
+
+A wrapped 160 px lyric in a 200 px viewport could end 44 px below the screen. Follow mode now accounts for leading padding and measured row height. Fits tested across 576 combinations. Physical focus and scrolling pending.
+
+## 2.0.2-nightly.2 · candidate 171 · audio analysis
+
+Missing audio returned a cached −10.8 LUFS report. The sheet now reports unavailable, labels sampled estimates, and omits the invented three-second peak. A spectral cutoff alone no longer implies Hi-Res. Missing input and silent PCM verified in isolation. Device testing pending.
+
+## 2.0.2-nightly.1 · candidate 170 · measured frame stalls
+
+A synthetic 500 ms frame was excluded as idle, leaving a misleading 60 FPS estimate. Counting intervals fully covered by measured frame time gives 4 FPS in that trace. Four recorder tests, two Settings title tests and 433 Rust tests passed. Device timing remains unverified.
+
+## 2.0.1-nightly.9 · candidate 169 · Settings title
+
+The fixed title follows the selected category once its large heading leaves the viewport. Short layouts have no large heading and use scroll position. Search results keep Settings. Both directions passed isolated position tests for all seven categories. Device layout and accessibility checks pending.
+
+## 2.0.1-nightly.9 · candidate 169 · flight recorder
+
+Advanced → Diagnostics now has an optional in-memory recorder. Stop to review, copy or export. Frame budgets use reported deadlines or display refresh. Stage costs are observations, not proof of a CPU or GPU cause. Three JVM tests, an isolated telemetry and playback probe, isolated Android compilation and 433 Rust tests passed. Full Android and device checks pending.
+
+## 2.0.1-nightly.9 · candidate 169 · render counter reset
+
+Resetting the simulated device counter after 480 media frames rewound the displayed position from 10 ms to zero. Native playback now retains progress across backward counter reads and starts a new clock on seek or replacement. The synthetic reset test kept the transition at 960 frames. All 433 Rust tests passed. Physical timing remains unverified.
+
+## 2.0.1-nightly.9 · candidate 169 · native gapless clock
+
+A simulated 10 ms startup underrun made the next title arrive 480 frames early at 48 kHz. Native playback now bounds progress by PCM removed from the ring. Adjacent synthetic impulses and transition state passed with the weak-device buffer. All 432 Rust tests passed. Audible Surfans behavior and the separate AutoMix and USB paths remain physically unverified.
+
+## 2.0.1-nightly.8 · candidate 168 · managed output identity
+
+A simulated connected DAC was named as the active output with no routed port. Android output observations now require a single matching live port. Local and receiver playback refresh managed routes during progress, and both pipeline views distinguish a pending mixer preference from a confirmed route. Rust checks passed (431 tests), plus synthetic AudioProbe and isolated route transition checks. Full Android build, pipeline UI tests and hardware acceptance are pending. Reproduced on 167 and retested on 168 with simulated Android ports. Candidate 167 remains the first verified build of this pair.
+
+## 2.0.1-nightly.7 · candidate 167
+
+First candidate after public .6. Includes local review 32324cd for current-track USB completion evidence, stale telemetry cleanup and disconnected receiver playback state. Synthetic USB, receiver and telemetry checks and 18 isolated Kotlin tests passed. One mock USB timing test ran late during concurrent compilation, then passed alone and in the unchanged full 431-test Rust suite. Both Android builds, signing checks and Y700/TP65 and Surfans hardware acceptance remain pending. No release.
+
+## Local review of 166 · receiver playback and Surfans
+
+A disconnected peer's last displayed track could enter Playing with an empty receiver. Button, mechanical and receiver resume paths now require a live primed session to report immediate playback. Managed fallback and disconnect clear stale USB details. Added an Android regression test. Host checks passed, including six synthetic receiver transitions, five telemetry cases and 18 isolated Kotlin tests. Full Android compile and Robolectric are pending because this host lacks an SDK. No device was connected for physical key, Back or lyric layout verification.
+
+## Local review of 166 · USB verification
+
+Reproduced a gapless handoff where the previous song's completed frames verified the next song. Direct PCM now compares actual completions with the submitted frame boundary after transitions, seeks and processed audio. Old output callbacks and buffer readings are guarded on release or replacement. No change to volume, USB claims, samples or Rust fidelity rules. Host checks passed (431 Rust tests, isolated Kotlin and simulated USB). Physical Y700/TP65 checks and Android build remain pending. Local branch only.
+
+## Candidate 166 · retry after Maven Central rate limit
+
+Run 52825856706 failed during ARM64 dependency resolution (HTTP 429) and does not count. No repositories, dependencies or tests were relaxed. The developer-only silent check now rejects active Direct USB, live playback workers and multiple Android outputs even when PreDazz cannot identify Main. It repeats that check during the trial and before reporting progress. Physical routing and sharing remain unverified. Fresh CI and signed APK verification required before staging.
+
+## 2.0.1-nightly.6 · candidate 166
+
+Listening Pressing withholds relative paths and single-slash URIs even with names enabled. Dazz Wazzit PNG exports use unique cache files and require successful encoding, close and gallery publication before reporting success. Failed writes trigger cleanup. Five isolated export and privacy tests passed. DualDazz remains a developer-only silent experiment. Candidate 165 passed both Android builds and signer verification. Candidate 166 needs CI, signature and physical checks.
+
+## DualDazz · developer-only PreDazz entry
+
+Only builds with generated bindings and explicit -PdualDazzLab=true include the manual button on Android 16 or newer. Playback must be stopped. The lab checks for one wired or Android-managed USB output and one A2DP or LE headset. It sends silence only and releases both streams on failure, completion or cancellation. The two isolated Android route selection tests passed. Standard builds keep the lab hidden.
+
+## DualDazz · silent diagnostic checkpoint
+
+A separate Rust route trial requires the API 36 AAudio full route list, two distinct shared 48 kHz stereo streams and bounded frame progress. It has no music or Direct USB path. Host tests cover drift, stalls, underruns, redirect, disconnect, partial open and release. All 431 Rust tests passed. No physical or acoustic proof.
+
+## 2.0.1-nightly.5 · candidate 165
+
+Dazz Wazzit → Card now includes two Listening Pressing sides. Names start hidden and reset when the side, tab or period changes. Each export draws only the selected side from local statistics. Favorite output is omitted because the summary does not track it. Three synthetic model tests passed. Android rendering, share sheet and compact device interaction still need verification.
+
+## Bottom Button Size · local checkpoint
+
+UI Studio’s saved scale now sizes swipe dock icons, More and Dazzle bottom actions in the app and its lockscreen. Touch slots remain at least 44 dp and drag math follows the current width. Existing layout, icon selection and storage keys preserved. Two host sizing tests and 428 Rust tests passed. Physical rendering pending.
+
+## App lockscreen parity · local only, based on b22cfc3
+
+The app lockscreen now uses the player performance switch, shell and window refresh preference from the main player. Deck dispatch, navigation guards, Android keyguard and media notifications are unchanged. Bottom Button Size is persisted but unused by both player hosts. Host checks passed (428 Rust, three isolated Kotlin tests including 384 × 476 dp usable space, activity wiring and syntax). Full Android build and physical lock/unlock rendering pending.
+
+## v2.0.1-nightly.4 (164) · gated DACIt control authorization
+
+A separate TLS session now checks the saved peer and a fresh, directional foreground grant. Rust permits only Pause and Resume toward the player role and Playing, Paused or Idle in reply. Sequence, nonce, rate and timeout checks fail closed. Revocation interrupts reads. A new pairing screen cancels old proof attempts. No control listener, user-facing toggle, playback handler or stream changes.
+
+Host checks passed with 428 Rust tests, 11 JVM tests including native Rust over mutual TLS loopback, four DACIt display checks and reconnect simulations. Host bindings regenerated. Isolated API 36 compile used HIG stubs. Physical Keystore, background lifecycle, Wi-Fi and playback acceptance pending.
+
+## v2.0.1-nightly.3 (163) · DACIt identity candidate
+
+Based on published d09554b. Android 13+ devices can check one another over private Wi-Fi with full QR or typed public-key fingerprints and Android Keystore mutual TLS. Both sides must opt in. Verification disconnects, saves one peer locally and supports manual recheck and forget. No playback commands, audio transfer, background reconnect, Bluetooth pairing or changes to existing streams. See docs/DACIT.md.
+
+Host TLS and QR tests, reconnect and privacy regression checks, and scripts/check.sh passed. Isolated API 36 compilation used a stub for shared HIG controls. CI 52808268769 passed on cddb91d. Both signed APKs match beta.3. Physical two-device Keystore, Wi-Fi discovery, camera, lifecycle, accessibility and small-screen tests pending.
+
+## v2.0.1-nightly.2 (162) · second candidate from 76a26d7 and 16a1572
+
+Native AAudio now supplies bounded read-only PCM windows to the existing stereo meter and spectrum readers. The producer skips a busy tap. Background, seek and pause end subscriptions. Reduced-motion pipeline readings refresh four times per second. Player Back registers above covered navigation and below nested deck handlers. 424 host tests, isolated stereo/FFT visibility checks and Kotlin syntax passed. Generated UniFFI on host. Android build, device gestures and visible meter acceptance pending for candidate 162.
+
+## v2.0.1-nightly.1 (161) · candidate only
+
+- Pipeline labels now follow the routed device even when an idle USB DAC remains attached. Updated Android regression fixtures for the new library sound default, the two distinct USB routes and a real paused playback request.
+- Corrected the Classic lyrics header height check in the first combined Android build. The host harness passed 12 PCM configurations, 36 USB prompt cases, 10 release cases and 10 settings destinations with simulated platform calls.
+- Audio keeps playback and routing. DSP owns the equalizer, speed and pitch, effects, ReplayGain and Gaming Mode. Library Health groups tag conflicts, duplicate review and batch tools. Player display owns optional points and play counts. Diagnostics remain available.
+- Fresh library and interface sounds default off. Explicit choices and player sounds are retained. Spotify sync stays on the integration card. No changes to acquisition. Both ABI builds, rendered UI, physical volume, USB permission, release and reconnect tests pending.
+
+## First USB candidate · integrated beta.3 and playlist159
+
+- Owner confirmed beta.3 restored sound on Y700 + TP65. The remaining mixer report needs hardware retesting. No device was connected for this pass.
+- Direct PCM now attempts the selected DAC at low levels and keeps compatible processed PCM on USB. Only completed source transfers qualify for verification. Rust checks the playback Feature Unit, range and actual level. Mute, ducking, software gain, processed or unconfirmed output cannot qualify. Disabling active direct output pauses to avoid a jump to a louder route.
+- Saved DAC choices cannot override Direct USB off. PCM idle claims now follow release policy. Open on Connect is searchable. 422 host Rust tests and seven isolated Kotlin tests passed. Android builds and physical acceptance pending.
+
+## Server playlist metadata · local only
+
+Jellyfin playlist metadata follows page offsets and keeps repeat positions. Explicit genre arrays survive linked metadata saves. Existing bulk edit behavior has synthetic regression coverage. No server playback or file writer changes.
+
+## Queue snapshots · local only
+
+Queue saves current and upcoming metadata in order, including repeated tracks. Local playlists retain fallback titles. Visible rows check supported local file access and identify unverified providers. No audio is copied.
+
+## Playlist import integrity · local only
+
+M3U and M3U8 retain ordered occurrences, unresolved rows and per-entry keys. Local metadata matching never opens playlist locations. Host import and JSON checks passed. Android UI and provider checks pending.
+
+## Folder selection · local only
+
+A tap on a track unavailable in Local Only leaves playback intact. Play All retains recursive order. Synthetic host cases passed. Android and Robolectric runs remain pending.
+
+## USB feedback pacing · local only
+
+Rejected malformed and off-rate feedback no longer truncates transfers or counts toward feedback statistics. After one second without a valid report, new packets use nominal pacing until feedback resumes. Host simulations passed. Hardware clock stability and fidelity remain unverified.
+
+## Calm lyrics · local only
+
+Classic Left and Classic Centered share the synced list and seek controls. Minimal Caption adds left and centered alignment to both mini paths. Saved styles remain unchanged. Android layout and device checks are pending.
+
+## DACIt trust boundary · local only
+
+- Wireless stream startup and retry require manual selection because legacy addresses do not prove peer identity. USB streaming still requires its grant. Control-only stays unavailable pending authenticated pairing and transport.
+
+## USB consent · local only
+
+- Passive USB monitoring no longer opens DACs. Scope launch and permission timing to Direct USB and distinguish open from attach. Serialize probe requests and reject stale replies. Host policy checks passed, Android prompts pending.
+
+## Swipe Bar · local only
+
+- Fresh and reset layouts use eight actions. More stays at the right. Added MixxIt!, saved profiles, lyric style, Quick Add and metadata editing. Existing pins remain intact.
+
+## DACIt display · local only
+
+- Friendly discovery and receiver labels, masked manual connection fields, explicit code reveal and generic errors. Transport unchanged.
+
+## Integration review · local only
+
+- All 11 checkpoints through f8e0ef9 reproduced from beta.2 in a temporary index. Restored the reversible Only One Line switch and aligned mini timing and next captions across blank markers.
+- 413 Rust tests, 56 isolated Kotlin checks and 360 synthetic native probes passed. All 65 changed Kotlin files parsed. Missing Android SDK blocks full app compilation and Android tests. Device acceptance pending. No release actions.
+
+## Compact EQ and lyric settings · local only
+
+- Short screens open at the EQ tabs. Scroll up for the overview. Added rotary focus feedback and focus scrolling in EQ sheets, compacted lyric previews and corrected the active EasyEQ summary.
+- 23 isolated Kotlin checks, 18 syntax checks, 360 synthetic native probes and 413 Rust tests passed. Android build blocked by missing SDK. Physical rendering and wheel behavior remain unverified.
+
+## Compact viewport · local only
+
+- Surfans rechecked on beta.2 build 159, 384 × 512 dp edge to edge and 384 × 476 dp between bars. Use the latter for the existing short-window controls in both shells. Account for the status bar inside XMB and analog lyric stages. CoverFlow already removes it.
+- Ten host layout and dock checks and 413 Rust tests passed. Screen asleep, no current UI rendering verified.
+
+## EasyEQ Sound Dial review · local only
+
+- Five dial choices, preamp-matched A/B and an explicit Apply step for per-route PEQ or approximate GEQ copies. Saved mood values and manual EQ remain separate. Zero bypasses the dial.
+- Output changes now follow the profile switch. USB uses Wired. Fixed duplicate EasyEQ filters in native dual-channel playback, cut-only GEQ fitting, legacy copy preamp previews and low-rate graphs.
+- 413 Rust tests passed serially after a prior USB timing failure. Nine isolated Kotlin tests, two host integration checks, 15 syntax checks and 360 synthetic native probes passed. Worst sampled GEQ error was 0.92 dB RMS and 4.00 dB peak.
+- Missing Android SDK blocks app build. Verify the 384 × 476 dp layout, focus, switching, actual route rates and live audio transitions on device. No push or release.
+
+## F20 viewport follow-up · local only
+
+- Reuse the measured lyric transport limit for portrait Default, CoverFlow and analog players. Added a 384 × 476 dp content-area regression. The shared slot compiled against cached Compose. Device rendering remains pending.
+
+## Surfans controls · local only
+
+- F20 mode adds reversible wheel direction, session-only pocket lock, Nav Forward traversal and hold shortcuts. Reverse cancels slider and seek edits. Existing app-window dispatcher only.
+- 18 isolated dispatch and policy tests passed with Android stubs. Actual firmware keys, Compose focus, pocket lock and screen-off behavior are pending device validation.
+
+## GadgetActivated local review · build 159
+
+- Normal compact analog lyrics use the available height after insets. Cinema pages measured lines at cue boundaries. Poster wraps oversized words. Next Cue and karaoke use the selected script. Explicitly choosing Romanization First enables readings.
+- Isolated host checks passed for lyric timing, saved styles, script order, dock and resume. Physical screen, route latency and startup remain unverified. Android SDK unavailable.
+
+## Surfans local review from fe88d2d
+
+- Both resume paths now require a matching live request before publishing resumed playback. Isolated pre/post guards reproduced false Playing on an empty URI-less resume. Two policy checks passed. No connected ADB device, so the reported first-play stall remains unconfirmed.
+- Short normal lyric panes move the header and tag warning into Tools. Compact analog decks reserve reading space. Japanese readings reuse word times only on exact tokenizer boundaries. Shared order and synthetic timing checks passed. Android layout, dictionary and Surfans route timing still need device review.
+
+## Local lyrics review from build 159
+
+- Phase 1 keeps Spotlight text stable and anchors Kinetic Poster to measured phrase bounds. Existing preference IDs remain valid. Offline checks passed, including 413 Rust tests and three Kotlin fixture checks with isolated Compose compilation. Android rendering pending.
+- Phase 2 separates layouts, compatible word effects and mini surfaces. Duet uses explicit TTML paragraph agents. Settings uses the player renderers at four sample positions. Eight isolated Kotlin checks and the 413 Rust tests passed. Android compilation, rendering and device interaction await an SDK and independent review.
+
+## v2.0.0-beta.3 (160) — emergency USB routing hotfix
+
+- Withdrew `v2.0.0-beta.2` as draft (tag `095e7158` and existing APK assets left intact). Built narrowly on `release/beta3-160` from `095e7158`, keeping `local/playlist159` (`354766e`) untouched.
+- Ported tested USB permission timing / single-flight request isolation (`3a15ef7`) and invalid/stale feedback pacing guard (`23bbcaa`).
+- Fixed Direct USB silence and ReChord silence after granting USB permission:
+  - Stop force-claiming `audioControlInterface` during track preparation (`lockClockWithTakeover = false` in `DazzitTrackSelection.kt`).
+  - Reattach Linux kernel driver (`USBDEVFS_IOCTL` + `USBDEVFS_CONNECT`, best-effort) after `releaseInterface` across `UsbDirectPcmSink`, `DirectDsdOutput`, `UsbProbe`, `DirectCheck`, and `PreDazzSheet`.
+  - Claim only `setOf(audioControlInterface, alt.interfaceNumber)` in `UsbDirectPcmSink` and let Rust `start_alt` perform the single verified `SET_CUR` + readback.
+  - Stop live `UsbDirectPcmSink` cleanly when turning Direct USB off (resuming PCM playback on Android output) or tapping Release USB.
+  - Clear sticky Android 14+ `MIXER_BEHAVIOR_BIT_PERFECT` mixer preferences when Bit-Perfect is disabled, `tierA` is unavailable, or DSP/Pure Mode-off changes audio.
+  - Route USB/Bluetooth selections in `AudioOutputController` through `AudioTrack.setPreferredDevice` (clearing stale jack/speaker overrides) instead of voice-call `setCommunicationDevice`, report actual active routed IDs, and stop forcing `preferredDevice = usbOut` on non-bit-perfect Android `AudioTrack`s.
+- **Verified locally:** `cargo fmt --check`, 416/416 Rust unit tests (including `USBDEVFS_IOCTL`/`USBDEVFS_CONNECT` ABI check and invalid feedback guard), `UsbAccessTest` (2/2), route preference checks (7 assertions), 20/20 release asset dry-run checks, and Kotlin syntax checks across 20 edited files.
+- **Pending CI & physical verification:** Android SDK unavailable locally; ARMv7/ARMv8 Gradle build, UniFFI generation, R8 register gate, Kotlin unit tests, and permanent APK signing run on GitHub Actions tag CI. Physical verification on Y700 + EPZ TP65 (permission grant/deny, Direct USB on/off, ReChord coexistence, Pure Mode toggle, Android/in-app output pickers) remains required after install.
+
+## v2.0.0-beta.2 (159) — withdrawn (draft)
 
 - Settings retains the landscape miniplayer during keyboard dismissal. Settings and Library swipebars follow the finger. Volume overlays ignore old presses.
 - Gapless seek keeps the audible successor. USB mixer verification requires a matching active route. Diagnostics preserve the playing source.

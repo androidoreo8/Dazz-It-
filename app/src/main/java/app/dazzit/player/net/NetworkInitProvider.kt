@@ -1,5 +1,6 @@
 package app.dazzit.player.net
 
+import app.dazzit.player.stream.YoutubeAddOn
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
@@ -21,6 +22,7 @@ class NetworkInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val app = context?.applicationContext ?: return true
         runCatching { SecureDns.load(app) }
+        YoutubeAddOn.attach(app)
         runCatching { MemoryTrim.install(app) }
         runCatching { StorageCleanup.schedule(app) }
         runCatching {

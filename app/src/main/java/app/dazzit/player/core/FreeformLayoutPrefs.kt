@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class FreeformModuleId(val label: String) {
-    STAGE("Cover / Stage"),
+    STAGE("Cover"),
     TITLE("Title & Artist"),
     DOCK("Tools Dock"),
     PROGRESS("Progress Bar"),

@@ -23,7 +23,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
+internal fun clampSeekPositionMs(positionMs: Long, durationMs: Long): Long =
+    if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else positionMs.coerceAtLeast(0L)
+
+internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = false) {
+    if (!fromRoom && _uiState.value.transportLocked) return
+    waitingAdvance?.cancel()
     if (dacItRx.get() != null) {
         val rx = dacItRx.get() ?: return
         if (rx.enhanced) {
@@ -43,13 +48,14 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
         return
     }
     if (castActive) {
+        listening.seek(positionMs)
         cast.seekTo(positionMs)
         syncMediaSession(force = true)
         persistPlaybackCheckpoint(force = true)
         return
     }
     listening.flush()
-    val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
+    val clamped = clampSeekPositionMs(positionMs, _uiState.value.durationMs)
     if (recapPreviewSession != null) {
         val snapshot = recapPreviewSession?.snapshot
         abandonRecapPreview()
@@ -66,17 +72,25 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
     } else {
         localEngine.seekTo(clamped)
     }
+    if (_uiState.value.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
     _uiState.update { it.copy(positionMs = clamped) }
+    if (!fromRoom) publishGuestCommand()
     syncMediaSession(force = true)
     persistPlaybackCheckpoint(force = true)
 }
 
 internal fun DazzitViewModel.stopAndResetImpl() {
+    transportRevision++
+    sharedSelection = null
+    hostStartPending = false
+    guestStartPending = false
+    deckLoad = null
     serverBytes?.close()
     serverBytes = null
     if (castDelegate.isInitialized()) cast.release()
     stopDacIt()
     stopStreamSender()
+    cancelWidditMatchSearch()
     streamJob?.cancel()
     cancelMechanicalGate()
     resumeSource = null
@@ -102,12 +116,14 @@ internal fun DazzitViewModel.stopAndResetImpl() {
     songReader?.close()
     songReader = null
     localEngine.stop()
+    directMain = null
+    clearDirectFacts()
     _uiState.update {
         it.copy(
             isPlaying = false,
             positionMs = 0L,
             playbackState = PlaybackState.Stopped,
-            transientStatus = "Stopped",
+            statusEvent = statusMessage("Stopped"),
         )
     }
     discordClient.onPlaybackChanged(
@@ -149,11 +165,13 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         (state.isPlaying || state.playbackState is PlaybackState.Paused)) {
         approvedDac = null
         stopAndReset()
-        _uiState.update { it.copy(transientStatus = "Native DSD stopped. Use DAC volume.") }
+        _uiState.update { it.copy(statusEvent = statusMessage("Native DSD stopped. Use DAC volume.")) }
     }
     val prevVol = state.volume
+    if (!volume01.isFinite()) return
     val requested = volume01.coerceIn(0f, 1f)
-    val direct = state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT
+    val pcm = directMain?.get()?.takeIf { it.isNativeTransportActive }
+    val direct = pcm != null || localEngine.directDsdDeviceId != null
     val clamped = if (direct || audioManager.isVolumeFixed) requested else {
         val stream = AudioManager.STREAM_MUSIC
         val max = audioManager.getStreamMaxVolume(stream).coerceAtLeast(1)
@@ -162,10 +180,13 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         try {
             if (audioManager.getStreamVolume(stream) != step) audioManager.setStreamVolume(stream, step, 0)
         } catch (_: SecurityException) {
-            _uiState.update { it.copy(transientStatus = "Use the device volume keys.") }
+            _uiState.update { it.copy(statusEvent = statusMessage("Use the device volume keys.")) }
         }
-        audioManager.getStreamVolume(stream).coerceIn(0, max).toFloat() / max
+        val actual = audioManager.getStreamVolume(stream).coerceIn(0, max)
+        if (actual != step) setTransientStatus("Android kept a different media volume. Check device volume controls.")
+        actual.toFloat() / max
     }
+    pcm?.requestVolume(clamped, clamped > prevVol)
     localEngine.setVolume(clamped)
     _uiState.update { it.copy(volume = clamped) }
     if (kotlin.math.abs(prevVol - clamped) > 0.001f && app.dazzit.player.data.Iso226LoudnessPrefs.state.value.enabled) {
@@ -173,6 +194,7 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
     }
     app.dazzit.player.widget.WidgetUpdater.volumeChanged(getApplication(), clamped.takeIf { direct })
     val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
+    if (state.widditPlayback.joined) return
     if (autoRules.pauseOnVolumeZero && clamped <= 0.001f && state.isPlaying) {
         togglePlayPause()
     } else if (autoRules.resumeOnVolumeUpFromZero && prevVol <= 0.001f && clamped > 0.001f && !state.isPlaying && state.activeTrack != null) {
@@ -247,14 +269,41 @@ internal fun DazzitViewModel.deleteImpulseImpl(name: String) {
 internal fun DazzitViewModel.syncDspChain(settings: UserSettings = _uiState.value.settings) {
     val st = _uiState.value
     playbackDsp.apply(st, settings, st.activeTrack)
+    val eff = st.copy(settings = settings).audible()
+    val dspChanges = app.dazzit.player.core.dsp.DspChainComposer.changesAudio(
+        peqEnabled = eff.eqEnabled,
+        peqPreset = eff.eqPreset,
+        extras = eff.dspExtras(eff.settings),
+    )
+    val easyActive = !eff.settings.pureMode &&
+        (app.dazzit.player.core.EasyEqPrefs.state.value.activeProfile.enabled ||
+            app.dazzit.player.core.SpeakerAutoEqEngine.state.value.speakerProfileEnabled)
+    if (!settings.tierABitPerfectEnabled || dspChanges || easyActive) {
+        audioProbe.clearPreferredMixerIfBitPerfect()
+    }
     _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) }
 }
 
 internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
+    configureUsbLaunch(_uiState.value.settings.usbPolicy.launchOnAttach(enabled))
     if (!enabled) {
+        usbSession++
+        permissionGeneration++
+        awaitingPermission = false
+        val st = _uiState.value
+        val activeUsbPcm = ownsPcmRequest()
+        if (activeUsbPcm) {
+            if (st.activeTrack != null) restoredCheckpointPendingStartMs = st.positionMs
+            localEngine.stop()
+            directMain = null
+            clearDirectFacts()
+            if (st.isPlaying && st.activeTrack != null) pauseMain(st.activeTrack, st)
+        }
         localEngine.releaseIdleUsb()
         approvedDac = null
-        if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false, usbLockedRateHz = null, usbSelectedAltSummary = null) }
+        if (st.activeTrack?.codec?.isDsd() == true) stopAndReset()
     }
     dacPreferenceKey()?.let { key ->
         val saved = PerDacUsbPrefs.get(getApplication<Application>(), key)
@@ -263,6 +312,20 @@ internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
     _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
     syncDspChain()
     viewModelScope.launch { settingsStore.setTierBUsbExclusiveEnabled(enabled) }
+    if (enabled) {
+        val st = _uiState.value
+        val track = st.activeTrack
+        val id = usbProbe.playbackDeviceId()
+        if (id != null && usbProbe.hasPlaybackPermission(id) && st.isPlaying && track?.uri != null &&
+            track.videoId == null && !track.codec.isDsd() && !track.isReferenceTone &&
+            !castActive && outgoing.get() == null && dacItRx.get() == null && !track.id.startsWith("peer:")
+        ) {
+            restoredCheckpointPendingStartMs = st.positionMs
+            selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = true)
+        } else if (id != null && !usbProbe.hasPlaybackPermission(id)) {
+            setTransientStatus("Direct USB needs access: ${st.settings.usbPolicy.prompt.label}")
+        }
+    }
 }
 
 internal fun DazzitViewModel.setDacAppVolumeImpl(enabled: Boolean) {
@@ -302,7 +365,7 @@ internal fun DazzitViewModel.pinCurrentEqToActiveDeviceImpl() {
     viewModelScope.launch {
         settingsStore.saveDeviceEqBinding(deviceKey, binding)
         _uiState.update {
-            it.copy(transientStatus = "Pinned ${st.eqPreset.name} to ${st.activeOutputDeviceName}")
+            it.copy(statusEvent = statusMessage("Pinned ${st.eqPreset.name} to ${st.activeOutputDeviceName}"))
         }
     }
 }
@@ -313,18 +376,22 @@ internal fun DazzitViewModel.unpinEqForActiveDeviceImpl() {
     viewModelScope.launch {
         settingsStore.removeDeviceEqBinding(deviceKey)
         _uiState.update {
-            it.copy(transientStatus = "Cleared EQ pin for ${st.activeOutputDeviceName}")
+            it.copy(statusEvent = statusMessage("Cleared EQ pin for ${st.activeOutputDeviceName}"))
         }
     }
 }
 
 internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
+    if (directUsbId() != null) return
     val info = audioProbe.activeOutputDeviceInfo()
-    val routeChanged = peqLibrary.refresh()
+    val routeChanged = peqLibrary.refresh() || _uiState.value.headphoneKey != peqLibrary.outputKey
     val prevType = lastAppliedDeviceType
     lastAppliedDeviceType = info.deviceType
+    if (prevType != info.deviceType) {
+        app.dazzit.player.core.EasyEqPrefs.followOutput(getApplication<Application>(), info.deviceType)
+    }
     val activeFmt = _uiState.value.activeTrack?.let { hardwareTargetFormatFor(it, _uiState.value.settings) }
-    val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt)
+    val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt, routedPorts = androidMainPorts())
     if (_uiState.value.activeTrack != null) {
         corePlayer.reportOutputFacts(freshFacts)
     }
@@ -332,12 +399,18 @@ internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
         st.copy(
             activeOutputDeviceType = info.deviceType,
             activeOutputDeviceName = info.displayName,
+            headphoneKey = peqLibrary.outputKey,
+            roomPreview = st.roomPreview.takeUnless { routeChanged || prevType != info.deviceType },
             outputFacts = if (st.activeTrack != null) freshFacts else st.outputFacts,
             outputStatus = if (st.activeTrack != null) corePlayer.currentStatus() else st.outputStatus,
         )
     }
     val settings = _uiState.value.settings
-    if (prevType != info.deviceType && settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
+    if ((prevType != info.deviceType || routeChanged) &&
+        (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF ||
+            settings.headphoneRooms.outputs.isNotEmpty() || _uiState.value.noiseSession != null ||
+            app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled)
+    ) {
         syncDspChain()
     }
     if (autoApplyEq && settings.autoSwitchEqByDevice && (routeChanged || prevType != info.deviceType)) {
@@ -361,7 +434,7 @@ internal fun DazzitViewModel.applyDeviceEqBindingIfPresent(deviceType: OutputDev
             eqPreset = parsed,
             eqError = null,
             settings = nextSettings,
-            transientStatus = "Auto-EQ · ${binding.presetName}",
+            statusEvent = playbackNote("Auto-EQ: ${binding.presetName}"),
         )
     }
     syncDspChain(settings = nextSettings)
@@ -384,7 +457,7 @@ internal fun DazzitViewModel.syncMediaSessionImpl(force: Boolean) {
     }
     if (!force && now - lastSessionSyncMs < AppPowerPolicy.sessionPositionSyncIntervalMs()) {
         val last = PlaybackSessionBridge.currentSnapshot()
-        if (last.track?.id == maskedTrack?.id && last.route == route && last.outputStatus == st.outputStatus &&
+        if (last.transportLocked == st.transportLocked && last.track?.id == maskedTrack?.id && last.route == route && last.outputStatus == st.outputStatus &&
             last.isPlaying == st.isPlaying && last.isPaused == (st.playbackState is PlaybackState.Paused) &&
             last.buffering == (st.playbackState is PlaybackState.Buffering) && last.durationMs == st.durationMs
         ) return
@@ -403,7 +476,10 @@ internal fun DazzitViewModel.syncMediaSessionImpl(force: Boolean) {
             outputStatus = st.outputStatus,
             liked = maskedTrack != null && maskedTrack.id in st.settings.likedTrackIds,
             playbackMode = st.playbackMode.name,
-            upNext = if (maskedTrack == null) null else st.upNextQueue.firstOrNull(),
+            upNext = if (maskedTrack == null || st.widditPlayback.followsHost) null
+                else st.widditNext?.track ?: st.upNextQueue.firstOrNull(),
+            transportLocked = st.transportLocked,
+            inRoom = st.widditPlayback.joined,
         ),
     )
 }
@@ -412,7 +488,7 @@ internal fun DazzitViewModel.setGaplessPlaybackEnabledImpl(enabled: Boolean) {
     _uiState.update {
         it.copy(
             settings = it.settings.copy(gaplessPlaybackEnabled = enabled),
-            transientStatus = if (enabled) "True gapless pre-buffering enabled" else "Gapless pre-buffering off",
+            statusEvent = statusMessage(if (enabled) "True gapless pre-buffering enabled" else "Gapless pre-buffering off"),
         )
     }
     viewModelScope.launch { settingsStore.setGaplessPlaybackEnabled(enabled) }
@@ -429,7 +505,7 @@ internal fun DazzitViewModel.setReplayGainSettingsImpl(mode: String, preampDb: F
                 replayGainFallbackDb = clampedFallback,
                 replayGainPreventClipping = preventClipping,
             ),
-            transientStatus = if (mode == "OFF") "ReplayGain off (Bit-Perfect allowed)" else "ReplayGain $mode active",
+            statusEvent = statusMessage(if (mode == "OFF") "ReplayGain off (Bit-Perfect allowed)" else "ReplayGain $mode active"),
         )
     }
     viewModelScope.launch {

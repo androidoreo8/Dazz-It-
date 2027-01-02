@@ -1,7 +1,6 @@
 package app.dazzit.player.core.dsp
 
 import kotlinx.serialization.Serializable
-import kotlin.math.abs
 
 /**
  * Legacy-compatible top-level Dither mode enum.
@@ -262,13 +261,4 @@ object PcmDither {
     }
 
     fun isAudiblyChanging(settings: DitherSettings): Boolean = settings.enabled
-
-    fun maxDitherAmplitudeLsb(values: FloatArray): Float {
-        var maxAbs = 0f
-        for (v in values) {
-            val a = abs(v)
-            if (a > maxAbs) maxAbs = a
-        }
-        return maxAbs
-    }
 }

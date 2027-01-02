@@ -27,6 +27,7 @@ import app.dazzit.player.data.VinylPlayerConfig
 import app.dazzit.player.integrations.widdit.WidditProtocol
 import app.dazzit.player.integrations.widdit.WidditQueueItem
 import app.dazzit.player.integrations.widdit.WidditRoom
+import app.dazzit.player.integrations.widdit.widditRelayRequest
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.components.LibraryCategory
@@ -64,6 +65,14 @@ class VinylEdgeWidditR2rSquigTest {
     @Test
     fun outputDockActionIsIncludedInDefaults() {
         assertTrue(PlayerDockAction.DEFAULT_IDS.contains(PlayerDockAction.OUTPUT.id))
+    }
+
+    @Test
+    fun malformedRelayAddressesDoNotReachTheWebSocket() {
+        assertTrue(widditRelayRequest("ws://") == null)
+        assertTrue(widditRelayRequest("wss://bad host/room") == null)
+        assertTrue(widditRelayRequest("https://example.org") == null)
+        assertTrue(widditRelayRequest(" wss://example.org/room ") != null)
     }
 
     @Test
@@ -200,11 +209,18 @@ class VinylEdgeWidditR2rSquigTest {
     @Test
     fun vinylEdgePortraitAndLandscapeGeometryKeepStylusOnGrooves() {
         val ref = computeEdgeTonearmGeometry(widthPx = 1428f, heightPx = 2000f)
-        assertEquals(0f, ref.discCenter.y - ref.discRadiusPx, 1f)
-        assertEquals(0.835f, (ref.discCenter.y + ref.discRadiusPx) / 2000f, 0.01f)
-        assertEquals(0.76f, (ref.discCenter.x + ref.discRadiusPx) / 1428f, 0.005f)
+        assertEquals(-0.236f, (ref.discCenter.y - ref.discRadiusPx) / ref.discRadiusPx, 0.001f)
+        assertEquals(0.811f, (ref.discCenter.y + ref.discRadiusPx) / 2000f, 0.01f)
+        assertEquals(0.809f, (ref.discCenter.x + ref.discRadiusPx) / 1428f, 0.005f)
+        for ((w, h) in listOf(360f to 780f, 320f to 640f, 384f to 512f)) {
+            val g = app.dazzit.player.ui.screens.computeEdgeTonearmGeometry(w, h)
+            val plateLeft = g.pivot.x - 23f * app.dazzit.player.ui.screens.edgeArmScale(g.discRadiusPx)
+            val room = app.dazzit.player.ui.screens.edgeTitleSideRoomDp(w, h)
+            assertTrue("Title clears the arm base on ${w}x$h", w - room < plateLeft)
+            assertTrue("Title keeps enough width on ${w}x$h", w - 2 * room >= w * 0.4f)
+        }
         val refLeftCrop = -(ref.discCenter.x - ref.discRadiusPx) / (ref.discRadiusPx * 2f)
-        assertEquals(0.35f, refLeftCrop, 0.02f)
+        assertEquals(0.38f, refLeftCrop, 0.02f)
 
         val viewports = listOf(
             1428f to 2000f, // reference portrait
@@ -221,8 +237,8 @@ class VinylEdgeWidditR2rSquigTest {
             assertTrue(g.pivot.y <= h * 0.82f && g.pivot.y >= g.discCenter.y + 0.7f * g.discRadiusPx)
             val isLand = w > h * 1.1f
             if (!isLand) {
-                assertEquals("Top edge on ${w}x$h", 0f, g.discCenter.y - g.discRadiusPx, 1f)
-                assertEquals("Right rim on ${w}x$h", 0.76f, (g.discCenter.x + g.discRadiusPx) / w, 0.005f)
+                assertEquals("Runs off the top on ${w}x$h", -0.236f, (g.discCenter.y - g.discRadiusPx) / g.discRadiusPx, 0.01f)
+                assertEquals("Right rim on ${w}x$h", 0.809f, (g.discCenter.x + g.discRadiusPx) / w, 0.005f)
                 assertTrue("Spindle stays on-screen on ${w}x$h", g.discCenter.x > 0f)
                 assertTrue("Pivot stays right of vinyl rim on ${w}x$h", g.pivot.x > g.discCenter.x + g.discRadiusPx)
             }
@@ -238,6 +254,9 @@ class VinylEdgeWidditR2rSquigTest {
             val parkedTip = edgeStylusTipOffset(g.pivot, g.effectiveArmLenPx, g.parkedAngleDeg)
             val parkedDist = kotlin.math.hypot(parkedTip.x - g.discCenter.x, parkedTip.y - g.discCenter.y)
             assertTrue("Parked stylus clears disc rim on ${w}x$h", parkedDist > g.discRadiusPx)
+            val besideTube = g.discRadiusPx * 14f / 165f
+            val upright = app.dazzit.player.ui.screens.edgeCanvasRotateDegForTip(g.parkedAngleDeg, besideTube, g.effectiveArmLenPx)
+            assertEquals("Parked arm stands upright on ${w}x$h", 180f, upright, 0.05f)
         }
     }
 

@@ -84,6 +84,9 @@ internal object JellyfinReplies {
             sampleRateHz = audio?.int("SampleRate")?.takeIf { it > 0 } ?: 44_100,
             bitDepth = audio?.int("BitDepth")?.takeIf { it > 0 } ?: 16,
             channels = audio?.int("Channels")?.takeIf { it > 0 } ?: 2,
+            genres = (obj["Genres"] as? JsonArray).orEmpty().mapNotNull {
+                (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            }.distinctBy { it.lowercase() },
             suffix = if (codecName == "alac") "alac" else codecName.ifBlank { container },
         )
     }
@@ -174,12 +177,31 @@ internal class JellyfinServer(
         ).items,
     )
 
-    override suspend fun playlists(): List<ServerPlaylist> = JellyfinReplies.playlists(
-        page(items("IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName&Fields=ChildCount")).items,
+    // Advance by raw items, including non-audio rows. Repeated song IDs are intentional.
+    private suspend fun <T> playlistPages(path: String, parse: (List<JsonObject>) -> List<T>): List<T> {
+        val result = mutableListOf<T>()
+        var offset = 0
+        var total: Int? = null
+        while (true) {
+            val batch = page("$path&${paging(offset, 200)}")
+            if (total == null) total = batch.total
+            if (batch.total != total || batch.total !in 0..100_000 ||
+                offset + batch.items.size > batch.total || (batch.items.isEmpty() && offset < batch.total)
+            ) throw ServerError("Incomplete playlist reply. Refresh and try again.")
+            result.addAll(parse(batch.items))
+            offset += batch.items.size
+            if (offset >= batch.total) return result
+        }
+    }
+
+    override suspend fun playlists(): List<ServerPlaylist> = playlistPages(
+        items("IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName&Fields=ChildCount"),
+        JellyfinReplies::playlists,
     )
 
-    override suspend fun playlistSongs(playlistId: String): List<ServerSong> = JellyfinReplies.songs(
-        page("/Playlists/${encode(playlistId)}/Items?userId=$user&Fields=MediaStreams,MediaSources").items,
+    override suspend fun playlistSongs(playlistId: String): List<ServerSong> = playlistPages(
+        "/Playlists/${encode(playlistId)}/Items?userId=$user&Fields=MediaStreams,MediaSources,Genres",
+        JellyfinReplies::songs,
     )
 
     override suspend fun starred(): ServerShelf {

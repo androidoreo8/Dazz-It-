@@ -15,9 +15,11 @@ use crate::decode::{DecodeSession, DecodedFormat};
 use crate::dsp::chain::{DynamicsSettings, RustDspChain};
 use crate::dsp::convolver::{ImpulseWave, MAX_FILE_BYTES};
 use crate::dsp::crossfeed::CrossfeedLevel;
+use crate::dsp::dazzhhh::Link;
+use crate::dsp::dazzmosphere::Settings as RoomSettings;
 use crate::dsp::limiter::LookaheadLimiterSettings;
 use crate::dsp::loudness::Iso226LoudnessSettings;
-use crate::dsp::peq::{changes_audio as peq_changes_audio, DualChannelPeqConfig};
+use crate::dsp::peq::DualChannelPeqConfig;
 use crate::dsp::r2r_dac::R2rDacSettings;
 use crate::dsp::texture::Settings as TextureSettings;
 use crate::dsp::tube_amp::TubeAmpSettings;
@@ -37,12 +39,12 @@ fn lock_unpoison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn frames_to_ms(frames: u64, sample_rate: u32) -> u64 {
+pub(crate) fn frames_to_ms(frames: u64, sample_rate: u32) -> u64 {
     let sr = u128::from(sample_rate.max(1));
     ((u128::from(frames) * 1_000) / sr) as u64
 }
 
-fn ms_to_frames(ms: u64, sample_rate: u32) -> u64 {
+pub(crate) fn ms_to_frames(ms: u64, sample_rate: u32) -> u64 {
     ((u128::from(ms) * u128::from(sample_rate)) / 1_000) as u64
 }
 
@@ -59,7 +61,7 @@ fn effective_duration_ms(format: DecodedFormat, start_ms: u64, end_ms: Option<u6
     }
 }
 
-fn open_session_with_range(
+pub(crate) fn open_session_with_range(
     session: Result<DecodeSession, PlayerError>,
     start_ms: u64,
     end_ms: u64,
@@ -80,16 +82,16 @@ fn open_session_with_range(
     })
 }
 
-struct TrackSlot {
-    session: DecodeSession,
-    format: DecodedFormat,
-    start_ms: u64,
-    end_ms: Option<u64>,
-    duration_ms: u64,
+pub(crate) struct TrackSlot {
+    pub(crate) session: DecodeSession,
+    pub(crate) format: DecodedFormat,
+    pub(crate) start_ms: u64,
+    pub(crate) end_ms: Option<u64>,
+    pub(crate) duration_ms: u64,
 }
 
 impl TrackSlot {
-    fn seek_absolute(&mut self, target_ms: u64) -> Result<u64, PlayerError> {
+    pub(crate) fn seek_absolute(&mut self, target_ms: u64) -> Result<u64, PlayerError> {
         // A codec seek can land at the preceding packet. Discard its leading
         // frames so seeking to zero never plays the preceding CUE track.
         self.session.set_range_ms(target_ms, self.end_ms)?;
@@ -106,7 +108,7 @@ struct PendingBoundary {
     next_duration_ms: u64,
 }
 
-fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> {
+pub(crate) fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> {
     if !matches!(channels, 1 | 2 | 4)
         || bytes.is_empty()
         || bytes.len() > MAX_FILE_BYTES
@@ -131,8 +133,10 @@ fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> 
 
 #[derive(Clone)]
 struct DspConfig {
-    peq: Option<PeqPreset>,
+    peq: DualChannelPeqConfig,
     crossfeed: CrossfeedLevel,
+    room: RoomSettings,
+    noise: Option<Arc<Link>>,
     loudness: Iso226LoudnessSettings,
     limiter: LookaheadLimiterSettings,
     texture: TextureSettings,
@@ -151,8 +155,10 @@ struct DspConfig {
 impl Default for DspConfig {
     fn default() -> Self {
         Self {
-            peq: None,
+            peq: DualChannelPeqConfig::default(),
             crossfeed: CrossfeedLevel::Off,
+            room: RoomSettings::default(),
+            noise: None,
             loudness: Iso226LoudnessSettings::default(),
             limiter: LookaheadLimiterSettings::default(),
             texture: TextureSettings::default(),
@@ -172,7 +178,7 @@ impl Default for DspConfig {
 
 impl DspConfig {
     fn is_active(&self) -> bool {
-        let peq_active = self.peq.as_ref().is_some_and(peq_changes_audio);
+        let peq_active = self.peq.changes_audio();
         let loudness_active = self.loudness.enabled
             && self.loudness.reference_db.is_finite()
             && self.loudness.attenuation_db.is_finite()
@@ -187,6 +193,8 @@ impl DspConfig {
 
         peq_active
             || self.crossfeed.is_active()
+            || self.room.enabled
+            || self.noise.is_some()
             || loudness_active
             || self.texture.enabled()
             || self.tube.is_active()
@@ -198,15 +206,10 @@ impl DspConfig {
             || vol_active
     }
 
-    fn dual_peq_config(&self) -> DualChannelPeqConfig {
-        match &self.peq {
-            Some(preset) => DualChannelPeqConfig::from_mono(preset.clone()),
-            None => DualChannelPeqConfig::default(),
-        }
-    }
-
     // Executed at setup or on the producer, never from the sink's audio callback.
     fn apply_effects(&self, chain: &mut RustDspChain) {
+        chain.set_dazzmosphere(self.room);
+        chain.set_dazzhhh(self.noise.clone());
         chain.set_tube_amp(self.tube);
         chain.set_r2r_dac(self.dac);
         chain.set_dynamics(self.dynamics);
@@ -218,7 +221,7 @@ impl DspConfig {
 
     fn apply_to(&self, chain: &mut RustDspChain) {
         self.apply_effects(chain);
-        chain.set_peq(&self.dual_peq_config());
+        chain.set_peq(&self.peq);
         chain.set_crossfeed(self.crossfeed);
         chain.set_loudness(self.loudness);
         chain.set_texture(self.texture);
@@ -234,7 +237,7 @@ impl DspConfig {
     fn configure_for_rate(&self, chain: &mut RustDspChain, sample_rate: u32) {
         chain.configure_sample_rate(
             sample_rate,
-            &self.dual_peq_config(),
+            &self.peq,
             self.crossfeed,
             self.loudness,
             self.texture,
@@ -283,7 +286,53 @@ impl Default for Mailbox {
     }
 }
 
+/// Android's existing stereo/FFT displays share one tap. Only the polling
+/// thread allocates or waits. A busy display loses a block, never playback.
+#[derive(Default)]
+pub(crate) struct MeterWindow {
+    watching: AtomicBool,
+    samples: Mutex<VecDeque<f32>>,
+}
+
+impl MeterWindow {
+    pub(crate) fn push(&self, block: &[f32], channels: usize) {
+        if !self.watching.load(Ordering::Acquire) || !(1..=2).contains(&channels) {
+            return;
+        }
+        let Ok(mut samples) = self.samples.try_lock() else {
+            return;
+        };
+        if !self.watching.load(Ordering::Relaxed) {
+            return;
+        }
+        let limit = crate::telemetry::FFT_SIZE * channels;
+        let block = &block[block.len().saturating_sub(limit)..];
+        let discard = (samples.len() + block.len()).saturating_sub(limit);
+        samples.drain(..discard);
+        samples.extend(block.iter().copied());
+    }
+
+    pub(crate) fn poll(&self, watching: bool) -> Vec<u8> {
+        let mut samples = lock_unpoison(&self.samples);
+        if !watching {
+            self.watching.store(false, Ordering::Release);
+            samples.clear();
+            return Vec::new();
+        }
+        if !self.watching.load(Ordering::Relaxed) {
+            samples.reserve(crate::telemetry::FFT_SIZE * 2);
+            self.watching.store(true, Ordering::Release);
+        }
+        let mut pcm = Vec::with_capacity(samples.len() * 4);
+        for sample in samples.drain(..) {
+            pcm.extend_from_slice(&sample.to_le_bytes());
+        }
+        pcm
+    }
+}
+
 struct EngineShared {
+    meter: MeterWindow,
     epoch: Instant,
     position_ms: AtomicU64,
     duration_ms: AtomicU64,
@@ -302,6 +351,7 @@ struct EngineShared {
 impl EngineShared {
     fn new() -> Self {
         Self {
+            meter: MeterWindow::default(),
             epoch: Instant::now(),
             position_ms: AtomicU64::new(0),
             duration_ms: AtomicU64::new(0),
@@ -486,10 +536,11 @@ struct ProducerContext {
     dsp: RustDspChain,
     applied_dsp_gen: u64,
     decode_buf: Vec<f32>,
-    stereo_scratch: Vec<f32>,
     pending_push_offset: usize,
     pending_push_len: usize,
     sink_base_frame: u64,
+    last_sink_read: u64,
+    render_clock: u64,
     track_seek_base_frames: u64,
     track_pushed_frames: u64,
     active_duration_ms: u64,
@@ -517,7 +568,7 @@ impl ProducerContext {
         let ring = sink.ring();
         let sr = track.format.sample_rate;
         let ch = usize::from(track.format.channels.max(1));
-        let mut dsp = RustDspChain::new(sr);
+        let mut dsp = RustDspChain::with_channels(sr, ch.min(2));
         dsp_config.configure_for_rate(&mut dsp, sr);
         let initial_seek_frames = ms_to_frames(
             track.session.position_ms().saturating_sub(track.start_ms),
@@ -543,10 +594,11 @@ impl ProducerContext {
             dsp,
             applied_dsp_gen: initial_dsp_gen,
             decode_buf: vec![0.0f32; block_frames * ch],
-            stereo_scratch: vec![0.0f32; block_frames * 2],
             pending_push_offset: 0,
             pending_push_len: 0,
             sink_base_frame,
+            last_sink_read: sink_base_frame,
+            render_clock: sink_base_frame,
             track_seek_base_frames: initial_seek_frames,
             track_pushed_frames: 0,
             active_duration_ms,
@@ -782,6 +834,8 @@ impl ProducerContext {
                 self.applied_dsp_gen = self.shared.dsp_gen.load(Ordering::Acquire);
                 mb.dsp_config.clone()
             };
+            let ch = usize::from(new_track.format.channels.clamp(1, 2));
+            self.dsp = RustDspChain::with_channels(new_track.format.sample_rate, ch);
             cfg.configure_for_rate(&mut self.dsp, new_track.format.sample_rate);
         } else {
             let _ = self.sink.flush();
@@ -797,7 +851,7 @@ impl ProducerContext {
             .saturating_sub(new_track.start_ms);
         self.track_seek_base_frames = ms_to_frames(rel_pos_ms, new_track.format.sample_rate);
         self.track_pushed_frames = 0;
-        self.sink_base_frame = self.sink.frames_played();
+        self.reset_render_clock();
         self.decoder_eof = new_track.session.is_eof();
         self.tail_drained = false;
         self.track = new_track;
@@ -840,7 +894,7 @@ impl ProducerContext {
             self.pending_push_offset = 0;
             self.pending_push_len = 0;
             self.boundaries.clear();
-            self.sink_base_frame = self.sink.frames_played();
+            self.reset_render_clock();
             self.track_seek_base_frames = ms_to_frames(rel_pos, self.track.format.sample_rate);
             self.track_pushed_frames = 0;
             self.decoder_eof = self.track.session.is_eof();
@@ -904,6 +958,7 @@ impl ProducerContext {
             end_sink_frame,
             next_duration_ms,
         });
+        self.dsp.reset_dazzmosphere();
         self.decoder_eof = next_eof;
         self.tail_drained = false;
         self.ring.set_eof(false);
@@ -914,27 +969,8 @@ impl ProducerContext {
     }
 
     fn process_dsp_block(&mut self, frames: usize, ch: usize) {
-        if !self.dsp.is_active() {
-            return;
-        }
-        if ch == 2 {
-            self.dsp.process(&mut self.decode_buf[..frames * 2]);
-        } else if ch == 1 {
-            // Upmix mono -> stereo scratch, run stereo DSP chain, fold back to mono.
-            let needed = frames * 2;
-            if self.stereo_scratch.len() < needed {
-                self.stereo_scratch.resize(needed, 0.0);
-            }
-            for i in 0..frames {
-                let s = self.decode_buf[i];
-                self.stereo_scratch[i * 2] = s;
-                self.stereo_scratch[i * 2 + 1] = s;
-            }
-            self.dsp.process(&mut self.stereo_scratch[..needed]);
-            for i in 0..frames {
-                self.decode_buf[i] =
-                    0.5 * (self.stereo_scratch[i * 2] + self.stereo_scratch[i * 2 + 1]);
-            }
+        if matches!(ch, 1 | 2) {
+            self.dsp.process(&mut self.decode_buf[..frames * ch]);
         }
     }
 
@@ -943,39 +979,18 @@ impl ProducerContext {
             return 0;
         }
         let ch = usize::from(self.track.format.channels.max(1));
-        if ch == 2 {
-            let max_samples = self.block_frames * 2;
-            if self.decode_buf.len() < max_samples {
-                self.decode_buf.resize(max_samples, 0.0);
-            }
-            let n = self.dsp.drain_tail(&mut self.decode_buf[..max_samples]);
-            if n > 0 {
-                self.tap_telemetry(&self.decode_buf[..n], 2);
-                let frames = n / 2;
-                self.track_pushed_frames = self.track_pushed_frames.saturating_add(frames as u64);
-                self.queue_push(n);
-            }
-            n
-        } else if ch == 1 {
-            let max_samples = self.block_frames * 2;
-            if self.stereo_scratch.len() < max_samples {
-                self.stereo_scratch.resize(max_samples, 0.0);
-            }
-            let n = self.dsp.drain_tail(&mut self.stereo_scratch[..max_samples]);
-            if n > 0 {
-                let frames = n / 2;
-                for i in 0..frames {
-                    self.decode_buf[i] =
-                        0.5 * (self.stereo_scratch[i * 2] + self.stereo_scratch[i * 2 + 1]);
-                }
-                self.tap_telemetry(&self.decode_buf[..frames], 1);
-                self.track_pushed_frames = self.track_pushed_frames.saturating_add(frames as u64);
-                self.queue_push(frames);
-            }
-            n
-        } else {
-            0
+        if ch > 2 {
+            return 0;
         }
+        let n = self
+            .dsp
+            .drain_tail(&mut self.decode_buf[..self.block_frames * ch]);
+        if n > 0 {
+            self.tap_telemetry(&self.decode_buf[..n], ch);
+            self.track_pushed_frames = self.track_pushed_frames.saturating_add((n / ch) as u64);
+            self.queue_push(n);
+        }
+        n
     }
 
     fn queue_push(&mut self, sample_count: usize) {
@@ -1007,6 +1022,7 @@ impl ProducerContext {
     }
 
     fn tap_telemetry(&self, samples: &[f32], ch: usize) {
+        self.shared.meter.push(samples, ch);
         if !self.shared.telemetry_enabled.load(Ordering::Acquire) {
             return;
         }
@@ -1014,12 +1030,33 @@ impl ProducerContext {
         engine.push_interleaved_f32(samples, self.track.format.sample_rate, ch);
     }
 
+    fn reset_render_clock(&mut self) {
+        self.sink_base_frame = self.sink.frames_played();
+        self.last_sink_read = self.sink_base_frame;
+        self.render_clock = self.sink_base_frame;
+    }
+
     fn update_telemetry_position(&mut self) {
-        let played_total = self.sink.frames_played();
-        if played_total < self.sink_base_frame {
-            // Guard against vendor HAL counter resets.
-            self.sink_base_frame = played_total;
-        }
+        // A backwards HAL read cannot undo played frames. Resume counting from
+        // the new reading without moving queued boundaries or guessing lost time.
+        let read = self.sink.frames_played();
+        self.render_clock = self
+            .render_clock
+            .saturating_add(read.saturating_sub(self.last_sink_read));
+        self.last_sink_read = read;
+
+        // The device clock includes silence supplied on callback starvation.
+        // Bound it by actual PCM removed from the ring, while still respecting
+        // a slower device clock. Partially submitted blocks also count as queued.
+        let pending = self
+            .pending_push_len
+            .saturating_sub(self.pending_push_offset)
+            / self.ring.channels();
+        let queued = self.ring.queued_frames().saturating_add(pending);
+        let consumed = self.track_pushed_frames.saturating_sub(queued as u64);
+        let played_total = self
+            .render_clock
+            .min(self.sink_base_frame.saturating_add(consumed));
 
         // Advance past any gapless track boundaries that have played out of the ring.
         while let Some(front) = self.boundaries.front() {
@@ -1349,13 +1386,30 @@ impl PlaybackEngine {
         if let Some(h) = handle {
             let _ = h.join();
         }
+        self.shared.meter.poll(false);
         if self.shared.telemetry_enabled.load(Ordering::Acquire) {
             lock_unpoison(&self.shared.telemetry).mark_idle();
         }
     }
 
     pub fn set_dsp_peq(&self, preset: Option<PeqPreset>) {
-        self.shared.update_dsp(|cfg| cfg.peq = preset);
+        self.set_playback_eq(
+            preset
+                .map(DualChannelPeqConfig::from_mono)
+                .unwrap_or_default(),
+        );
+    }
+
+    pub fn set_playback_eq(&self, config: DualChannelPeqConfig) {
+        self.shared.update_dsp(|cfg| cfg.peq = config);
+    }
+
+    pub fn set_dsp_dazzhhh(&self, link: Option<Arc<Link>>) {
+        self.shared.update_dsp(|cfg| cfg.noise = link);
+    }
+
+    pub fn set_dsp_dazzmosphere(&self, settings: RoomSettings) {
+        self.shared.update_dsp(|cfg| cfg.room = settings);
     }
 
     pub fn set_dsp_crossfeed(&self, level: CrossfeedLevel) {
@@ -1454,6 +1508,10 @@ impl PlaybackEngine {
         self.shared.update_dsp(|cfg| {
             cfg.volume_linear = if gain.is_finite() { gain.max(0.0) } else { 1.0 };
         });
+    }
+
+    pub fn poll_meter_pcm(&self, watching: bool) -> Vec<u8> {
+        self.shared.meter.poll(watching)
     }
 
     pub fn set_telemetry_enabled(&self, enabled: bool) {
@@ -1580,6 +1638,76 @@ mod tests {
             }
         }
         buf
+    }
+
+    #[test]
+    fn stereo_bass_and_transients_survive_native_decode_and_output() {
+        for (rate, weak_device) in [(44_100, true), (48_000, false)] {
+            let frames = 6_123;
+            let wav = TempWav::new("bass", rate, 2, frames, 0.0);
+            let mut data = fs::read(&wav.path).unwrap();
+            let mut expected = Vec::new();
+            for n in 0..frames {
+                let phase = n as f32 * TAU / rate as f32;
+                let bass = ((phase * 31.0).sin() * 1024.0) as i16;
+                let pair = match n {
+                    0..=1499 => [bass, 0],
+                    1500..=2999 => [0, bass],
+                    3000..=4499 => [bass, bass],
+                    4500 => [-30_000, 30_000],
+                    _ => [bass, ((phase * 47.0).sin() * 512.0) as i16],
+                };
+                expected.extend(pair);
+            }
+            for (bytes, sample) in data[44..].as_chunks_mut::<2>().0.iter_mut().zip(&expected) {
+                bytes.copy_from_slice(&sample.to_le_bytes());
+            }
+            fs::write(&wav.path, data).unwrap();
+            let engine = PlaybackEngine::new_with_config(weak_device, None, true);
+            engine.open_path(&wav.path, 0, 0).unwrap();
+            let track = lock_unpoison(&engine.shared.mailbox)
+                .pending_primary
+                .take()
+                .unwrap();
+            let opts = SinkOptions {
+                weak_device,
+                device_id: None,
+                use_mock: true,
+            };
+            let mut sink = ActiveSink::open(track.format, opts).unwrap();
+            sink.start().unwrap();
+            let mut ctx = ProducerContext::new(
+                engine.shared.clone(),
+                opts,
+                track,
+                sink,
+                &DspConfig::default(),
+                0,
+            );
+            assert!(!ctx.dsp.is_active());
+            let mut cursor = 0;
+            loop {
+                let n = ctx
+                    .track
+                    .session
+                    .read_f32_into(&mut ctx.decode_buf)
+                    .unwrap();
+                if n == 0 {
+                    break;
+                }
+                ctx.process_dsp_block(n, 2);
+                ctx.queue_push(n * 2);
+                let mut out = vec![0; n * 2];
+                crate::output::aaudio::render_i16(&ctx.ring, &mut out);
+                for (index, &sample) in out.iter().enumerate() {
+                    let target = expected[cursor + index];
+                    assert_eq!(ctx.decode_buf[index], f32::from(target) / 32768.0);
+                    assert_eq!(sample, target);
+                }
+                cursor += n * 2;
+            }
+            assert_eq!(cursor, expected.len());
+        }
     }
 
     fn wait_until(timeout_ms: u64, mut cond: impl FnMut() -> bool) -> bool {
@@ -1778,8 +1906,63 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn fd_cue_ranges_stop_exactly_and_count_only_consumed_boundaries() {
+        check_fd_boundary(CallbackCase::Normal);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gapless_boundary_excludes_callback_starvation_silence() {
+        check_fd_boundary(CallbackCase::Starved);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gapless_boundary_survives_render_clock_reset() {
+        check_fd_boundary(CallbackCase::Reset);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn partial_callback_underrun_does_not_skip_the_rest_of_a_cue() {
+        check_fd_boundary(CallbackCase::Partial);
+    }
+
+    #[cfg(unix)]
+    enum CallbackCase {
+        Normal,
+        Starved,
+        Reset,
+        Partial,
+    }
+
+    #[cfg(unix)]
+    fn check_fd_boundary(case: CallbackCase) {
         use std::os::fd::IntoRawFd;
         let wav = TempWav::new("cue_fd", 48_000, 2, 48_000, 440.0);
+        // Each stereo frame has a unique marker across the two cue ranges.
+        let mut data = build_wav_s16(48_000, 2, 48_000, 0.0, 0.0);
+        for frame in 4800..7200 {
+            let offset = 44 + frame * 4;
+            let value = frame as i16;
+            data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+            data[offset + 2..offset + 4].copy_from_slice(&(-value).to_le_bytes());
+        }
+        fs::write(&wav.path, data).unwrap();
+        let markers = |first: usize, count: usize| -> Vec<f32> {
+            (first..first + count)
+                .flat_map(|frame| {
+                    let x = frame as f32 / 32768.0;
+                    [x, -x]
+                })
+                .collect()
+        };
+        let partial = matches!(case, CallbackCase::Partial);
+        let reset_clock = matches!(case, CallbackCase::Reset);
+        let startup_padding = if matches!(case, CallbackCase::Starved | CallbackCase::Reset) {
+            480
+        } else {
+            0
+        };
         let fd = || fs::File::open(&wav.path).unwrap().into_raw_fd();
         let engine = PlaybackEngine::new_with_config(false, None, true);
         engine.open_fd(fd(), Some("wav"), 100, 120).unwrap();
@@ -1793,7 +1976,7 @@ mod tests {
         let track = mb.pending_primary.take().unwrap();
         drop(mb);
         let opts = SinkOptions {
-            weak_device: false,
+            weak_device: startup_padding > 0,
             device_id: None,
             use_mock: true,
         };
@@ -1807,40 +1990,83 @@ mod tests {
             &DspConfig::default(),
             0,
         );
+        let render = |sink: &ActiveSink, frames| match sink {
+            ActiveSink::Mock(mock) => mock.render_frames(frames),
+            #[cfg(target_os = "android")]
+            ActiveSink::Native(_) => unreachable!(),
+        };
+        if startup_padding > 0 {
+            assert_eq!(
+                render(&ctx.sink, startup_padding),
+                vec![0.0; startup_padding * 2]
+            );
+        }
         for expected in [960, 1440] {
             let mut frames = 0;
             loop {
-                let n = ctx
-                    .track
-                    .session
-                    .read_f32_into(&mut ctx.decode_buf)
-                    .unwrap();
+                let first_block = partial && expected == 960 && frames == 0;
+                let buffer = if first_block {
+                    &mut ctx.decode_buf[..960]
+                } else {
+                    &mut ctx.decode_buf[..]
+                };
+                let n = ctx.track.session.read_f32_into(buffer).unwrap();
                 if n == 0 {
                     break;
                 }
                 frames += n;
                 ctx.track_pushed_frames += n as u64;
                 ctx.queue_push(n * 2);
+                if first_block {
+                    assert_eq!(n, 480);
+                    let mut first = markers(4800, 480);
+                    first.resize(960 * 2, 0.0);
+                    assert_eq!(render(&ctx.sink, 960), first);
+                    ctx.update_telemetry_position();
+                    assert_eq!(engine.position_ms(), 10);
+                    assert_eq!(engine.gapless_transition_count(), 0);
+                }
             }
             assert_eq!(frames, expected);
             ctx.handle_track_eof();
         }
         assert!(ctx.decoder_eof);
-        assert_eq!(ctx.ring.queued_frames(), 2400);
-        for (frames, count, duration) in [(959, 0, 20), (1, 1, 30), (1440, 1, 30)] {
-            match &ctx.sink {
-                ActiveSink::Mock(mock) => {
-                    mock.render_frames(frames);
-                }
-                #[cfg(target_os = "android")]
-                ActiveSink::Native(_) => unreachable!(),
-            }
+        let mut next_frame = if partial { 5280 } else { 4800 };
+        assert_eq!(ctx.ring.queued_frames(), 7200 - next_frame);
+        let steps = [(480, 0, 20), (479, 0, 20), (1, 1, 30), (1440, 1, 30)];
+        for (frames, count, duration) in steps.into_iter().skip(usize::from(partial)) {
+            assert_eq!(render(&ctx.sink, frames), markers(next_frame, frames));
+            next_frame += frames;
             ctx.update_telemetry_position();
-            assert_eq!(engine.gapless_transition_count(), count);
+            assert_eq!(
+                engine.gapless_transition_count(),
+                count,
+                "queued frames: {}",
+                ctx.ring.queued_frames()
+            );
+            if frames == 480 {
+                assert_eq!(engine.position_ms(), 10);
+                if reset_clock {
+                    match &ctx.sink {
+                        ActiveSink::Mock(mock) => mock.reset_render_clock(),
+                        #[cfg(target_os = "android")]
+                        ActiveSink::Native(_) => unreachable!(),
+                    }
+                    ctx.update_telemetry_position();
+                    assert_eq!(engine.position_ms(), 10);
+                    assert_eq!(engine.gapless_transition_count(), 0);
+                }
+            }
+            if frames == 1 {
+                assert_eq!(engine.position_ms(), 0);
+            }
             assert_eq!(engine.duration_ms(), duration);
         }
         assert_eq!(engine.position_ms(), 30);
-        assert_eq!(engine.underrun_count(), 0);
+        assert_eq!(
+            engine.underrun_count(),
+            u32::from(startup_padding > 0 || partial)
+        );
         engine.open_fd(fd(), Some("wav"), 200, 250).unwrap();
         assert_eq!(engine.gapless_transition_count(), 0);
     }
@@ -1954,6 +2180,46 @@ mod tests {
     }
 
     #[test]
+    fn meter_observes_only_new_frames_without_blocking_or_changing_pcm() {
+        let meter = MeterWindow::default();
+        let stereo = [0.25_f32, -0.125, 0.0, 0.75];
+        meter.push(&stereo, 2);
+        assert!(meter.poll(true).is_empty());
+        let busy = meter.samples.lock().unwrap();
+        meter.push(&stereo, 2);
+        drop(busy);
+        assert!(meter.poll(true).is_empty());
+        meter.push(&vec![0.0; 4800], 2);
+        meter.push(&stereo, 2);
+        let data = meter.poll(true);
+        assert_eq!(data.len(), 2048 * 8);
+        assert_eq!(&data[data.len() - 16..], pcm(&stereo));
+        assert!(meter.poll(true).is_empty());
+        meter.push(&stereo, 2);
+        assert!(meter.poll(false).is_empty());
+        assert!(meter.poll(true).is_empty());
+        meter.push(&stereo, 1);
+        assert_eq!(meter.poll(true), pcm(&stereo));
+    }
+
+    #[test]
+    fn managed_playback_feeds_visible_meter_and_stops_on_unsubscribe() {
+        let wav = TempWav::new("meter_tap", 48_000, 2, 96_000, 440.0);
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        engine.open_path(&wav.path, 0, 0).unwrap();
+        engine.play().unwrap();
+        assert!(engine.poll_meter_pcm(true).is_empty());
+        assert!(wait_until(800, || engine
+            .poll_meter_pcm(true)
+            .iter()
+            .any(|b| *b != 0)));
+        engine.poll_meter_pcm(false);
+        assert!(!engine.shared.meter.watching.load(Ordering::Acquire));
+        engine.stop();
+        assert!(engine.poll_meter_pcm(true).is_empty());
+    }
+
+    #[test]
     fn live_effect_updates_reach_producer_and_return_to_bypass() {
         let wav = TempWav::new("live_dsp", 48_000, 2, 144_000, 440.0);
         let engine = PlaybackEngine::new_with_config(false, None, true);
@@ -2013,6 +2279,11 @@ mod tests {
         engine.set_dsp_peq(Some(sample_peq_boost()));
         assert!(engine.is_dsp_active());
         engine.set_dsp_peq(None);
+        assert!(!engine.is_dsp_active());
+
+        engine.set_dsp_dazzmosphere(RoomSettings::new(true, 30.0, 1.5, 0.3, 17.5, 0.5));
+        assert!(engine.is_dsp_active());
+        engine.set_dsp_dazzmosphere(RoomSettings::default());
         assert!(!engine.is_dsp_active());
 
         engine.set_dsp_crossfeed(CrossfeedLevel::Light);

@@ -125,19 +125,20 @@ internal fun widgetLook(
     palette: ArtworkPaletteColors,
     systemDark: Boolean,
     appTheme: XmbColorTheme,
+    appAccent: Long = 0L,
 ): WidgetLook {
     val dark = when (config.tone) {
         WidgetTone.AUTO -> systemDark
         WidgetTone.DARK -> true
         WidgetTone.LIGHT -> false
     }
-    val scheme = appColorScheme(dark, if (config.accent == WidgetAccent.APP_THEME) appTheme else XmbColorTheme.DEFAULT)
+    val fromApp = config.accent == WidgetAccent.APP_THEME
+    val scheme = appColorScheme(dark, if (fromApp) appTheme else XmbColorTheme.DEFAULT, if (fromApp) appAccent else 0L)
     val accent = when (config.accent) {
         WidgetAccent.ARTWORK -> readableAccent(palette.vibrant, dark)
         WidgetAccent.APP_THEME -> scheme.primary
         WidgetAccent.CUSTOM -> readableAccent(Color(config.accentArgb), dark)
     }
-    val fromApp = config.accent == WidgetAccent.APP_THEME
     val third = if (fromApp) scheme.tertiary else lerp(accent, palette.secondary, 0.55f)
     return WidgetLook(
         dark = dark,

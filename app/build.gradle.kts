@@ -59,8 +59,14 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 159
-        versionName = "2.0.0-beta.2"
+        // The editable public leaderboard URL must never receive an ID token.
+        val matchOrigin = providers.environmentVariable("DAZZ_OFF_ORIGIN").orNull.orEmpty().trimEnd('/')
+        require(matchOrigin.isEmpty() || matchOrigin.matches(Regex("https://[a-zA-Z0-9.-]+")))
+        buildConfigField("String", "DAZZ_OFF_ORIGIN", "\"${if (hasGoogleServicesJson) matchOrigin else ""}\"")
+        val dualLab = hasGeneratedUniffi && providers.gradleProperty("dualDazzLab").orNull == "true"
+        buildConfigField("boolean", "DUAL_DAZZ_LAB", dualLab.toString())
+        versionCode = 211
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -151,6 +157,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 
 dependencies {
     implementation(files("libs/discord_partner_sdk.jar"))
+    implementation("com.google.zxing:core:3.5.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.crizin:korean-romanizer:2.0.1")

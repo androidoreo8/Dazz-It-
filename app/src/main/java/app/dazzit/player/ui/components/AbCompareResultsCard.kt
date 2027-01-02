@@ -124,7 +124,7 @@ fun AbCompareResultsCard(
         }
 
         Text(
-            text = "${state.rankTitle} · ${state.xp} XP",
+            text = "${state.rankTitle}, ${state.xp} XP",
             style = MonoMdStyle.copy(fontWeight = FontWeight.SemiBold),
             color = colors.label,
         )
@@ -176,7 +176,7 @@ fun AbCompareResultsCard(
             )
         }
         Text(
-            text = "${state.scoreVerdict} · ${state.confidenceLabel}",
+            text = "${state.scoreVerdict}, ${state.confidenceLabel}",
             style = HigType.caption1,
             color = colors.secondaryLabel,
             textAlign = TextAlign.Center,

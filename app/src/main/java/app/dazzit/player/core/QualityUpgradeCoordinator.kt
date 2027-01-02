@@ -2,7 +2,6 @@ package app.dazzit.player.core
 
 import android.content.Context
 import app.dazzit.player.data.AddonSourceEntry
-import app.dazzit.player.data.AddonSourcesConfig
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -19,10 +18,10 @@ import kotlin.math.sqrt
  */
 enum class AudioQualityTier(val rank: Int, val label: String) {
     LOSSY_LOW(1, "Lossy"),
-    LOSSY_HIGH(2, "High Lossy / Opus"),
+    LOSSY_HIGH(2, "High lossy"),
     CD_LOSSLESS(3, "Lossless"),
     HI_RES_LOSSLESS(4, "Hi-Res"),
-    DSD_DXD(5, "DSD / DXD"),
+    DSD_DXD(5, "DSD or DXD"),
 }
 
 /**
@@ -369,15 +368,6 @@ object QualityUpgradeCoordinator {
                 .thenByDescending { it.bitDepth }
                 .thenByDescending { it.sampleRateHz },
         )
-    }
-
-    /**
-     * Ordered list of priority-ranked addons eligible for lossless/Hi-Res upgrading.
-     */
-    fun eligibleAddonsInPriorityOrder(config: AddonSourcesConfig): List<AddonSourceEntry> {
-        return config.enabledSourcesInPriorityOrder().filter {
-            it.id != AddonSourcesConfig.ID_MUZO_DATA
-        }
     }
 
     /**

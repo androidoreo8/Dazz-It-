@@ -89,9 +89,11 @@ class RustAudioEngineBridgeTest {
                 PeqBand(enabled = true, kind = FilterKind.PEAKING, freqHz = 3500f, gainDb = -1.5f, q = 2.0f),
             ),
         )
-        val rust = RustAudioEngineBridge.toRustPeqPreset(preset)
+        val eq = RustAudioEngineBridge.toRustPeqPreset(preset)!!
+        assertEquals(eq.left, eq.right)
+        val rust = eq.left
         assertNotNull(rust)
-        assertEquals("Warm", rust!!.name)
+        assertEquals("Warm", rust.name)
         assertEquals(-2.5f, rust.preampDb, 1e-4f)
         assertEquals(2, rust.bands.size)
         assertEquals(RustFilterKind.LOW_SHELF, rust.bands[0].kind)
@@ -115,10 +117,12 @@ class RustAudioEngineBridgeTest {
         )
         val rust = RustAudioEngineBridge.toRustPeqPreset(preset)
         assertNotNull(rust)
-        assertEquals(1.5f, rust!!.preampDb, 1e-4f)
-        assertEquals(2, rust.bands.size)
-        assertEquals(RustFilterKind.HIGH_PASS, rust.bands[0].kind)
-        assertEquals(RustFilterKind.HIGH_SHELF, rust.bands[1].kind)
+        assertEquals(1.5f, rust!!.leftTrimDb, 1e-4f)
+        assertEquals(-0.5f, rust.rightTrimDb, 1e-4f)
+        assertEquals(0f, rust.left.preampDb, 1e-4f)
+        assertEquals(0f, rust.right.preampDb, 1e-4f)
+        assertEquals(RustFilterKind.HIGH_PASS, rust.left.bands.single().kind)
+        assertEquals(RustFilterKind.HIGH_SHELF, rust.right.bands.single().kind)
     }
 
     @Test
@@ -130,7 +134,7 @@ class RustAudioEngineBridgeTest {
         )
         val converted = RustAudioEngineBridge.toRustPeqPreset(preset)
         assertNotNull(converted)
-        assertEquals("Test", converted!!.name)
+        assertEquals("Test", converted!!.left.name)
     }
 
     @Test
@@ -171,6 +175,8 @@ class RustAudioEngineBridgeTest {
         fun impulse() = ImpulseResponse("IR") { error("Comparing snapshots must not load PCM") }
         val initial = RustDspSnapshot(impulse = impulse())
         assertEquals(RustDspStage.entries, changes(initial, null))
+        val room = app.dazzit.player.core.dsp.Dazzmosphere(enabled = true)
+        assertEquals(listOf(RustDspStage.DAZZMOSPHERE), changes(initial.copy(dazzmosphere = room), initial))
         assertEquals(emptyList<RustDspStage>(), changes(initial.copy(), initial))
         val adjusted = initial.copy(
             tubeAmp = initial.tubeAmp.copy(drive = 0.6f),
@@ -181,6 +187,9 @@ class RustAudioEngineBridgeTest {
         assertEquals(listOf(RustDspStage.DYNAMICS), changes(initial.copy(channelBalance = -0.1f), initial))
         assertEquals(listOf(RustDspStage.DYNAMICS), changes(initial.copy(compressorMode = EasyEqCompressorMode.LIGHT), initial))
         assertEquals(listOf(RustDspStage.REPLAY_GAIN), changes(initial.copy(replayGainDb = -3f), initial))
+        assertEquals(listOf(RustDspStage.LOUDNESS), changes(initial.copy(loudnessReferenceDb = 74f), initial))
+        assertEquals(listOf(RustDspStage.LIMITER), changes(initial.copy(limiterLookaheadMs = 1f), initial))
+        assertEquals(listOf(RustDspStage.LIMITER), changes(initial.copy(limiterReleaseMs = 110f), initial))
         assertEquals(listOf(RustDspStage.IMPULSE), changes(initial.copy(impulse = impulse()), initial))
         assertEquals(listOf(RustDspStage.IMPULSE), changes(initial.copy(impulse = null), initial))
         assertEquals(listOf(RustDspStage.IMPULSE), changes(initial, initial.copy(impulse = null)))

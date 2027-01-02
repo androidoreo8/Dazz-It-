@@ -1,78 +1,52 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSlider
-import app.dazzit.player.ui.hig.higHairline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Radio
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.localOnly
-import androidx.compose.ui.graphics.Color
 import app.dazzit.player.ui.components.BatchActionPopupHost
-import app.dazzit.player.ui.components.BatchSelectionCheckBadge
 import app.dazzit.player.ui.components.BatchSelectionFloatingBar
-import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
-import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.dragSlideBatchSelection
 import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
+import app.dazzit.player.ui.hig.HigMenuItem
+import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.theme.AlbumCoverShape
-import app.dazzit.player.ui.theme.EditorialDisplayFontFamily
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
-import app.dazzit.player.ui.theme.MetaPillShape
-import app.dazzit.player.ui.theme.MixCardShape
 import app.dazzit.player.ui.theme.MonoSmStyle
-import app.dazzit.player.ui.theme.applePressScale
-import coil.compose.AsyncImage
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -97,12 +71,12 @@ fun RadioStationScreen(
     val extraActions = LocalPlayerExtraActions.current
 
     // 0f = Familiar (Cloud-heavy), 1f = Adventurous (Discovery-heavy)
-    var adventureLevel by remember(seedTitle, seedArtist) { mutableFloatStateOf(0.55f) }
+    var adventureLevel by rememberSaveable(seedTitle, seedArtist) { mutableFloatStateOf(0.55f) }
     val all = rememberDetailLibrary(uiState)
     val query = listOf(seedArtist, seedTitle, "radio mix").filter { it.isNotBlank() }.joinToString(" ")
     val results = rememberDetailCatalogue(vm, uiState.localOnly, query)
-    val discoveryPool = results.orEmpty()
-    val isLoading = results == null
+    val discoveryPool = results.catalogue.tracks.orEmpty()
+    val isLoading = results.catalogue.loading
     var spotlightTarget by remember(uiState.localOnly) { mutableStateOf<SpotlightMenuTarget?>(null) }
 
     val cloudPool = remember(all, seedArtist, seedTitle) {
@@ -150,7 +124,6 @@ fun RadioStationScreen(
                     }
                 },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
@@ -164,11 +137,17 @@ fun RadioStationScreen(
     val batchSelection = rememberBatchTrackSelectionState()
     val stationTracks = remember(stationQueue) { stationQueue.map { it.first } }
 
+    val title = seedTitle.ifBlank { seedArtist.ifBlank { "Station" } }
+    val lead = stationTracks.firstOrNull()
+    val tint = rememberDetailTint(lead)
+    val status = detailStatus(isLoading, results.catalogue.failure, stationTracks.isNotEmpty())
+
     BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
         batchSelection.clear()
     }
 
     SpotlightContextMenuHost(
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -176,14 +155,14 @@ fun RadioStationScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(detailBackground())
                 .testTag("radio_station_screen"),
         ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
+                    .fillMaxSize()
                     .align(Alignment.TopCenter)
                     .dragSlideBatchSelection(
                         listState = listState,
@@ -197,241 +176,122 @@ fun RadioStationScreen(
                         },
                         onSingleLongPress = openSpotlight,
                     ),
-                contentPadding = PaddingValues(bottom = if (batchSelection.isActive) 112.dp else 32.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(bottom = if (batchSelection.isActive) 112.dp else HigSpacing.x3),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
             ) {
-                item(key = "radio_top_bar") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = hPad, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("radio_back_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-
-                // Seed Header + Play Station CTA
                 item(key = "radio_seed_header") {
-                    Surface(
-                        shape = MixCardShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = hPad)
-                            .border(higHairline(), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Radio,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "INFINITE MIX",
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                    DetailHeader(
+                        listState = listState,
+                        tint = tint,
+                        art = { art ->
+                            if (lead != null) {
+                                DetailArt(lead, description = null, maxDimPx = 512, modifier = art)
+                            } else if (isLoading) {
+                                DetailArtPlaceholder(art)
+                            } else {
+                                Box(art)
                             }
-                            Text(
-                                text = seedTitle.ifBlank { seedArtist.ifBlank { "Station" } },
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = EditorialDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("radio_seed_title"),
-                            )
-
-                            // Familiar <-> Adventurous Vibe Slider
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Familiar",
-                                        style = MonoSmStyle,
-                                        color = if (adventureLevel < 0.5f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = "Adventurous",
-                                        style = MonoSmStyle,
-                                        color = if (adventureLevel >= 0.5f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                HigSlider(
-                                    value = adventureLevel,
-                                    onValueChange = { adventureLevel = it },
-                                    valueRange = 0f..1f,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("radio_vibe_slider"),
-                                )
-                            }
-
-                            Surface(
-                                shape = MetaPillShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .applePressScale(0.95f)
-                                    .clip(MetaPillShape)
-                                    .clickable(enabled = stationQueue.isNotEmpty()) {
-                                        onPlayTrackList(stationQueue.map { it.first }, 0, false)
-                                    }
-                                    .testTag("radio_play_station_btn"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "Start station",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Text(
-                                        text = "Play Station",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        },
+                        artShape = AlbumCoverShape,
+                        kicker = "STATION",
+                        title = title,
+                        titleTag = "radio_seed_title",
+                        meta = if (stationTracks.isEmpty()) "" else detailMeta(
+                            songCount(stationTracks.size),
+                            detailLength(stationTracks.map { it.durationMs }),
+                        ),
+                        canPlay = stationTracks.isNotEmpty(),
+                        onPlay = { onPlayTrackList(stationTracks, 0, false) },
+                        onShuffle = { onPlayTrackList(stationTracks, 0, true) },
+                        playTag = "radio_play_station_btn",
+                        shuffleTag = "radio_shuffle_btn",
+                    )
                 }
 
-                if (isLoading && stationQueue.isEmpty()) {
-                    item(key = "radio_loading") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            QuestLoadingIndicator(modifier = Modifier.size(32.dp))
-                        }
-                    }
-                } else {
-                    itemsIndexed(stationQueue, key = { idx, pair -> "rad_${pair.first.id}_$idx" }) { idx, (track, isDiscovery) ->
-                        val isSelected = batchSelection.isSelected(track.id)
+                item(key = "radio_blend") {
+                    // Familiar <-> Adventurous blend of library and online songs
+                    Column(modifier = Modifier.padding(horizontal = hPad)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Familiar",
+                                style = MonoSmStyle,
+                                color = if (adventureLevel < 0.5f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Adventurous",
+                                style = MonoSmStyle,
+                                color = if (adventureLevel >= 0.5f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HigSlider(
+                            value = adventureLevel,
+                            onValueChange = { adventureLevel = it },
+                            valueRange = 0f..1f,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = (hPad - 6.dp).coerceAtLeast(6.dp))
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
-                                    else Color.Transparent,
-                                )
-                                .defaultMinSize(minHeight = 58.dp)
-                                .combinedClickable(
-                                    onClick = {
-                                        if (batchSelection.isActive) {
-                                            batchSelection.toggle(track.id)
-                                        } else {
-                                            onPlayTrackList(stationTracks, idx, false)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (batchSelection.isActive) {
-                                            batchSelection.toggle(track.id)
-                                        } else {
-                                            openSpotlight(track)
-                                        }
-                                    },
-                                )
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .testTag("radio_queue_row_$idx"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            BatchSelectionCheckBadge(
-                                selected = isSelected,
-                                visible = batchSelection.isActive,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(AlbumCoverShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            ) {
-                                if (track.coverUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = upgradeYouTubeArtworkUrl(track.coverUrl),
-                                        contentDescription = track.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    StitchTrackArtwork(
-                                        uri = track.uri,
-                                        contentDescription = track.title,
-                                        maxDimPx = 336,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Surface(
-                                shape = MetaPillShape,
-                                color = if (isDiscovery) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                            ) {
-                                Text(
-                                    text = if (isDiscovery) "Discovery" else "Library",
-                                    style = MonoSmStyle,
-                                    color = if (isDiscovery) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
+                                .testTag("radio_vibe_slider"),
+                        )
+                    }
+                }
+
+                if (status != DetailStatus.READY) {
+                    item(key = "radio_status") {
+                        DetailStatusBody(
+                            status = status,
+                            horizontalPadding = hPad,
+                            numbered = false,
+                            emptyTitle = "No songs for this station",
+                            emptyBody = "Try the slider, or start from another song.",
+                            onRetry = results.retry,
+                        )
+                    }
+                } else {
+                    if (results.catalogue.failure != null) {
+                        item(key = "radio_partial") {
+                            DetailMessage("Online songs didn't load", "Showing your library.", hPad, results.retry)
                         }
+                    }
+                    itemsIndexed(stationQueue, key = { idx, pair -> "rad_${pair.first.id}_$idx" }) { idx, (track, isDiscovery) ->
+                        DetailTrackRow(
+                            track = track,
+                            subtitle = detailMeta(track.artist, if (isDiscovery) "Discovery" else "Library"),
+                            isCurrent = uiState.activeTrack?.id == track.id,
+                            isPlaying = uiState.isPlaying,
+                            isSelected = batchSelection.isSelected(track.id),
+                            batchMode = batchSelection.isActive,
+                            horizontalPadding = hPad,
+                            onClick = {
+                                if (batchSelection.isActive) batchSelection.toggle(track.id)
+                                else onPlayTrackList(stationTracks, idx, false)
+                            },
+                            onLongClick = {
+                                if (batchSelection.isActive) batchSelection.toggle(track.id)
+                                else openSpotlight(track)
+                            },
+                            onMore = { openSpotlight(track) },
+                            modifier = Modifier.testTag("radio_queue_row_$idx"),
+                        )
                     }
                 }
 
                 item(key = "radio_nav_spacer") {
-                    Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
+                    Spacer(modifier = Modifier.navigationBarsPadding().height(HigSpacing.x2))
                 }
             }
+
+            DetailTopBar(
+                title = title,
+                listState = listState,
+                tint = tint,
+                onBack = onBack,
+                backTag = "radio_back_btn",
+                menu = if (seedArtist.isBlank()) null else ({ close ->
+                    HigMenuItem("Go to artist", onClick = { close(); onOpenArtist(seedArtist) }, showDivider = false)
+                }),
+            )
 
             BatchSelectionFloatingBar(
                 selectedCount = batchSelection.count,

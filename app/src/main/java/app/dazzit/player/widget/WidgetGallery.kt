@@ -40,7 +40,7 @@ internal fun LazyListScope.widgetGallery() {
                 Modifier.fillMaxWidth().padding(horizontal = HigSpacing.x2),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
-                Text("${one.kind.title} · ${one.name}", style = HigType.footnote, color = rememberHigColors().secondaryLabel)
+                Text("${one.kind.title}, ${one.name}", style = HigType.footnote, color = rememberHigColors().secondaryLabel)
                 one.sizes.forEach { size ->
                     WidgetStage(one.kind, one.config, size, (size.height + 20).dp, sample = true)
                 }

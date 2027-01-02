@@ -69,6 +69,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.AudioAnalysisEngine
+import app.dazzit.player.core.OutputDeviceType
+import app.dazzit.player.core.Verification
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.VolumeMode
@@ -77,6 +79,9 @@ import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.audible
+import app.dazzit.player.ui.hig.rememberPopupCardSurface
+import app.dazzit.player.ui.soundDialActive
+import androidx.compose.runtime.collectAsState
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
@@ -111,6 +116,28 @@ data class AudioPipelineFlowStage(
  * Read-only: OutputStatus remains decided exclusively by rust-core/src/fidelity.rs.
  */
 object XmbAudioPipelineTelemetry {
+    // A pending mixer request names the desired DAC, not the live Android port.
+    private fun DazzitUiState.routePending(): Boolean {
+        val facts = outputFacts ?: return activeOutputDeviceType == OutputDeviceType.USB_DAC
+        return when (facts.mixerBehaviorGranted) {
+            MixerBehavior.EXCLUSIVE_DIRECT -> false
+            MixerBehavior.BIT_PERFECT -> facts.verification != Verification.VERIFIED
+            else -> facts.deviceId <= 0
+        }
+    }
+
+    private fun DazzitUiState.pipelineDeviceName(): String {
+        if (routePending()) return "Route unconfirmed"
+        val type = outputFacts?.deviceType ?: activeOutputDeviceType
+        if (type == OutputDeviceType.USB_DAC) return usbDacName ?: "USB DAC"
+        if (type == activeOutputDeviceType) return activeOutputDeviceName
+        return when (type) {
+            OutputDeviceType.SPEAKER -> "Speaker"
+            OutputDeviceType.HEADSET -> "Wired headphones"
+            OutputDeviceType.BLUETOOTH -> "Bluetooth"
+            else -> "Android output"
+        }
+    }
 
     private fun formatKhzCompact(sampleRateHz: Int): String {
         if (sampleRateHz <= 0) return "—"
@@ -152,7 +179,8 @@ object XmbAudioPipelineTelemetry {
         val facts = uiState.outputFacts
         val isPeer = track?.id?.startsWith("peer:") == true
         val extras = uiState.dspExtras()
-        val dspActive = DspChainComposer.changesAudio(
+        val dialActive = uiState.soundDialActive()
+        val dspActive = dialActive || DspChainComposer.changesAudio(
             peqEnabled = uiState.eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = extras,
@@ -166,7 +194,7 @@ object XmbAudioPipelineTelemetry {
             val bitLabel = if (track.codec.isDsd()) "1-bit DSD" else "${track.format.bitDepth}-bit"
             val rateLabel = formatKhzSpaced(track.format.sampleRate)
             val chLabel = channelLayoutLabel(track.format.channels)
-            "$codecName · $bitLabel · $rateLabel · $chLabel"
+            "$codecName, $bitLabel, $rateLabel, $chLabel"
         }
         val sourceTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
@@ -190,10 +218,10 @@ object XmbAudioPipelineTelemetry {
             val engineTag = when {
                 isPeer -> "BPA1 Native"
                 isDirectDsd -> "Direct DSD"
-                uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia"
+                facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "USB PCM"
                 else -> null
             }
-            if (engineTag != null) "$outBits · $rateLabel · $engineTag" else "$outBits · $rateLabel"
+            if (engineTag != null) "$outBits, $rateLabel, $engineTag" else "$outBits, $rateLabel"
         }
         val decoderTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
@@ -204,6 +232,7 @@ object XmbAudioPipelineTelemetry {
 
         // 3. Processing
         val eqSummary = when {
+            dialActive -> "EasyEQ On"
             uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ On"
             uiState.eqEnabled && dspActive -> "PEQ On"
             else -> "EQ Off"
@@ -230,9 +259,11 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.tubeAmp.enabled) add("Tube On")
             if (uiState.settings.r2rDac.enabled) add("R2R On")
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
+            if (extras.dazzmosphere.enabled) add("Dazzmosphere")
+            if (extras.dazzhhh != null) add("Dazzhhh")
             if (extras.crossfeed != CrossfeedLevel.OFF) add("Crossfeed ${extras.crossfeed.title}")
             if (extras.impulseActive) add("Correction On")
-        }.joinToString(" · ")
+        }.joinToString(", ")
         val besLoudnessOn = es9018HwVol != null && app.dazzit.player.hardware.DapDirectOutput.isBesLoudnessEnabled()
         val hasHardwareVol = facts?.volumeMode == VolumeMode.HARDWARE || es9018HwVol != null
         val volPct = (uiState.volume * 100f).roundToInt().coerceIn(0, 100)
@@ -242,7 +273,7 @@ object XmbAudioPipelineTelemetry {
                     if (uiState.usbHardwareMuted) " (Muted)" else ""
             // The DAC chip's own number uses the maker's scale, so the volume you set always comes first.
             es9018HwVol != null ->
-                "Volume $volPct% · ES9018 $es9018HwVol" + if (besLoudnessOn) " · BesLoudness ON" else ""
+                "Volume $volPct%, ES9018 $es9018HwVol" + if (besLoudnessOn) ", BesLoudness ON" else ""
             else ->
                 "Volume $volPct%"
         }
@@ -252,7 +283,7 @@ object XmbAudioPipelineTelemetry {
             crossfadeSummary,
             pitchAndEffects,
             volumeSummary,
-        ).joinToString(" · ")
+        ).joinToString(", ")
 
         val unityVolume = hasHardwareVol || volPct >= 100
         val processingTone = when {
@@ -262,24 +293,18 @@ object XmbAudioPipelineTelemetry {
         }
 
         // 4. Output
-        val deviceName = uiState.usbDacName ?: uiState.activeOutputDeviceName
-        val isBluetooth = deviceName.contains("bluetooth", ignoreCase = true) ||
-            deviceName.contains("air ", ignoreCase = true) ||
-            deviceName.contains("buds", ignoreCase = true) ||
-            deviceName.contains("pods", ignoreCase = true) ||
-            deviceName.contains("earfun", ignoreCase = true) ||
-            deviceName.contains("wh-", ignoreCase = true) ||
-            deviceName.contains("wf-", ignoreCase = true)
-        val isDirectActive = uiState.outputStatus == OutputStatus.BIT_PERFECT ||
-            facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT
+        val routedType = facts?.deviceType ?: uiState.activeOutputDeviceType
+        val usb = !uiState.routePending() && routedType == OutputDeviceType.USB_DAC
+        val deviceName = uiState.pipelineDeviceName()
+        val isBluetooth = routedType == OutputDeviceType.BLUETOOTH
+        val isDirectActive = facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT
         val transportLabel = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled && isDirectActive -> "USB Direct"
-            uiState.usbDacName != null -> "USB Audio"
+            isDirectActive -> "USB Direct"
+            usb -> "USB Audio"
             isBluetooth -> "Bluetooth"
             else -> "Device"
         }
-        val outRateHz = uiState.usbLockedRateHz
-            ?: facts?.actualFormat?.sampleRate
+        val outRateHz = facts?.actualFormat?.sampleRate
             ?: track?.format?.sampleRate
             ?: 0
         val outRateLabel = formatKhzSpaced(outRateHz)
@@ -295,12 +320,15 @@ object XmbAudioPipelineTelemetry {
             uiState.outputStatus == OutputStatus.BIT_PERFECT -> "bit-perfect"
             uiState.outputStatus == OutputStatus.LOSSY || isBluetooth -> "lossy codec"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "direct PCM"
+            isDirectActive -> "direct PCM"
             else -> "system mixer"
         }
-        val outputLine = if (track == null) {
-            "$transportLabel · $deviceName · standby"
+        val outputLine = if (uiState.routePending()) {
+            deviceName
+        } else if (track == null) {
+            "$transportLabel, $deviceName, standby"
         } else {
-            "$transportLabel · $deviceName · $outRateLabel · $outQualification"
+            "$transportLabel, $deviceName, $outRateLabel, $outQualification"
         }
         val outputTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
@@ -354,22 +382,24 @@ object XmbAudioPipelineTelemetry {
             val decoder = when {
                 isPeer -> "BPA1 Native PCM"
                 track.videoId != null -> "InnerTube (${track.codec.name})"
-                track.codec.isDsd() -> "Direct DSD / DsdFilter"
-                uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia / Native"
-                else -> "MediaCodec / Symphonia"
+                track.codec.isDsd() -> "Direct DSD"
+                uiState.outputFacts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Direct PCM"
+                else -> "Decoder"
             }
             val kbpsText = if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "Variable"
-            val bufText = if (uiState.streamBufferMs > 0) " · ${uiState.streamBufferMs}ms buf" else ""
-            "$decoder · $kbpsText$bufText"
+            val bufText = if (uiState.streamBufferMs > 0) ", ${uiState.streamBufferMs}ms buf" else ""
+            "$decoder, $kbpsText$bufText"
         }
 
         val extras = uiState.dspExtras()
-        val dspActive = DspChainComposer.changesAudio(
+        val dialActive = uiState.soundDialActive()
+        val dspActive = dialActive || DspChainComposer.changesAudio(
             peqEnabled = uiState.eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = extras,
         )
         val dspDetail = when {
+            dialActive -> "EasyEQ"
             uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ 32f"
             uiState.eqEnabled && dspActive -> "PEQ 32f"
             uiState.settings.tuning432.enabled && dspActive -> "${uiState.settings.tuning432.referenceLabel} 32f"
@@ -378,6 +408,8 @@ object XmbAudioPipelineTelemetry {
             uiState.settings.toneEnabled && dspActive -> "Tone 32f"
             uiState.settings.ditherSettings.enabled && dspActive -> "Dither"
             extras.impulseActive -> "Correction 32f"
+            extras.dazzmosphere.enabled -> "Dazzmosphere 32f"
+            extras.dazzhhh != null -> "Dazzhhh 32f"
             extras.crossfeed != CrossfeedLevel.OFF -> "Crossfeed 32f"
             ReplayGainMode.fromStoredName(uiState.settings.replayGainMode) != ReplayGainMode.OFF && dspActive -> "RG 32f"
             else -> "32f Bypass"
@@ -387,57 +419,67 @@ object XmbAudioPipelineTelemetry {
                 when {
                     uiState.settings.graphicEqEnabled -> "10-Band GEQ Active"
                     uiState.eqEnabled -> "PEQ: ${uiState.eqPreset.name} (${String.format(Locale.US, "%+.1f", uiState.eqPreset.preampDb)} dB)"
+                    dialActive -> "EasyEQ active"
                     dspActive -> "EQ Off (Other DSP active)"
-                    else -> "EQ Flat / Bypassed"
+                    else -> "EQ flat"
                 },
             )
             val rgMode = ReplayGainMode.fromStoredName(uiState.settings.replayGainMode)
             if (rgMode != ReplayGainMode.OFF) {
-                append(" · ReplayGain ${rgMode.name}")
+                append(", ReplayGain ${rgMode.name}")
             }
             if (uiState.settings.toneEnabled) {
-                append(" · Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)} / Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
+                append(", Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)}, Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
             }
             if (uiState.settings.tuning432.enabled) {
-                append(" \u00b7 ${uiState.settings.tuning432.summaryLabel}")
+                append(", ${uiState.settings.tuning432.summaryLabel}")
             }
             if (uiState.settings.tubeAmp.enabled) {
-                append(" · ${uiState.settings.tubeAmp.topology.title}")
+                append(", ${uiState.settings.tubeAmp.topology.title}")
             }
             if (uiState.settings.r2rDac.enabled) {
-                append(" · R2R ${uiState.settings.r2rDac.topology.title}")
+                append(", R2R ${uiState.settings.r2rDac.topology.title}")
             }
             val ditherLabel = if (uiState.settings.ditherSettings.enabled) {
                 "${uiState.settings.ditherSettings.shape.title} ${uiState.settings.ditherSettings.bitDepth.title}"
             } else {
                 "Off"
             }
-            append(" · Dither $ditherLabel")
-            if (extras.crossfeed != CrossfeedLevel.OFF) append(" · Crossfeed ${extras.crossfeed.title}")
-            if (extras.impulseActive) append(" · ${uiState.settings.impulseName}")
+            append(", Dither $ditherLabel")
+            if (extras.dazzmosphere.enabled) append(", Dazzmosphere")
+            if (extras.dazzhhh != null) append(", Dazzhhh")
+            if (extras.crossfeed != CrossfeedLevel.OFF) append(", Crossfeed ${extras.crossfeed.title}")
+            if (extras.impulseActive) append(", ${uiState.settings.impulseName}")
         }
 
         val facts = uiState.outputFacts
+        val usb = !uiState.routePending() && (facts?.deviceType ?: uiState.activeOutputDeviceType) == OutputDeviceType.USB_DAC
+        val deviceName = uiState.pipelineDeviceName()
         val routeDetail = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Tier B USB"
+            uiState.routePending() -> "Route unconfirmed"
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Tier B USB"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "Tier A Direct"
-            uiState.usbDacName != null -> "USB AudioTrack"
-            else -> "AudioTrack"
+            usb -> "USB Audio"
+            else -> "Android output"
         }
         val routeSecondary = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled ->
-                "Exclusive USBDEVFS Isochronous · ${uiState.usbSelectedAltSummary ?: "Direct PCM/DSD"}"
+            uiState.routePending() -> "Waiting for a single active output"
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT ->
+                "Exclusive USBDEVFS Isochronous, ${uiState.usbSelectedAltSummary ?: "Direct PCM or DSD"}"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT ->
                 "Android 14+ Bit-Perfect Mixer Attributes"
             facts != null ->
-                "Managed Mixer (${facts.mixerBehaviorGranted.name}) · Effects: ${if (facts.effectsActive) "On" else "Off"}"
+                "Managed Mixer (${facts.mixerBehaviorGranted.name}), Effects: ${if (facts.effectsActive) "On" else "Off"}"
             else -> "Android Managed AudioTrack"
         }
 
         val dacDetail = when {
-            uiState.usbLockedRateHz != null -> "${uiState.usbLockedRateHz / 1000}k Lock"
-            uiState.usbDacName != null -> uiState.usbDacName
-            else -> uiState.activeOutputDeviceName
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT &&
+                facts.deviceType == OutputDeviceType.USB_DAC &&
+                uiState.usbLockedRateHz != null && uiState.usbLockedRateHz > 0 &&
+                uiState.usbLockedRateHz == facts.actualFormat?.sampleRate ->
+                "${formatKhzCompact(uiState.usbLockedRateHz)} Lock"
+            else -> deviceName
         }
         val volSummary = when {
             facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null ->
@@ -446,8 +488,8 @@ object XmbAudioPipelineTelemetry {
             else -> "Gain ${(uiState.volume * 100f).roundToInt()}% (${facts?.volumeMode?.name ?: "SYSTEM"})"
         }
         val dacSecondary = buildString {
-            append(uiState.usbDacName ?: uiState.activeOutputDeviceName)
-            append(" · ")
+            append(deviceName)
+            append(", ")
             append(volSummary)
         }
 
@@ -484,9 +526,9 @@ object XmbAudioPipelineTelemetry {
                 stageTitle = "DAC SINK",
                 stageDetail = dacDetail,
                 icon = Icons.Outlined.Usb,
-                highlighted = uiState.usbDacName != null,
+                highlighted = usb,
                 secondaryDetail = dacSecondary,
-                badgeText = if (uiState.usbDacName != null) "USB" else "DEVICE",
+                badgeText = if (usb) "USB" else "DEVICE",
             ),
         )
     }
@@ -562,7 +604,9 @@ fun XmbAudioPipelineSheet(
             }
         }
     }
+    val easy by app.dazzit.player.core.EasyEqPrefs.state.collectAsState()
     val stages = remember(
+        easy, uiState.eqAudition,
         uiState.activeTrack?.id,
         uiState.eqEnabled,
         uiState.eqPreset,
@@ -581,6 +625,7 @@ fun XmbAudioPipelineSheet(
         uiState.settings.replayGainFallbackDb,
         uiState.settings.pureMode,
         uiState.settings.crossfeed,
+        uiState.settings.headphoneRooms, uiState.roomKey, uiState.roomPreview, uiState.noiseSession, uiState.casting,
         uiState.settings.impulseEnabled,
         uiState.settings.gaplessPlaybackEnabled,
         uiState.outputFacts,
@@ -593,12 +638,14 @@ fun XmbAudioPipelineSheet(
         uiState.directDsdPath,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.activeOutputDeviceName,
+        uiState.activeOutputDeviceType,
         es9018Volume,
     ) {
         XmbAudioPipelineTelemetry.buildFlowStages(uiState, es9018Volume)
     }
 
     val fidelityScore = remember(
+        easy, uiState.eqAudition,
         uiState.outputStatus,
         uiState.outputFacts,
         uiState.activeTrack?.id,
@@ -616,6 +663,7 @@ fun XmbAudioPipelineSheet(
         uiState.settings.replayGainMode,
         uiState.settings.pureMode,
         uiState.settings.crossfeed,
+        uiState.settings.headphoneRooms, uiState.roomKey, uiState.roomPreview, uiState.noiseSession, uiState.casting,
         uiState.settings.impulseEnabled,
         uiState.activeOutputDeviceType,
         uiState.volume,
@@ -623,7 +671,7 @@ fun XmbAudioPipelineSheet(
         uiState.directDsdPath,
         uiState.streamUnderruns,
     ) {
-        val dspChanged = DspChainComposer.changesAudio(
+        val dspChanged = uiState.soundDialActive() || DspChainComposer.changesAudio(
             peqEnabled = uiState.audible().eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = uiState.dspExtras(),
@@ -634,7 +682,7 @@ fun XmbAudioPipelineSheet(
             track = uiState.activeTrack,
             dspActive = dspChanged,
             appVolume = uiState.volume,
-            usbTakeoverEnabled = uiState.settings.tierBUsbExclusiveEnabled,
+            usbTakeoverEnabled = uiState.outputFacts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT,
             directDsdPath = uiState.directDsdPath,
             streamUnderruns = uiState.streamUnderruns,
         )
@@ -676,6 +724,11 @@ fun XmbAudioPipelineSheet(
         OutputStatus.LOSSY -> PipelineAmberDot
         OutputStatus.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val onDark = app.dazzit.player.ui.hig.rememberHigColors().isDark
+    val seeThrough = app.dazzit.player.ui.hig.LocalCardTransparency.current
+    val accentText = remember(accent, onDark, seeThrough) {
+        app.dazzit.player.ui.hig.popupReadable(accent, onDark, seeThrough)
+    }
 
     app.dazzit.player.ui.hig.HigSheet(
         onDismissRequest = onDismiss,
@@ -708,7 +761,7 @@ fun XmbAudioPipelineSheet(
                             "Conservative Fallback (Native Core Unloaded)"
                         },
                         style = MonoSmStyle,
-                        color = accent,
+                        color = accentText,
                     )
                 }
                 FidelityStatusPill(status = uiState.outputStatus)
@@ -791,10 +844,13 @@ fun XmbAudioPipelineSheet(
                 accent = accent,
             )
 
+            val (scoreCardBg, _) = rememberPopupCardSurface(fallback = MaterialTheme.colorScheme.surfaceContainer)
+            val (actionBg, _) = rememberPopupCardSurface(fallback = MaterialTheme.colorScheme.surfaceContainerHigh)
             // Audio Fidelity Score (1 lowest to 10 highest)
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = scoreCardBg,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
@@ -815,7 +871,7 @@ fun XmbAudioPipelineSheet(
                             Text(
                                 text = "AUDIO FIDELITY SCORE",
                                 style = MonoSmStyle,
-                                color = accent,
+                                color = accentText,
                             )
                             Text(
                                 text = fidelityScore.tierLabel,
@@ -834,7 +890,7 @@ fun XmbAudioPipelineSheet(
                             Text(
                                 text = "${fidelityScore.score}",
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = accent,
+                                color = accentText,
                                 modifier = Modifier.testTag("pipeline_fidelity_score_value"),
                             )
                             Text(
@@ -869,7 +925,7 @@ fun XmbAudioPipelineSheet(
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             fidelityScore.breakdown.take(4).forEach { point ->
                                 Text(
-                                    text = "• $point",
+                                    text = point,
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -898,7 +954,7 @@ fun XmbAudioPipelineSheet(
                     Icon(
                         imageVector = Icons.Outlined.GraphicEq,
                         contentDescription = null,
-                        tint = accent,
+                        tint = accentText,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.size(8.dp))
@@ -918,7 +974,8 @@ fun XmbAudioPipelineSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = actionBg,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .weight(1f)
                         .applePressScale(0.95f)
@@ -950,7 +1007,8 @@ fun XmbAudioPipelineSheet(
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = actionBg,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .weight(1f)
                         .applePressScale(0.95f)

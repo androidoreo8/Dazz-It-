@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import app.dazzit.player.ui.components.Pressing
@@ -7,13 +8,10 @@ import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -169,6 +168,8 @@ fun CdPlayerNowPlayingScreen(
     onCancelMechanicalPlayback: () -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val deckLight = rememberDeckLight(uiState.activeTrack)
@@ -176,7 +177,7 @@ fun CdPlayerNowPlayingScreen(
     val cdCfg = uiState.settings.cdPlayerConfig
 
     // Discman mechanical state
-    var isLidOpen by remember { mutableStateOf(false) }
+    var isLidOpen by rememberDeckDoorOpen()
     var isLidLatchHighlight by remember { mutableStateOf(false) }
     var isSwapping by remember { mutableStateOf(false) }
     var isStopFlashing by remember { mutableStateOf(false) }
@@ -271,13 +272,15 @@ fun CdPlayerNowPlayingScreen(
                 emitPlayerSfx(if (nowPlaying) PlayerUiSfx.CD_SPIN_UP else PlayerUiSfx.CD_SPIN_DOWN)
             }
             suppressNextSpinSfx = false
-            if (motion.enabled && cdCfg.enableMotorBacklash) {
+            if (animateMotion && cdCfg.enableMotorBacklash) {
+                val kickSpec = spring<Float>(
+                    dampingRatio = 0.78f,
+                    stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.24f, motion.clampedSpeed),
+                )
                 if (!nowPlaying) {
-                    motorKickDeg.animateTo(motorKickDeg.value + 18f, tween(220, easing = FastOutSlowInEasing))
-                    motorKickDeg.animateTo(motorKickDeg.value - 6f, tween(340, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value + 12f, kickSpec)
                 } else {
-                    motorKickDeg.animateTo(motorKickDeg.value - 3f, tween(140, easing = FastOutLinearInEasing))
-                    motorKickDeg.animateTo(motorKickDeg.value + 16f, tween(280, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value + 13f, kickSpec)
                 }
             }
         }
@@ -290,31 +293,83 @@ fun CdPlayerNowPlayingScreen(
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
-    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+
+    var resistJob by remember { mutableStateOf<Job?>(null) }
+    var stopFlashJob by remember { mutableStateOf<Job?>(null) }
+    var seatJob by remember { mutableStateOf<Job?>(null) }
+    var isEngagingPlay by remember { mutableStateOf(false) }
+    val lidCoord = remember { DeckDoorCoordinator(initialOpen = false) }
+    val swapCoord = rememberDeckSwapCoordinator(
+        uiState, onSkipNext, onSkipPrevious, onTogglePlayPause, onCommitMechanicalPlayback, onCancelMechanicalPlayback,
+        playOnDetach = { isEngagingPlay || lidCoord.resumeOnClose },
+    )
+    var swapJob by remember { mutableStateOf<Job?>(null) }
+    var lidJob by remember { mutableStateOf<Job?>(null) }
 
     fun triggerLockedLidResist() {
         emitPlayerSfx(PlayerUiSfx.CD_LOCKED_RESIST)
-        if (motion.enabled) {
-            scope.launch {
-                lidResistShake.animateTo(4f, tween(55))
-                lidResistShake.animateTo(-3.5f, tween(55))
-                lidResistShake.animateTo(2f, tween(50))
-                lidResistShake.animateTo(0f, tween(60))
+        if (animateMotion) {
+            resistJob?.cancel()
+            resistJob = scope.launch {
+                lidResistShake.knock(4f)
             }
+        }
+    }
+
+    fun cancelSwapReturnToRest() {
+        if (!swapCoord.cancel()) return
+        swapJob?.cancel()
+        swapJob = null
+        isSwapping = false
+        isSeatingResist = false
+        scope.launch {
+            if (animateMotion) {
+                launch { swapSlideRatio.animateTo(0f, motion.smoothSpringSpec()) }
+                launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                launch { swapScale.animateTo(1f, motion.microSpringSpec()) }
+                launch { swapTiltDeg.animateTo(0f, motion.smoothSpringSpec()) }
+            } else {
+                swapSlideRatio.snapTo(0f)
+                swapAlpha.snapTo(1f)
+                swapScale.snapTo(1f)
+                swapTiltDeg.snapTo(0f)
+            }
+        }
+    }
+
+    fun scheduleStopFlash() {
+        stopFlashJob?.cancel()
+        isStopFlashing = true
+        stopFlashJob = scope.launch {
+            delay(160L)
+            isStopFlashing = false
+        }
+    }
+
+    fun scheduleSeatPulse() {
+        seatJob?.cancel()
+        seatJob = scope.launch {
+            if (animateMotion) delay(280L)
+            isSeatingResist = true
+            emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
+            if (animateMotion) delay(140L)
+            isSeatingResist = false
         }
     }
 
     var lidDetentAngleDeg by remember { mutableStateOf<Float?>(null) }
     var isClosingLid by remember { mutableStateOf(false) }
-    var isEngagingPlay by remember { mutableStateOf(false) }
     var engagePlayJob by remember { mutableStateOf<Job?>(null) }
 
-    fun commitCdPlay(gateToken: Long? = null) {
+    fun signalPlaybackStart() {
         suppressNextSpinSfx = true
         emitPlayerSfx(PlayerUiSfx.CD_SPIN_UP)
+    }
+
+    fun commitCdPlay(gateToken: Long? = null) {
+        if (!swapCoord.ownsPlayback()) return
+        signalPlaybackStart()
         val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
         if (resolvedToken != null) {
             latestOnCommitMechanical(resolvedToken)
@@ -323,18 +378,23 @@ fun CdPlayerNowPlayingScreen(
         }
     }
 
-    fun cancelEngagingPlay() {
+    fun cancelEngagingPlay(cancelGate: Boolean = true) {
         engagePlayJob?.cancel()
         engagePlayJob = null
         isEngagingPlay = false
-        if (latestIsGatePending) {
-            latestOnCancelMechanical()
+        if (cancelGate && latestIsGatePending) {
+            swapCoord.dropGate()
         }
     }
 
     fun startClosedSpinUpLeadIn(gateToken: Long? = null) {
-        if (isLidOpen || isClosingLid || isSwapping || isEngagingPlay || latestIsPlaying) return
-        if (!motion.enabled) {
+        if (isLidOpen || isClosingLid || isEngagingPlay || latestIsPlaying) return
+        if (swapCoord.isSwapping) {
+            swapCoord.requestResume(true)
+            return
+        }
+        swapCoord.claimPlayback()
+        if (!animateMotion) {
             commitCdPlay(gateToken)
             return
         }
@@ -342,9 +402,9 @@ fun CdPlayerNowPlayingScreen(
         isEngagingPlay = true
         engagePlayJob = scope.launch {
             try {
-                // Optical laser focus & spindle spin-up lead-in before committing audio
+                // Optical laser focus & spindle spin-up lead-in before audio commences
                 delay(motion.duration(160).toLong())
-                if (!isLidOpen && !isClosingLid && !isSwapping && !latestIsPlaying) {
+                if (!isLidOpen && !isClosingLid && !swapCoord.isSwapping && !latestIsPlaying) {
                     commitCdPlay(gateToken)
                 }
             } finally {
@@ -354,78 +414,125 @@ fun CdPlayerNowPlayingScreen(
     }
 
     fun openLid(forcePause: Boolean = false) {
-        if (isLidOpen || isClosingLid || isSwapping) return
         cancelEngagingPlay()
+        cancelSwapReturnToRest()
+        if (isLidOpen && !lidCoord.isMoving) return
         if (latestIsPlaying && !forcePause) {
             triggerLockedLidResist()
             return
         }
+        val myGen = lidCoord.requestOpen() ?: return
+        lidJob?.cancel()
+        isClosingLid = false
+        isLidLatchHighlight = false
         if (latestIsPlaying && forcePause) {
             latestOnTogglePlayPause()
         }
         emitPlayerSfx(PlayerUiSfx.CD_LID_OPEN)
-        if (!motion.enabled) {
-            isLidOpen = true
-            return
-        }
-        scope.launch {
-            // Match HTML .is-unlatching (-5deg 85ms) -> full open (-58deg)
-            lidDetentAngleDeg = -5f
-            delay(85L)
+        if (!animateMotion) {
             lidDetentAngleDeg = null
             isLidOpen = true
+            lidCoord.finish(myGen)
+            return
+        }
+        lidJob = scope.launch {
+            try {
+                // Match HTML .is-unlatching (-5deg 85ms) -> full open (-58deg)
+                lidDetentAngleDeg = -5f
+                delay(motion.duration(85).toLong())
+                if (!lidCoord.isCurrent(myGen)) return@launch
+                lidDetentAngleDeg = null
+                isLidOpen = true
+            } finally {
+                if (lidCoord.finish(myGen)) {
+                    lidDetentAngleDeg = null
+                }
+            }
         }
     }
 
     fun closeLid(resumeAfter: Boolean, gateToken: Long? = null) {
-        if (!isLidOpen || isClosingLid || isSwapping) return
+        // Closing to play keeps the song that is waiting to start; only the lead-in stops.
+        engagePlayJob?.cancel()
+        engagePlayJob = null
+        isEngagingPlay = false
+        cancelSwapReturnToRest()
+        if (!isLidOpen && !lidCoord.isMoving) return
         if (!resumeAfter && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
-        if (!motion.enabled) {
+        if (resumeAfter) swapCoord.claimPlayback()
+        val myGen = lidCoord.requestClose(resumeAfter) ?: return
+        lidJob?.cancel()
+        if (!animateMotion) {
             emitPlayerSfx(PlayerUiSfx.CD_LID_CLOSE)
+            lidDetentAngleDeg = null
+            isLidLatchHighlight = false
+            isClosingLid = false
             isLidOpen = false
+            lidCoord.finish(myGen)
             if (resumeAfter && !latestIsPlaying) {
                 commitCdPlay(gateToken)
             }
             return
         }
         isClosingLid = true
-        scope.launch {
+        lidJob = scope.launch {
             try {
                 // Match HTML closing-resist (-7deg 190ms) -> latch-click (+1deg 110ms) -> latched (0deg) + focus lock
                 lidDetentAngleDeg = -7f
                 delay(motion.duration(190).toLong())
+                if (!lidCoord.isCurrent(myGen)) return@launch
                 isLidLatchHighlight = true
                 lidDetentAngleDeg = 1f
                 emitPlayerSfx(PlayerUiSfx.CD_LID_CLOSE)
                 isLidOpen = false
                 delay(motion.duration(110).toLong())
+                if (!lidCoord.isCurrent(myGen)) return@launch
                 lidDetentAngleDeg = null
                 isLidLatchHighlight = false
                 emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
                 delay(motion.duration(90).toLong())
+                if (!lidCoord.isCurrent(myGen)) return@launch
                 isClosingLid = false
-                if (resumeAfter && !latestIsPlaying && !isLidOpen && !isSwapping) {
+                if (lidCoord.resumeOnClose && !latestIsPlaying && !isLidOpen && !swapCoord.isSwapping) {
                     commitCdPlay(gateToken)
                 }
             } finally {
-                lidDetentAngleDeg = null
-                isLidLatchHighlight = false
-                isClosingLid = false
+                if (lidCoord.finish(myGen)) {
+                    lidDetentAngleDeg = null
+                    isLidLatchHighlight = false
+                    isClosingLid = false
+                }
             }
         }
     }
 
+    fun stopDeck() {
+        cancelSwapReturnToRest()
+        lidCoord.cancel(isLidOpen)
+        lidJob?.cancel()
+        isClosingLid = false
+        lidDetentAngleDeg = null
+        isLidLatchHighlight = false
+        cancelEngagingPlay()
+        onStopAndReset()
+    }
+
     fun togglePlaybackWithDiscman() {
-        if (isSwapping || isClosingLid) return
+        if (swapCoord.handlePlayPress()) return
+        if (lidCoord.resumeOnClose) {
+            lidCoord.cancelPlay()
+            swapCoord.dropGate()
+            return
+        }
         if (isEngagingPlay) {
             cancelEngagingPlay()
             return
         }
         if (!latestIsPlaying) {
             emitPlayerSfx(PlayerUiSfx.CD_KEY_PLAY)
-            if (isLidOpen) {
+            if (isLidOpen || lidCoord.isMoving) {
                 closeLid(resumeAfter = true, gateToken = if (latestIsGatePending) latestGateToken else null)
             } else {
                 startClosedSpinUpLeadIn(gateToken = if (latestIsGatePending) latestGateToken else null)
@@ -433,20 +540,22 @@ fun CdPlayerNowPlayingScreen(
         } else {
             cancelEngagingPlay()
             emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
-            scope.launch {
-                isStopFlashing = true
-                delay(160L)
-                isStopFlashing = false
-            }
+            scheduleStopFlash()
             latestOnTogglePlayPause()
         }
     }
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) via lid latch + spin-up
-    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
-        if (uiState.isMechanicalGatePending &&
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending, lastObservedTransitionId,
+        swapCoord.isSwapping, isEngagingPlay, isClosingLid, isLidDragging) {
+        // The automatic swap owns this gate, including when motion finishes synchronously.
+        if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
+            uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
+        ) return@LaunchedEffect
+        if (uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) &&
             !uiState.isPlaying &&
-            !isSwapping &&
+            !swapCoord.isSwapping &&
             !isClosingLid &&
             !isEngagingPlay &&
             !isLidDragging
@@ -460,52 +569,96 @@ fun CdPlayerNowPlayingScreen(
     }
 
     fun swapCdDisc(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
-        if (isSwapping || isClosingLid) return
-        cancelEngagingPlay()
+        if (callSkipCallback && swapCoord.staysPut(dir)) return
+        val playRequested = isEngagingPlay || !callSkipCallback || lidCoord.resumeOnClose
+        cancelEngagingPlay(cancelGate = false)
+        lidJob?.cancel()
+        lidCoord.cancel(isLidOpen)
+        lidDetentAngleDeg = null
+        isLidLatchHighlight = false
+        isClosingLid = false
+        val start = swapCoord.requestSwap(
+            dir = dir,
+            currentlyPlaying = latestIsPlaying,
+            playRequested = playRequested,
+            callSkipCallback = callSkipCallback,
+            fromSwipe = fromSwipe,
+        )
+        swapJob?.cancel()
         isSwapping = true
         isDiscHeld = false
         isDiscDragging = false
         discTargetTxPx = 0f
-        val wasPlaying = latestIsPlaying
-        if (wasPlaying) {
-            latestOnTogglePlayPause()
+        if (start.shouldPauseAudioNow) {
+            swapCoord.pauseForSwap(latestOnTogglePlayPause)
         }
 
-        if (!motion.enabled) {
+        if (!animateMotion) {
             try {
-                if (!isLidOpen) {
-                    emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
-                    emitPlayerSfx(PlayerUiSfx.CD_LID_OPEN)
-                    isLidOpen = true
+                if (!start.cancelOnly) {
+                    if (!isLidOpen) {
+                        emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
+                        emitPlayerSfx(PlayerUiSfx.CD_LID_OPEN)
+                        isLidOpen = true
+                    }
+                    emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
+                    swapCoord.applyPendingSkips(start.generation)
+                    emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
                 }
-                emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
-                if (!(fromSwipe && !wasPlaying)) {
+                if (!(fromSwipe && !swapCoord.resumeAfterSwap)) {
                     emitPlayerSfx(PlayerUiSfx.CD_LID_CLOSE)
                     isLidOpen = false
                     emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
-                    if (wasPlaying) {
-                        commitCdPlay(if (latestIsGatePending) latestGateToken else null)
-                    } else if (latestIsGatePending) {
-                        latestOnCancelMechanical()
+                    if (swapCoord.resumeAfterSwap) {
+                        swapCoord.commit(start.generation, ::signalPlaybackStart)
                     }
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
                 }
             } finally {
-                isSeatingResist = false
-                isLidLatchHighlight = false
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    isSeatingResist = false
+                    isLidLatchHighlight = false
+                    isSwapping = false
+                }
             }
             return
         }
 
-        scope.launch {
+        swapJob = scope.launch {
             try {
-                if (!isLidOpen) {
+                if (start.cancelOnly) {
+                    val rSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.32f)) }
+                    val rAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                    val rTilt = launch { swapTiltDeg.animateTo(0f, motion.smoothSpringSpec()) }
+                    val rScale = launch { swapScale.animateTo(1f, motion.microSpringSpec()) }
+                    rSlide.join()
+                    rAlpha.join()
+                    rTilt.join()
+                    rScale.join()
+                    if (!swapCoord.isCurrent(start.generation)) return@launch
+                    // Close up after next then previous even when paused. Only a swipe leaves it open.
+                    if (!fromSwipe || swapCoord.resumeAfterSwap) {
+                        if (isLidOpen) {
+                            delay(motion.duration(90).toLong())
+                            lidDetentAngleDeg = -7f
+                            delay(motion.duration(190).toLong())
+                            isLidLatchHighlight = true
+                            lidDetentAngleDeg = 1f
+                            emitPlayerSfx(PlayerUiSfx.CD_LID_CLOSE)
+                            isLidOpen = false
+                            delay(motion.duration(110).toLong())
+                            lidDetentAngleDeg = null
+                            isLidLatchHighlight = false
+                            emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
+                            delay(motion.duration(90).toLong())
+                        }
+                        if (swapCoord.isCurrent(start.generation) && !isLidOpen) {
+                            swapCoord.commit(start.generation, ::signalPlaybackStart)
+                        }
+                    }
+                    return@launch
+                }
+
+                if (!start.wasAlreadySwapping && !isLidOpen) {
                     emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
                     emitPlayerSfx(PlayerUiSfx.CD_LID_OPEN)
                     lidDetentAngleDeg = -5f
@@ -513,18 +666,23 @@ fun CdPlayerNowPlayingScreen(
                     lidDetentAngleDeg = null
                     isLidOpen = true
                     delay(motion.duration(220).toLong())
+                } else if (!isLidOpen) {
+                    lidDetentAngleDeg = null
+                    isLidOpen = true
                 }
-                if (!fromSwipe) {
-                    emitPlayerSfx(PlayerUiSfx.CD_DISC_TUG)
-                    swapScale.animateTo(1.036f, tween(motion.duration(120), easing = FastOutSlowInEasing))
-                    delay(motion.duration(30).toLong())
-                } else {
-                    swapScale.snapTo(1.036f)
+                if (!start.wasAlreadySwapping) {
+                    if (!fromSwipe) {
+                        emitPlayerSfx(PlayerUiSfx.CD_DISC_TUG)
+                        swapScale.animateTo(1.036f, motion.microSpringSpec())
+                        delay(motion.duration(30).toLong())
+                    } else {
+                        swapScale.snapTo(1.036f)
+                    }
                 }
 
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SLIDE)
-                val outTarget = if (dir > 0) -1.25f else 1.25f
-                val outTilt = if (dir > 0) -6f else 6f
+                val outTarget = if (start.dir > 0) -1.25f else 1.25f
+                val outTilt = if (start.dir > 0) -6f else 6f
                 val exitSlide = launch { swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec()) }
                 val exitAlpha = launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
                 val exitTilt = launch { swapTiltDeg.animateTo(outTilt, motion.smoothSpringSpec()) }
@@ -532,11 +690,10 @@ fun CdPlayerNowPlayingScreen(
                 exitAlpha.join()
                 exitTilt.join()
 
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                swapSlideRatio.snapTo(if (dir > 0) 1.25f else -1.25f)
-                swapTiltDeg.snapTo(if (dir > 0) 5f else -5f)
+                if (!swapCoord.isCurrent(start.generation)) return@launch
+                swapCoord.applyPendingSkips(start.generation)
+                swapSlideRatio.snapTo(if (start.dir > 0) 1.25f else -1.25f)
+                swapTiltDeg.snapTo(if (start.dir > 0) 5f else -5f)
                 swapAlpha.snapTo(0f)
                 delay(32L)
 
@@ -550,13 +707,13 @@ fun CdPlayerNowPlayingScreen(
                 enterTilt.join()
                 enterScale.join()
 
+                if (!swapCoord.isCurrent(start.generation)) return@launch
                 isSeatingResist = true
                 emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
-                swapScale.animateTo(1f, tween(motion.duration(150), easing = FastOutSlowInEasing))
+                swapScale.animateTo(1f, motion.microSpringSpec())
                 isSeatingResist = false
 
-                if (fromSwipe && !wasPlaying) {
-                    if (latestIsGatePending) latestOnCancelMechanical()
+                if (fromSwipe && !swapCoord.resumeAfterSwap) {
                     return@launch
                 }
 
@@ -573,25 +730,24 @@ fun CdPlayerNowPlayingScreen(
                 isLidLatchHighlight = false
                 emitPlayerSfx(PlayerUiSfx.CD_LASER_SEEK)
                 delay(motion.duration(90).toLong())
-                if (wasPlaying && !isLidOpen) {
-                    commitCdPlay(if (latestIsGatePending) latestGateToken else null)
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
+                if (swapCoord.isCurrent(start.generation) && swapCoord.resumeAfterSwap && !isLidOpen) {
+                    swapCoord.commit(start.generation, ::signalPlaybackStart)
                 }
             } finally {
-                swapSlideRatio.snapTo(0f)
-                swapAlpha.snapTo(1f)
-                swapScale.snapTo(1f)
-                swapTiltDeg.snapTo(0f)
-                lidDetentAngleDeg = null
-                isSeatingResist = false
-                isLidLatchHighlight = false
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    swapSlideRatio.snapTo(0f)
+                    swapAlpha.snapTo(1f)
+                    swapScale.snapTo(1f)
+                    swapTiltDeg.snapTo(0f)
+                    lidDetentAngleDeg = null
+                    isSeatingResist = false
+                    isLidLatchHighlight = false
+                    isSwapping = false
+                }
             }
         }
     }
 
-    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.trackTransitionEvent.eventId) {
         val ev = uiState.trackTransitionEvent
         if (ev.eventId != lastObservedTransitionId) {
@@ -623,6 +779,9 @@ fun CdPlayerNowPlayingScreen(
     }
 
     AnalogNowPlayingShell(
+        immersiveDeck = true,
+        immersiveInLandscape = true,
+        playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || lidCoord.resumeOnClose),
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
         onMinimize = onMinimize,
@@ -634,7 +793,7 @@ fun CdPlayerNowPlayingScreen(
         onTogglePlayPause = { togglePlaybackWithDiscman() },
         onSkipNext = { swapCdDisc(1, fromSwipe = false) },
         onSkipPrevious = { swapCdDisc(-1, fromSwipe = false) },
-        onStopAndReset = onStopAndReset,
+        onStopAndReset = ::stopDeck,
         onRestartTrack = onRestartTrack,
         onCyclePlaybackMode = onCyclePlaybackMode,
         onSeekTo = onSeekTo,
@@ -711,9 +870,8 @@ fun CdPlayerNowPlayingScreen(
                 else -> 0f
             },
             animationSpec = when {
-                isLidDragging -> tween(1)
-                !motion.enabled -> motion.tweenSpec(1)
-                lidDetentAngleDeg != null -> tween(durationMillis = motion.duration(120), easing = FastOutSlowInEasing)
+                isLidDragging || !animateMotion -> androidx.compose.animation.core.snap()
+                lidDetentAngleDeg != null -> motion.microSpringSpec()
                 else -> spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
             },
             label = "cdLidAngle",
@@ -795,18 +953,29 @@ fun CdPlayerNowPlayingScreen(
             val spindleClearancePx = with(density) { 20.dp.toPx() }
             val lidDragSlopPx = with(density) { 5.dp.toPx() }
 
-            // Circular Sony Discman Chassis (296x296 proportions, enlarged to max safe stage bounds)
+            // The 40 dp housing is centred in 48 dp keys offset 16 dp below the chassis.
+            val keyOverhang = if (cdCfg.showDiscmanKeys) 12.dp else 0.dp
             Box(
                 modifier = Modifier
-                    .padding(bottom = if (cdCfg.showDiscmanKeys) 16.dp else 4.dp)
                     .size(chassisDiameterDp)
                     .graphicsLayer {
                         scaleX = stageVisualScale
                         scaleY = stageVisualScale
                         translationX = lidResistShake.value + strainJitterXPx
-                        translationY = strainJitterYPx
+                        translationY = strainJitterYPx - keyOverhang.toPx() * stageVisualScale / 2f
                         rotationZ = strainJitterRotDeg
-                    },
+                    }
+                    .then(
+                        immersiveDevice { size ->
+                            val round = Rect(0f, 0f, size.width, size.height)
+                            // The hinge keys hang below the body.
+                            val keys = keyOverhang.toPx()
+                            ImmersiveDevice(
+                                Rect(0f, 0f, size.width, size.height + keys),
+                                { roundedRectOutline(round, round.width / 2f) },
+                            )
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 // Circular Metallic Chassis + Recessed Optical Laser Well
@@ -822,6 +991,7 @@ fun CdPlayerNowPlayingScreen(
                                 1.0f to colorScheme.surfaceContainerLowest,
                             ),
                         )
+                        .softBody(chassisDiameterDp / 2)
                         .border(1.dp, colorScheme.outline.copy(alpha = 0.28f), CircleShape)
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,
@@ -965,13 +1135,7 @@ fun CdPlayerNowPlayingScreen(
                                                 swapCdDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
                                             } else {
                                                 discTargetTxPx = 0f
-                                                scope.launch {
-                                                    delay(280L)
-                                                    isSeatingResist = true
-                                                    emitPlayerSfx(PlayerUiSfx.CD_DISC_SEAT)
-                                                    delay(140L)
-                                                    isSeatingResist = false
-                                                }
+                                                scheduleSeatPulse()
                                             }
                                             break
                                         }
@@ -1105,7 +1269,7 @@ fun CdPlayerNowPlayingScreen(
                                     Modifier.pointerInput(Unit) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
-                                            if (isSwapping || isLidOpen) return@awaitEachGesture
+                                            if (isLidOpen) return@awaitEachGesture
                                             val startY = down.position.y
                                             var moved = false
                                             lidDragAngleDeg = 0f
@@ -1310,7 +1474,7 @@ fun CdPlayerNowPlayingScreen(
                                     icon = Icons.Filled.FastRewind,
                                     label = "REW",
                                     active = heldSeekKeyDir < 0,
-                                    enabled = !isSwapping && !isLidOpen,
+                                    enabled = !isLidOpen,
                                     shape = leftCap,
                                     tag = "cd_key_rew",
                                     onShortTap = { swapCdDisc(-1, fromSwipe = false) },
@@ -1326,11 +1490,13 @@ fun CdPlayerNowPlayingScreen(
                                 CdTapKey(
                                     icon = Icons.Filled.PlayArrow,
                                     label = "PLAY",
-                                    active = (uiState.isPlaying || isEngagingPlay) && !isLidOpen && !isSwapping,
+                                    active = swapCoord.intendedPlaying((uiState.isPlaying || isEngagingPlay) && !isLidOpen),
                                     shape = innerCap,
                                     tag = "cd_key_play",
                                     onClick = {
-                                        if ((!uiState.isPlaying && !isEngagingPlay) || isLidOpen) {
+                                        if (swapCoord.isSwapping) {
+                                            swapCoord.handlePlayPress(playOnly = true)
+                                        } else if (!lidCoord.resumeOnClose && ((!uiState.isPlaying && !isEngagingPlay) || isLidOpen)) {
                                             togglePlaybackWithDiscman()
                                         }
                                     },
@@ -1340,7 +1506,7 @@ fun CdPlayerNowPlayingScreen(
                                     icon = Icons.Filled.FastForward,
                                     label = "FF",
                                     active = heldSeekKeyDir > 0,
-                                    enabled = !isSwapping && !isLidOpen,
+                                    enabled = !isLidOpen,
                                     shape = innerCap,
                                     tag = "cd_key_ff",
                                     onShortTap = { swapCdDisc(1, fromSwipe = false) },
@@ -1360,16 +1526,9 @@ fun CdPlayerNowPlayingScreen(
                                     shape = rightCap,
                                     tag = "cd_key_stop",
                                     onClick = {
-                                        if (uiState.isPlaying || isEngagingPlay) {
-                                            togglePlaybackWithDiscman()
-                                        } else {
-                                            emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
-                                            scope.launch {
-                                                isStopFlashing = true
-                                                delay(150L)
-                                                isStopFlashing = false
-                                            }
-                                        }
+                                        emitPlayerSfx(PlayerUiSfx.CD_KEY_STOP)
+                                        scheduleStopFlash()
+                                        stopDeck()
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1431,6 +1590,7 @@ internal fun CompactDiscSurfaceContent(
                 ) {
                     StitchTrackArtwork(
                         uri = track?.uri,
+                        coverUrl = track?.coverUrl.orEmpty(),
                         contentDescription = track?.title ?: "Full-disc CD artwork",
                         maxDimPx = 640,
                         modifier = Modifier
@@ -1489,6 +1649,7 @@ internal fun CompactDiscSurfaceContent(
                     ) {
                         StitchTrackArtwork(
                             uri = track?.uri,
+                            coverUrl = track?.coverUrl.orEmpty(),
                             contentDescription = track?.title ?: "CD center label artwork",
                             maxDimPx = 420,
                             modifier = Modifier
@@ -1652,6 +1813,7 @@ internal fun CdTapKey(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .height(48.dp)
+            .then(immersiveButton())
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1741,6 +1903,7 @@ internal fun CdHoldKey(
             .minimumInteractiveComponentSize()
             .height(48.dp)
             .alpha(if (enabled) 1f else 0.45f)
+            .then(immersiveButton())
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

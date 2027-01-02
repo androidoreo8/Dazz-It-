@@ -235,6 +235,7 @@ fun CoverFlowNowPlayingScreen(
         )
     }
 
+    val tool = playerToolHandler(uiState, extraActions)
     fun executeDockActionId(actionId: String) {
         when (actionId) {
             "info" -> showInfoSheet = true
@@ -261,7 +262,9 @@ fun CoverFlowNowPlayingScreen(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
-            "dac_it" -> extraActions.onOpenDacIt()
+            "mixxit" -> showDixxitSheet = true
+            "trip_playlist" -> onViewLocalMetadata?.invoke(LibraryCategory.PLAYLISTS, "")
+            "dac_it", "sound_profile", "lyrics_style", "video", "quick_add", "metadata_editor" -> tool(actionId)
             "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
@@ -306,6 +309,11 @@ fun CoverFlowNowPlayingScreen(
     val sharedCtx = LocalSharedPlayerTransition.current
 
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
+    androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
+    if (LocalStudioPreview.current == null) {
+        androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
+    }
 
     Box(
         modifier = Modifier
@@ -342,6 +350,7 @@ fun CoverFlowNowPlayingScreen(
                 .fillMaxSize()
                 .widthIn(max = adaptive.stageMaxWidth)
                 .align(Alignment.Center)
+                .then(if (uiState.showLyrics) Modifier else Modifier.playerSideInsets())
                 .then(
                     if (isImmersiveLyricsFullscreen) Modifier
                     else Modifier.statusBarsPadding().navigationBarsPadding(),
@@ -473,6 +482,7 @@ fun CoverFlowNowPlayingScreen(
                             autoRomanize = settings.autoRomanizeLyrics,
                             swapRomanizationAsMain = settings.swapRomanizationAsMain,
                             miniLyricsStyle = settings.miniLyricsStyle,
+                                miniLayout = settings.lyricsBehavior.miniLayout,
                             lyricsOffsetMs = settings.lyricsOffsetMs,
                             trackTitle = activeTrack.title,
                             trackArtist = activeTrack.artist,
@@ -500,10 +510,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.TITLE) {
                         CoverFlowTrackHeader(
                             activeTrack = activeTrack,
-                            smartDjActive = uiState.smartDjActive,
-                            smartDjTitle = uiState.smartDjChapterTitle,
                             textAlpha = { textAlpha },
-                            onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
                         )
@@ -520,6 +527,7 @@ fun CoverFlowNowPlayingScreen(
                                 items = dockItems,
                                 selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
                                 onIndexChange = onDockIndexChange,
+                                onMore = { showMoreSheet = true },
                                 onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
                             )
                             Box(
@@ -535,6 +543,7 @@ fun CoverFlowNowPlayingScreen(
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 mixStatus = uiState.automixStatus,
+                                isPlaying = uiState.isPlaying,
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
                                 volume = uiState.volume,
@@ -597,10 +606,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.TITLE) {
                         CoverFlowTrackHeader(
                             activeTrack = activeTrack,
-                            smartDjActive = uiState.smartDjActive,
-                            smartDjTitle = uiState.smartDjChapterTitle,
                             textAlpha = { textAlpha },
-                            onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
                         )
@@ -679,9 +685,12 @@ fun CoverFlowNowPlayingScreen(
                         enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
                         exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
                     ) {
+                    LyricsTransportSlot(
+                        uiState.showLyrics, adaptive.isTinyScreen, lowerLyrics = uiState.showLowerLyrics(controlsVisible),
+                        lyrics = { SideLyrics(uiState, onSeekTo, it) },
+                    ) { transport ->
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
+                        modifier = transport
                             .padding(horizontal = adaptive.horizontalPadding)
                             .padding(bottom = if (adaptive.isTinyScreen) 8.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 10.dp),
@@ -694,6 +703,7 @@ fun CoverFlowNowPlayingScreen(
                             autoRomanize = settings.autoRomanizeLyrics,
                             swapRomanizationAsMain = settings.swapRomanizationAsMain,
                             miniLyricsStyle = settings.miniLyricsStyle,
+                                miniLayout = settings.lyricsBehavior.miniLayout,
                             lyricsOffsetMs = settings.lyricsOffsetMs,
                             trackTitle = activeTrack?.title.orEmpty(),
                             trackArtist = activeTrack?.artist.orEmpty(),
@@ -713,6 +723,7 @@ fun CoverFlowNowPlayingScreen(
                                 items = dockItems,
                                 selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
                                 onIndexChange = onDockIndexChange,
+                                onMore = { showMoreSheet = true },
                                 onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
                             )
                             Box(
@@ -728,6 +739,7 @@ fun CoverFlowNowPlayingScreen(
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 mixStatus = uiState.automixStatus,
+                                isPlaying = uiState.isPlaying,
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
                                 volume = uiState.volume,
@@ -771,6 +783,7 @@ fun CoverFlowNowPlayingScreen(
                         }
                     }
                     }
+                    }
                 }
             }
         }
@@ -809,8 +822,7 @@ fun CoverFlowNowPlayingScreen(
 
     if (showDixxitSheet) {
         DixxitMixerSheet(
-            song1 = activeTrack,
-            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }
@@ -930,10 +942,11 @@ private fun CoverFlowStageBody(
     val settings = uiState.settings
     val sharedCtx = LocalSharedPlayerTransition.current
 
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
     AnimatedContent(
         targetState = uiState.showLyrics,
         transitionSpec = {
-            if (!motion.enabled) EnterTransition.None togetherWith ExitTransition.None
+            if (!motion.enabled || deepPerf) EnterTransition.None togetherWith ExitTransition.None
             else {
                 (slideInVertically(motion.tweenSpec(320)) { if (targetState) it / 8 else -it / 8 } +
                     fadeIn(motion.tweenSpec(280))) togetherWith
@@ -1022,6 +1035,7 @@ private fun CoverFlowStageBody(
                                 }
                             },
                             itemTagPrefix = "cf_player_cover",
+                            centerCover = true,
                             centerOverlay = { app.dazzit.player.ui.components.ArtworkVideoLayer(corner = 10.dp) },
                             enableUiSoundTick = false,
                             modifier = Modifier
@@ -1076,10 +1090,7 @@ private fun CoverFlowStageBody(
 @Composable
 private fun CoverFlowTrackHeader(
     activeTrack: LibraryTrack?,
-    smartDjActive: Boolean,
-    smartDjTitle: String?,
     textAlpha: () -> Float,
-    onOpenSmartDj: () -> Unit,
     onOpenInfo: () -> Unit,
     onLongPressHeader: () -> Unit = {},
 ) {
@@ -1092,25 +1103,6 @@ private fun CoverFlowTrackHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (smartDjActive) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                    .clickable(onClick = onOpenSmartDj)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                Text(
-                    text = smartDjTitle ?: "Live",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-            }
-        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1145,7 +1137,7 @@ private fun CoverFlowTrackHeader(
             )
             if (activeTrack != null && !adaptive.isTinyScreen) {
                 Text(
-                    text = "${activeTrack.codec.name} · ${activeTrack.format.formatted()}",
+                    text = "${activeTrack.codec.name}, ${activeTrack.format.formatted()}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,

@@ -1,10 +1,126 @@
 package app.dazzit.player.hardware
 
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.awaitArtworkPlayback
+import app.dazzit.player.ui.canvasLookupAllowed
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import kotlin.math.*
 
 class ArtworkPlaybackTest {
+    private fun paused() = DazzitUiState(
+        activeTrack = LibraryTrack("A", "Title", "Artist", "", LocalCodec.FLAC,
+            AudioFormat(48000, 16, 2), 1000L, 500),
+        isPlaying = false,
+    )
+
+    @Test fun canvasSearchNeedsPermissionUnlessTheSongAlreadyHasASpotifyId() {
+        val restricted = paused().settings.copy(
+            spotifyUnofficialEnabled = true, spotifyCanvasMatchAllTracks = false,
+        )
+        for (id in listOf("local:42", "yt:abcdefghijk", "spotify:", "spotify:track: ")) {
+            check(!restricted.canvasLookupAllowed(id))
+            check(restricted.copy(spotifyCanvasMatchAllTracks = true).canvasLookupAllowed(id))
+        }
+        check(restricted.canvasLookupAllowed("spotify:original"))
+        check(!restricted.copy(spotifyUnofficialEnabled = false).canvasLookupAllowed("spotify:original"))
+    }
+
+    @Test fun permissionReturningRetriesTheCurrentSongButReopeningDoesNot() = runBlocking {
+        for (fullFirst in listOf(false, true)) {
+            val playback = ArtworkPlayback("A", fullFirst)
+            playback.onNetworkPermission(false)
+            check(playback.next { null } == null)
+            playback.onNetworkPermission(false)
+            check(playback.next { error("Still offline") } == null)
+            playback.onNetworkPermission(true)
+            val attempt = checkNotNull(playback.next {
+                if (it == ClipStep.FULL) ArtworkClip(ClipSource.STREAM, "") else null
+            })
+            playback.onNetworkPermission(true)
+            check(playback.next { error("Unchanged network") } === attempt)
+        }
+    }
+
+    @Test fun pausePreservesEachPendingFallbackUntilResume() = runBlocking {
+        val state = MutableStateFlow(paused())
+        val playback = ArtworkPlayback("A")
+        val probes = mutableListOf<ClipStep>()
+        val resolve: suspend (ClipStep) -> ArtworkClip? = { step ->
+            if (step == ClipStep.LOCAL) ArtworkClip(ClipSource.LOCAL, "file:///local")
+            else {
+                check(state.awaitArtworkPlayback("A"))
+                probes.add(step)
+                val source = if (step == ClipStep.RESOLVED) ClipSource.CANVAS else ClipSource.PREVIEW
+                ArtworkClip(source, "https://example.invalid/$step")
+            }
+        }
+        val local = checkNotNull(playback.next(resolve))
+        check(local.clip.source == ClipSource.LOCAL)
+        check(playback.retire(local, ClipFailure.DECODE))
+        for (step in listOf(ClipStep.RESOLVED, ClipStep.PREVIEW)) {
+            val pending = async(start = CoroutineStart.UNDISPATCHED) { playback.next(resolve) }
+            check(!pending.isCompleted && step !in probes)
+            state.value = state.value.copy(isPlaying = true)
+            val attempt = checkNotNull(withTimeout(1000) { pending.await() })
+            state.value = state.value.copy(isPlaying = false)
+            check(playback.next(resolve) === attempt)
+            check(playback.retire(attempt, ClipFailure.DECODE))
+        }
+        check(probes == listOf(ClipStep.RESOLVED, ClipStep.PREVIEW))
+    }
+
+    @Test fun cancelledReplacedOrLocalOnlyTrackCannotStartDeferredProbe() = runBlocking {
+        val state = MutableStateFlow(paused())
+        val cancelled = async(start = CoroutineStart.UNDISPATCHED) { state.awaitArtworkPlayback("A") }
+        cancelled.cancelAndJoin()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { state.awaitArtworkPlayback("A") }
+        state.value = state.value.copy(activeTrack = state.value.activeTrack!!.copy(id = "B"), isPlaying = true)
+        check(!withTimeout(1000) { waiting.await() })
+        state.value = paused().copy(isPlaying = true, settings = state.value.settings.copy(homeFeedMode = HomeFeedMode.LOCAL))
+        check(!state.awaitArtworkPlayback("A"))
+        check(cancelled.isCancelled)
+    }
+
+    @Test fun fullVideoComesBeforeACachedClipAndIsNeverRetriedAfterDecoderFailure() = runBlocking {
+        val playback = ArtworkPlayback("A", fullFirst = true)
+        val visits = mutableListOf<ClipStep>()
+        val resolve: suspend (ClipStep) -> ArtworkClip? = {
+            visits.add(it)
+            when (it) {
+                ClipStep.FULL -> ArtworkClip(ClipSource.STREAM, "")
+                ClipStep.RESOLVED -> ArtworkClip(ClipSource.CACHE, "file:///clip")
+                else -> null
+            }
+        }
+        for (source in listOf(ClipSource.STREAM, ClipSource.CACHE)) {
+            val attempt = checkNotNull(playback.next(resolve))
+            check(attempt.clip.source == source)
+            check(playback.retire(attempt, ClipFailure.DECODE))
+        }
+        check(playback.next(resolve) == null)
+        check(visits == listOf(ClipStep.FULL, ClipStep.LOCAL, ClipStep.RESOLVED, ClipStep.PREVIEW))
+    }
+
+    @Test fun shortModeKeepsTheFullVideoAsALastResort() = runBlocking {
+        val visits = mutableListOf<ClipStep>()
+        val attempt = ArtworkPlayback("A").next {
+            visits.add(it)
+            if (it == ClipStep.FULL) ArtworkClip(ClipSource.STREAM, "") else null
+        }
+        check(attempt?.clip?.source == ClipSource.STREAM)
+        check(visits == listOf(ClipStep.LOCAL, ClipStep.RESOLVED, ClipStep.FULL))
+    }
+
     @Test fun failedLocalThenCacheThenPreviewThenCover() = runBlocking {
         val playback = ArtworkPlayback("A")
         val visits = mutableListOf<ClipStep>()
@@ -24,7 +140,7 @@ class ArtworkPlaybackTest {
             check(!playback.retire(attempt, reason))
         }
         repeat(3) { check(playback.next(resolve) == null) }
-        check(visits == ClipStep.entries)
+        check(visits == listOf(ClipStep.LOCAL, ClipStep.RESOLVED, ClipStep.PREVIEW))
     }
 
     @Test fun missingOrRepeatedCandidateAndBlockedNetworkStopAtCover() = runBlocking {

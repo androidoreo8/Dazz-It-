@@ -25,10 +25,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import app.dazzit.player.core.dsp.HeadphoneRooms
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.buffer
@@ -97,6 +99,17 @@ class SettingsRepository(private val context: Context) {
     // Resolving the canonical path can touch disk. Do it once, on first use.
     private val store by lazy { context.dazzitDataStore }
 
+    // A restored legacy flag is indistinguishable from local consent. Never migrate it.
+    private val startupStore by lazy {
+        val file = java.io.File(context.noBackupFilesDir, "startup_volume.preferences_pb")
+        dazzitSettingsDataStores.computeIfAbsent(file.canonicalPath) {
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                produceFile = { file },
+            )
+        }
+    }
+
     private object Keys : BackupPreferenceSchema() {
         val LIBRARY_THEME = stringPreferencesKey("library_theme")
         val DEFAULT_LIBRARY_STYLE = stringPreferencesKey("default_library_style")
@@ -119,7 +132,9 @@ class SettingsRepository(private val context: Context) {
         val TEXT_FADE_SECONDS = intPreferencesKey("text_fade_seconds")
         val HUD_FADE_SECONDS = intPreferencesKey("hud_fade_seconds")
         val FADE_GHOST_OPACITY = booleanPreferencesKey("fade_ghost_opacity")
+        val HINT_HIGHLIGHTS = booleanPreferencesKey("hint_highlights")
         val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
+        val SHOW_PLAYBACK_NOTES = booleanPreferencesKey("show_playback_notes")
         val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
         val PLAYER_NAV_BUTTON_TARGET = stringPreferencesKey("player_nav_button_target")
         val STARTUP_PAGE_MODE = stringPreferencesKey("startup_page_mode")
@@ -174,6 +189,7 @@ class SettingsRepository(private val context: Context) {
         val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
         val LYRICS_CENTER_ALIGNED = booleanPreferencesKey("lyrics_center_aligned")
         val CUSTOM_LRC_URIS_JSON = stringPreferencesKey("custom_lrc_uris_json")
+        val STEM_ANY_TIME = booleanPreferencesKey("stem_any_time")
         val AUTO_SWITCH_EQ_BY_DEVICE = booleanPreferencesKey("auto_switch_eq_by_device")
         val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
@@ -191,6 +207,7 @@ class SettingsRepository(private val context: Context) {
         val TREBLE_DB = floatPreferencesKey("treble_db")
         val CHANNEL_BALANCE = floatPreferencesKey("channel_balance")
         val PURE_MODE = booleanPreferencesKey("pure_mode")
+        val HEADPHONE_ROOMS = stringPreferencesKey("dazzmosphere_json")
         val CROSSFEED = stringPreferencesKey("crossfeed")
         val IMPULSE_ENABLED = booleanPreferencesKey("impulse_enabled")
         val IMPULSE_NAME = stringPreferencesKey("impulse_name")
@@ -224,6 +241,8 @@ class SettingsRepository(private val context: Context) {
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val PLAYER_DOCK_ACTIONS_JSON = stringPreferencesKey("player_dock_actions_json")
         val PLAYER_DOCK_BUTTON_SCALE = floatPreferencesKey("player_dock_button_scale")
+        val STARTUP_VOLUME_ENABLED = booleanPreferencesKey("startup_volume_enabled")
+        val STARTUP_VOLUME_PERCENT = intPreferencesKey("startup_volume_percent")
         val QUEUE_AUTO_CONTINUE_ENABLED = booleanPreferencesKey("queue_auto_continue_enabled")
         val RECENT_SEARCHES_JSON = stringPreferencesKey("recent_searches_json")
         val YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS = booleanPreferencesKey("youtube_music_auto_sync_playlists")
@@ -236,12 +255,15 @@ class SettingsRepository(private val context: Context) {
         val DOWNLOAD_INCLUDE_LYRICS = booleanPreferencesKey("download_include_lyrics")
         val R2R_DAC_JSON = stringPreferencesKey("r2r_dac_json")
         val XMB_COLOR_THEME = stringPreferencesKey("xmb_color_theme")
+        val CUSTOM_ACCENT = longPreferencesKey("custom_accent_argb")
         val XMB_GRADIENT_VARIANT = stringPreferencesKey("xmb_gradient_variant")
         val APP_UI_SHELL = stringPreferencesKey("app_ui_shell")
         val LIBRARY_SORT_BY = stringPreferencesKey("library_sort_by")
         val CANVAS_ON_NOW_PLAYING_POSTER = booleanPreferencesKey("canvas_on_now_playing_poster")
         val CANVAS_ON_HOME_HERO = booleanPreferencesKey("canvas_on_home_hero")
         val TRACK_ARTWORK_VIDEO_ENABLED = booleanPreferencesKey("track_artwork_video_enabled")
+        // Additive key. The original on/off flag remains readable by older installations.
+        val PREFER_MUSIC_VIDEO = booleanPreferencesKey("prefer_music_video")
         val ARTWORK_VIDEO_ON_MOBILE_DATA = booleanPreferencesKey("artwork_video_on_mobile_data")
         val ARTWORK_VIDEO_ON_METERED_WIFI = booleanPreferencesKey("artwork_video_on_metered_wifi")
         val PLAY_ALONGSIDE_OTHER_APPS = booleanPreferencesKey("play_alongside_other_apps")
@@ -280,7 +302,10 @@ class SettingsRepository(private val context: Context) {
         val WOOD_GRAIN = stringPreferencesKey("wood_grain")
         val WOOD_TINT = stringPreferencesKey("wood_tint")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val COVER_COLOURS_ENABLED = booleanPreferencesKey("cover_colours_enabled")
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
+        val WAVE_STRENGTH = floatPreferencesKey("wave_strength")
+        val WAVES_FOLLOW_MUSIC = booleanPreferencesKey("waves_follow_music")
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
         val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
@@ -294,10 +319,22 @@ class SettingsRepository(private val context: Context) {
     internal suspend fun backupPreferences(eq: Boolean) =
         Keys.snapshot(store.data.first(), eq)
 
+    /** Undo a profile setting which previously used the built-in default. */
+    internal suspend fun clearProfileSettings(names: Set<String>) {
+        store.edit { prefs ->
+            val keys = prefs.asMap().keys.filter { it.name in names && isPortableSetting(it.name) }
+            for (key in keys) prefs.remove(key)
+        }
+    }
+
     internal suspend fun restorePreferences(values: Map<String, BackupPreference>, eq: Boolean): Boolean {
         var restored = false
         val saved = store.edit { prefs ->
             restored = Keys.restore(prefs, values, eq)
+            // An old backup with video on meant clips, even over a newer full-video preference.
+            if (!eq && Keys.TRACK_ARTWORK_VIDEO_ENABLED.name in values && Keys.PREFER_MUSIC_VIDEO.name !in values) {
+                prefs.remove(Keys.PREFER_MUSIC_VIDEO)
+            }
         }
         if (!eq && Keys.STARTUP_PAGE_MODE.name in values) {
             check(bootPrefs.edit().putString(Keys.STARTUP_PAGE_MODE.name, saved[Keys.STARTUP_PAGE_MODE]).commit())
@@ -354,14 +391,16 @@ class SettingsRepository(private val context: Context) {
 
     val settingsFlow: Flow<UserSettings> = flow {
         val cache = SettingsDecodeCache()
-        store.data.catch { emit(emptyPreferences()) }.collect { prefs ->
-            emit(readSettings(prefs, cache))
-        }
+        val preferences = store.data.catch { emit(emptyPreferences()) }
+        val startup = startupStore.data.catch { emit(emptyPreferences()) }
+        preferences.combine(startup) { prefs, device ->
+            readSettings(prefs, cache, device)
+        }.collect { emit(it) }
     }.flowOn(Dispatchers.Default)
 
-    private fun readSettings(prefs: Preferences, cache: SettingsDecodeCache): UserSettings {
+    private fun readSettings(prefs: Preferences, cache: SettingsDecodeCache, device: Preferences): UserSettings {
         val libraryTheme = LibraryTheme.fromStoredName(prefs[Keys.LIBRARY_THEME])
-        val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE])
+        val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE], prefs[Keys.LIBRARY_THEME])
         val seekbarName = prefs[Keys.SEEKBAR_STYLE] ?: SeekbarStyle.CENTERED_WAVE.name
         val seekbarStyle = SeekbarStyle.entries.firstOrNull { it.name == seekbarName }
             ?: SeekbarStyle.CENTERED_WAVE
@@ -418,7 +457,9 @@ class SettingsRepository(private val context: Context) {
             textFadeSeconds = (prefs[Keys.TEXT_FADE_SECONDS] ?: 5).coerceAtLeast(0),
             hudFadeSeconds = (prefs[Keys.HUD_FADE_SECONDS] ?: 2).coerceAtLeast(0),
             fadeGhostOpacity = prefs[Keys.FADE_GHOST_OPACITY] ?: false,
+            hintHighlights = prefs[Keys.HINT_HIGHLIGHTS] ?: true,
             showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
+            showPlaybackNotes = prefs[Keys.SHOW_PLAYBACK_NOTES] ?: false,
             showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
             playerNavButtonTarget = PlayerNavButtonTarget.fromStoredName(prefs[Keys.PLAYER_NAV_BUTTON_TARGET]),
             startupPageMode = StartupPageMode.fromStoredName(prefs[Keys.STARTUP_PAGE_MODE]),
@@ -457,15 +498,17 @@ class SettingsRepository(private val context: Context) {
                         cfg
                     }
                 },
-            cdPlayerConfig = cache.decode(prefs, Keys.CD_PLAYER_CONFIG_JSON) { CdPlayerConfig() }.clamped(),
+            cdPlayerConfig = cache.decode(prefs, Keys.CD_PLAYER_CONFIG_JSON) { CdPlayerConfig() }.clamped().let {
+                if (prefs[Keys.PLAYER_UI_STYLE] == PlayerUiStyle.CD_TRAY.name) it.copy(tray = true) else it
+            },
             cdTrayPlayerConfig = cache.decode(prefs, Keys.CD_TRAY_PLAYER_CONFIG_JSON) { CdTrayPlayerConfig() }.clamped(),
             dazuVisualizerConfig = cache.decode(prefs, Keys.DAZU_VISUALIZER_CONFIG_JSON) { DazuVisualizerConfig() }.clamped(),
             dazhuVisualizerConfig = cache.decode(prefs, Keys.DAZHU_VISUALIZER_CONFIG_JSON) { DazhuVisualizerConfig() }.clamped(),
             miniplayerTransitionStyle = MiniplayerTransitionStyle.fromStoredName(prefs[Keys.MINIPLAYER_TRANSITION_STYLE]),
             miniplayerManualToggleEnabled = prefs[Keys.MINIPLAYER_MANUAL_TOGGLE_ENABLED] ?: false,
-            uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: false,
             interfaceSoundsEnabled = prefs[Keys.INTERFACE_SOUNDS_ENABLED] ?: false,
-            libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: false,
             libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
             playerUiSoundsEnabled = prefs[Keys.PLAYER_UI_SOUNDS_ENABLED] ?: true,
             playerUiSoundChannel = UiSoundOutputChannel.fromStoredName(prefs[Keys.PLAYER_UI_SOUND_CHANNEL]),
@@ -494,6 +537,7 @@ class SettingsRepository(private val context: Context) {
             lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
             lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
             customLrcUris = cache.decode(prefs, Keys.CUSTOM_LRC_URIS_JSON) { emptyMap<String, String>() },
+            stemAnyTime = prefs[Keys.STEM_ANY_TIME] ?: false,
             autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: false,
             deviceEqBindings = cache.decode(prefs, Keys.DEVICE_EQ_BINDINGS_JSON) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
@@ -515,6 +559,7 @@ class SettingsRepository(private val context: Context) {
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             channelBalance = (prefs[Keys.CHANNEL_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
             pureMode = prefs[Keys.PURE_MODE] ?: false,
+            headphoneRooms = cache.decode(prefs, Keys.HEADPHONE_ROOMS) { HeadphoneRooms() }.clamped(),
             crossfeed = app.dazzit.player.core.dsp.CrossfeedLevel.fromStoredName(prefs[Keys.CROSSFEED]),
             impulseEnabled = prefs[Keys.IMPULSE_ENABLED] ?: false,
             impulseName = prefs[Keys.IMPULSE_NAME].orEmpty(),
@@ -528,6 +573,7 @@ class SettingsRepository(private val context: Context) {
             r2rDac = cache.decode(prefs, Keys.R2R_DAC_JSON) { app.dazzit.player.core.dsp.R2rDacSettings() }.clamped(),
             appThemeStyle = AppThemeStyle.fromStoredName(prefs[Keys.APP_THEME_STYLE]),
             xmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.fromStoredName(prefs[Keys.XMB_COLOR_THEME]),
+            customAccent = prefs[Keys.CUSTOM_ACCENT] ?: 0L,
             xmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.fromStoredName(prefs[Keys.XMB_GRADIENT_VARIANT]),
             appUiShell = app.dazzit.player.ui.components.AppUiShell.fromStoredName(prefs[Keys.APP_UI_SHELL]),
             librarySortBy = LibrarySortBy.fromStoredName(prefs[Keys.LIBRARY_SORT_BY]),
@@ -552,6 +598,7 @@ class SettingsRepository(private val context: Context) {
             canvasOnNowPlayingPoster = prefs[Keys.CANVAS_ON_NOW_PLAYING_POSTER] ?: false,
             canvasOnHomeHero = prefs[Keys.CANVAS_ON_HOME_HERO] ?: false,
             trackArtworkVideoEnabled = prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] ?: false,
+            preferMusicVideo = prefs[Keys.PREFER_MUSIC_VIDEO] ?: false,
             artworkVideoOnMobileData = prefs[Keys.ARTWORK_VIDEO_ON_MOBILE_DATA] ?: false,
             artworkVideoOnMeteredWifi = prefs[Keys.ARTWORK_VIDEO_ON_METERED_WIFI] ?: false,
             playAlongsideOtherApps = prefs[Keys.PLAY_ALONGSIDE_OTHER_APPS] ?: false,
@@ -571,6 +618,9 @@ class SettingsRepository(private val context: Context) {
                 cache.decode(prefs, Keys.PLAYER_DOCK_ACTIONS_JSON) { PlayerDockAction.DEFAULT_IDS },
             ),
             playerDockButtonScale = (prefs[Keys.PLAYER_DOCK_BUTTON_SCALE] ?: 1.0f).coerceIn(0.75f, 1.40f),
+            startupVolumeEnabled = device[Keys.STARTUP_VOLUME_ENABLED] == true &&
+                device[Keys.STARTUP_VOLUME_PERCENT]?.let { it in 0..100 } == true,
+            startupVolumePercent = device[Keys.STARTUP_VOLUME_PERCENT]?.takeIf { it in 0..100 } ?: 10,
             queueAutoContinueEnabled = prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] ?: true,
             recentSearches = cache.decode(prefs, Keys.RECENT_SEARCHES_JSON) { emptyList<String>() }.take(12),
             gaplessPlaybackEnabled = prefs[Keys.GAPLESS_PLAYBACK_ENABLED] ?: true,
@@ -603,7 +653,11 @@ class SettingsRepository(private val context: Context) {
             woodGrain = WoodGrain.fromName(prefs[Keys.WOOD_GRAIN]),
             woodTint = WoodTint.fromName(prefs[Keys.WOOD_TINT]),
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
+            coverColoursEnabled = prefs[Keys.COVER_COLOURS_ENABLED] ?: true,
             glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
+            waveStrength = (prefs[Keys.WAVE_STRENGTH] ?: 1f).coerceIn(MIN_WAVE_STRENGTH, MAX_WAVE_STRENGTH),
+            wavesFollowMusic = prefs[Keys.WAVES_FOLLOW_MUSIC]
+                ?: !app.dazzit.player.core.LowEndChipsetProfile.detect(context).isWeakChipset,
             cardTransparency = (prefs[Keys.CARD_TRANSPARENCY] ?: app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY)
                 .coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
@@ -621,6 +675,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     private val glassTransparency by lazy { SliderWrites<Float> { save(Keys.GLASS_TRANSPARENCY, it) } }
+    private val waveStrength by lazy { SliderWrites<Float> { save(Keys.WAVE_STRENGTH, it) } }
     private val cardTransparency by lazy { SliderWrites<Float> { save(Keys.CARD_TRANSPARENCY, it) } }
     private val animationSpeed by lazy { SliderWrites<Float> { save(Keys.ANIMATION_SPEED, it) } }
     private val soundVolume by lazy { SliderWrites<Float> { save(Keys.UI_SOUND_VOLUME, it) } }
@@ -630,11 +685,21 @@ class SettingsRepository(private val context: Context) {
     private val dockScale by lazy { SliderWrites<Float> { save(Keys.PLAYER_DOCK_BUTTON_SCALE, it) } }
 
     suspend fun setLibraryTheme(theme: LibraryTheme) {
-        save(Keys.LIBRARY_THEME, theme.name)
+        store.edit { prefs ->
+            val old = prefs[Keys.LIBRARY_THEME]
+            // Keep the style of a library saved before Wheel moved into Default.
+            if (old == DefaultLibraryStyle.WHEEL.name) prefs[Keys.DEFAULT_LIBRARY_STYLE] = old
+            if (old != theme.name) prefs[Keys.LIBRARY_THEME] = theme.name
+        }
     }
 
     suspend fun setDefaultLibraryStyle(style: DefaultLibraryStyle) {
-        save(Keys.DEFAULT_LIBRARY_STYLE, style.name)
+        store.edit { prefs ->
+            if (prefs[Keys.LIBRARY_THEME] == DefaultLibraryStyle.WHEEL.name) {
+                prefs[Keys.LIBRARY_THEME] = LibraryTheme.DEFAULT.name
+            }
+            prefs[Keys.DEFAULT_LIBRARY_STYLE] = style.name
+        }
     }
 
     suspend fun setSeekbarStyle(style: SeekbarStyle) {
@@ -714,12 +779,20 @@ class SettingsRepository(private val context: Context) {
         save(Keys.HUD_FADE_SECONDS, seconds.coerceAtLeast(0))
     }
 
+    suspend fun setHintHighlights(enabled: Boolean) {
+        save(Keys.HINT_HIGHLIGHTS, enabled)
+    }
+
     suspend fun setFadeGhostOpacity(enabled: Boolean) {
         save(Keys.FADE_GHOST_OPACITY, enabled)
     }
 
     suspend fun setShowRemainingTime(enabled: Boolean) {
         save(Keys.SHOW_REMAINING_TIME, enabled)
+    }
+
+    suspend fun setShowPlaybackNotes(enabled: Boolean) {
+        save(Keys.SHOW_PLAYBACK_NOTES, enabled)
     }
 
     suspend fun setShowArtworkWaveOverlay(enabled: Boolean) {
@@ -829,7 +902,20 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setPlayerUiStyle(style: PlayerUiStyle) {
-        save(Keys.PLAYER_UI_STYLE, style.name)
+        store.edit { prefs ->
+            val next = style.selectableOrDefault()
+            // Remember an older Tray selection even if the first action is to leave CD Player.
+            val deck = when (next) {
+                PlayerUiStyle.CD_TRAY, PlayerUiStyle.CD_PLAYER -> next
+                else -> PlayerUiStyle.fromStoredName(prefs[Keys.PLAYER_UI_STYLE])
+            }
+            if (deck == PlayerUiStyle.CD_TRAY || deck == PlayerUiStyle.CD_PLAYER) {
+                val config = decodeOrDefault(prefs[Keys.CD_PLAYER_CONFIG_JSON]) { CdPlayerConfig() }
+                val tray = deck == PlayerUiStyle.CD_TRAY
+                if (config.tray != tray) prefs[Keys.CD_PLAYER_CONFIG_JSON] = ConfigJson.encodeToString(config.copy(tray = tray))
+            }
+            prefs[Keys.PLAYER_UI_STYLE] = next.name
+        }
     }
 
     suspend fun setMiniplayerTransitionStyle(style: MiniplayerTransitionStyle) {
@@ -1043,6 +1129,10 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setStemAnyTime(enabled: Boolean) {
+        save(Keys.STEM_ANY_TIME, enabled)
+    }
+
     suspend fun setAutoSwitchEqByDevice(enabled: Boolean) {
         save(Keys.AUTO_SWITCH_EQ_BY_DEVICE, enabled)
     }
@@ -1085,6 +1175,22 @@ class SettingsRepository(private val context: Context) {
         save(Keys.DSD_OUTPUT_MODE, mode.name)
     }
 
+    /** Keep the gain stages together so observers never see half of a sound preset. */
+    internal suspend fun savePresetSound(s: UserSettings) {
+        store.edit { prefs ->
+            prefs[Keys.GRAPHIC_EQ_ENABLED] = s.graphicEqEnabled
+            prefs[Keys.GRAPHIC_EQ_BANDS_JSON] = ConfigJson.encodeToString(s.graphicEqBandsDb)
+            prefs[Keys.TONE_ENABLED] = s.toneEnabled
+            prefs[Keys.BASS_DB] = s.bassDb
+            prefs[Keys.TREBLE_DB] = s.trebleDb
+            prefs[Keys.CROSSFEED] = s.crossfeed.name
+            prefs[Keys.PURE_MODE] = s.pureMode
+            prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(s.tuning432)
+            prefs[Keys.TUBE_AMP_JSON] = ConfigJson.encodeToString(s.tubeAmp)
+            prefs[Keys.R2R_DAC_JSON] = ConfigJson.encodeToString(s.r2rDac)
+        }
+    }
+
     suspend fun setGraphicEqEnabled(enabled: Boolean) {
         save(Keys.GRAPHIC_EQ_ENABLED, enabled)
     }
@@ -1114,6 +1220,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPureMode(enabled: Boolean) {
         save(Keys.PURE_MODE, enabled)
+    }
+
+    suspend fun setHeadphoneRooms(rooms: HeadphoneRooms) {
+        save(Keys.HEADPHONE_ROOMS, ConfigJson.encodeToString(rooms))
     }
 
     suspend fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) {
@@ -1192,6 +1302,7 @@ class SettingsRepository(private val context: Context) {
             }
             prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
         }
+        app.dazzit.player.sync.profileEdited()
         return nowLiked
     }
 
@@ -1201,6 +1312,16 @@ class SettingsRepository(private val context: Context) {
             val current = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }.toMutableSet()
             if (!current.addAll(trackIds)) return@edit
             prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
+        }
+        app.dazzit.player.sync.profileEdited()
+    }
+
+    /** Device sync. Running it twice changes nothing more. */
+    suspend fun changeLikedTracks(add: Set<String>, drop: Set<String>) {
+        if (add.isEmpty() && drop.isEmpty()) return
+        store.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }
+            prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString((current.filterNot { it in drop } + add).distinct())
         }
     }
 
@@ -1234,8 +1355,16 @@ class SettingsRepository(private val context: Context) {
         save(Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS, enabled)
     }
 
-    suspend fun setLyricsWindowStyle(style: LyricsWindowStyle) {
-        save(Keys.LYRICS_WINDOW_STYLE, style.name)
+    suspend fun setLyricsWindowStyle(
+        style: LyricsWindowStyle,
+        effect: LyricsAnimationStyle? = null,
+        behavior: LyricsBehaviorConfig? = null,
+    ) {
+        store.edit { prefs ->
+            prefs[Keys.LYRICS_WINDOW_STYLE] = style.name
+            if (effect != null) prefs[Keys.LYRICS_ANIMATION_STYLE] = effect.name
+            if (behavior != null) prefs[Keys.LYRICS_BEHAVIOR_JSON] = ConfigJson.encodeToString(behavior)
+        }
     }
 
     suspend fun setLyricsBehavior(behavior: LyricsBehaviorConfig) {
@@ -1304,6 +1433,19 @@ class SettingsRepository(private val context: Context) {
         dockScale.save(scale.coerceIn(0.75f, 1.40f))
     }
 
+    suspend fun setStartupVolume(enabled: Boolean?, percent: Int?) {
+        startupStore.edit { local ->
+            if (enabled == false) local[Keys.STARTUP_VOLUME_ENABLED] = false
+            if (percent != null && percent !in 0..100) return@edit
+            if (percent != null) local[Keys.STARTUP_VOLUME_PERCENT] = percent
+            if (enabled == true) {
+                val level = local[Keys.STARTUP_VOLUME_PERCENT]
+                if (level == null || level !in 0..100) local[Keys.STARTUP_VOLUME_PERCENT] = 10
+                local[Keys.STARTUP_VOLUME_ENABLED] = true
+            }
+        }
+    }
+
     suspend fun setQueueAutoContinueEnabled(enabled: Boolean) {
         save(Keys.QUEUE_AUTO_CONTINUE_ENABLED, enabled)
     }
@@ -1360,7 +1502,15 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setXmbColorTheme(theme: app.dazzit.player.ui.theme.XmbColorTheme) {
-        save(Keys.XMB_COLOR_THEME, theme.name)
+        store.edit { prefs ->
+            prefs[Keys.XMB_COLOR_THEME] = theme.name
+            // Stored as 0 rather than removed, so a backup also carries "no custom accent".
+            prefs[Keys.CUSTOM_ACCENT] = 0L
+        }
+    }
+
+    suspend fun setCustomAccent(argb: Long) {
+        save(Keys.CUSTOM_ACCENT, argb)
     }
 
     suspend fun setXmbGradientVariant(variant: app.dazzit.player.ui.theme.XmbGradientVariant) {
@@ -1383,8 +1533,11 @@ class SettingsRepository(private val context: Context) {
         save(Keys.CANVAS_ON_HOME_HERO, enabled)
     }
 
-    suspend fun setTrackArtworkVideoEnabled(enabled: Boolean) {
-        save(Keys.TRACK_ARTWORK_VIDEO_ENABLED, enabled)
+    suspend fun setArtworkVideo(enabled: Boolean, preferMusicVideo: Boolean) {
+        store.edit { prefs ->
+            prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] = enabled
+            prefs[Keys.PREFER_MUSIC_VIDEO] = preferMusicVideo
+        }
     }
 
     suspend fun setArtworkVideoNetworks(mobileData: Boolean, meteredWifi: Boolean) {
@@ -1548,8 +1701,20 @@ class SettingsRepository(private val context: Context) {
         save(Keys.WOOD_TINT, tint.name)
     }
 
+    suspend fun setCoverColoursEnabled(enabled: Boolean) {
+        save(Keys.COVER_COLOURS_ENABLED, enabled)
+    }
+
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         save(Keys.LIQUID_GLASS_ENABLED, enabled)
+    }
+
+    suspend fun setWaveStrength(value: Float) {
+        waveStrength.save(value)
+    }
+
+    suspend fun setWavesFollowMusic(enabled: Boolean) {
+        save(Keys.WAVES_FOLLOW_MUSIC, enabled)
     }
 
     suspend fun setCardTransparency(value: Float) {

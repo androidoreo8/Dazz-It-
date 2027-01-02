@@ -52,6 +52,10 @@ private val lyricTokens = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]\p{M}*
 internal fun lyricCues(line: LyricLine, text: String, nextTimeMs: Long?): List<LyricCue> {
     val start = line.timeMs ?: return emptyList()
     val end = listOfNotNull(line.endMs, nextTimeMs).filter { it > start }.minOrNull()
+    if (text != line.text && line.words.isNotEmpty()) {
+        val mapped = app.dazzit.player.hardware.RomanizedTiming.map(line, text)
+        if (mapped != null) return lyricCues(line.copy(text = text, words = mapped), text, nextTimeMs)
+    }
     // Match against the displayed string so spacing, repeated words and punctuation survive.
     if (text == line.text && line.words.isNotEmpty()) {
         var cursor = 0
@@ -89,6 +93,21 @@ internal fun lyricCues(line: LyricLine, text: String, nextTimeMs: Long?): List<L
 }
 
 /** Shape the complete text once. Changing the playhead only redraws the measured glyphs. */
+// Cinema pages are cut only at measured line starts. Keep the provider's
+// timestamps when a page begins mid-phrase, including a word spanning pages.
+internal fun pageCues(cues: List<LyricCue>, start: Int, end: Int): List<LyricCue> =
+    cues.mapNotNull { cue ->
+        val left = maxOf(start, cue.range.first)
+        val right = minOf(end, cue.range.last + 1)
+        if (left >= right) null else cue.copy(range = (left - start) until (right - start))
+    }
+
+internal fun subtitlePage(starts: List<Int>, cues: List<LyricCue>, now: Long): Int {
+    val cue = cues.lastOrNull { it.startMs <= now } ?: return 0
+    val offset = cue.range.first + ((cue.range.last - cue.range.first) * cue.progress(now)).toInt()
+    return starts.indexOfLast { it <= offset }.coerceAtLeast(0)
+}
+
 @Composable
 internal fun LyricWordText(
     line: LyricLine,
@@ -100,47 +119,50 @@ internal fun LyricWordText(
     style: TextStyle,
     modifier: Modifier = Modifier,
     pending: Color = ink.copy(alpha = 0.44f),
+    motionAllowed: Boolean = true,
+    maxLines: Int = Int.MAX_VALUE,
+    pageCues: List<LyricCue>? = null,
 ) {
     if (effect == null || line.timeMs == null || text.isBlank() ||
         (line.wordConfidence != null && line.words.isEmpty())
     ) {
-        Text(text, modifier, color = ink, style = style)
+        Text(text, modifier, color = ink, style = style, maxLines = maxLines)
         return
     }
 
     val motion = LocalDazzitMotion.current
-    val animate = motion.enabled && !LocalDeepPerformanceMode.current
-    val cues = remember(line, text, nextTimeMs) { lyricCues(line, text, nextTimeMs) }
+    val animate = motionAllowed && motion.enabled && !LocalDeepPerformanceMode.current
+    val cues = pageCues ?: remember(line, text, nextTimeMs) { lyricCues(line, text, nextTimeMs) }
     val current by remember(cues, position) {
         derivedStateOf {
             val now = position.value
             cues.indexOfLast { it.startMs <= now }
         }
     }
+    val focus = effect == LyricsAnimationStyle.SPOTLIGHT
     if (!animate) {
         val cutoff = cues.getOrNull(current)?.range?.last?.plus(1) ?: 0
-        val highlighted = remember(text, cutoff, ink) {
+        val highlighted = remember(text, cues, cutoff, ink, focus) {
             buildAnnotatedString {
                 append(text)
-                if (cutoff > 0) addStyle(SpanStyle(color = ink), 0, cutoff)
+                if (cutoff > 0) addStyle(SpanStyle(color = ink), if (focus) cues[current].range.first else 0, cutoff)
             }
         }
-        Text(highlighted, modifier, color = pending, style = style)
+        Text(highlighted, modifier, color = pending, style = style, maxLines = maxLines)
         return
     }
     val layoutState = remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     val glow = effect == LyricsAnimationStyle.RISE_AND_GLOW || effect == LyricsAnimationStyle.APPLE_WORD_GLOW
     val shimmer = effect == LyricsAnimationStyle.SHIMMER_SWEEP
-    val pop = effect == LyricsAnimationStyle.APPLE_WORD_GLOW
+    val pop = glow
     val lift = when {
-        pop -> 0.11f
-        effect == LyricsAnimationStyle.WORD_LIFT -> 0.17f
-        glow -> 0.07f
+        pop -> 0.085f
+        effect == LyricsAnimationStyle.WORD_LIFT -> 0.105f
         else -> 0f
     }
 
     Text(
-        text, color = pending, style = style,
+        text, color = pending, style = style, maxLines = maxLines,
         onTextLayout = { layoutState.value = it },
         modifier = modifier.drawWithCache {
             val layout = layoutState.value
@@ -150,6 +172,20 @@ internal fun LyricWordText(
             val em = style.fontSize.toPx()
             val start = cue.range.first
             val end = cue.range.last + 1
+            if (focus) {
+                // Preserve shaping, wrapping and baseline. Only two cached masks change at a cue boundary.
+                val lit = layout.getPathForRange(start, end)
+                val previous = cues.getOrNull(current - 1)?.let { layout.getPathForRange(it.range.first, it.range.last + 1) }
+                val light = Shadow(ink.copy(alpha = .52f), Offset.Zero, em * .12f)
+                return@drawWithCache onDrawWithContent {
+                    drawContent()
+                    val transfer = ((position.value - cue.startMs) / 112f).coerceIn(0f, 1f)
+                    if (previous != null && transfer < 1f) clipPath(previous) {
+                        drawText(layout, color = ink.copy(alpha = .65f * (1f - transfer)))
+                    }
+                    clipPath(lit) { drawText(layout, color = ink, shadow = light) }
+                }
+            }
             val before = if (start > 0) layout.getPathForRange(0, start) else null
             val after = if (end < text.length) layout.getPathForRange(end, text.length) else null
             val halo = if (glow) Shadow(ink.copy(alpha = 0.56f), Offset.Zero, em * 0.36f) else null
@@ -185,17 +221,17 @@ internal fun LyricWordText(
             val width = pieces.fold(0f) { sum, piece -> sum + piece.second.width }
 
             onDrawWithContent {
-                if (before != null) clipPath(before) { drawText(layout, color = ink, shadow = halo) }
+                if (before != null) clipPath(before) { drawText(layout, color = ink) }
                 if (after != null) clipPath(after) { drawText(layout, color = pending) }
                 val now = position.value
                 val amount = if (lift > 0f) cue.emphasis(now, motion.clampedSpeed) else 0f
-                var remaining = width * cue.progress(now)
+                var remaining = if (lift > 0f) width else width * cue.progress(now)
                 for ((path, bounds, rtl) in pieces) {
                     val filled = remaining.coerceIn(0f, bounds.width)
                     remaining -= bounds.width
                     val edge = if (rtl) bounds.right - filled else bounds.left + filled
                     // Limit growth to a fraction of the inter-word gap, even for very long words.
-                    val zoom = if (pop) 1f + amount * minOf(0.14f, em * 0.18f / bounds.width) else 1f
+                    val zoom = if (pop) 1f + amount * minOf(0.065f, em * 0.16f / bounds.width) else 1f
                     translate(top = -em * lift * amount) {
                         scale(zoom, pivot = bounds.center) {
                             clipPath(path) {
