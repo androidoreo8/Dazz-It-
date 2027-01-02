@@ -10,59 +10,12 @@ fn invalid() -> PlayerError {
 
 // Never send SET_CUR to a microphone, a selector or the first arbitrary Feature Unit.
 fn playback_unit(raw: &[u8], interface: u8, alternate: u8) -> Option<(UsbDacInfo, Vec<u8>)> {
-    let mut info = descriptors::parse(raw).ok()?;
+    let (mut info, unit) = descriptors::parse_with_unit(raw).ok()?;
     let alt = info.alt_settings.iter().find(|a| {
         a.interface_number == interface && a.alt_setting == alternate && a.is_pcm && !a.is_raw_dsd
     })?;
-    let mut input = None;
-    let mut output = None;
-    let mut unit = None;
-    let mut terminal = None;
-    let mut ac = false;
-    let mut playback = false;
-    let mut controls = 0;
-    let mut bytes = raw;
-    while !bytes.is_empty() {
-        let len = *bytes.first()? as usize;
-        if len < 2 {
-            return None;
-        }
-        let d = bytes.get(..len)?;
-        bytes = &bytes[len..];
-        if d[1] == 4 {
-            if len < 9 {
-                return None;
-            }
-            ac = d[5..8] == [1, 1, 0x20];
-            if ac {
-                controls += 1;
-            }
-            playback = d[5..8] == [1, 2, 0x20] && d[2] == interface && d[3] == alternate;
-        } else if d[1] == 0x24 && len >= 4 {
-            if playback && d[2] == 1 {
-                terminal = Some(d[3]);
-            }
-            if ac {
-                match d[2] {
-                    2 if len >= 17 && d[4..6] == [1, 1] => input = Some(d[3]),
-                    3 if len >= 12 && d[5] != 1 => output = Some(d[7]),
-                    6 if len == 6 + 4 * (1 + alt.channels as usize) && unit.is_none() => {
-                        unit = Some(d)
-                    }
-                    6 => return None,
-                    _ => {}
-                }
-            }
-        }
-    }
     let unit = unit?;
-    if controls != 1
-        || terminal? != input?
-        || unit[4] != input?
-        || unit[3] != output?
-        || info.feature_unit_id != Some(unit[3])
-        || unit[3] == 0
-    {
+    if unit.len() != 6 + 4 * (1 + alt.channels as usize) {
         return None;
     }
     let mut mutes = Vec::new();
@@ -172,17 +125,20 @@ pub fn apply(
 mod tests {
     use super::*;
 
-    fn fixture() -> Vec<u8> {
-        let text = include_str!("fixtures/uac2.hex")
-            .split_whitespace()
-            .collect::<String>();
+    fn decode(text: &str) -> Vec<u8> {
+        let text = text.split_whitespace().collect::<String>();
         (0..text.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
             .collect()
     }
 
+    fn fixture() -> Vec<u8> {
+        decode(include_str!("fixtures/uac2.hex"))
+    }
+
     struct Dac {
+        feature_index: u16,
         gains: [i16; 3],
         writes: Vec<usize>,
         muted: bool,
@@ -192,6 +148,7 @@ mod tests {
     impl Dac {
         fn new() -> Self {
             Self {
+                feature_index: 0x0a01,
                 gains: [-6 * 256; 3],
                 writes: vec![],
                 muted: false,
@@ -207,7 +164,7 @@ mod tests {
         ) -> Result<Option<UsbPcmLevel>, PlayerError> {
             apply(raw, 2, 1, level, prior, |r, data| {
                 let ch = (r.value & 255) as usize;
-                assert_eq!(r.index, 0x0a01);
+                assert_eq!(r.index, self.feature_index);
                 match (r.request_type, r.request, r.value >> 8) {
                     (0xa1, 2, 2) => data.copy_from_slice(&[1, 0, 0, 160, 0, 6, 128, 0]),
                     (0xa1, 1, 2) => data.copy_from_slice(&self.gains[ch].to_le_bytes()),
@@ -226,6 +183,20 @@ mod tests {
                 Ok(data.len())
             })
         }
+    }
+
+    #[test]
+    fn odo_uses_only_speaker_mute_and_volume_controls() {
+        let raw = decode(include_str!("fixtures/odo.hex"));
+        assert_eq!(raw.len(), 393);
+        let mut dac = Dac::new();
+        dac.feature_index = 0x0700;
+        assert_eq!(
+            dac.change(&raw, 0.1, None).unwrap().unwrap().current_raw,
+            -60 * 256
+        );
+        assert_eq!(dac.writes, [1, 2]);
+        assert!(playback_unit(&raw, 1, 1).is_none());
     }
 
     #[test]

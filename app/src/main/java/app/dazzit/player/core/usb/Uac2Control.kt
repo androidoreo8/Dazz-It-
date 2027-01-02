@@ -235,7 +235,7 @@ object Uac2Control {
             ranges.any { allows(it, rLong) }
         }.sorted()
 
-    private fun allows(r: RateRange, rate: Long): Boolean {
+    internal fun allows(r: RateRange, rate: Long): Boolean {
         if (rate < r.minHz || rate > r.maxHz) return false
         return r.stepHz == 0L || ((rate - r.minHz) % r.stepHz) == 0L
     }

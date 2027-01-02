@@ -73,6 +73,31 @@ import kotlin.math.sin
             "020007058311040004"
 
 class DazzitCoreTests {
+    @Test
+    fun odoUsesOnlyThePlaybackClockAndSpeakerControls() {
+        val path = "rust-core/src/usb/fixtures/odo.hex"
+        val file = listOf(java.io.File(path), java.io.File("../$path")).first { it.isFile }
+        val info = UsbDescriptors.parseHex(file.readText())
+        assertEquals(6, info.clockSourceId)
+        assertEquals(0x0600, Uac2Control.getCurrentRateRequest(info).index)
+        assertEquals(7, info.featureUnitId)
+        assertEquals(listOf(1, 2), info.volumeChannels)
+        assertTrue(info.hasHardwareMute)
+        assertEquals(listOf(196, 294, 392), info.altSettings.map { it.maxPacketSize })
+        assertTrue(info.altSettings.all { it.endpointAddress == 4 && it.feedbackEndpoint == null })
+    }
+
+    @Test
+    fun probeFollowsPlaybackTerminalPastCaptureClock() {
+        val raw = UAC2_SAMPLE_DESCRIPTOR_HEX.replace(
+            "08240a01", "08240a0901010000 1124020801020009010000000000000000 08240a01",
+        )
+        val info = UsbDescriptors.parseHex(raw)
+        assertEquals(1, info.clockSourceId)
+        assertTrue(info.clockRateWritable)
+        assertEquals(0x0101, Uac2Control.getCurrentRateRequest(info).index)
+        assertNull(UsbDescriptors.parseHex(raw.replace("0301010001", "030101007f")).clockSourceId)
+    }
 
     private fun fmt96() = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2)
 

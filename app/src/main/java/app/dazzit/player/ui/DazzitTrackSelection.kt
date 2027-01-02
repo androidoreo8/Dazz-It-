@@ -542,7 +542,10 @@ private fun DazzitViewModel.playPrepared(
         extras = stateSnapshot.dspExtras(stateSnapshot.audible().settings, track),
     )
     val strictNative = isDsdSource && dsdMode == DsdOutputMode.NATIVE_RAW
-    val allowTierA = !strictNative && stateSnapshot.settings.tierABitPerfectEnabled &&
+    // A refused Direct USB clock must fall back to the ordinary Android mixer.
+    val directPcm = !isDsdSource && !track.isReferenceTone &&
+        stateSnapshot.settings.tierBUsbExclusiveEnabled && usbProbe.playbackDeviceId() != null
+    val allowTierA = !directPcm && !strictNative && stateSnapshot.settings.tierABitPerfectEnabled &&
         track.codec.isLossless() &&
         !dspChangesAudio &&
         !decimatingRequested &&
@@ -583,8 +586,8 @@ private fun DazzitViewModel.playPrepared(
                 _uiState.update { st ->
                     st.copy(
                         usbDacInfo = tierBPrep.dacInfo,
-                        usbSupportedRatesHz = tierBPrep.supportedRatesHz.ifEmpty { st.usbSupportedRatesHz },
-                        usbLockedRateHz = tierBPrep.lockedRateHz,
+                        usbSupportedRatesHz = tierBPrep.supportedRatesHz,
+                        usbLockedRateHz = tierBPrep.lockedRateHz.takeIf { tierBPrep.clockVerified },
                         usbSelectedAltSummary = tierBPrep.selectedAlt?.let { alt ->
                             "${alt.bitResolution}-bit USB"
                         },
@@ -646,8 +649,8 @@ private fun DazzitViewModel.playPrepared(
             _uiState.update { st ->
                 st.copy(
                     usbDacInfo = tierBPrep.dacInfo,
-                    usbSupportedRatesHz = tierBPrep.supportedRatesHz.ifEmpty { st.usbSupportedRatesHz },
-                    usbLockedRateHz = tierBPrep.lockedRateHz,
+                usbSupportedRatesHz = tierBPrep.supportedRatesHz,
+                usbLockedRateHz = tierBPrep.lockedRateHz.takeIf { tierBPrep.clockVerified },
                     usbSelectedAltSummary = tierBPrep.selectedAlt?.let { alt ->
                         "${alt.bitResolution}-bit USB"
                     },

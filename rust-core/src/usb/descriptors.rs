@@ -57,6 +57,7 @@ struct Iface {
 struct Pending {
     iface: u8,
     alt: u8,
+    terminal: u8,
     channels: u8,
     subslot_bytes: u8,
     bit_resolution: u8,
@@ -67,8 +68,9 @@ struct Pending {
 }
 
 impl Pending {
-    fn finish(self, out: &mut Vec<UsbAudioAltSetting>) {
+    fn finish(self, out: &mut Vec<UsbAudioAltSetting>, links: &mut Vec<u8>) {
         if let Some((addr, max_packet, interval, sync)) = self.data_ep {
+            links.push(self.terminal);
             out.push(UsbAudioAltSetting {
                 interface_number: self.iface,
                 alt_setting: self.alt,
@@ -89,6 +91,10 @@ impl Pending {
 }
 
 pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
+    parse_with_unit(raw).map(|(info, _)| info)
+}
+
+pub(super) fn parse_with_unit(raw: &[u8]) -> Result<(UsbDacInfo, Option<&[u8]>), PlayerError> {
     if raw.len() < 18 || raw[0] != 18 || raw[1] != DT_DEVICE {
         return Err(err("missing USB device descriptor"));
     }
@@ -112,6 +118,13 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
     let mut cur = Iface::default();
     let mut pending: Option<Pending> = None;
     let mut saw_audio_control = false;
+    // UAC2 AS_GENERAL.bTerminalLink -> USB streaming Input Terminal
+    // -> bCSourceID. A capture clock can precede the playback clock.
+    let mut links = Vec::new();
+    let mut terminals = [0u8; 256];
+    let mut clocks = [None; 256];
+    let mut units = Vec::new();
+    let mut outputs = Vec::new();
     let mut pos = 18usize;
 
     while pos < raw.len() {
@@ -129,7 +142,7 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
         match dtype {
             DT_INTERFACE if len >= 9 => {
                 if let Some(p) = pending.take() {
-                    p.finish(&mut info.alt_settings);
+                    p.finish(&mut info.alt_settings, &mut links);
                 }
                 cur = Iface {
                     number: d[2],
@@ -139,6 +152,9 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
                     protocol: d[7],
                 };
                 if cur.class == CLASS_AUDIO && cur.subclass == SUBCLASS_CONTROL {
+                    if saw_audio_control {
+                        return Err(err("ambiguous USB audio control interfaces"));
+                    }
                     saw_audio_control = true;
                     info.audio_control_interface = cur.number;
                     info.uac_version = if cur.protocol == PROTOCOL_UAC2 { 2 } else { 1 };
@@ -159,39 +175,24 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
                 let subtype = d[2];
                 if cur.subclass == SUBCLASS_CONTROL && cur.protocol == PROTOCOL_UAC2 {
                     match subtype {
-                        AC_CLOCK_SOURCE if len >= 6 && info.clock_source_id.is_none() => {
-                            {
-                                info.clock_source_id = Some(d[3]);
-                                // bmControls bits 1:0 = clock frequency control; 0b11 = read/write
-                                info.clock_rate_writable = d[5] & 0b11 == 0b11;
+                        2 if len >= 17 && d[4..6] == [1, 1] => {
+                            terminals[d[3] as usize] = d[7];
+                        }
+                        AC_CLOCK_SOURCE if len >= 8 && d[5] & 1 != 0 => {
+                            let prior = clocks[d[3] as usize].replace(d[5] & 3 == 3);
+                            if prior.is_some() {
+                                return Err(err("duplicate USB clock source"));
                             }
                         }
-                        AC_FEATURE_UNIT if len >= 10 && info.feature_unit_id.is_none() => {
-                            {
-                                info.feature_unit_id = Some(d[3]);
-                                // bmaControls: one 4-byte entry per channel, starting with
-                                // the master (index 0) at offset 5; a trailing iFeature byte.
-                                let entries = (len - 6) / 4;
-                                for n in 0..entries {
-                                    if let Some(c) = u32le(d, 5 + n * 4) {
-                                        // bits 1:0 mute, bits 3:2 volume; 0b11 = read/write
-                                        if (c >> 2) & 0b11 == 0b11 {
-                                            info.volume_channels.push(n as u8);
-                                        }
-                                        if n == 0 && c & 0b11 == 0b11 {
-                                            info.has_hardware_mute = true;
-                                        }
-                                    }
-                                }
-                                info.has_hardware_volume = !info.volume_channels.is_empty();
-                            }
-                        }
+                        3 if len >= 12 && d[5] != 1 => outputs.push((d[7], d[8])),
+                        AC_FEATURE_UNIT if len >= 10 => units.push(d),
                         _ => {}
                     }
                 } else if cur.subclass == SUBCLASS_STREAMING && cur.protocol == PROTOCOL_UAC2 {
                     if let Some(p) = pending.as_mut() {
                         match subtype {
                             AS_GENERAL if len >= 16 => {
+                                p.terminal = d[3];
                                 let formats = u32le(d, 6).unwrap_or(0);
                                 p.is_pcm = formats & 1 != 0;
                                 p.is_raw_dsd = formats & (1 << 31) != 0;
@@ -233,7 +234,7 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
         pos = end;
     }
     if let Some(p) = pending.take() {
-        p.finish(&mut info.alt_settings);
+        p.finish(&mut info.alt_settings, &mut links);
     }
 
     if !saw_audio_control {
@@ -245,7 +246,41 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
     if info.alt_settings.is_empty() {
         return Err(err("no playback alternate settings found"));
     }
-    Ok(info)
+    // UsbDacInfo represents one playback clock. Never guess a selector's
+    // current input or substitute another alternate's clock.
+    let clock = terminals[links[0] as usize];
+    let linked = clock != 0
+        && links
+            .iter()
+            .all(|&t| t != 0 && terminals[t as usize] == clock);
+    if let Some(writable) = clocks[clock as usize].filter(|_| linked) {
+        info.clock_source_id = Some(clock);
+        info.clock_rate_writable = writable;
+    }
+    // Only a unique, direct USB Input -> Feature Unit -> physical Output
+    // chain permits level writes. Capture controls can have the same shape.
+    let mut candidates = units.iter().copied().filter(|u| {
+        u[3] != 0
+            && info.clock_source_id.is_some()
+            && links.iter().all(|&link| link == u[4])
+            && outputs.contains(&(u[3], clock))
+    });
+    let unit = candidates.next().filter(|u| {
+        candidates.next().is_none() && units.iter().filter(|v| v[3] == u[3]).count() == 1
+    });
+    if let Some(d) = unit {
+        info.feature_unit_id = Some(d[3]);
+        for (n, c) in d[5..].as_chunks::<4>().0.iter().enumerate() {
+            if c[0] & 12 == 12 {
+                info.volume_channels.push(n as u8);
+            }
+            if n == 0 && c[0] & 3 == 3 {
+                info.has_hardware_mute = true;
+            }
+        }
+        info.has_hardware_volume = !info.volume_channels.is_empty();
+    }
+    Ok((info, unit))
 }
 
 /// Parse a hex dump (as printed by the Dazzit probe screen).
@@ -267,6 +302,22 @@ mod tests {
 
     /// Real descriptors captured from a USB DAC on 2026-12.
     const UAC2_SAMPLE: &str = include_str!("fixtures/uac2.hex");
+
+    #[test]
+    fn out_terminal_selects_playback_clock_even_with_capture_first() {
+        // A read-only mic clock 9 and a microphone terminal before clock 1.
+        let raw = UAC2_SAMPLE.replace(
+            "08240a01",
+            "08240a0901010000 1124020801020009010000000000000000 08240a01",
+        );
+        let info = parse_hex(&raw).unwrap();
+        assert_eq!(info.clock_source_id, Some(1));
+        assert!(info.clock_rate_writable);
+        let req = crate::usb::control::get_current_rate_request(&info).unwrap();
+        assert_eq!(req.index, 0x0101);
+        let broken = raw.replace("0301010001", "030101007f");
+        assert_eq!(parse_hex(&broken).unwrap().clock_source_id, None);
+    }
 
     #[test]
     fn parses_the_real_uac2() {

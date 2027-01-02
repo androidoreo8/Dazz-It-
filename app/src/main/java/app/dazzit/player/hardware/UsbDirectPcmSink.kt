@@ -9,6 +9,7 @@ import android.hardware.usb.UsbManager
 import android.media.AudioFormat as AndroidFormat
 import app.dazzit.player.core.UsbAudioAltSetting
 import app.dazzit.player.core.usb.PcmPacker
+import app.dazzit.player.core.usb.Uac2Control
 import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
 import uniffi.dazzit_core.UsbDecodeFeed
@@ -22,6 +23,11 @@ import uniffi.dazzit_core.reattachUsbDriver
 import uniffi.dazzit_core.startUsbPcmStream
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+
+internal fun usbClockReport(rate: Int, readback: Int?, clock: Int?, alt: UsbAudioAltSetting, ready: Boolean) =
+    "USB PCM requested=$rate readback=${readback ?: "unknown"} clock=${clock ?: "unknown"} " +
+        "interface=${alt.interfaceNumber} alt=${alt.altSetting} slot=${alt.subslotBytes} " +
+        "sync=${alt.sync} maxPacket=${alt.maxPacketSize} ready=$ready"
 
 /**
  * Releases a previously claimed USB interface and asks Linux usbfs to rebind the
@@ -233,6 +239,7 @@ internal class UsbDirectPcmSink private constructor(
             onLevel: (UsbDirectPcmSink, Float, UsbPcmLevel?) -> Unit = { _, _, _ -> },
             onClosed: (UsbDirectPcmSink) -> Unit = {},
             expectedDevice: Int? = null,
+            onClock: (String) -> Unit = {},
         ): OpenResult {
             val manager = context.getSystemService(UsbManager::class.java)
                 ?: return OpenResult.Unavailable("USB host unavailable")
@@ -273,15 +280,32 @@ internal class UsbDirectPcmSink private constructor(
                     claimed.add(iface)
                 }
 
-                // Rust start_alt() programs and reads back the UAC2 clock once before streaming.
-                val stream = startUsbPcmStream(
-                    fd = conn.fileDescriptor,
-                    rawDescriptors = raw,
-                    sampleRate = sampleRateHz.toUInt(),
-                    bitDepth = effBits.toUByte(),
-                    channels = effChannels.toUByte(),
-                    useFeedback = useFeedback,
-                )
+                fun report(readback: Int?, ready: Boolean) {
+                    val line = usbClockReport(sampleRateHz, readback, info.clockSourceId, alt, ready)
+                    PlaybackDiagnosticsLog.report("USB clock", line)
+                    onClock(line)
+                }
+                // Rust returns a stream only after two exact GET_CUR matches.
+                // On refusal, sample the idle clock before releasing the claim.
+                val stream = try {
+                    startUsbPcmStream(
+                        fd = conn.fileDescriptor,
+                        rawDescriptors = raw,
+                        sampleRate = sampleRateHz.toUInt(),
+                        bitDepth = effBits.toUByte(),
+                        channels = effChannels.toUByte(),
+                        useFeedback = useFeedback,
+                    )
+                } catch (e: Exception) {
+                    val idle = runCatching {
+                        val req = Uac2Control.getCurrentRateRequest(info)
+                        val bytes = ByteArray(4)
+                        val n = conn.controlTransfer(req.requestType, req.request, req.value, req.index, bytes, 4, 1000)
+                        if (n == 4) Uac2Control.parseCurrentRate(bytes) else null
+                    }.getOrNull()
+                    report(idle, false)
+                    throw e
+                }
                 lateinit var sink: UsbDirectPcmSink
                 val volume = initialVolume?.let { current ->
                     UsbPlaybackVolume(alt.bitResolution, current(), forceSoftware, duck,
@@ -304,6 +328,7 @@ internal class UsbDirectPcmSink private constructor(
                         onClosed = onClosed,
                 )
                 started = true
+                report(sink.clockLockedRateHz, true)
                 app.dazzit.player.data.flight.playback("USB open")
                 return OpenResult.Ready(sink)
             } catch (e: LinkageError) {
