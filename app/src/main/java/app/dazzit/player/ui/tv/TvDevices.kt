@@ -49,7 +49,7 @@ internal fun TvDevices(vm: DazzitViewModel, page: WheelPage, state: WheelShellSt
     val saved by sync.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val wifi = remember(lifecycle) { ProfileWifi(context, lifecycle) }
+    val wifi = remember(lifecycle) { ProfileWifi(context, lifecycle, allowEthernet = true) }
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<DeviceStep>(DeviceStep.ListDevices) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -59,7 +59,7 @@ internal fun TvDevices(vm: DazzitViewModel, page: WheelPage, state: WheelShellSt
         step = DeviceStep.ListDevices
         message = ""
     }
-    fun work(title: String, run: suspend () -> Unit) {
+    fun work(title: String, failure: String = "Couldn’t sync", run: suspend () -> Unit) {
         job?.cancel()
         message = ""
         step = DeviceStep.Waiting(title)
@@ -74,14 +74,14 @@ internal fun TvDevices(vm: DazzitViewModel, page: WheelPage, state: WheelShellSt
             } catch (_: LinkageError) {
                 message = "Unavailable in this build"
             }
-            if (message.isEmpty()) message = "Couldn’t sync. Check Wi-Fi on both devices."
+            if (message.isEmpty()) message = failure
             step = DeviceStep.ListDevices
         }
     }
     LaunchedEffect(sync) {
-        if (saved == null) work("Loading") { sync.load(); step = DeviceStep.ListDevices }
+        if (saved == null) work("Loading", "Couldn’t load devices") { sync.load(); step = DeviceStep.ListDevices }
     }
-    fun pair() = work("Preparing code") {
+    fun pair() = work("Preparing code", "Couldn’t pair devices") {
         lifecycle.withResumed { }
         val pin = wifi.pair(host = true, scanned = null, showQr = { qr ->
             if (qr != null) step = DeviceStep.Offer(qr)
@@ -104,6 +104,10 @@ internal fun TvDevices(vm: DazzitViewModel, page: WheelPage, state: WheelShellSt
     BackHandler(current != DeviceStep.ListDevices) { cancel() }
     key(current) {
         val cancel = tvRow("Cancel") { cancel() }
+        val pages = remember(current) {
+            if (current is DeviceStep.Review) changes(current.change.summary).chunked(5) else emptyList()
+        }
+        var section by remember { mutableIntStateOf(0) }
         val rows = when (current) {
             DeviceStep.ListDevices -> buildList {
                 if (saved == null) add(tvRow("Back") { state.pop() })
@@ -125,8 +129,9 @@ internal fun TvDevices(vm: DazzitViewModel, page: WheelPage, state: WheelShellSt
             is DeviceStep.Review -> buildList {
                 val summary = current.change.summary
                 if (!summary.empty) add(cancel)
-                addAll(changes(summary))
-                add(tvRow(if (summary.empty) "Done" else "Apply") {
+                if (section > 0) add(tvRow("Previous changes") { section-- })
+                if (section < pages.lastIndex) add(tvRow("More changes") { section++ })
+                else add(tvRow(if (summary.empty) "Done" else "Apply") {
                     work("Applying") {
                         val revised = sync.accept(current.candidate, current.id, current.change)
                         if (revised == null) {
@@ -149,17 +154,20 @@ internal fun TvDevices(vm: DazzitViewModel, page: WheelPage, state: WheelShellSt
                         TvHeading("Scan from My devices on your phone")
                     }
                     is DeviceStep.Compare -> { TvHeading("Same code on both?"); TvHeading(current.code) }
-                    is DeviceStep.Review -> TvHeading(if (current.change.summary.empty) "Up to date" else "Changes on this TV")
+                    is DeviceStep.Review -> {
+                        TvHeading(if (current.change.summary.empty) "Up to date" else "Changes on this TV")
+                        pages.getOrNull(section)?.forEach { TvHeading(it) }
+                    }
                 }
             }
         }
     }
 }
 
-private fun changes(summary: ProfileReview): List<WheelRow> = with(summary) {
+private fun changes(summary: ProfileReview): List<String> = with(summary) {
     buildList {
         fun count(name: String, value: Int) {
-            if (value > 0) add(tvRow(name, value.toString()) {})
+            if (value > 0) add("$value $name")
         }
         count("Likes", likes)
         count("Likes removed", unlikes)
@@ -170,10 +178,10 @@ private fun changes(summary: ProfileReview): List<WheelRow> = with(summary) {
         count("Songs removed from playlists", removedItems)
         count("New playlists", newPlaylists.size)
         count("Updated playlists", changedPlaylists.size)
-        removedPlaylists.forEach { add(tvRow("Remove playlist", it) {}) }
+        removedPlaylists.forEach { add("Remove playlist $it") }
         count("Settings", settings)
         count("Plays", plays)
-        if (historyChanged && plays == 0) add(tvRow("Listening history updated") {})
+        if (historyChanged && plays == 0) add("Listening history updated")
         count("Missing songs", missing)
     }
 }
