@@ -11,8 +11,11 @@ import app.dazzit.player.core.EasyEqState
 import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.SpeakerEqProfileState
 import app.dazzit.player.core.UpdateChannel
+import app.dazzit.player.core.dsp.Dazzhhh
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProfiles
+import app.dazzit.player.share.ListeningPreset
+import app.dazzit.player.share.RoomPreset
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DeclarativeThemePack
 import app.dazzit.player.data.DefaultLibraryStyle
@@ -317,9 +320,18 @@ class BackupRepositoryRoundTripTest {
         }
         val preset = PeqEngine.flatDefault().copy(name = "Headphones", preampDb = -4f)
         val json = PeqProfiles.toJson(preset)
+        val savedCode = requireNotNull(
+            ListeningPreset.capture(
+                app.dazzit.player.data.UserSettings(),
+                true,
+                preset,
+                dazzmosphere = RoomPreset(enabled = true, angle = 32f, distance = 1.8f, room = 0.4f),
+                dazzhhh = Dazzhhh(enabled = true, strength = 0.65f),
+            ),
+        ).encode()
         val eq = BackupEqualizerSnapshot(true, json, mapOf(preset.name to json), mapOf("output" to preset.name),
             mapOf("bass_db" to BackupPreference("float", "2.5")), EasyEqState(autoSwitchByDevice = false),
-            SpeakerEqProfileState(speakerProfileEnabled = true))
+            SpeakerEqProfileState(speakerProfileEnabled = true), mapOf("Studio" to savedCode))
         val appData = BackupAppData(setOf("Singer"), SpeedDialState(listOf(
             SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_p", "Mix")), "p"), setOf("missing"),
             starRatings = mapOf("yt:abc" to 3.25f, "missing" to 5f))
@@ -358,6 +370,8 @@ class BackupRepositoryRoundTripTest {
         assertEquals(eq.bindings, output.eq?.bindings)
         assertEquals(eq.easy, output.eq?.easy)
         assertEquals(eq.speaker, output.eq?.speaker)
+        assertEquals(mapOf("Studio" to savedCode), output.eq?.listeningPresets)
+        assertEquals(savedCode, app.getSharedPreferences(ListeningPreset.PREFS_NAME, 0).getString("Studio", null))
         assertEquals(2.5f, settings.settingsFlow.first().bassDb, 0f)
         val controls = app.getSharedPreferences("player_controls", 0)
         controls.edit().putString("slot0", "queue").putString("slot1", "").putInt("min_anchor", 2)
