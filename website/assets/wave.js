@@ -5,11 +5,14 @@
 (function () {
   "use strict";
 
-  var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  var reducedMotion = Boolean(motionQuery && motionQuery.matches);
   var canvases = Array.prototype.slice.call(document.querySelectorAll("canvas[data-wave]"));
   if (canvases.length === 0) {
     return;
   }
+
+  var controllers = [];
 
   var colorState = {
     c1: [251, 182, 90],
@@ -86,6 +89,7 @@
     var rafId = 0;
     var inView = true;
     var lastTime = performance.now();
+    var lastPaint = 0;
     var phase = mode === "soft" ? 2.1 : 0;
 
     var ribbons = [
@@ -157,7 +161,11 @@
       var dt = Math.min(0.08, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       stepColors(dt);
-      draw(now);
+      // These slow background ribbons share the frame budget with the decks.
+      if (now - lastPaint >= 32) {
+        draw(now);
+        lastPaint = now;
+      }
       rafId = requestAnimationFrame(tick);
     }
 
@@ -206,9 +214,30 @@
     });
 
     start();
+    controllers.push({ start: start, stop: stop, drawStatic: function () { draw(2200); } });
   }
 
   for (var i = 0; i < canvases.length; i += 1) {
     setupWave(canvases[i]);
+  }
+
+  function onMotionChange() {
+    reducedMotion = Boolean(motionQuery && motionQuery.matches);
+    for (var j = 0; j < controllers.length; j += 1) {
+      if (reducedMotion) {
+        controllers[j].stop();
+        controllers[j].drawStatic();
+      } else {
+        controllers[j].start();
+      }
+    }
+  }
+
+  if (motionQuery) {
+    if (typeof motionQuery.addEventListener === "function") {
+      motionQuery.addEventListener("change", onMotionChange);
+    } else if (typeof motionQuery.addListener === "function") {
+      motionQuery.addListener(onMotionChange);
+    }
   }
 })();

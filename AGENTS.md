@@ -41,7 +41,7 @@ Use this exact version scheme so GitHub Releases and SemVer always sort newest f
 
 ## Interface copy
 
-Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same.
+Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same. For the static website (`website/`), follow [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md).
 
 ## Apple Motion & Polish
 

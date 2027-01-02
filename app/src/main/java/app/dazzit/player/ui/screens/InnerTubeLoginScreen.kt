@@ -1,6 +1,8 @@
 package app.dazzit.player.ui.screens
 
 import android.annotation.SuppressLint
+import app.dazzit.player.ui.tv.TvLoginBar
+import app.dazzit.player.ui.tv.tvWebFocus
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -90,6 +92,7 @@ internal fun extractYoutubeCookiesFromManager(
 fun InnerTubeLoginScreen(
     onCompleteSignIn: (cookieHeader: String, datasyncId: String?, pageId: String?, authUser: String?) -> Boolean,
     onClose: () -> Unit,
+    television: Boolean = false,
 ) {
     var currentUrl by remember { mutableStateOf(INITIAL_LOGIN_URL) }
     var pageProgress by remember { mutableIntStateOf(0) }
@@ -199,7 +202,14 @@ fun InnerTubeLoginScreen(
             .navigationBarsPadding()
             .testTag("innertube_webview_login_screen"),
     ) {
-        TopAppBar(
+        if (television) TvLoginBar(
+            view = webViewRef,
+            host = runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty(),
+            failed = statusBanner != null,
+            close = ::closeOnce,
+            open = { statusBanner = null; webViewRef?.loadUrl(YOUTUBE_MUSIC_HOME_URL) },
+            complete = { attemptCookieExtraction(manualTrigger = true) },
+        ) else TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ),
@@ -273,7 +283,7 @@ fun InnerTubeLoginScreen(
         }
 
         // Helper bar: quick jump to YouTube Music once Google sign-in succeeds + error status
-        Surface(
+        if (!television) Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -320,7 +330,7 @@ fun InnerTubeLoginScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (television) Modifier.fillMaxSize().tvWebFocus() else Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
                         val cm = CookieManager.getInstance()
