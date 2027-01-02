@@ -2,6 +2,7 @@
 
 ## User guides
 - [Main README](../README.md) — overview, v3.0.0 screenshots, downloads, FAQ, and credits
+- [Roadmap](ROADMAP.md) — what comes next
 - [Changelog](../CHANGELOG.md) — summaries from `v2.0.0-beta.1` to `v3.0.0`
 - [Widdit features](WIDDIT-FEATURES.md) — online and nearby listening rooms
 - [DACIt playback bridge](DACIT.md) — LAN/USB/Bluetooth audio bridge and device verification
@@ -33,7 +34,8 @@ These files are kept for history and may describe earlier versions or unshipped 
 - [Remote bandage handoff](HANDOFF-WIP152-REMOTE.md)
 - [HIG audit](HIG-AUDIT.md)
 - [Lyric alignment plan](LYRIC-ALIGNMENT-PLAN.md)
-- [Next phase handoff](NEXT-PHASE-HANDOFF.md)
+- [Design and feature specs](NEXT-PHASE-HANDOFF.md)
+- [Roadmap history](ROADMAP-HISTORY.md)
 - [Orchestration](ORCHESTRATION.md)
 - [P4.1 playback checks](p4-playback.md)
 - [Divider cleanup plan](plans/DIVIDERS.md)

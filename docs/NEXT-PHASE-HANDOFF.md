@@ -1,26 +1,6 @@
-# Next Phase Backlog (Post-Testing Handoff)
+# Design and feature specs
 
-## Parked ideas (owner reminder, 2027-01-02)
-
-The owner approved all of it on 2027-01-02, before Android TV. Check the code and recover the full spec first. This list wins where the older table below differs.
-
-| Idea | In the app today | Still parked |
-|---|---|---|
-| Dazz Draw / mixtape | This phone, Online and Mixed pulls, Mixtape library view | Opt-in peer pulls. Never paid pulls or fake scarcity |
-| Dazz Me | QR codes, named presets, Draw and Listening Pressing cards, same-songs challenges, lyric posters, selective backup | Sending song files (device sync stage 2), opt-in peer pulls, online Dazz Off lobby |
-| Dazz Off online | Server, matchmaking, scoring and app screens, hidden | The owner sets up Cloudflare and sign-in ([steps](DAZZ-OFF-SETUP.md)), then a two-phone check |
-| Mixxit+ (Stem Mixer) | Mixing, cache, levels per song and slow-device rules, hidden | A separation model that is good, clearly licensed and phone-sized |
-| Rolling cover drum | In, verified on the A04 | Nothing |
-| Star rating | Quarter stars, hold on play, filter and backup | Shuffle of rated songs only, undecided |
-| Google Cast | Local, server and YouTube songs | Check on a real speaker |
-| Dazzhhh, Dazzmosphere, device and profile sync | All in, off by default. Sync covers the profile | Listening checks, two-phone check, sync stage 2 (files), USB |
-| Remaining audio, hardware and Rust moves | See `RUST-AUDIT.md` | The four approved Rust moves belong to the beta-ready build |
-| P3 platforms | None | Android TV first, then older Android, then iOS and desktop |
-| Telegram streaming, specialist DSD | None beyond today's DSD output | Separate optional evaluation |
-
-**Where things stand (28 Dec 2026):** build 148 is the last nightly with new features. After it only fixes go in. `v2.0.0-beta.1` follows about a week of trouble-free daily use by the owner, and stable follows a couple of weeks of beta use by others. What was built, and its limits, is in [AUDIT.md](AUDIT.md).
-
-Owner decisions, 2027-01-02. Order after the beta: 1) Dazz Draw and Mixtape library views on one draw system; 2) device and profile sync; 3) Mixxit+, then word-timed lyrics and the optional dazu! "Stem maps" mode (approved for the list); 4) Dazzmosphere, then Dazzhhh (the same feature as Dynamic NC); 5) online Dazz Off, on the leaderboard server (`leaderboard-worker`) if possible.
+The plan and its order now live in [ROADMAP.md](ROADMAP.md). This file keeps the specs, rules and hardware notes.
 
 ## Check on hardware first
 
@@ -36,19 +16,6 @@ Owner decisions, 2027-01-02. Order after the beta: 1) Dazz Draw and Mixtape libr
 - One writer per file. `rust-core/src/fidelity.rs` alone decides `OutputStatus`.
 - Use `DESIGN.md` (including the Section 7 checklist) and `apple-design` for UI work.
 - Owner decisions: no song recognition by sound, no other languages yet, no side-by-side nightly app, no iOS.
-
-## Later
-
-| Priority | Feature | Notes |
-| --- | --- | --- |
-| P3 | Android TV layout and remote navigation | Focus rings and D-pad |
-| P3 | Android 7.0 | `minSdk` is 26. Weigh dependencies first |
-| P3 | Telegram streaming | Privacy and rate limits first |
-| P3 | Specialist DSD (DST, DSD1024 / DSD2048) | Labels exist through DSD512 only |
-| Next | Music server browser | Started on `next/148-servers`, never built. Rules are in STATUS.md |
-| Next | Small animations and interface sounds | Started on `next/148-motion`, never built. Rules are in STATUS.md |
-| Next | Google Cast | Not assessed. Only UPnP / DLNA speakers work now |
-| Hardware check | Phone volume counted twice | Owner approved the correction for build 150. Begin at low volume and verify Android media steps, ducking and USB fallback. |
 
 ## Existing Overlap (Already in Dazz It!)
 Hinged top-loading CD and tray players, adaptive layouts, multiple lyric sources, word timing, spectrogram, ABX, and listening recaps already have counterparts. Offline stream downloads and Performance Mode exist. Network-share downloads and dedicated battery-saving behavior need separate checks. Removing a TIDAL source adds no capability.

@@ -1,0 +1,93 @@
+# Roadmap
+
+This is the only roadmap. It replaces the phase list in `BRIEF.md` and the backlog in `NEXT-PHASE-HANDOFF.md`, which both used "P3" for different things. Milestones now have names instead of numbers. What the old codes meant is [at the bottom](#old-codes).
+
+Updated 2027-01-02. Current milestone: **Next update**.
+
+## Done
+
+**Stable 3.0.0** is published. It covers the Rust audio core, direct USB output, EQ and sound tools, the library and player designs, YouTube, casting, Widdit, device sync for your profile, Dazz Draw, ratings, lyrics sharing, Video mode, Dazzhhh and Dazzmosphere. See the [changelog](../CHANGELOG.md).
+
+## 1. Next update
+
+Planned as 3.0.1. Everything here is approved.
+
+| Item | State |
+|---|---|
+| Likes sent to YouTube Music, off by default | Being built |
+| Lock screen player matches your chosen player and edited layout | Being built |
+| Mixxit+ with the Basic model and your own imported model | Built, needs a speed and sound check on the Y700 |
+| Queue while casting | Built, needs checking |
+| Smoother scrolling on slow devices | Written, not built yet |
+| Video mode black bar trimming | Built, needs a device check |
+| Preset rooms and PC pairing | Built, needs a device check |
+| Signed leaderboard scores | Built, server update comes first |
+| Widdit guests playing the host's own files | Finding the song works. Hearing it still needs a check |
+
+## 2. Website
+
+A new site with a touchable copy of the app inside the page. The page is built and the live app is in progress. It replaces dazz-it.vercel.app once the owner approves it.
+
+## 3. Android TV
+
+The first version is built for remote control use. It needs a test on the TV, then goes out as a beta before any stable release.
+
+## 4. Hardware proof
+
+Finish the checks that need real equipment. No new features.
+
+- USB DAC: 10 minutes without drift, unplugging during a song, changing sample rates, and falling back to normal Android output.
+- DSD over PCM (DoP) to a DAC that shows the format.
+- Receiving and sending between two devices, over Wi-Fi and USB.
+- Online Dazz Off! between two phones.
+- Google Cast and DLNA on a real speaker.
+- The Surfans F20 Pro+ wheel, battery and speed.
+- Dazzhhh and Dazzmosphere by ear.
+
+## 5. After that
+
+Approved or already started, in this order.
+
+1. Lyrics timed word by word on the device, then the optional Stem maps mode in dazu!
+2. Sending song files between your own devices, including over USB
+3. Dazz Draw pulls from a friend's device, only when both agree
+4. Converting PCM to DSD while playing. The setting and the core exist, but the output is not connected
+5. The rest of the approved move of audio work into Rust, listed in [RUST-AUDIT.md](RUST-AUDIT.md)
+
+## 6. Maybe
+
+Nobody has promised these. Each needs a yes from the owner.
+
+| Idea | Current advice |
+|---|---|
+| Telegram streaming | Best of this group. Only your own saved music, as an optional add-on. Privacy and limits come first |
+| DSD1024 and DSD2048 | Only for DACs that accept them. Today the app stops at DSD512 |
+| Shuffle only rated songs | Small. Undecided |
+| Full credits and guest artist pages | Small to medium |
+| Live view of how hard the sound tools work the device | Useful on weak players |
+| Jewel case artwork | Cosmetic |
+| Wear OS companion | Large |
+| Android 7 and older | Not advised. The main Android audio path needs Android 8 |
+| iOS and desktop | Not advised. Nearly every screen would need rebuilding, and iOS does not allow exclusive USB output |
+
+## Not planned
+
+Song recognition by sound, other app languages for now, a side-by-side nightly app, AirPlay, 2.1 speaker routing, paid Draw pulls, system audio capture, and sending likes to Spotify, which limits small apps to a handful of named users.
+
+## Old codes
+
+Older notes, commits and the in-app verification list still use these. Do not use them for new work.
+
+| Old code | Where it came from | What it meant | Now |
+|---|---|---|---|
+| P0, P1a, P1b, P1c, P1.5 | `BRIEF.md` | Foundations, audio engine, EQ | Done. Device checks are in milestone 4 |
+| P2, P2.5 | `BRIEF.md` | Library, playlists and the stabilization round | Done |
+| P3, P3.5 | `BRIEF.md` | Direct USB output and DSD | Working. Checks are in milestone 4 |
+| P4, P4.1 | `BRIEF.md` | YouTube Music and Opus | Done |
+| P5, P6 | `BRIEF.md` | Receiving and sending between devices | Built. Checks are in milestone 4 |
+| P7 | `BRIEF.md` | Themes and player controls | Done |
+| P8 | `BRIEF.md` | Polish and release | Done with 3.0.0, except milestone 4 |
+| P9 | `BRIEF.md` | Future ideas | Milestones 5 and 6 |
+| P3 | `NEXT-PHASE-HANDOFF.md` | Android TV, older Android, Telegram, iOS, specialist DSD | Milestones 3 and 6 |
+
+The full original wording is in [ROADMAP-HISTORY.md](ROADMAP-HISTORY.md).
