@@ -1,5 +1,11 @@
 # Status
 
+## Cast cover art for 2.5.0, unreleased
+
+- 2027-01-02 Gemini Helium. Local cast songs now decode a memory-bounded JPEG cover (up to 720 px, max 512 KB, 1 s cap) via `ArtworkLoader` and serve it from `CastMediaServer` under its own unguessable path, only to the receiver's address, with the same lifetime as the song's stream and CORS/CORP headers for the Cast receiver.
+- Google Cast adds the cover to `MediaMetadata` images, UPnP DIDL adds XML-escaped `<upnp:albumArtURI>`, preloaded next songs carry their own cover, and YouTube songs pass only clean public `https://` artwork URLs (no query, fragment, port override or credentials). Private server cover URLs, file paths and sign-ins are never exposed, and missing/failing covers never stop audio.
+- Focused unit tests added in `CastMediaServerTest`, `CastProtocolTest` and `CastHandoffTest`. Not built or run locally (CI pending); real TV verification pending.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.
