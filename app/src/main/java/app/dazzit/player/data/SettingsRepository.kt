@@ -317,6 +317,14 @@ class SettingsRepository(private val context: Context) {
     internal suspend fun backupPreferences(eq: Boolean) =
         Keys.snapshot(store.data.first(), eq)
 
+    /** Undo a profile setting which previously used the built-in default. */
+    internal suspend fun clearProfileSettings(names: Set<String>) {
+        store.edit { prefs ->
+            val keys = prefs.asMap().keys.filter { it.name in names && isPortableSetting(it.name) }
+            for (key in keys) prefs.remove(key)
+        }
+    }
+
     internal suspend fun restorePreferences(values: Map<String, BackupPreference>, eq: Boolean): Boolean {
         var restored = false
         val saved = store.edit { prefs ->

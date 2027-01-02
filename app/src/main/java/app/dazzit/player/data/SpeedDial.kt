@@ -156,11 +156,16 @@ internal object SpeedDial {
     }
 
     /** Device sync. Pins that don't fit stay in the shared profile. */
-    fun sync(context: Context, add: List<SpeedDialPin>, drop: List<SpeedDialPin>, lists: Set<String>) {
+    fun sync(
+        context: Context, add: List<SpeedDialPin>, drop: List<SpeedDialPin>, lists: Set<String>,
+        restoreQuickAdd: String? = null,
+    ) {
         update(context, durable = true) { state ->
             val kept = state.pins.filterNot { pin -> drop.any { SpeedDialRules.samePin(it, pin.kind, pin.id) } }
             val next = state.copy(pins = (kept + add).distinctBy { it.kind to it.id }.take(SpeedDialRules.STORED))
-            lists.fold(next) { all, id -> SpeedDialRules.playlistDeleted(all, id) }
+            val result = lists.fold(next) { all, id -> SpeedDialRules.playlistDeleted(all, id) }
+            if (restoreQuickAdd != null && result.quickAddId == null) result.copy(quickAddId = restoreQuickAdd)
+            else result
         }
     }
 

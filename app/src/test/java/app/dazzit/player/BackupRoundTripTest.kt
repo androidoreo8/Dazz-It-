@@ -35,6 +35,7 @@ import app.dazzit.player.data.TrackStatEntry
 import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.data.mergeBackupPlaylists
 import app.dazzit.player.data.mergeListeningStats
+import app.dazzit.player.sync.ProfilePlan
 import app.dazzit.player.ui.AppearanceCommands
 import app.dazzit.player.ui.BackupActions
 import app.dazzit.player.ui.DazzitUiState
@@ -160,6 +161,31 @@ class BackupRepositoryRoundTripTest {
         val app = RuntimeEnvironment.getApplication()
         SpeedDial.load(app).pins.forEach { SpeedDial.unpin(app, it.kind, it.id) }
         SpeedDial.clearQuickAdd(app)
+    }
+
+    @Test fun retryingProfileApplyAndUndoPreservesLaterPlaysAndUnsetPreferences() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val settings = SettingsRepository(app)
+        val stats = ListeningStatsRepository(app)
+        val state = MutableStateFlow(DazzitUiState())
+        val actions = BackupActions(app, this, state, settings, stats,
+            PlaylistRepository(app), Mutex(), LinkedTrackStore(File(app.filesDir, "sync-links.json")),
+            PeqLibrary(app, { PeqOutput("output", "Wired") }, {}), AppearanceCommands(state, this, settings, app) {}) { _, _ -> }
+        val start = stats.backup().totalPlays
+        val plan = ProfilePlan(
+            settings = mapOf("dark_theme" to BackupPreference("boolean", "false")),
+            history = ListeningStatsData(totalPlays = start + 7),
+        )
+        repeat(2) { actions.applyProfile(plan) }
+        assertEquals(start + 7, stats.backup().totalPlays)
+        assertEquals("false", settings.backupPreferences(false)["dark_theme"]?.value)
+        stats.restore(ListeningStatsData(totalPlays = start + 8), profile = true)
+        repeat(2) {
+            actions.forgetPlays(ListeningStatsData(totalPlays = 7), "undo-test")
+            actions.applyProfile(ProfilePlan(clearSettings = setOf("dark_theme")))
+        }
+        assertEquals(start + 1, stats.backup().totalPlays)
+        assertFalse("dark_theme" in settings.backupPreferences(false))
     }
 
     @Test fun appDataAcceptsOldFilesAndMergesOnlyValidRatings() = runBlocking {

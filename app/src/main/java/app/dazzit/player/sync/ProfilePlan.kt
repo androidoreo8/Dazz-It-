@@ -71,6 +71,8 @@ internal data class ProfilePlan(
     val settings: Map<String, BackupPreference> = emptyMap(),
     /** Floors, not additions. */
     val history: ListeningStatsData = ListeningStatsData(),
+    val clearSettings: Set<String> = emptySet(),
+    val restoreQuickAdd: String? = null,
 )
 
 internal class ProfileChange(
@@ -183,6 +185,8 @@ private class ProfileDiff(
                 unlike, like, ratings.mapValues { (id, _) -> stars[id] ?: 0f }, dropPins, addPins, dropShelf, addShelf,
                 touched, lists.put.mapTo(linkedSetOf()) { it.id } - old.keys,
                 settings.keys.mapNotNull { key -> saved[key]?.let { key to it } }.toMap(), extra,
+                clearSettings = settings.keys - saved.keys,
+                restoreQuickAdd = app?.speedDial?.quickAddId?.takeIf { it in lists.drop },
             ),
             links = lists.links,
             review = ProfileReview(
@@ -357,7 +361,7 @@ private class ProfileDiff(
     fun floors(history: ListeningStatsData): ListeningStatsData {
         val rows = mutableMapOf<String, TrackStatEntry>()
         for ((song, count) in after.tracks) {
-            val ids = here[song].orEmpty()
+            val ids = copies(song)
             val id = ids.maxByOrNull { history.tracks[it]?.plays ?: -1 } ?: continue
             val old = history.tracks[id]
             if (old != null && old.plays >= count.plays && old.listenMs >= count.listenMs) continue

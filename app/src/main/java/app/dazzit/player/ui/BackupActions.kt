@@ -258,10 +258,11 @@ class BackupActions internal constructor(
                 if (updated.customPlaylists === next) break
             }
         }
-        SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists)
+        SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists, plan.restoreQuickAdd)
         StanShelfStore.sync(context, plan.addShelf, plan.dropShelf)
         settings.changeLikedTracks(plan.like, plan.unlike)
         if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true, durable = true)
+        if (plan.clearSettings.isNotEmpty()) settings.clearProfileSettings(plan.clearSettings)
         if (plan.settings.isNotEmpty()) restoreSettings(plan.settings)
         if (plan.history != ListeningStatsData()) stats.restore(plan.history, profile = true)
     }
