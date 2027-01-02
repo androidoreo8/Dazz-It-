@@ -2,6 +2,8 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Online Dazz Off is staged on `feature/dazz-off-online`. Five shared song-title clues, invite codes, rough skill matching, timed server scoring and reconnect use the existing Widdit sign-in. The button stays hidden without a trusted build address and Firebase config. [Owner setup and phone checks](docs/DAZZ-OFF-SETUP.md). Source review only. Node and JVM tests added, builds, tests, deployment and two-phone checks pending.
+
 - Build 209 is `v2.5.0-beta.2`. Run 53213304303 passed every test with device sync merged. Full run for the release: 53214894951.
 - Verified on the A04, 2027-01-02: Book and Card Deck stand clear of everything sideways, rolling covers follow the finger and settle both ways, a mixed ten pull brought an online song, and Dazzmosphere and Dazzhhh stay locked without headphones. Fixed from that check, not seen on a phone yet: the cut-off microphone note, settings search missing Library UI Studio by name, and a hard edge on Draw's light.
 - Not checked on a phone: My devices, sharing a Draw card, playing a tape, buttons or a wheel in the new views, reduced motion, and the Obby and Pixel shells.
