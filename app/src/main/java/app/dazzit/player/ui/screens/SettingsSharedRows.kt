@@ -69,6 +69,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -318,21 +320,22 @@ internal fun SelectableOptionCard(
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val higColors = rememberHigColors()
     val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-        else MaterialTheme.colorScheme.surfaceContainerLow,
+        targetValue = if (selected) higColors.tertiaryGroupedBackground
+        else higColors.secondaryGroupedBackground,
         animationSpec = motion.tweenSpec(200),
         label = "selectableCardBg",
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        else Color.Transparent,
         animationSpec = motion.tweenSpec(200),
         label = "selectableCardBorder",
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        else higColors.secondaryLabel,
         animationSpec = motion.tweenSpec(200),
         label = "selectableCardTint",
     )
@@ -343,9 +346,13 @@ internal fun SelectableOptionCard(
             .applePressScale(0.985f)
             .then(
                 if (LocalGroupedRows.current) Modifier
-                else Modifier.clip(RoundedCornerShape(HigRadius.group))
-                    .background(bgColor)
-                    .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(HigRadius.group)),
+                else Modifier
+                    .clip(SettingsCardShape)
+                    .background(bgColor, SettingsCardShape)
+                    .then(
+                        if (selected) Modifier.border(1.5.dp, borderColor, SettingsCardShape)
+                        else Modifier,
+                    ),
             )
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -398,28 +405,22 @@ internal fun FadeTargetChip(
     onToggle: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val higColors = rememberHigColors()
     val bgColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else MaterialTheme.colorScheme.surfaceContainerLow,
+        else higColors.tertiaryGroupedBackground,
         animationSpec = motion.tweenSpec(180),
         label = "fadeChipBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        animationSpec = motion.tweenSpec(180),
-        label = "fadeChipBorder",
     )
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = HigSpacing.minTouch)
             .applePressScale(0.95f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(bgColor)
-            .border(
-                width = 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(12.dp),
+            .clip(SettingsControlShape)
+            .background(bgColor, SettingsControlShape)
+            .then(
+                if (checked) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                else Modifier,
             )
             .toggleable(value = checked, role = Role.Checkbox) { onToggle() }
             .padding(horizontal = if (LocalDazzitAdaptive.current.isShortWindow) 8.dp else 12.dp, vertical = 8.dp)
@@ -483,16 +484,29 @@ internal fun SettingsSwitchRow(
 /** True inside [SettingsGroup], where the group draws the card and its rows stay plain. */
 internal val LocalGroupedRows = androidx.compose.runtime.compositionLocalOf { false }
 
+internal val SettingsCardShape: Shape = ContinuousRoundedShape(HigRadius.group)
+internal val SettingsControlShape: Shape = ContinuousRoundedShape(HigRadius.control)
+
+/**
+ * Shared card surface for settings pages: opaque `secondaryGroupedBackground` with
+ * `ContinuousRoundedShape(HigRadius.group)` and no border. Inside [SettingsGroup]
+ * rows stay plain so they never draw a second card. Pass `nested = true` for
+ * controls or sub-panels placed inside a card (`tertiaryGroupedBackground`).
+ */
 @Composable
-internal fun Modifier.settingsRowSurface(): Modifier =
-    if (LocalGroupedRows.current) this
-    else clip(ContinuousRoundedShape(HigRadius.group)).background(rememberHigColors().secondaryGroupedBackground)
+internal fun Modifier.settingsRowSurface(
+    nested: Boolean = false,
+    shape: Shape = SettingsCardShape,
+): Modifier = when {
+    nested -> clip(shape).background(rememberHigColors().tertiaryGroupedBackground, shape)
+    LocalGroupedRows.current -> this
+    else -> clip(shape).background(rememberHigColors().secondaryGroupedBackground, shape)
+}
 
 /** Rows that belong together share one card, with a hairline between them. */
 @Composable
 internal fun SettingsGroup(header: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val colors = rememberHigColors()
-    val shape = remember { ContinuousRoundedShape(HigRadius.group) }
     val hairline = app.dazzit.player.ui.hig.higHairline()
     var seams by remember { mutableStateOf(emptyList<Int>()) }
     Column(modifier.fillMaxWidth()) {
@@ -502,8 +516,8 @@ internal fun SettingsGroup(header: String?, modifier: Modifier = Modifier, conte
                 content = content,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.secondaryGroupedBackground)
+                    .clip(SettingsCardShape)
+                    .background(colors.secondaryGroupedBackground, SettingsCardShape)
                     .drawWithContent {
                         drawContent()
                         seams.forEach { y ->
@@ -756,28 +770,22 @@ internal fun PlayerNavTargetRow(
         ) {
             PlayerNavButtonTarget.entries.forEach { target ->
                 val isSelected = target == selected
+                val higColors = rememberHigColors()
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
+                    else higColors.tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(180),
                     label = "playerNavChipBg",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    animationSpec = motion.tweenSpec(180),
-                    label = "playerNavChipBorder",
                 )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .applePressScale(0.95f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(SettingsControlShape)
+                        .background(bgColor, SettingsControlShape)
+                        .then(
+                            if (isSelected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                            else Modifier,
                         )
                         .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(target) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -840,17 +848,12 @@ internal fun UiSoundOutputChannelRow(
         ) {
             UiSoundOutputChannel.entries.forEach { channel ->
                 val isSelected = channel == selected
+                val higColors = rememberHigColors()
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
+                    else higColors.tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(180),
                     label = "${tagPrefix}_bg_${channel.name}",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    animationSpec = motion.tweenSpec(180),
-                    label = "${tagPrefix}_border_${channel.name}",
                 )
                 Box(
                     modifier = Modifier
@@ -858,12 +861,11 @@ internal fun UiSoundOutputChannelRow(
                         .minimumInteractiveComponentSize()
                         .defaultMinSize(minHeight = 48.dp)
                         .applePressScale(0.95f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(SettingsControlShape)
+                        .background(bgColor, SettingsControlShape)
+                        .then(
+                            if (isSelected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                            else Modifier,
                         )
                         .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(channel) }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -923,28 +925,22 @@ internal fun StartupPageRow(
         ) {
             StartupPageMode.entries.forEach { mode ->
                 val isSelected = mode == selected
+                val higColors = rememberHigColors()
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else MaterialTheme.colorScheme.surfaceContainer,
+                    else higColors.tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(180),
                     label = "startupChipBg_${mode.name}",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    animationSpec = motion.tweenSpec(180),
-                    label = "startupChipBorder_${mode.name}",
                 )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = HigSpacing.minTouch)
                         .applePressScale(0.95f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .border(
-                            width = 1.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(10.dp),
+                        .clip(SettingsControlShape)
+                        .background(bgColor, SettingsControlShape)
+                        .then(
+                            if (isSelected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                            else Modifier,
                         )
                         .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(mode) }
                         .padding(horizontal = 12.dp, vertical = 8.dp)

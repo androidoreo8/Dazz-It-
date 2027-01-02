@@ -1,6 +1,5 @@
 package app.dazzit.player.ui.screens
 
-import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -797,26 +796,24 @@ private fun CompactChoiceChip(
     onClick: () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val higColors = app.dazzit.player.ui.hig.rememberHigColors()
     val bg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        else MaterialTheme.colorScheme.surfaceContainer,
+        else higColors.tertiaryGroupedBackground,
         animationSpec = motion.tweenSpec(180),
         label = "choiceBg_$tag",
-    )
-    val border by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        animationSpec = motion.tweenSpec(180),
-        label = "choiceBorder_$tag",
     )
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 38.dp)
             .applePressScale(0.95f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(10.dp))
+            .clip(SettingsControlShape)
+            .background(bg, SettingsControlShape)
+            .then(
+                if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, SettingsControlShape)
+                else Modifier,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 7.dp)
             .testTag(tag),
@@ -946,9 +943,7 @@ private fun ResetConfigButton(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .applePressScale(0.97f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.cardVeil(0.65f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .settingsRowSurface(nested = true, shape = SettingsControlShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(tag),

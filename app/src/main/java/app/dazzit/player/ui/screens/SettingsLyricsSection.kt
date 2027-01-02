@@ -347,8 +347,7 @@ internal fun LyricsCustomizationSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .settingsRowSurface()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -442,8 +441,7 @@ internal fun LyricsCustomizationSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .settingsRowSurface()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -533,8 +531,7 @@ internal fun LyricsCustomizationSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .settingsRowSurface()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -621,8 +618,7 @@ internal fun LyricsCustomizationSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .settingsRowSurface()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("${tagPrefix}lyrics_provider_${id.lowercase(Locale.US)}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -675,8 +671,7 @@ internal fun LyricsCustomizationSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .settingsRowSurface()
                 .padding(14.dp)
                 .testTag("${tagPrefix}lyrics_add_provider_card"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
