@@ -1,9 +1,11 @@
 package app.dazzit.player.ui.components
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -12,15 +14,27 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.compose.animation.core.snap
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.AudioUiEnhancementPrefs
 import app.dazzit.player.hardware.ArtworkAttempt
 import app.dazzit.player.hardware.ClipFailure
+import app.dazzit.player.hardware.VideoBarCache
+import app.dazzit.player.hardware.VideoBarLimits
+import app.dazzit.player.hardware.VideoBarSession
+import app.dazzit.player.hardware.VideoBars
 import app.dazzit.player.hardware.artworkScale
+import app.dazzit.player.hardware.measureVideoBars
+import app.dazzit.player.hardware.videoBarZoom
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
@@ -140,8 +154,14 @@ fun SpotifyCanvasBackdrop(
     // is denied. The artwork resolver owns the short-clip fallback in this mode.
     if (attempt == null && LocalArtworkVideo.current.artworkEnabled) return
     val motion = LocalDazzitMotion.current
+    val systemOff = systemMotionOff()
+    val deepPerf = LocalDeepPerformanceMode.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
+    val lowRam = remember(context) {
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true ||
+            LowEndChipsetProfile.detect(context).totalRamMb in 1L..3200L
+    }
     if (!enabled || !motion.enabled || systemMotionOff() || LocalDeepPerformanceMode.current || opacity <= 0f) return
     if (!animatedArtworkAllowed(true, true, weakChipset, allowOnWeakChipset)) return
     val validUrl = if (attempt?.clip?.picture != null) "" else
@@ -227,8 +247,14 @@ private fun CanvasVideo(
     forceFit: Boolean,
 ) {
     val motion = LocalDazzitMotion.current
+    val systemOff = systemMotionOff()
+    val deepPerf = LocalDeepPerformanceMode.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
+    val lowRam = remember(context) {
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true ||
+            LowEndChipsetProfile.detect(context).totalRamMb in 1L..3200L
+    }
     val decoderRef = remember { AtomicReference<CanvasDecoder?>(null) }
     var generation by remember { mutableIntStateOf(0) }
     // The frame clock can stop before Compose disposes effects. Tear down on
@@ -265,6 +291,18 @@ private fun CanvasVideo(
     var texture by remember { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
+    var viewWidth by remember { mutableIntStateOf(0) }
+    var viewHeight by remember { mutableIntStateOf(0) }
+    val cacheKey = remember(validUrl, attempt) {
+        attempt?.clip?.picture?.videoId?.takeIf { it.isNotBlank() }?.let { "mv:$it" }
+            ?: validUrl.takeIf { it.isNotEmpty() }
+            ?: attempt?.trackId?.takeIf { it.isNotBlank() }?.let { "track:$it" }
+    }
+    val cachedBars = remember(cacheKey) { cacheKey?.let(VideoBarCache.shared::get) }
+    var detectedBars by remember(cacheKey) { mutableStateOf(cachedBars ?: VideoBars.NONE) }
+    var barDetectDone by remember(cacheKey) { mutableStateOf(cachedBars != null) }
+    var animateBarZoom by remember(cacheKey) { mutableStateOf(false) }
+    val transformMatrix = remember { Matrix() }
     // Artwork wins over an ambient Canvas. During transitions only the front
     // surface can own the decoder, and the previous surface resumes on return.
     val slot = remember { CanvasSlot(attempt != null) }
@@ -273,6 +311,8 @@ private fun CanvasVideo(
         onDispose { canvasSlots.remove(slot) }
     }
     val shouldRun = eligible && (canvasSlots.lastOrNull { it.artwork } ?: canvasSlots.lastOrNull()) === slot
+    val currentShouldRun by rememberUpdatedState(shouldRun)
+    val currentIsPlaying by rememberUpdatedState(isPlaying)
     CastVideoLight(texture, visible = phase == CanvasPhase.VISIBLE && shouldRun, isPlaying = shouldRun && isPlaying)
 
     val animatedAlpha by animateFloatAsState(
@@ -280,12 +320,62 @@ private fun CanvasVideo(
         animationSpec = motion.tweenSpec(420),
         label = "spotifyCanvasFade",
     )
+    val targetZoom = videoBarZoom(viewWidth, viewHeight, videoWidth, videoHeight, detectedBars, fit, circle)
+    val animatedZoom by animateFloatAsState(
+        targetValue = targetZoom,
+        animationSpec = if (animateBarZoom && motion.enabled && !systemOff) motion.smoothSpringSpec() else snap(),
+        label = "videoBarZoom",
+    )
+    val currentZoom by rememberUpdatedState(animatedZoom)
 
     fun transform(tv: TextureView) {
         val scale = artworkScale(tv.width, tv.height, videoWidth, videoHeight, fit, circle) ?: return
-        tv.setTransform(Matrix().apply {
-            setScale(scale.x, scale.y, tv.width * 0.5f, tv.height * 0.5f)
-        })
+        val zoom = currentZoom
+        transformMatrix.setScale(scale.x * zoom, scale.y * zoom, tv.width * 0.5f, tv.height * 0.5f)
+        tv.setTransform(transformMatrix)
+    }
+
+    val skipBarDetect = deepPerf || lowRam || fit || circle || cacheKey == null || barDetectDone
+    LaunchedEffect(cacheKey, texture, phase, skipBarDetect, lifecycle) {
+        if (skipBarDetect || phase != CanvasPhase.VISIBLE) return@LaunchedEffect
+        val tv = texture ?: return@LaunchedEffect
+        val size = VideoBarLimits.SAMPLE_SIZE
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val session = VideoBarSession()
+        try {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (session.done) return@repeatOnLifecycle
+                delay(400L)
+                while (!session.done) {
+                    if (!currentShouldRun || !currentIsPlaying) {
+                        snapshotFlow { currentShouldRun && currentIsPlaying }.first { it }
+                        continue
+                    }
+                    if (tv.isAvailable && tv.width > 0 && tv.height > 0) {
+                        val copied = runCatching { tv.getBitmap(bitmap) }.getOrNull() != null
+                        if (copied) {
+                            bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+                            val sample = withContext(Dispatchers.Default) {
+                                measureVideoBars(pixels, size, size)
+                            }
+                            session.offer(sample)?.let { decided ->
+                                VideoBarCache.shared.put(cacheKey, decided)
+                                if (!decided.isEmpty) {
+                                    animateBarZoom = true
+                                    detectedBars = decided
+                                }
+                                barDetectDone = true
+                                return@repeatOnLifecycle
+                            }
+                        }
+                    }
+                    delay(700L)
+                }
+            }
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
     }
 
     LaunchedEffect(fit, circle, texture) { texture?.let(::transform) }
@@ -377,9 +467,13 @@ private fun CanvasVideo(
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                             texture = tv
                             surfaceTexture = st
+                            viewWidth = width
+                            viewHeight = height
                         }
 
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                            viewWidth = width
+                            viewHeight = height
                             if (phase == CanvasPhase.PREPARING) return
                             transform(tv)
                         }
@@ -387,7 +481,11 @@ private fun CanvasVideo(
                         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                             decoderRef.getAndSet(null)?.release()
                             if (surfaceTexture === st) surfaceTexture = null
-                            if (texture === tv) texture = null
+                            if (texture === tv) {
+                                texture = null
+                                viewWidth = 0
+                                viewHeight = 0
+                            }
                             phase = CanvasPhase.PREPARING
                             return true
                         }
@@ -398,6 +496,11 @@ private fun CanvasVideo(
                             ) phase = phase.onFrame()
                         }
                     }
+                }
+            },
+            update = { tv ->
+                if (phase != CanvasPhase.PREPARING && videoWidth > 0 && videoHeight > 0) {
+                    transform(tv)
                 }
             },
         )

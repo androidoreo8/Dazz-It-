@@ -1894,7 +1894,7 @@ class DazzitViewModel internal constructor(
         if (!userRequested && next.origin == Origin.LIBRARY) _uiState.update { it.copy(libraryRun = true) }
         // Cast replaces the track synchronously, including a receiver-side advance.
         // Publishing an intermediate state here would tear down the playing notification.
-        if (!userRequested && !(castActive && cast.googleActive)) bufferOnlineAdvance(next.track)
+        if (!userRequested) bufferOnlineAdvance(next.track)
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
         emitTrackTransition(
             direction = 1,
