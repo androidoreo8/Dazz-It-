@@ -215,7 +215,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   let playing=false, audio, position=0, speed=1, accentIndex=0, waves=true, list=false
   let spin=0, motor=0, free=0, spool=[0,0], phase=0, lastWave=-1, lastFrame=0, raf=0
   let drag=null, lastWord=-1, lastLine=-1
-  let traySwap=false, drawCards=[], clock=0, second=-1
+  let traySwap=false, drawCards=[], drawCount=0, second=-1
+  const fan=$('.dd-fan'), release=$('.dd-release')
   let lineButtons=[], lineWords=[], cardIndex=-1, suppress=false
   const accents=[['Artwork'],['Aqua','#69d6df'],['Honey','#ffbf68'],['Rose','#ff91a6']]
   const accent=()=>accents[accentIndex][1]||song.accent
@@ -229,6 +230,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   }
   const panel=spring(+full(screen)), pile=spring(0,17,.8), pickup=spring(0,15)
   const wobble=spring(0,21,.78), slide=spring(0,16), flick=spring(0)
+  const sleeve=spring(0,18)
   const fades=machines.map(m=>spring(+(m.dataset.mode===deck),20))
   function advance(s,dt) {
     if (s.held || (s.x===s.target && !s.v)) return
@@ -309,7 +311,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     root.classList.toggle('dd-expanded',full(name))
     lines.inert=name!=='lyrics'
     stage.inert=name==='lyrics'
-    if (name==='lyrics') {centerLyrics(true)}
+    if (name==='lyrics') centerLyrics()
+    if (name==='draw') armDraw(0)
     if (initial || reduced.matches || wheel) {panel.snap(panel.target);moveSheet()}
     lastWave=-1
     state()
@@ -401,6 +404,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     $('[data-byline]').textContent=artist+' — '+album
     all('.dd-hero > img,.dd-avatar img,.dd-mini img,.dd-poster img,.dd-grooves img,.dd-flange img,.dd-window img,.dd-backdrop img,.dd-bleed img').forEach(img=>img.src=cover)
     $('.dd-lead small').textContent=(index+1)+' of 6'
+    if (wheel && screen==='home') wheelMenu()
     $('.dd-recents').innerHTML=recent.map(i=>`<div>${button('song-'+i,'Play '+songs[i].title,null,art(i)+info(i))}${button('more-'+i,'More for '+songs[i].title,'more')}</div>`).join('')
     if (!initial && deck==='cd' && full(screen) && !reduced.matches) {
       traySwap=true
@@ -417,14 +421,18 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     lineButtons=all('.dd-lines button')
     lineWords=lineButtons.map(b=>Array.from(b.children))
     const wave=$('.dd-waveform > div')
-    wave.innerHTML='<i></i>'.repeat(128)
-    all('.dd-waveform i').forEach((b,i)=>b.style.height=(8+25*Math.abs(Math.cos(i*.21+index)*Math.sin(2+i*.66+index*.7)) + 6*Math.sin(i*1.27)**2)+'px')
+    // NowPlayingComponents.CenteredPlayheadSeekbar
+    wave.innerHTML='<i></i>'.repeat(72)
+    Array.from(wave.children).forEach((bar,i)=>{
+      const a=Math.sin((i+1)*.42+index*.3), b=Math.cos((i+3)*.87)
+      bar.style.height=(72*(.28+.68*Math.abs(a*.65+b*.35)))+'%'
+    })
     wave.nextElementSibling.replaceChildren(...Array.from(wave.children, bar=>bar.cloneNode()))
     $('[data-duration]').textContent=time(song.duration)
     likes()
     theme()
     sync()
-    if (screen==='lyrics') centerLyrics(true)
+    if (screen==='lyrics') centerLyrics()
     emit('track',{index,title,artist,cover,accent,accent2})
   }
   function playTrack(i) {
@@ -527,7 +535,26 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       c.style.opacity=clamp(2-gone)
     })
   }
+  function armDraw(count) {
+    drawCount=count
+    drawCards=[]
+    $('.dd-picks').replaceChildren()
+    $('.dd-win').replaceChildren()
+    fan.hidden=false
+    fan.disabled=!count
+    fan.classList.toggle('dd-ready',!!count)
+    $('.dd-pull').hidden=!!count
+    release.hidden=!count
+    release.textContent='Release '+count
+    release.setAttribute('aria-label',release.textContent)
+    if (count) release.focus({preventScroll:true})
+    wake()
+  }
   function pull(count) {
+    if (!count) return
+    release.hidden=true
+    $('.dd-pull').hidden=false
+    drawCount=0
     const picks=Array.from({length:count},()=>Math.floor(Math.random()*6))
     const best=Math.floor(Math.random()*count)
     $('.dd-fan').hidden=true
@@ -576,7 +603,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     if (!active) return
     const dt=lastFrame?clamp((now-lastFrame)/1000,0,.05):1/60
     lastFrame=now
-    clock+=dt
+
     if (playing && !drag?.seeking) {
       position=audio.position()
       audio.pump()
@@ -593,6 +620,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     if (full(screen) || panel.x>.01 || traySwap || opened==='studio') mechanics(dt)
     if (base==='library' && !list) moveCards()
     if (screen==='draw') {
+      fan.style.setProperty('--pull',sleeve.x+'px')
+      fan.style.setProperty('--turn',sleeve.x*.32+'deg')
       for(const c of drawCards) {
         c.delay-=dt*speed
         if (c.delay<0 || reduced.matches) advance(c,dt*speed)
@@ -601,7 +630,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       }
     }
     updateDock()
-    const showWaves=waves && (screen!=='player'||deck==='default'||wheel)
+    const showWaves=waves && screen!=='draw' && (screen!=='player'||deck==='default')
     canvas.hidden=!showWaves
     const flowing=showWaves && !reduced.matches
     if (!reduced.matches) phase+=dt*speed*(playing?2.25:.44)
@@ -656,7 +685,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   }
   function turn(n) {
     if (opened) {
-      const options=all('.dd-overlay button,.dd-overlay input')
+      const options=all('.dd-overlay button:not([hidden]),.dd-overlay input').filter(el=>!el.closest('[inert]'))
       options[mod(options.indexOf(document.activeElement)+n,options.length)]?.focus()
     } else if (screen==='home') {
       cursor=mod(cursor+n,menu.length)
@@ -667,10 +696,10 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     else if (screen==='player') {dock.target=clamp(dock.target+n,0,7);wake()}
   }
   function choose(i) {
-    if (opened) {document.activeElement.closest('.dd-overlay')?.querySelector(':focus')?.click();return}
+    if (opened) {if (overlay.contains(document.activeElement)) document.activeElement.click();return}
     if (screen==='library') return activate('song-'+pile.target)
     if (screen==='settings') return showPanel('studio')
-    if (screen==='draw') return pull(10)
+    if (screen==='draw') return drawCount?pull(drawCount):armDraw(10)
     if (screen==='player') return activate(actions[dock.target].toLowerCase())
     if (screen==='lyrics') return setScreen('player')
     if (i===5) return showPanel('playlist')
@@ -846,7 +875,9 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
         theme()
         break
       case 'accent': accentIndex=(accentIndex+1)%accents.length;theme();break
-      case 'pull': pull(+id);break
+      case 'pull': armDraw(+id);break
+      case 'release': pull(drawCount);break
+      case 'dismiss': setScreen('home');break
       default: setScreen(type)
     }
   }
@@ -892,6 +923,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     } else return
     e.preventDefault()
   })
+  // Keep focus on the active choice when a physical key operates a sheet.
+  listen($('.dd-hardware'),'mousedown',e=>{ if (opened) e.preventDefault() })
   listen($('.dd-dial'),'wheel',e=>{e.preventDefault();turn(Math.sign(e.deltaY))},{passive:false})
   listen(root,'contextmenu',e=>{if(e.target.closest('nav button'))e.preventDefault()})
 
@@ -908,7 +941,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     if (e.target.closest('nav [aria-pressed="true"]')) {
       hold=setTimeout(()=>{suppress=true;setScreen('draw')},520)
     }
-    if (e.target.closest('input')) return
+    if (e.target.closest('input,button:disabled')) return
     const el=e.target.closest('[data-drag]')
     if (!el) return
     const kind=el.dataset.drag
@@ -961,7 +994,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
         break
       }
       case 'dock': dock.x=resist(d.start-dx*5*scale/d.box.width,7);updateDock();break
-      case 'seek': seek(d.progress-dx/768,false);break
+      case 'sleeve': sleeve.snap(100*resist(dy/100,1));break
+      case 'seek': seek(d.progress-dx*scale/(1.1*d.box.width),false);break
       case 'timeline': seek((e.clientX-d.box.left)/d.box.width,false);break
       case 'reel':
         seek(d.progress+d.turn/540,false)
@@ -995,11 +1029,14 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       panel.v=fresh?clamp(-d.vy/(height-150),-5,5):0
       const expand=cancel?full(screen):panel.x+.499*panel.v>.5
       setScreen(expand?(screen==='lyrics'?'lyrics':'player'):base)
+    } else if (d.kind==='sleeve') {
+      if (!cancel && d.dy>0 && d.dy+(fresh?.499*d.vy:0)>=100) pull(drawCount)
+      sleeve.target=0
     } else if (d.kind==='cards') {
       pile.v=fresh?clamp(-d.vx/303,-6,6):0
       browse(cancel?pile.target:Math.round(pile.x+.499*pile.v))
     } else if (d.kind==='dock') {
-      const v=fresh?-d.vx/d.box.width*5:0
+      const v=fresh?-d.vx*scale/d.box.width*5:0
       dock.v=clamp(v,-12,12)
       dock.target=clamp(Math.round(dock.x+Math.sign(v)*(.22*Math.abs(v)+.045*Math.abs(v)**1.45)),0,7)
     } else if (d.kind==='lyrics' && !cancel && Math.abs(d.dy)>25) {

@@ -42,12 +42,15 @@ export function markup(kit) {
         ${tabs('group',['Music','Albums','Artists'])}
       </div>
       <div data-page="draw">
-        <h2>Dazz Draw</h2>
+        <header><h2>Dazz Draw</h2>${k('dismiss','Close Draw')}</header>
         <div class="dd-drawbody">
-          <div class="dd-fan">${[2,1,0].map(art).join('')}</div>
+          <button type="button" class="dd-fan" data-drag="sleeve" data-act="release" aria-label="Pull down or tap to release">
+            ${[4,3,2,1].map(art).join('')}<i></i>${art(0)}
+          </button>
           <div class="dd-win" aria-live="polite"></div>
           <div class="dd-picks"></div>
           <div class="dd-pull">${b('pull-1','Pull 1',null,'Pull 1')}${b('pull-10','Pull 10',null,'Pull 10')}</div>
+          ${b('release','Release',null,'Release','class="dd-release" hidden')}
         </div>
       </div>
       <div data-page="settings">

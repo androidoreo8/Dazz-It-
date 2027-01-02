@@ -26,7 +26,7 @@
 .dd-host :focus-visible { outline:3px solid var(--dd-a); outline-offset:-3px }
 :where(.dd-host) svg { width:24px; height:24px; flex:none; pointer-events:none }
 :where(.dd-host) img { display:block; width:100%; height:100%; object-fit:cover; pointer-events:none; background:linear-gradient(150deg,var(--dd-a),var(--dd-b)) }
-.dd-host input { accent-color:var(--dd-a); color:inherit; font:inherit; min-width:0 }
+:where(.dd-host) input { accent-color:var(--dd-a); color:inherit; font:inherit; min-width:0 }
 .dd-host input[type=range] { height:var(--dd-hit); margin:0; flex:1; cursor:pointer }
 .dd-host [data-drag] { touch-action:pan-y; cursor:grab }
 .dd-host [data-drag]:active { cursor:grabbing }
@@ -34,7 +34,8 @@
 .dd-frame { position:absolute; left:50%; top:50%; transform-origin:center; overflow:clip; background:linear-gradient(156deg,#080d13 4%,var(--tint) 91%) }
 .dd-main,.dd-sheet,.dd-main [data-page],.dd-frame canvas,.dd-backdrop,.dd-bleed { position:absolute; inset:0 }
 .dd-frame canvas { pointer-events:none; width:100%; height:100% }
-.dd-backdrop { opacity:0; background:var(--glass) }
+.dd-backdrop { opacity:0; background:color-mix(in srgb,var(--dd-b) 23%,#18191c) }
+.dd-backdrop::after { content:""; position:absolute; inset:0; background:linear-gradient(transparent 40%,#0a0b144a) }
 .dd-backdrop img { filter:blur(76px) saturate(.68); opacity:.44; transform:scale(1.35) }
 .dd-expanded .dd-backdrop { opacity:1 }
 .dd-bleed { display:none; height:70%; mask-image:linear-gradient(black 35%,transparent 99%) }
@@ -71,9 +72,9 @@
 .dd-focused::after { content:""; position:absolute; bottom:2px; height:3px; width:38px; border-radius:2px; background:var(--dd-a) }
 .dd-seek,.dd-thin { position:relative; font:400 13px var(--mono); color:#c2c6ce }
 .dd-waveform { position:absolute; inset:5% 0 32%; overflow:clip; mask-image:linear-gradient(90deg,transparent,#000 15% 85%,transparent) }
-.dd-waveform > div { position:absolute; left:50%; display:flex; align-items:center; height:100%; width:768px; gap:2px; color:var(--dd-a) }
+.dd-waveform > div { position:absolute; left:50%; display:flex; justify-content:space-around; align-items:center; height:100%; width:110%; color:var(--dd-a) }
 .dd-waveform > div + div { color:#272e39 }
-.dd-waveform i { flex:0 0 4px; background:currentColor; border-radius:4px }
+.dd-waveform i { flex:0 0 .75%; background:currentColor; border-radius:4px }
 .dd-seek > i { position:absolute; top:5%; height:63%; left:calc(50% - 2px); width:4px; border-radius:3px; background:var(--dd-a) }
 .dd-seek small { position:absolute; bottom:4%; font-size:13px; font-style:italic; color:var(--dd-a) }
 .dd-seek [data-duration] { right:0; color:#c3c5ce }
@@ -91,7 +92,10 @@
 .dd-reading .dd-lines { position:absolute; inset:0 24px 240px; display:flex; flex-direction:column; align-items:center; justify-content:end; padding-bottom:22px }
 .dd-lines button { display:block; color:#ffffff72; font-size:29px; line-height:1.22; font-weight:800; letter-spacing:-.035em; min-height:var(--dd-hit) }
 .dd-lines .dd-now { color:white; text-shadow:0 0 7px #ffffff4a }
-.dd-immersive .dd-lines { bottom:9% }
+.dd-immersive .dd-lines { bottom:9%; padding-bottom:12px }
+.dd-immersive .dd-lines button { font-size:32px }
+.dd-immersive.dd-reading .dd-bleed { height:62% }
+.dd-reading .dd-bleed { height:58% }
 .dd-immersive .dd-stage { bottom:0 }
 .dd-immersive [data-act=restore] { display:flex; position:absolute; top:14px; left:16px; width:var(--dd-hit); height:var(--dd-hit); border-radius:50%; background:#10121880 }
 
@@ -107,7 +111,7 @@
 .dd-mini { bottom:calc(var(--rail) + 12px); height:var(--mini) }
 .dd-mini > button { border-radius:50%; width:var(--mini); height:100%; flex:none }
 .dd-pill { border-radius:55px; flex:1; color:#f7f4ee; padding:6px; gap:6px; min-width:0 }
-.dd-pill button { flex:none; width:var(--dd-hit); height:100% }
+.dd-pill button { flex:none; width:var(--dd-hit); height:100%; min-height:var(--dd-hit) }
 .dd-pill [data-act=player] { flex:1; gap:10px; min-width:0; font-size:14px }
 .dd-pill small { font:400 11px var(--mono) }
 .dd-pill [data-act=toggle] { width:max(48px,var(--dd-hit)); height:max(48px,var(--dd-hit)); border-radius:50%; background:color-mix(in srgb,var(--dd-a) 22%,var(--glass)); box-shadow:inset 0 0 0 1px #ffffff55; color:var(--dd-a) }
@@ -115,11 +119,12 @@
 .dd-ring img { border-radius:50% }
 .dd-hero { height:63%; position:relative }
 .dd-hero > img { mask-image:linear-gradient(black 34%,transparent 99%) }
-.dd-frame:has([data-page=home]:not([hidden])) canvas { z-index:1 }
+.dd-host[data-screen=home] canvas { z-index:1 }
 .dd-dap[data-screen=home] .dd-main { display:none }
 .dd-dap .dd-bleed { height:61%; opacity:.7 }
+.dd-dap .dd-backdrop { background:#0d0f12 }
 .dd-dap .dd-backdrop img { opacity:.06 }
-.dd-dap .dd-frame:has([data-page=home]:not([hidden])) canvas { z-index:auto }
+.dd-dap[data-screen=home] canvas { z-index:auto }
 .dd-hero :is(.dd-lead,.dd-mark,.dd-avatar),.dd-recents { z-index:2 }
 .dd-mark,.dd-hero .dd-avatar { position:absolute; top:13px; left:12px; width:56px; height:56px; background:#222933df; border-radius:16px; padding:6px; box-shadow:0 0 0 1px #ffffff47 }
 .dd-mark img { background:none }
@@ -146,7 +151,7 @@
 .dd-main h2 { font-size:22px; font-weight:800 }
 .dd-scroll h2 { margin-left:-8px }
 .dd-scroll section { padding-top:15% }
-.dd-scroll h3 { font-size:32px; font-weight:800; margin:50px 4px 44px }
+.dd-scroll h3 { font-size:32px; font-weight:800; margin:62px 4px 51px }
 .dd-scroll h4 { margin:36px 16px 7px; color:#999fa9; font-size:14px; text-transform:uppercase }
 .dd-group { border-radius:16px; background:#1c1c1f; overflow:clip }
 .dd-group button { width:100%; height:69px; gap:16px; padding:0 20px; letter-spacing:-.03em; font-size:18px }
@@ -174,12 +179,27 @@
 .dd-browse button { width:var(--dd-hit); height:var(--dd-hit) }
 .dd-list { overflow:auto; inset:110px 15px 228px; display:block }
 .dd-list button { width:100%; height:74px }
-.dd-drawbody { position:absolute; inset:66px 10px 166px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px }
+.dd-main:has([data-page=draw]:not([hidden])) :is(nav,.dd-mini) { display:none }
+.dd-main [data-page=draw] { background:radial-gradient(var(--tint),#101114) }
+[data-page=draw] header { display:flex; align-items:center; justify-content:space-between }
+[data-page=draw] header button { width:var(--dd-hit); height:var(--dd-hit) }
+.dd-drawbody { position:absolute; inset:85px 20px 30px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px }
 .dd-fan,.dd-win { flex:1; min-height:0; width:100%; display:grid; place-content:center; text-align:center }
 .dd-win:empty,.dd-picks:empty { display:none }
-.dd-fan img { grid-area:1/1; width:210px; height:265px; border-radius:16px; box-shadow:0 8px 35px #0008; transform:rotate(-16deg) translateX(-35px) }
-.dd-fan img:nth-child(2) { transform:rotate(16deg) translateX(35px) }
-.dd-fan img:last-child { transform:none; border:2px solid var(--dd-a) }
+.dd-drawbody .dd-fan { display:grid; grid-template:214px/214px; place-content:center; touch-action:none }
+.dd-drawbody .dd-fan:disabled { opacity:1; cursor:default; touch-action:pan-y }
+.dd-fan img,.dd-fan i { grid-area:1/1; border-radius:10px; box-shadow:0 8px 18px #0006; transform:translate(34%,-19%) rotate(19deg) scale(.9) }
+.dd-fan img:nth-child(2) { transform:translate(-34%,-19%) rotate(-19deg) scale(.9) }
+.dd-fan img:nth-child(3) { transform:translate(19%,-13%) rotate(10deg) scale(.9) }
+.dd-fan img:nth-child(4) { transform:translate(-19%,-13%) rotate(-10deg) scale(.9) }
+.dd-fan i { border-radius:50%; background:radial-gradient(var(--dd-a) 23%,transparent 24%),repeating-radial-gradient(#fff1 0 1px,transparent 1px 3px),repeating-conic-gradient(#0c0c10,#373841 50deg,#0c0c10 72deg 180deg); transform:translateY(17%) }
+.dd-fan img:last-child { transform:translateY(-4.5%) rotate(-3deg) }
+.dd-ready img:not(:last-child) { opacity:.66; scale:.85 }
+.dd-ready img:last-child { transform:translateY(calc(-17.5% - .12 * var(--pull,0px))) }
+.dd-ready i { transform:translateY(calc(9% + var(--pull,0px))) rotate(var(--turn,0deg)) }
+.dd-pull,.dd-drawbody .dd-release { width:100% }
+.dd-pull button,.dd-drawbody .dd-release { height:var(--dd-hit); border-radius:14px; background:var(--tint); color:var(--dd-a); font-weight:700 }
+.dd-pull button { flex:1 }
 .dd-win { display:flex; flex-direction:column; align-items:center; gap:8px }
 .dd-win img { width:auto; max-width:88%; height:auto; max-height:75%; aspect-ratio:1; border-radius:16px }
 .dd-win .dd-info { text-align:center; flex:none; font-size:21px }
