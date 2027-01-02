@@ -1,8 +1,15 @@
-// Offline protocol model only. No route in worker.js. One authoritative instance
-// per room is required: production must serialize transitions in durable storage.
+// Offline V1 protocol model. The live V2 game shares its scoring rules.
 // Never accept an identity, answer key, round tier or score in a client message.
 const points = [25, 20, 15, 12, 9, 7, 5, 3, 2];
-const rounds = 5;
+export const rounds = 5;
+
+export function scoreRound(players, { correct, tier }) {
+  for (const p of players) {
+    p.streak = p.choice === correct ? p.streak + 1 : 0;
+    p.score += points[tier] * p.streak;
+    p.choice = null;
+  }
+}
 const inviteMs = 120_000;
 const gameMs = 900_000;
 
@@ -110,12 +117,7 @@ export async function createRoom({ verifyIdToken, now, hostCredential, invitee, 
     requireValid(player.choice === null);
     player.choice = msg.choice;
     if (players.every(p => p.choice !== null)) {
-      const { correct, tier } = key[turn];
-      for (const p of players) {
-        p.streak = p.choice === correct ? p.streak + 1 : 0;
-        p.score += points[tier] * p.streak;
-        p.choice = null;
-      }
+      scoreRound(players, key[turn]);
       if (++turn === rounds) state = "finished";
     }
     return { state, turn };

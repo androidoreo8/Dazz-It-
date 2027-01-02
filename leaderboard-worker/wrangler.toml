@@ -6,3 +6,24 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "dazzit-leaderboards"
 database_id = "b9cf6fcc-a169-486f-b631-f48fbb78da0c"
+
+[[durable_objects.bindings]]
+name = "MATCHES"
+class_name = "MatchRoom"
+
+[[migrations]]
+tag = "match-v1"
+new_sqlite_classes = ["MatchRoom"]
+
+[[ratelimits]]
+name = "MATCH_RATE"
+namespace_id = "8201"
+simple = { limit = 240, period = 60 }
+
+[[ratelimits]]
+name = "MATCH_ENTRY"
+namespace_id = "8202"
+simple = { limit = 12, period = 60 }
+
+[observability]
+enabled = false

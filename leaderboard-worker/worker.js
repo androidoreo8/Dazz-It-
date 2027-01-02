@@ -9,6 +9,9 @@
  *   3. npx wrangler d1 execute dazzit-leaderboards --remote --file=schema.sql
  *   4. npx wrangler deploy
  */
+import { online } from "./online.mjs";
+export { MatchRoom } from "./online.mjs";
+
 const METRIC_COLUMNS = {
   minutes: "total_minutes",
   streak: "streak_days",
@@ -38,6 +41,7 @@ function clampInt(v, min, max) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/match") return online(request, env);
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
