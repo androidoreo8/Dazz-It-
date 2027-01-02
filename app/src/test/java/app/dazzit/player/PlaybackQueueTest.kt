@@ -244,6 +244,13 @@ class PlaybackQueueTest {
         assertEquals(a, flow.value.activeTrack)
     }
 
+    @Test fun shuffleAllKeepsGoingWithAutoContinueOff() {
+        val off = initial.copy(playbackMode = PlaybackMode.SMART_SHUFFLE,
+            settings = initial.settings.copy(queueAutoContinueEnabled = false))
+        assertNull(nextTrack(off) { c })
+        assertEquals(c, nextTrack(off.copy(libraryRun = true)) { c }?.track)
+    }
+
     @Test fun previousBurstWalksHistoryThenWrapsFromThatSong() {
         val initial = this.initial.copy(libraryRun = true)
         val history = mutableListOf(b)

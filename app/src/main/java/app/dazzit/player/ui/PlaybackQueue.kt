@@ -104,7 +104,8 @@ internal fun nextTrack(
     }
     if (skip && !state.libraryRun) return null
     // All consumers, including gapless preloads and manual skips, share this boundary.
-    if (!state.settings.queueAutoContinueEnabled && state.playbackMode != PlaybackMode.REPEAT_ALL) return null
+    // A library run was asked for, so it carries on by itself with Auto-Continue off.
+    if (!state.settings.queueAutoContinueEnabled && !state.libraryRun && state.playbackMode != PlaybackMode.REPEAT_ALL) return null
     val library = state.playableLibrary()
     if (library.isEmpty() || (!manual && library.size == 1 && state.playbackMode != PlaybackMode.REPEAT_ALL)) return null
     val track = when (state.playbackMode) {
