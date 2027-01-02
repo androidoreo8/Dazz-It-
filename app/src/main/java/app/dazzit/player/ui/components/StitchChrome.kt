@@ -104,6 +104,11 @@ enum class LibraryCategory(val label: String) {
     FOLDERS("Folders"),
 }
 
+/** One sample rate for a whole list, or "Mixed" when its songs differ. */
+private fun sharedRate(tracks: List<LibraryTrack>): String =
+    if (tracks.distinctBy { it.format.sampleRate }.size > 1) "Mixed"
+    else tracks.first().format.formatted().substringBefore(',')
+
 data class LibraryBrowserItem(
     val id: String,
     val title: String,
@@ -339,7 +344,7 @@ fun buildCategoryItems(
                     },
                     isHiRes = plTracks.isNotEmpty() && plTracks.all { it.codec.isLossless() },
                     durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
-                    bitrateLabel = if (plTracks.isEmpty()) "Local" else lead.format.formatted(),
+                    bitrateLabel = if (plTracks.isEmpty()) "Local" else sharedRate(plTracks),
                     letter = pl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'P',
                     primaryTrack = lead,
                     tracks = plTracks,
@@ -379,7 +384,7 @@ fun buildCategoryItems(
                         codecLabel = if (tracks.all { it.codec.isLossless() }) "LOSSLESS" else "MIXED",
                         isHiRes = tracks.all { it.codec.isLossless() },
                         durationLabel = formatDurationMs(tracks.sumOf { it.durationMs }),
-                        bitrateLabel = lead.format.formatted(),
+                        bitrateLabel = sharedRate(tracks),
                         letter = name.firstOrNull()?.uppercaseChar() ?: 'P',
                         primaryTrack = lead,
                         tracks = tracks,
