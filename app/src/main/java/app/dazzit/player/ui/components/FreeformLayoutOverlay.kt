@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -659,7 +661,9 @@ fun FreeformEditToolbar(
             DeckLayoutMode.entries.forEach { mode ->
                 val active = storeState.layoutMode == mode
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .heightIn(min = app.dazzit.player.ui.hig.HigSpacing.minTouch)
                         .clip(RoundedCornerShape(999.dp))
                         .background(
                             if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
@@ -677,13 +681,17 @@ fun FreeformEditToolbar(
                         text = mode.label,
                         style = HigType.caption2.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
                         color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             storeState.presets.forEach { preset ->
                 val selected = storeState.activePresetName == preset.name
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .heightIn(min = app.dazzit.player.ui.hig.HigSpacing.minTouch)
                         .clip(RoundedCornerShape(999.dp))
                         .background(
                             if (selected) MaterialTheme.colorScheme.primary
@@ -696,11 +704,15 @@ fun FreeformEditToolbar(
                         text = preset.name,
                         style = HigType.caption1.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
                         color = if (selected) Color(0xFF04060D) else Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .heightIn(min = app.dazzit.player.ui.hig.HigSpacing.minTouch)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color.White.copy(alpha = 0.10f))
                     .clickable { showSaveDialog = true }
@@ -710,6 +722,8 @@ fun FreeformEditToolbar(
                     text = "+ Save Preset",
                     style = HigType.caption1.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

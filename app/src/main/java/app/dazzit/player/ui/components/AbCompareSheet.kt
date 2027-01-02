@@ -436,7 +436,9 @@ fun AbCompareSheet(
                         modifier = Modifier.weight(1f),
                     )
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .defaultMinSize(minHeight = HigSpacing.minTouch)
                             .clip(CircleShape)
                             .background(colors.accent.copy(alpha = 0.16f))
                             .higPressable(
@@ -461,7 +463,7 @@ fun AbCompareSheet(
                 }
                 if (state.blindMode && !state.revealed) {
                     Text(
-                        text = "Routes hidden until you guess — tap Active pill to switch A ↔ B.",
+                        text = "Routes hidden until you guess. Tap Active to switch.",
                         style = HigType.caption1,
                         color = colors.secondaryLabel,
                     )
@@ -552,7 +554,7 @@ fun AbCompareSheet(
                 }
             } else {
                 Text(
-                    text = "No duplicate copy found yet — add another format or stream version of this song to compare.",
+                    text = "No other copy found yet. Add another version of this song to compare.",
                     style = HigType.caption1,
                     color = colors.secondaryLabel,
                 )

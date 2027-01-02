@@ -465,7 +465,7 @@ fun FolderFileManagerBrowser(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 app.dazzit.player.ui.hig.HigButton(
-                    text = if (youtubeSignedIn) "Create & Sync to YouTube Music" else "Save & Sync (Sign into YT Music)",
+                    text = if (youtubeSignedIn) "Create & Sync to YouTube Music" else "Save & Sync (Sign into YouTube Music)",
                     onClick = {
                         onSyncPlaylistToYoutubeMusic(folderName, folderTracks)
                         smartPlaylistDialogFolder = null

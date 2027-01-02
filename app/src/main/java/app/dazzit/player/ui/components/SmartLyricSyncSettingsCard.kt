@@ -238,9 +238,9 @@ fun SmartLyricSyncSettingsCard(
                     Text(
                         text = if (requiredCount > 0) {
                             val vadLabel = if (vadState?.installed == true) "installed" else if (vadState?.downloading == true) "downloading" else "auto-fetched on download"
-                            "Voice activity detection (Silero VAD, ~2 MB) is managed automatically ($vadLabel). Local alignment inference requires the optional Rust ai-whisper/ai-onnx build."
+                            "Voice detection is managed automatically ($vadLabel). Local timing requires the optional offline timing build."
                         } else {
-                            "Select any language tier to download or import local .bin/.onnx model files."
+                            "Select a language to download or import a local model file."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
