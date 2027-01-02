@@ -293,6 +293,7 @@ class UsbProbe(
                 channels = wantFormat.channels,
             )
             var supportedRates = emptyList<Int>()
+            var targetListed = false
             var lockedRate: Int? = null
             var clockVerified = false
             val modeLabel = when {
@@ -317,15 +318,14 @@ class UsbProbe(
                 val full = transfer(conn, Uac2Control.getRateRangeRequest(info, totalLen))
                 if (full.code >= totalLen) {
                     val ranges = Uac2Control.parseRateRanges(full.data)
+                    targetListed = ranges.any { Uac2Control.allows(it, effectiveTargetRate.toLong()) }
                     supportedRates = Uac2Control.standardRatesIn(ranges)
                     onRatesDiscovered?.invoke(dev.deviceId, supportedRates)
                     sb.appendLine("  Supported rates: ${supportedRates.joinToString()}")
                 }
             }
 
-            if (lockClockWithTakeover && info.clockRateWritable &&
-                (supportedRates.isEmpty() || effectiveTargetRate in supportedRates)
-            ) {
+            if (claimed != null && alt != null && info.clockRateWritable && targetListed) {
                 val (req, payload) = Uac2Control.setRateRequest(info, effectiveTargetRate)
                 val setCode = transferOut(conn, req, payload)
                 val cur = transfer(conn, Uac2Control.getCurrentRateRequest(info))
