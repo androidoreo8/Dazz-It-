@@ -2,11 +2,11 @@
 
 ## Stable 2.5.0
 
-- 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). This commit changes only this file.
+- 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
 - Device checks on that build, Lenovo Y700 and Samsung A04: local and online playback, online songs changing in the background (two of three runs passed), online Widdit join, leave and own-song restore, matching settings cards.
 - The one failed background change stopped the queue. YouTube began asking both devices for a verification check soon after. That is the likely cause, not proven. Consider one delayed retry after a passing network fault.
 - Casting was last checked on an earlier 2.5.0 build because the TV was in use. Online Widdit playback was checked on `f06c1b7c`.
-- Later, not in this release: preset rooms, PC pairing, leaderboard signing, cast queue, slow-device scrolling, Widdit file matching, video bar trimming, Android TV.
+- Later, not in this release: preset rooms, PC pairing, leaderboard signing, cast queue, slow-device scrolling, video bar trimming, Android TV.
 
 ## Online Widdit song sharing for 2.5.0, unreleased
 - 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
@@ -21,6 +21,7 @@
 - 2027-01-02: Unified settings and sub-page card surfaces onto `settingsRowSurface()` (`secondaryGroupedBackground` / nested `tertiaryGroupedBackground`, `ContinuousRoundedShape(HigRadius.group)`, no border), keeping popup glass and selected/error accents intact; pending CI and device checks.
 - 2027-01-02 Gemini Helium: Fixed online Widdit guest restore/stop/checkpoint/no-play-count on leave/end/sign-out, detached leave write with timeout, transactional guest leave matching Firestore rules, cloud room creation history/echo seed, shared queue revert preserving newer snapshots, unknown-duration join seek clamp, live room resume `roomSync`, guest YouTube refusal handling, and damaged saved-views JSON fallback; awaiting CI and device checks.
 - Review fixes: music-server advances buffer before playing or counting, blocked idle starts post no leftover notification, paused commands do not request `START_STICKY`, and empty `null`-intent restarts stop cleanly.
+- 2027-01-02 Gemini Helium: online Widdit guests now search once for a host's local-only song using strict cleaned title/artist, edition and 3 s duration matching (cancelling on skip/leave, respecting Local Only, keeping library copies local, never opening room URLs or reporting lossless/Bit-Perfect); unit tests added, device check pending.
 
 ## Privacy and safety fixes for 2.5.0, unreleased
 

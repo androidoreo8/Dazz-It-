@@ -326,6 +326,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
         return
     }
     if (wasLocal) return
+    resetWidditMatch()
     linkImport.reset()
     if (castDelegate.isInitialized()) cast.enterLocalMode()
     matchTarget.value = null

@@ -240,6 +240,8 @@ class DazzitViewModel internal constructor(
         )
     }
     internal val widditPlays = WidditPlays()
+    internal val widditMatch = WidditRoomMatchState()
+    internal var widditMatchJob: Job? = null
     internal var takingWidditRequest = false
     internal var sharedSelection: Long? = null
     @Volatile internal var hostStartPending = false

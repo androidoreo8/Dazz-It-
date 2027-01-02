@@ -222,6 +222,9 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
         smartDjVoice.stopSpeaking()
         localEngine.setDuckGain(1.0f)
     }
+    if (!policy.onlineGuest && before.widditPlayback.onlineGuest) {
+        resetWidditMatch()
+    }
     val restore = widditPersonalQueue.takeIf { !policy.joined }
     val restorePlayback = restore?.shouldRestorePlayback(before) == true
     if (!policy.joined && before.widditPlayback.onlineGuest && (pendingDeckLoad?.roomSync == true || restorePlayback)) {

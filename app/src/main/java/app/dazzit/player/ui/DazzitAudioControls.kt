@@ -90,6 +90,7 @@ internal fun DazzitViewModel.stopAndResetImpl() {
     if (castDelegate.isInitialized()) cast.release()
     stopDacIt()
     stopStreamSender()
+    cancelWidditMatchSearch()
     streamJob?.cancel()
     cancelMechanicalGate()
     resumeSource = null
