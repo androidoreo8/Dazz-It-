@@ -1972,7 +1972,8 @@ input {
   }
 
   .device-halo {
-    max-width: 340px;
+    scroll-margin-top: var(--nav-h);
+    max-width: 370px;
   }
 
   .story-chapters {

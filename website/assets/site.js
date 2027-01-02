@@ -156,7 +156,7 @@ if (demoMount) {
 
 function showMobileDevice() {
   if (window.innerWidth < 960) {
-    deviceHalo.closest(".showcase-stage").scrollIntoView({behavior: reducedMotion ? "instant" : "smooth", block: "center"});
+    deviceHalo.scrollIntoView({behavior: reducedMotion ? "instant" : "smooth", block: "center"});
   }
 }
 

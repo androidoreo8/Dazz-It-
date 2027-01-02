@@ -145,6 +145,13 @@
 .dd-recents img,.dd-list img,.dd-content button img { border-radius:7px; width:58px; height:58px }
 .dd-recents strong { font-size:15px }
 .dd-main nav,.dd-mini,.dd-segments { z-index:3 }
+.dd-dap .dd-main nav,.dd-dap .dd-segments { padding-block:0; height:var(--dd-hit) }
+.dd-dap .dd-mini { --mini:calc(var(--dd-hit) + 6px); bottom:148px }
+.dd-dap .dd-pill { padding-block:3px }
+.dd-dap .dd-switch { margin:4px 0 }
+.dd-dap .dd-scroll { padding-bottom:252px }
+.dd-dap .dd-list { top:126px }
+.dd-dap .dd-stack { inset:129px 0 292px }
 
 /* Settings, library and Draw */
 .dd-scroll { height:100%; overflow:auto; padding:12px 20px 248px; scrollbar-width:none }
@@ -220,7 +227,7 @@
 .dd-content > :is(p,label,input) { display:block; margin:12px 0; line-height:1.5 }
 .dd-content input { width:100%; background:#ffffff0e; border:none; border-radius:14px; padding:12px; min-height:var(--dd-hit) }
 .dd-chips { gap:8px; flex-wrap:wrap; margin:14px 0 }
-.dd-chips button { padding:0 14px }
+.dd-chips button { flex:none; padding:0 12px; white-space:nowrap }
 .dd-preview { position:relative; overflow:clip; background:linear-gradient(120deg,var(--glass),var(--tint)); height:300px; border-radius:18px }
 .dd-preview .dd-bleed { display:block; height:100% }
 .dd-preview .dd-poster { width:260px; margin:20px auto }

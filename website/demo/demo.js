@@ -189,6 +189,11 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   root.className='dazz-demo dd-host'
   root.setAttribute('role','region')
   root.setAttribute('aria-label','Dazz It! interactive demo')
+  // Keep the local cover placeholder visible while a slow or unavailable image loads.
+  root.addEventListener('error',event=>{
+    const img=event.target
+    if (img instanceof HTMLImageElement) img.removeAttribute('src')
+  },true)
   root.innerHTML = markup({button,slider,art,info,icon,playKey,songs,time})
   element.append(root)
   const $ = sel=>root.querySelector(sel)
@@ -202,6 +207,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   const machines=all('.dd-mech'), cards=all('.dd-stack button')
   const packs=all('.dd-tape'), flanges=all('.dd-flange')
   const sliders=all('[role="slider"]')
+  const ring=$('.dd-ring'), thin=$('.dd-thin i'), vu=$('.dd-vu i')
+  const wheelIndicator=$('.dd-wheel-menu > button svg')
   const signal = new AbortController()
   const listen = (el,type,fn,options={})=>el.addEventListener(type,fn,{...options,signal:signal.signal})
   const preference = matchMedia('(prefers-reduced-motion: reduce)')
@@ -311,6 +318,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     root.classList.toggle('dd-expanded',full(name))
     lines.inert=name!=='lyrics'
     stage.inert=name==='lyrics'
+    updateButtons('[data-act=lyrics]',()=>name==='lyrics')
     if (name==='lyrics') centerLyrics()
     if (name==='draw') armDraw(0)
     if (initial || reduced.matches || wheel) {panel.snap(panel.target);moveSheet()}
@@ -324,16 +332,14 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     root.dataset.deck=name
     ejected=false
     root.classList.remove('dd-open')
+    if (deck==='cd' && !traySwap) slide.snap(0)
     machines.forEach((m,i)=>{
       m.inert=m.dataset.mode!==name
       fades[i].target=+!m.inert
     })
     all('[data-act="studio"] small').forEach(el=>el.textContent=decks[name])
     updateButtons('[data-act^="deck-"]',b=>b.dataset.act==='deck-'+name)
-    if (opened==='studio') {
-      mechanics(0)
-      preview()
-    }
+    if (opened==='studio') preview()
     lastWave=-1
     state()
     wake()
@@ -346,6 +352,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     })
     root.classList.toggle('dd-running',playing)
     $('.dd-top span').textContent=playing?'Processing':'Idle'
+    wheelIndicator.firstElementChild.setAttribute('d',paths[playing?'pause':'play'])
+    wheelIndicator.firstElementChild.setAttribute('fill','currentColor')
     state()
     wake()
   }
@@ -480,8 +488,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     const offset=`translateX(${-p*100}%)`
     strips[1].style.clipPath=`inset(0 0 0 ${p*100}%)`
     for (const strip of strips) strip.style.transform=offset
-    $('.dd-ring').style.setProperty('--progress',p*360+'deg')
-    $('.dd-thin i').style.setProperty('--progress',p*100+'%')
+    ring.style.setProperty('--progress',p*360+'deg')
+    thin.style.setProperty('--progress',p*100+'%')
     if (!pickup.held) pickup.target=playing ? 1+p : 0
   }
   // FidelityComponents.XmbRibbonMath. Sample each crest and signed depth once.
@@ -596,7 +604,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
         flanges[j].style.transform=`rotate(${spool[i]}deg)`
       }
     }
-    $('.dd-vu i').style.setProperty('--level',stopped?'0%':(60+24*Math.sin(phase*6))+'%')
+    vu.style.setProperty('--level',!playing?'0%':(60+24*Math.sin(phase*6))+'%')
   }
   function tick(now) {
     raf=0
@@ -612,6 +620,10 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     for(const s of springs) advance(s,dt*speed)
     moveSheet()
     machines.forEach((m,i)=>{
+      if (m.parentElement!==stage) {
+        m.removeAttribute('style')
+        return
+      }
       const f=fades[i].x
       m.style.opacity=clamp(f)
       m.style.transform='scale('+(.92+.08*f)+') translateY('+(1-f)*16+'px)'
@@ -696,18 +708,23 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     else if (screen==='player') {dock.target=clamp(dock.target+n,0,7);wake()}
   }
   function choose(i) {
-    if (opened) {if (overlay.contains(document.activeElement)) document.activeElement.click();return}
+    if (opened) {
+      if (overlay.contains(document.activeElement)) document.activeElement.click()
+      return
+    }
     if (screen==='library') return activate('song-'+pile.target)
     if (screen==='settings') return showPanel('studio')
     if (screen==='draw') return drawCount?pull(drawCount):armDraw(10)
     if (screen==='player') return activate(actions[dock.target].toLowerCase())
     if (screen==='lyrics') return setScreen('player')
     if (i===5) return showPanel('playlist')
-    if (i>0 && i<5) {library(Math.min(2,i-1));setScreen('library');return}
-    setScreen(['player',,,,,,'settings','draw'][i])
+    if (i===4) return showPanel('genres')
+    if (i>0 && i<4) {library(i-1);setScreen('library');return}
+    setScreen(i===0?'player':i===6?'settings':'draw')
   }
   function closePanel() {
     if (!opened) return
+    restorePreview()
     opened=''
     overlay.hidden=true
     content.replaceChildren()
@@ -716,13 +733,25 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     main.inert=full(screen)||wheel&&screen==='home'
     returnFocus?.focus({preventScroll:true})
   }
+  function restorePreview() {
+    const machine=$('.dd-preview .dd-mech')
+    if (!machine) return
+    stage.append(machine)
+    machine.inert=machine.dataset.mode!==deck
+  }
   function preview() {
     const target=$('.dd-preview')
-    const node=deck==='default'?$('.dd-bleed'):deck==='dazzle'?$('.dd-poster'):$('.dd-mech[data-mode="'+deck+'"]')
-    const copy=node.cloneNode(true)
-    copy.removeAttribute('style')
-    copy.inert=true
-    target.replaceChildren(copy)
+    restorePreview()
+    // Use the running mechanism so the preview follows playback and tape position.
+    const machine=machines.find(m=>m.dataset.mode===deck)
+    if (machine && deck!=='default') {
+      machine.inert=true
+      target.replaceChildren(machine)
+    } else {
+      const copy=$(deck==='default'?'.dd-bleed':'.dd-poster').cloneNode(true)
+      copy.inert=true
+      target.replaceChildren(copy)
+    }
     target.dataset.preview=deck
   }
   function showPanel(kind,index=song.index) {
@@ -737,6 +766,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       studio:['Player UI Studio',()=>`<div class="dd-preview" aria-hidden="true"></div><div class="dd-chips">${Object.entries(decks).map(([id,label])=>item('deck-'+id,label)).join('')}</div>${item('open','Open player','player')}`],
       search:['Search',()=>'<input type="search" aria-label="Search tracks" placeholder="Title, artist or album">'+tracks(songs.map(s=>s.index))],
       queue:['Queue',()=>tracks(songs.map((_,i)=>mod(i+song.index,6)))],
+      genres:['Genres',()=>'<p>Electronic</p>'+tracks(recent)],
       ranking:['Ranking',()=>order.map(i=>button('song-'+i,'Play '+songs[i].title,null,art(i)+info(i)+counts[i])).join('')],
       more:[s.title,()=>item('song-'+index,'Play','play')+item('like',liked.has(index)?'Unlike':'Like','like')+item('playlist','Playlist','playlist')+item('info','Track info','info')+item('share','Share','arrow')],
       playlist:['Playlist',()=>item('save',playlist.has(index)?'Remove '+s.title:'Add '+s.title,'playlist')+tracks([...playlist])],
@@ -750,6 +780,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     const [title,body]=panels[kind]
     opened=kind
     $('#dd-heading').textContent=title
+    restorePreview()
     content.innerHTML=body()
     content.scrollTop=0
     overlay.hidden=false
@@ -772,13 +803,21 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
         b.hidden=![s.title,s.artist,s.album].join(' ').toLowerCase().includes(query)
       })
     } else {
-      if ('volume' in el.dataset) {volume=+el.value;all('[data-volume]').forEach(v=>v.value=volume)}
+      if ('volume' in el.dataset) {
+        volume=+el.value
+        root.style.setProperty('--volume',volume+'%')
+        all('[data-volume]').forEach(v=>v.value=volume)
+      }
       if ('bass' in el.dataset) bass=+el.value
       if ('treble' in el.dataset) treble=+el.value
       audio?.mix(volume,bass,treble)
     }
   })
+  let renderedDock, targetDock
   function updateDock() {
+    if (renderedDock===dock.x && targetDock===dock.target) return
+    renderedDock=dock.x
+    targetDock=dock.target
     dockItems.forEach((b,i)=>{
       const rel=i-dock.x, dist=Math.abs(rel), near=Math.min(1,dist), far=clamp(dist-1)
       b.style.transform=`translateX(${rel*100}%)`
@@ -1030,7 +1069,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       const expand=cancel?full(screen):panel.x+.499*panel.v>.5
       setScreen(expand?(screen==='lyrics'?'lyrics':'player'):base)
     } else if (d.kind==='sleeve') {
-      if (!cancel && d.dy>0 && d.dy+(fresh?.499*d.vy:0)>=100) pull(drawCount)
+      if (!cancel && d.dy>0 && d.dy+(fresh ? .499*d.vy : 0)>=100) pull(drawCount)
       sleeve.target=0
     } else if (d.kind==='cards') {
       pile.v=fresh?clamp(-d.vx/303,-6,6):0
