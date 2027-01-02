@@ -113,7 +113,10 @@ internal fun DazzitViewModel.choose(
                     askedOnOpen = true
                     if (attempt.current || track.canPlayOffline()) {
                         choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed, deckLoad, automatic)
-                    } else playbackQueue.onStreamFailure(track, consumed)
+                    } else {
+                        playbackQueue.onStreamFailure(track, consumed)
+                        if (bufferingAdvance) markQueueStopped()
+                    }
                 }
             }
             return
@@ -126,6 +129,18 @@ internal fun DazzitViewModel.choose(
         ?.let { track.id to it }
     restoredCheckpointPendingStartMs = null
     val options = _uiState.value.streaming
+    var handedToPlayer = false
+    fun launchPreparation(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) = viewModelScope.launch {
+        try {
+            block()
+        } finally {
+            // All attempts (preload, resolver retries and local fallback) share this selection.
+            // A cancelled, superseded job must never stop the replacement.
+            if (!handedToPlayer && selectionId == selection && bufferingAdvance &&
+                !(deckLoad?.shared == true && sharedSelection == null)
+            ) markQueueStopped()
+        }
+    }
     fun play(chosen: LibraryTrack, reader: ReadAhead? = null, checkStart: () -> Boolean = { true }) {
         if (route != null) {
             if (route !== outgoing.get()) { reader?.close(); return }
@@ -146,6 +161,7 @@ internal fun DazzitViewModel.choose(
             resumeSource = chosen.id to reader.introCueMs
         }
         playPrepared(chosen, history, reader, bypassMechanicalGate, checkStart)
+        handedToPlayer = true
     }
     // Bypass saved online replacements and stream resolution for local copies.
     if (state.localOnly || track.isOfflineDownload()) return play(track)
@@ -229,7 +245,7 @@ internal fun DazzitViewModel.choose(
         _uiState.update {
             it.copy(statusEvent = statusMessage("Finding a match…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
         }
-        streamJob = viewModelScope.launch {
+        streamJob = launchPreparation launch@{
             var reader: ReadAhead? = null
             val failures = MatchFailures()
             val matched = try {
@@ -302,7 +318,7 @@ internal fun DazzitViewModel.choose(
         return
     }
     if (track.id.startsWith("byos:")) {
-        streamJob = viewModelScope.launch {
+        streamJob = launchPreparation launch@{
             var pending: ReadAhead? = null
             try {
                 val (prepared, reader) = withContext(Dispatchers.IO) {
@@ -324,7 +340,7 @@ internal fun DazzitViewModel.choose(
     _uiState.update {
         it.copy(statusEvent = statusMessage("Loading song…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
     }
-    streamJob = viewModelScope.launch {
+    streamJob = launchPreparation launch@{
         var reader: ReadAhead? = null
         val prepared = try {
             if (usePreload()) return@launch

@@ -43,6 +43,7 @@ interface PlaybackSessionTransport {
     fun onInterruption() = onPauseFromSession()
     fun onInterruptionEnded() = onPlayFromSession()
     fun onFocusLost() {}
+    fun releasesUsbOnFocusLoss(): Boolean = false
     fun onFocusGained() {}
     fun onAudioFocusDuck(duck: Boolean)
     fun onBecomingNoisy()
@@ -66,7 +67,7 @@ data class MediaSessionSnapshot(
     val inRoom: Boolean = false,
 ) {
     internal val needsPlaybackWakeLock: Boolean
-        get() = track != null && isPlaying && !isPaused && route != "Casting"
+        get() = track != null && (isPlaying || (buffering && route == null)) && !isPaused && route != "Casting"
 
     val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
 }
@@ -91,6 +92,7 @@ object PlaybackSessionBridge {
 
     @Volatile
     private var activeService: PlaybackService? = null
+    private var startPending = false
 
     fun registerTransport(handler: PlaybackSessionTransport?) {
         transport = handler
@@ -100,35 +102,43 @@ object PlaybackSessionBridge {
         if (transport === handler) transport = null
     }
 
-    fun attachService(service: PlaybackService?) {
+    @Synchronized fun attachService(service: PlaybackService?) {
         activeService = service
         if (service != null) {
-            service.applySnapshot(latestSnapshot)
+            val snapshot = latestSnapshot
+            if (startPending) service.acknowledgeStart(snapshot)
+            startPending = false
+            service.applySnapshot(snapshot)
         }
     }
 
     fun updateSnapshot(context: Context, snapshot: MediaSessionSnapshot) {
         latestSnapshot = snapshot
         runCatching { app.dazzit.player.widget.WidgetUpdater.publish(context, snapshot) }
+        syncService(context)
+    }
+
+    @Synchronized private fun syncService(context: Context) {
+        val snapshot = latestSnapshot
         val service = activeService
         if (service != null) {
             service.applySnapshot(snapshot)
-        } else if (snapshot.needsForeground) {
+        } else if (snapshot.needsForeground && !startPending) {
             val intent = Intent(context, PlaybackService::class.java).apply {
                 action = PlaybackService.ACTION_SYNC
             }
             try {
-                ContextCompat.startForegroundService(context, intent)
+                startPending = ContextCompat.startForegroundService(context, intent) != null
             } catch (error: Exception) {
                 android.util.Log.w("DazzItPlayback", "Media service start failed", error)
             }
         }
     }
 
-    fun stopService(context: Context) {
+    @Synchronized fun stopService(context: Context) {
         latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false, buffering = false, route = null)
+        // A pending foreground start must reach the service, even if playback already ended.
         activeService?.stopPlaybackForeground()
-            ?: runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
         runCatching { app.dazzit.player.widget.WidgetUpdater.publish(context, latestSnapshot) }
     }
 
@@ -191,7 +201,7 @@ class PlaybackService : Service() {
                 android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> onPlay()
                 android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> onPause()
                 android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK ->
-                    if (PlaybackSessionBridge.currentSnapshot().isPlaying) onPause() else onPlay()
+                    if (PlaybackSessionBridge.currentSnapshot().let { it.isPlaying || it.buffering }) onPause() else onPlay()
                 android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> onSkipToNext()
                 android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> onSkipToPrevious()
                 android.view.KeyEvent.KEYCODE_MEDIA_STOP -> onStop()
@@ -234,13 +244,10 @@ class PlaybackService : Service() {
         }
     }
 
-    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+    internal val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         hasAudioFocus = focusAfterChange(hasAudioFocus, focusChange)
         if (focusChange != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) focusDelayed = false
         val transport = PlaybackSessionBridge.currentTransport() ?: return@OnAudioFocusChangeListener
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            transport.onFocusLost()
-        }
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 transport.onAudioFocusDuck(false)
@@ -257,18 +264,19 @@ class PlaybackService : Service() {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 transport.onAudioFocusDuck(true)
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS -> {
                 val snap = PlaybackSessionBridge.currentSnapshot()
-                if (snap.isPlaying) {
-                    PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS_TRANSIENT", "Paused temporarily by another app")
-                    resumeOnFocusGain = true
-                    transport.onInterruption()
+                val transient = focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                val interrupt = inCall() || app.dazzit.player.core.PlaybackAutoRulesPrefs.load(this).pauseOnOtherMediaStart
+                val usbPause = transport.releasesUsbOnFocusLoss() && snap.isPlaying
+                // USB release has its own policy, independent of pausing for other apps.
+                transport.onFocusLost()
+                if (!transient) resumeOnFocusGain = false
+                if (usbPause || (interrupt && (snap.isPlaying || snap.buffering))) {
+                    PlaybackDiagnosticsLog.record(if (transient) "AUDIOFOCUS_LOSS_TRANSIENT" else "AUDIOFOCUS_LOSS", "Playback interrupted")
+                    resumeOnFocusGain = transient
+                    if (!usbPause) transport.onInterruption()
                 }
-            }
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS", "Permanent audio focus loss")
-                resumeOnFocusGain = false
-                transport.onInterruption()
             }
         }
     }
@@ -328,7 +336,7 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             Intent.ACTION_MEDIA_BUTTON -> systemControls.onMediaButtonEvent(intent)
-            ACTION_PLAY_PAUSE -> if (PlaybackSessionBridge.currentSnapshot().isPlaying)
+            ACTION_PLAY_PAUSE -> if (PlaybackSessionBridge.currentSnapshot().let { it.isPlaying || it.buffering })
                 systemControls.onPause() else systemControls.onPlay()
             ACTION_NEXT -> systemControls.onSkipToNext()
             ACTION_PREV -> systemControls.onSkipToPrevious()
@@ -340,7 +348,10 @@ class PlaybackService : Service() {
             else -> if (intent?.action?.startsWith("dock.") == true) {
                 PlaybackShortcutRouter.dispatch(this, intent.action.orEmpty())
             } else {
-                applySnapshot(PlaybackSessionBridge.currentSnapshot())
+                val snapshot = PlaybackSessionBridge.currentSnapshot()
+                // A delivered intent can outlive the process that requested it.
+                if (intent?.action == ACTION_SYNC) acknowledgeStart(snapshot)
+                applySnapshot(snapshot)
             }
         }
         val snap = PlaybackSessionBridge.currentSnapshot()
@@ -561,6 +572,20 @@ class PlaybackService : Service() {
         }
     }
 
+    private var startAcknowledged = false
+
+    internal fun acknowledgeStart(snapshot: MediaSessionSnapshot) {
+        // Active playback promotes itself with the real media notification in applySnapshot.
+        if (startAcknowledged || snapshot.needsForeground) return
+        val notification = android.app.Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(getString(R.string.app_name))
+            .setCategory(android.app.Notification.CATEGORY_TRANSPORT)
+            .setOnlyAlertOnce(true)
+            .build()
+        tryStartForeground(notification, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+    }
+
     private fun tryStartForeground(notification: android.app.Notification, fgsType: Int) {
         try {
             if (Build.VERSION.SDK_INT >= 29 && fgsType != 0) {
@@ -569,6 +594,7 @@ class PlaybackService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             isForegroundStarted = true
+            startAcknowledged = true
         } catch (error: Exception) {
             isForegroundStarted = false
             android.util.Log.w("DazzItPlayback", "startForeground blocked by OS", error)
@@ -614,8 +640,8 @@ class PlaybackService : Service() {
 
     private fun waitingForCall(): Boolean {
         requestAudioFocusIfNeeded()
-        if (hasAudioFocus || playAlongsideOtherApps || !inCall()) return false
-        resumeOnFocusGain = focusDelayed
+        if (!inCall()) return false
+        if (focusDelayed) resumeOnFocusGain = true
         return true
     }
 

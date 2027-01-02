@@ -1,5 +1,12 @@
 # Status
 
+## Background playback and library fixes for 2.5.0, unreleased
+
+- Online queue advances stay in the foreground through buffering and retries, with play counts deferred until progress.
+- Playback service starts now post a notification even when Stop arrives before startup.
+- Pause for Other Media respects the setting while calls and USB focus release still interrupt playback.
+- Folder rescans check missing MediaStore IDs and remember folder imports separately from whole-storage songs.
+
 ## Privacy and safety fixes for 2.5.0, unreleased
 
 - 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).
