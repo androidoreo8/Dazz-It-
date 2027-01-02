@@ -1,5 +1,6 @@
 //! A split is [channel, 1, frame, bin]. Keep phase here, outside ONNX.
 use super::{commit_error, invalid, Result};
+use crate::api::PlayerError;
 use rustfft::{num_complex::Complex32, FftPlanner};
 
 pub(super) const FFT: usize = 4096;
@@ -7,7 +8,7 @@ const HOP: usize = 1024;
 const PAD: usize = FFT - HOP;
 const FRAMES: usize = 512;
 const BINS: usize = 1024;
-const STRIDE: usize = 2 * FRAMES * BINS;
+pub(super) const STRIDE: usize = 2 * FRAMES * BINS;
 pub(super) const SAMPLES: usize = FRAMES * HOP - PAD;
 
 pub(super) enum Analysis {
@@ -51,37 +52,94 @@ pub(super) fn forward(pcm: Vec<f32>, n: usize) -> Result<(Analysis, Vec<f32>)> {
     Ok((Analysis::Spleeter(phase), input))
 }
 
+// All four pinned Spleeter graphs end in Conv -> Sigmoid -> Mul -> Transpose -> Cast(fp32),
+// so true estimates are non-negative. Allow only tiny sub-zero dips from fast Sigmoid kernels
+// (clamped to 0.0 when building masks) and reject gross negatives or overflow.
+const MIN_ESTIMATE: f32 = -1e-2;
+const MAX_ESTIMATE: f32 = 1e10;
+
+pub(super) fn check_stem_estimates(
+    name: &str,
+    part: &[f32],
+    stride: usize,
+    magnitude: bool,
+) -> Result<()> {
+    if part.len() != stride {
+        return Err(commit_error("length", name, part.len() * 4));
+    }
+    if part
+        .iter()
+        .any(|&v| !v.is_finite() || magnitude && !(MIN_ESTIMATE..=MAX_ESTIMATE).contains(&v))
+    {
+        let count = part.iter().filter(|v| !v.is_finite()).count();
+        if count != 0 {
+            return Err(commit_error("nonfinite", name, count));
+        }
+        let count = part
+            .iter()
+            .filter(|&&v| !(MIN_ESTIMATE..=MAX_ESTIMATE).contains(&v))
+            .count();
+        return Err(commit_error("range", name, count));
+    }
+    Ok(())
+}
+
 fn check_estimates(values: &[f32], stride: usize, stems: &[&str], magnitude: bool) -> Result<()> {
     if values.len() != stride * stems.len() {
         return Err(commit_error("length", "all", values.len() * 4));
     }
     let mut range_error = None;
-    // The network may dip below zero. Masks square every estimate, so only its size matters.
     for (name, part) in stems.iter().zip(values.chunks_exact(stride)) {
-        if part
-            .iter()
-            .any(|v| !v.is_finite() || magnitude && v.abs() > 1e10)
-        {
-            let count = part.iter().filter(|v| !v.is_finite()).count();
-            if count != 0 {
-                return Err(commit_error("nonfinite", name, count));
+        if let Err(err) = check_stem_estimates(name, part, stride, magnitude) {
+            if matches!(&err, PlayerError::Decode { msg } if msg.starts_with("nonfinite ")) {
+                return Err(err);
             }
-            let count = part.iter().filter(|v| v.abs() > 1e10).count();
-            range_error = Some(commit_error("range", name, count));
+            range_error = Some(err);
         }
     }
     range_error.map_or(Ok(()), Err)
 }
 
 impl Analysis {
-    pub(super) fn inverse(self, mut estimates: Vec<f32>) -> Result<Vec<Vec<f32>>> {
+    pub(super) fn inverse_one(&self, mask: &[f32]) -> Result<Vec<f32>> {
         let phase = match self {
             Self::Spleeter(phase) => phase,
-            Self::Waveform(len) => {
-                check_estimates(&estimates, len, &["vocals", "drums", "bass"], false)?;
-                return Ok(estimates.chunks_exact(len).map(<[_]>::to_vec).collect());
-            }
+            Self::Waveform(_) => return Err(invalid()),
         };
+        if mask.len() != STRIDE {
+            return Err(commit_error("length", "all", mask.len() * 4));
+        }
+        let window = hann();
+        let fft = FftPlanner::new().plan_fft_inverse(FFT);
+        let mut buf = vec![Complex32::default(); FFT];
+        let mut pcm = vec![0.0; SAMPLES * 2];
+        for (k, bins) in phase.as_chunks::<{ FFT / 2 + 1 }>().0.iter().enumerate() {
+            let slice = &mask[k * BINS..(k + 1) * BINS];
+            let high = slice.iter().sum::<f32>() / BINS as f32;
+            for (i, z) in bins.iter().enumerate() {
+                buf[i] = z * slice.get(i).copied().unwrap_or(high);
+                if i > 0 && i < FFT / 2 {
+                    buf[FFT - i] = buf[i].conj();
+                }
+            }
+            fft.process(&mut buf);
+            let start = (k % FRAMES) * HOP;
+            for (i, z) in buf.iter().enumerate() {
+                if let Some(j) = (start + i).checked_sub(PAD).filter(|&j| j < SAMPLES) {
+                    // Four periodic Hann windows sum to 1.5 when squared, even at
+                    // the endpoints because the split has three hops of padding.
+                    pcm[2 * j + k / FRAMES] += z.re * window[i] / (FFT as f32 * 1.5);
+                }
+            }
+        }
+        Ok(pcm)
+    }
+
+    pub(super) fn inverse(self, mut estimates: Vec<f32>) -> Result<Vec<Vec<f32>>> {
+        if let Self::Waveform(len) = self {
+            check_estimates(&estimates, len, &["vocals", "drums", "bass"], false)?;
+            return Ok(estimates.chunks_exact(len).map(<[_]>::to_vec).collect());
+        }
         check_estimates(
             &estimates,
             STRIDE,
@@ -93,39 +151,17 @@ impl Analysis {
         for i in 0..STRIDE {
             let mut total = 1e-10;
             for value in estimates[i..].iter_mut().step_by(STRIDE) {
-                *value *= *value;
+                let clamped = value.max(0.0);
+                *value = clamped * clamped;
                 total += *value;
             }
             for value in estimates[i..].iter_mut().step_by(STRIDE) {
                 *value = (*value + 2.5e-11) / total;
             }
         }
-        let window = hann();
-        let fft = FftPlanner::new().plan_fft_inverse(FFT);
-        let mut buf = vec![Complex32::default(); FFT];
-        let mut result = Vec::new();
+        let mut result = Vec::with_capacity(3);
         for part in estimates.as_chunks::<STRIDE>().0.iter().take(3) {
-            let mut pcm = vec![0.0; SAMPLES * 2];
-            for (k, bins) in phase.as_chunks::<{ FFT / 2 + 1 }>().0.iter().enumerate() {
-                let mask = &part[k * BINS..(k + 1) * BINS];
-                let high = mask.iter().sum::<f32>() / BINS as f32;
-                for (i, z) in bins.iter().enumerate() {
-                    buf[i] = z * mask.get(i).copied().unwrap_or(high);
-                    if i > 0 && i < FFT / 2 {
-                        buf[FFT - i] = buf[i].conj();
-                    }
-                }
-                fft.process(&mut buf);
-                let start = (k % FRAMES) * HOP;
-                for (i, z) in buf.iter().enumerate() {
-                    if let Some(j) = (start + i).checked_sub(PAD).filter(|&j| j < SAMPLES) {
-                        // Four periodic Hann windows sum to 1.5 when squared, even at
-                        // the endpoints because the split has three hops of padding.
-                        pcm[2 * j + k / FRAMES] += z.re * window[i] / (FFT as f32 * 1.5);
-                    }
-                }
-            }
-            result.push(pcm);
+            result.push(self.inverse_one(part)?);
         }
         Ok(result)
     }
@@ -169,10 +205,10 @@ mod tests {
     use super::check_estimates;
 
     #[test]
-    fn small_negative_magnitudes_are_valid_but_broken_ones_are_not() {
+    fn tiny_sigmoid_undershoot_is_valid_but_gross_negatives_and_overflow_are_not() {
         let check = |v: f32| check_estimates(&[1.0, v], 1, &["vocals", "other"], true);
-        assert!(check(-0.25).is_ok());
-        for bad in [-2e10, 2e10, f32::NAN, f32::INFINITY] {
+        assert!(check(-1e-4).is_ok());
+        for bad in [-0.25, -2e10, 2e10, f32::NAN, f32::INFINITY] {
             assert!(check(bad).is_err());
         }
     }

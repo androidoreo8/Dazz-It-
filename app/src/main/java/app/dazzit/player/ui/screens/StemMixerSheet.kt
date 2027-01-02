@@ -2,16 +2,11 @@ package app.dazzit.player.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -147,10 +142,18 @@ private fun Preparation(vm: DazzitViewModel, song: StemSong, model: StemModel, s
         checking -> Text("Checking saved parts", style = HigType.callout)
         percent < 100 -> {
             val size = state.activeTrack?.format?.sampleRate?.toLong()?.times(song.duration)?.times(12) ?: 0L
-            own?.error?.let { Text(it, style = HigType.callout) }
-            Text("About ${size / 1_000_000_000L + 1} MB on this device", style = HigType.footnote)
-            HigButton(if (percent == 0) "Prepare song" else "Resume from $percent%", { work.start(song) },
-                Modifier.fillMaxWidth())
+            val deviceRefusal = remember(song.id) {
+                val facts = stemDeviceFacts(context)
+                stemRefusal(facts.copy(availableRamMb = 0L))
+            }
+            if (deviceRefusal != null) {
+                Text(deviceRefusal, style = HigType.callout)
+            } else {
+                own?.error?.let { Text(it, style = HigType.callout) }
+                Text("About ${size / 1_000_000_000L + 1} MB on this device", style = HigType.footnote)
+                HigButton(if (percent == 0) "Prepare song" else "Resume from $percent%", { work.start(song) },
+                    Modifier.fillMaxWidth())
+            }
         }
     }
 
@@ -194,22 +197,22 @@ private fun StemControls(key: String, levels: StemLevels, change: (StemLevels) -
             StemButton("Solo", name, levels.solo and bit != 0) { change(levels.copy(solo = levels.solo xor bit)) }
         }
     }
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    DisposableEffect(key, pressed) {
-        if (pressed) StemLibrary.original = key
+    var hearingOriginal by remember(key) { mutableStateOf(false) }
+    DisposableEffect(key, hearingOriginal) {
+        if (hearingOriginal) StemLibrary.original = key
+        else if (StemLibrary.original == key) StemLibrary.original = null
         onDispose { if (StemLibrary.original == key) StemLibrary.original = null }
     }
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = HigSpacing.minTouch)
-            .higPressable(onClick = {}, role = Role.Button, interactionSource = source)
-            .background(if (pressed) colors.accent else colors.fill, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("Hold for original", style = HigType.headline,
-            color = if (pressed) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else colors.label)
-    }
-    HigButton("Reset", { change(StemLevels()) }, Modifier.fillMaxWidth(), style = HigButtonStyle.Tinted)
+    HigButton(
+        if (hearingOriginal) "Playing original" else "Compare original",
+        { hearingOriginal = !hearingOriginal },
+        Modifier.fillMaxWidth().semantics { selected = hearingOriginal },
+        style = if (hearingOriginal) HigButtonStyle.Filled else HigButtonStyle.Gray,
+    )
+    HigButton("Reset", {
+        hearingOriginal = false
+        change(StemLevels())
+    }, Modifier.fillMaxWidth(), style = HigButtonStyle.Tinted)
 }
 
 @Composable

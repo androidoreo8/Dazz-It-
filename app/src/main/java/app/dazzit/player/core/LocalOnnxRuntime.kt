@@ -60,23 +60,26 @@ object LocalOnnxRuntime {
         context: Context,
         modelFile: File,
         selfContained: Boolean = false,
+        lowMemory: Boolean = false,
         block: (OrtEnvironment, OrtSession) -> T,
     ): Result<T> = runCatching {
         require(modelFile.isFile && modelFile.length() > 0L) { "Model file missing or empty." }
         val ortEnv = requireEnv(context)
         val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(2)
+            setIntraOpNumThreads(if (lowMemory) 1 else 2)
+            setInterOpNumThreads(1)
+            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+            if (selfContained) {
+                setCPUArenaAllocator(false)
+                setMemoryPatternOptimization(false)
+                addConfigEntry("session.use_env_allocators", "0")
+            }
         }
         opts.use { sessionOpts ->
-            val session = if (selfContained) {
-                // A buffer gives the graph no model directory for external weight files.
-                sessionOpts.setCPUArenaAllocator(false)
-                modelFile.inputStream().channel.use { channel ->
-                    val buffer = channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0L, channel.size())
-                    ortEnv.createSession(buffer, sessionOpts)
-                }
-            } else ortEnv.createSession(modelFile.absolutePath, sessionOpts)
+            // Callers passing selfContained = true verify via prepareStemGraph (no external data)
+            // or SHA-256 pins; path loading avoids holding a duplicate MappedByteBuffer copy (~55 MB).
+            val session = ortEnv.createSession(modelFile.absolutePath, sessionOpts)
             session.use { block(ortEnv, it) }
         }
     }
