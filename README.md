@@ -65,7 +65,6 @@ Settings are grouped into **Player**, **Library**, **Widgets**, **Audio**, **DSP
 - **MQA text badge:** Reads local FLAC tags to display a text label only — **no MQA unfolding or decoding**.
 - **Lyric video export:** DST audio is not supported.
 - **Repeat One:** Tapping skip restarts the current song.
-- **Not verified on real hardware for 3.0.0:** USB DAC output with this build, online Dazz Off! between two phones, and a physical scroll-wheel player.
 - **Being worked on (not in 3.0.0):** Mixxit+, Android TV, PC pairing, and preset rooms.
 
 ---
@@ -119,12 +118,14 @@ See [docs/SETUP.md](docs/SETUP.md) for a step-by-step guide and [docs/README.md]
 
 Dazz It! is directed, tested on hardware, and released by **androidoreo8**, with code, reviews, and docs written by AI models:
 
+- **Claude Sonnet 5.6** — The very first code: the Rust audio core and the USB probe page, which began as a debug page and was used to prove direct DAC output on real hardware. Later: Cassette & CD full-screen views, softer machine lighting, Rust USB Direct lossless decoding, unified artist/album/station/playlist pages, cover-coloured bars, Home/Explore scroll restore, YouTube account fixes.
 - **Claude Opus 5.6** — In-app YouTube playback & add-on, reactive waves, Edge/Open Reel redraws, Mixtape, Book, Card Deck, rolling covers, faster opening, My devices UI & apply, sideways library fixes, swipes, lyric order, online Widdit song sharing, Google sign-in CI check, pill/label polish, coordination, reviews, testing, and releases.
 - **GPT-6.3 Astra** — Dazz Draw (local/online/mixed), quarter-star ratings, Listening Pressing, Edge Deck full-screen, Rust DSP/MixxIt!/scans, Dazzmosphere & Dazzhhh, secure My devices pairing/profile/undo, YouTube casting & Cast fixes, Widdit requests/controls/400 ms buffer fix, presets & challenges, online Dazz Off!, Video mode, MQA text badge, one pill design, ~3,500 lines removed, background online queue & folder fixes.
-- **Claude Sonnet 5.6** — Cassette & CD full-screen views, softer machine lighting, Rust USB Direct lossless decoding, unified artist/album/station/playlist pages, cover-coloured bars, Home/Explore scroll restore, YouTube account fixes.
 - **Gemini Helium** — Interruptible deck/app animations, privacy & safety fixes (sign-in WebView, diagnostics, backups, crash redaction, Discord logs, Widdit defaults/logs, web module cap, leaderboard worker), shorter Player/Library/Widgets names, AI filter moved to Library, unified settings cards, online Widdit leave/sync/host-file matching, music-server background playback, reviews & server tests.
 - **Claude Opus 5.6 + Claude Sonnet 5.6** — Wheel layout, vinyl full-screen view, custom accent colour, Hint Highlights, lyric intro lines.
 - **Claude Opus 5.6 + GPT-6.3 Astra** — Lyric sharing, interruptible record swaps & quick skips, streaming limits/account handling, My devices playlist sync fix.
+- **Gemini Hydrogen** — Early app development.
+- **Muse Ember 1.1 Free** — Early fixes for Library search, Home return, and expanded status messages.
 - **DeepSeek V4.1 Flash Free** — Reviews of decks, popups, and streaming, and fixes with Claude Opus 5.6.
 - **Codex** — 77 earlier v2.0.1/v2.0.2 commits (USB DAC timing/volume, honest output reporting, lyric layouts, settings regrouping, headphone profiles, DACIt pairing/security, QR sharing, diagnostics; exact model not recorded in commits).
 - **Model not recorded** — 29 earlier commits (offline headphone target search, recovered playlist sharing & Draw work, Library search & Home return fixes, lower paused battery use).

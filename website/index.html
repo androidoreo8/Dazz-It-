@@ -109,7 +109,7 @@
                 <p class="story-index">02</p>
                 <h2 class="chapter-title">Words timed to every beat</h2>
                 <p class="chapter-lead">Follow synced lyrics word by word over softly drifting waves and blurred artwork.</p>
-                <p class="chapter-detail">Share up to six lines as a picture or synced video. DST audio is not supported for lyric video export. Optional translation uses Google ML Kit, stays off by default, and may send diagnostics to Google.</p>
+                <p class="chapter-detail">Share up to six lines as a picture or synced video. Optional translation uses Google ML Kit, stays off by default, and may send diagnostics to Google.</p>
               </article>
 
               <article class="story-chapter" id="chapter-library" data-chapter data-screen="library">
@@ -522,7 +522,7 @@
       <section class="band" id="limits" aria-labelledby="limits-title">
         <div class="container">
           <h2 class="section-heading" id="limits-title">Known limits in 3.0.0</h2>
-          <p class="section-lead">Straight notes on what is rough or unverified before you install.</p>
+          <p class="section-lead">Straight notes on what is still rough before you install.</p>
 
           <ul class="limits-grid" data-reveal>
             <li>
@@ -543,19 +543,11 @@
             </li>
             <li>
               <strong>MQA text badge</strong>
-              <span>Reads local FLAC tag text only. No unfolding or decoding.</span>
-            </li>
-            <li>
-              <strong>Lyric video export</strong>
-              <span>DST audio is not supported.</span>
+              <span>MQA files play as normal FLAC. Unfolding needs an MQA DAC.</span>
             </li>
             <li>
               <strong>Repeat One</strong>
               <span>Tapping skip restarts the current song.</span>
-            </li>
-            <li>
-              <strong>Not yet verified on hardware</strong>
-              <span>USB DAC output in 3.0.0, online Dazz Off! between two phones, and a physical scroll-wheel player.</span>
             </li>
             <li>
               <strong>Still in progress</strong>
@@ -574,6 +566,10 @@
                 <span>Hardware testing, direction, reviews, and releases. Design inspirations live in <a href="https://github.com/androidoreo8/Dazz-It-/blob/main/docs/INSPIRATIONS.md" rel="noopener noreferrer">docs/INSPIRATIONS.md</a>.</span>
               </li>
               <li>
+                <strong>Claude Sonnet 5.6</strong>
+                <span>The very first code: the Rust audio core and the USB probe page used to prove direct DAC output on real hardware. Later, cassette and CD full-screen views, softer machine lighting, Rust USB Direct lossless decoding, unified browse pages, cover-coloured bars, and YouTube account fixes.</span>
+              </li>
+              <li>
                 <strong>Claude Opus 5.6</strong>
                 <span>In-app YouTube and add-on, reactive waves, Edge and Open Reel redraws, Mixtape, Book, Card Deck, rolling covers, My devices UI, online Widdit song sharing, reviews, and releases.</span>
               </li>
@@ -582,12 +578,16 @@
                 <span>Dazz Draw, quarter-star ratings, Listening Pressing, Edge Deck full-screen, Rust DSP and scans, Dazzmosphere, Dazzhhh, secure My devices pairing, casting fixes, presets, challenges, online Dazz Off!, and Video mode.</span>
               </li>
               <li>
-                <strong>Claude Sonnet 5.6</strong>
-                <span>Cassette and CD full-screen views, softer machine lighting, Rust USB Direct lossless decoding, unified browse pages, cover-coloured bars, and YouTube account fixes.</span>
-              </li>
-              <li>
                 <strong>Gemini Helium</strong>
                 <span>Interruptible animations, privacy and safety hardening, shorter labels, AI filter placement, unified settings cards, online Widdit sync and matching, music-server playback, and server tests.</span>
+              </li>
+              <li>
+                <strong>Gemini Hydrogen</strong>
+                <span>Early app development.</span>
+              </li>
+              <li>
+                <strong>Muse Ember 1.1</strong>
+                <span>Early fixes for Library search, returning to Home, and expanded status messages.</span>
               </li>
               <li>
                 <strong>DeepSeek V4.1 Flash Free and Codex</strong>
