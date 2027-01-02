@@ -2,6 +2,13 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Stable 3.0.1 ("Stable 2") — Odo Direct USB fix (candidate)
+
+- Fixes garbled Direct USB playback on two-clock USB DACs such as the Venture Electronics Odo (verifies linked playback clock and sample rate before and after selecting output, keeps synchronous USB packets on time, isolates volume unit 7 from speaker clock 6).
+- Hardware verified on Lenovo Y700 against `next/301` (`7a9d0b67`): Odo clean and `BIT-PERFECT` at 48, 96, and 192 kHz (44.1 kHz falls back cleanly because the Odo reports 48/96/192/384 kHz only); TP65 clean and `BIT-PERFECT` at 44.1, 48, and 192 kHz.
+- Scope: exact 5 Odo-fix commits cherry-picked from `next/301` (`ef1297c1`, `172e34e0`, `ec12d0a9`, `caff0517`, `dcc48060`) onto `origin/main` (`f539e166`). No TV, Mixxit+, or lyric-branch changes included.
+- Awaiting full CI on `release/3.0.1`, server backup/migration check, and final owner approval to tag `v3.0.1`.
+
 - 2027-01-02 Gemini Helium: Added [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md) for the static website (tokens, rules, inconsistencies, and ranked suggestions; docs only, no site or app edits).
 - 2027-01-02 Gemini Helium: Applied approved website fixes on `feature/website-fixes` (WebP lightbox with PNG fallback keeping existing full-color RGB WebPs, ARIA tabpanel/arrow/Home/End keys, lightbox focus trap/Escape/inert, live reduced-motion listeners in `site.js`/`wave.js`, CSS fallbacks for backdrop-filter/color-mix/dvh/container queries, token/weight/glass cleanup, removed 01-05 prefixes and em-dashes, updated `docs/WEB-DESIGN.md`). Verified locally with Playwright Chromium and `node --check`; not published.
 
