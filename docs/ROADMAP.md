@@ -75,7 +75,9 @@ Approved or already started, in this order.
 10. Live view of how hard the sound tools work the device
 11. DSD1024 and DSD2048, only for DACs that accept them. Today the app stops at DSD512
 12. Android 7. The main Android audio path needs Android 8, so it needs an older output path and a real test device
-13. Jewel case, a new variant of the existing CD players with its own disc loading and unloading animation. Clean look, original artwork, no brand names
+13. Cases and sleeves. Clean look, original artwork, no brand names. Each one is an optional choice, and today's looks stay
+   - Jewel case: a new variant of the CD players with its own disc loading and unloading animation, and a variant of the Flow library view
+   - Cardboard record sleeve: a new variant of the vinyl players, a variant of the Flow library view, and an optional animation where the record slides out of its sleeve to play and back in
 14. Telegram streaming, last before the desktop and iOS versions. Only your own saved music, as an optional add-on. Privacy and limits come first
 
 ### Desktop, then iOS
