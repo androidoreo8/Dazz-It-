@@ -42,6 +42,64 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidMemberNameAt(vals, idx) {
+      return vals.size() <= idx || (vals[idx] is string && vals[idx].size() <= 80);
+    }
+
+    function isValidMemberNameValues(vals) {
+      return vals.size() <= 5 &&
+             isValidMemberNameAt(vals, 0) &&
+             isValidMemberNameAt(vals, 1) &&
+             isValidMemberNameAt(vals, 2) &&
+             isValidMemberNameAt(vals, 3) &&
+             isValidMemberNameAt(vals, 4);
+    }
+
+    function isValidMemberNames(memberNames) {
+      return memberNames is map &&
+             memberNames.keys().size() <= 5 &&
+             isValidMemberNameValues(memberNames.values());
+    }
+
+    function isValidQueueItem(item) {
+      return item is map &&
+             item.keys().hasAll([
+               'id', 'title', 'artist', 'album', 'artworkUrl',
+               'durationMs', 'source', 'addedByUid', 'addedByName'
+             ]) &&
+             item.keys().hasOnly([
+               'id', 'title', 'artist', 'album', 'artworkUrl',
+               'durationMs', 'source', 'addedByUid', 'addedByName'
+             ]) &&
+             item.id is string && item.id.size() <= 160 &&
+             item.title is string && item.title.size() <= 200 &&
+             item.artist is string && item.artist.size() <= 200 &&
+             item.album is string && item.album.size() <= 200 &&
+             item.artworkUrl is string && item.artworkUrl.size() <= 500 &&
+             item.durationMs is int && item.durationMs >= 0 && item.durationMs <= 86400000 &&
+             item.source in ['none', 'stream', 'local'] &&
+             item.addedByUid is string && item.addedByUid.size() <= 128 &&
+             item.addedByName is string && item.addedByName.size() <= 80;
+    }
+
+    // Validates queue changes without exceeding Firestore's per-request expression limit:
+    // rooms start empty, appends validate the new entry, and removals can only shrink using existing entries.
+    function isValidSharedQueueUpdate(prev, next) {
+      return prev is list && next is list && (
+        next == prev ||
+        (
+          next.size() == prev.size() + 1 &&
+          next.size() <= 50 &&
+          (prev.size() == 0 || next[0:prev.size()] == prev) &&
+          isValidQueueItem(next[prev.size()])
+        ) ||
+        (
+          next.size() < prev.size() &&
+          prev.hasAll(next)
+        )
+      );
+    }
+
     function isValidWidditRoom(data) {
       return data.keys().hasAll([
                'hostUid', 'hostName', 'roomStatus', 'allowGuestControl',
@@ -66,8 +124,7 @@ service cloud.firestore {
              data.memberUids.size() <= 5 &&
              data.memberUids[0] is string &&
              data.hostUid in data.memberUids &&
-             data.memberNames is map &&
-             data.memberNames.keys().size() <= 5 &&
+             isValidMemberNames(data.memberNames) &&
              data.trackId is string && data.trackId.size() <= 160 &&
              data.trackTitle is string && data.trackTitle.size() <= 200 &&
              data.trackArtist is string && data.trackArtist.size() <= 200 &&
@@ -139,11 +196,13 @@ service cloud.firestore {
                        incoming().hostUid == request.auth.uid &&
                        incoming().roomStatus == 'active' &&
                        incoming().memberUids.size() == 1 &&
-                       incoming().memberUids[0] == request.auth.uid;
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().sharedQueue.size() == 0;
 
       allow update: if isSignedIn() &&
                        isValidRoomCode(roomCode) &&
                        isValidWidditRoom(incoming()) &&
+                       isValidSharedQueueUpdate(existing().sharedQueue, incoming().sharedQueue) &&
                        existing().roomStatus == 'active' &&
                        incoming().hostUid == existing().hostUid &&
                        incoming().createdAt == existing().createdAt && (
@@ -172,13 +231,15 @@ service cloud.firestore {
                              'sharedQueue', 'updatedAt'
                            ])
                          ) ||
-                         // Action 3: Approved guest self-leave (removes only self from memberUids)
+                         // Action 3: Approved guest self-leave (removes only self from memberUids and memberNames)
                          (
                            request.auth.uid in existing().memberUids &&
                            request.auth.uid != existing().hostUid &&
                            !(request.auth.uid in incoming().memberUids) &&
                            incoming().memberUids.size() == existing().memberUids.size() - 1 &&
                            existing().memberUids.hasAll(incoming().memberUids) &&
+                           !(request.auth.uid in incoming().memberNames) &&
+                           incoming().memberNames.diff(existing().memberNames).affectedKeys().hasOnly([request.auth.uid]) &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberNames', 'updatedAt'])
                          )
                        );
