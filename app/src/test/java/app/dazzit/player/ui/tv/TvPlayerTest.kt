@@ -73,7 +73,7 @@ class TvPlayerTest {
             bitrateKbps = 0,
         )
         return DazzitUiState(
-            settings = option.applyTo(UserSettings(animationsEnabled = false, showLyrics = showLyrics)),
+            settings = option.applyTo(UserSettings(animationsEnabled = false)),
             activeTrack = track,
             queue = listOf(track),
             isPlaying = false,
