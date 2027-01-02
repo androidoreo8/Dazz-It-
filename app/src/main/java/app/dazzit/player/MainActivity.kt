@@ -1326,10 +1326,11 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             // Nothing behind an open player may take focus.
-                            .then(if (!contentShown) Modifier.clearAndSetSemantics {} else Modifier)
-                            .then(if (wheel || !contentShown) Modifier.focusProperties {
+                            .then(if (!contentShown || isPlayerExpanded) Modifier.clearAndSetSemantics {} else Modifier)
+                            .focusProperties {
                                 onEnter = { if (isPlayerExpanded || !contentShown) cancelFocusChange() }
-                            }.focusGroup() else Modifier)
+                            }
+                            .focusGroup()
                             // Only the foreground player moves. Never scale the destination.
                             // A fully open player hides everything here, so the screen behind it costs nothing.
                             .graphicsLayer { alpha = if (playerCovers() || !contentShown) 0f else 1f },
@@ -1413,9 +1414,13 @@ class MainActivity : ComponentActivity() {
                         // Register above the covered navigation/search handlers and below
                         // nested deck actions (expanded lyrics, artwork, game and sheets).
                         BackHandler(enabled = isPlayerExpanded) { isPlayerExpanded = false }
+                        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
                         LaunchedEffect(wheel, isPlayerExpanded) {
+                            if (!isPlayerExpanded) return@LaunchedEffect
+                            // Drop any focus held by a hidden control (e.g. Home) behind the player.
+                            focusManager.clearFocus(force = true)
                             // A deck can need a few frames before its buttons take focus.
-                            if (wheel && isPlayerExpanded) repeat(60) {
+                            if (wheel) repeat(60) {
                                 if (deckFocus.requestFocus()) return@LaunchedEffect
                                 androidx.compose.runtime.withFrameNanos { }
                             }
@@ -1465,7 +1470,8 @@ class MainActivity : ComponentActivity() {
                                 .graphicsLayer {
                                     translationY = sheetDragOffsetY.value
                                 }
-                                .then(if (wheel) Modifier.focusRequester(deckFocus).focusGroup() else Modifier)
+                                .focusRequester(deckFocus)
+                                .focusGroup()
                                 .then(sharedBoundsModifier)
                                 .clip(sheetShape)
                                 // Being touchable is enough to keep touches from the page behind. Never consume them
