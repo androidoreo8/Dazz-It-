@@ -297,6 +297,22 @@ fn only_what_changed_here_is_captured() {
 }
 
 #[test]
+fn reordering_a_missing_song_retains_its_original_tags() {
+    let mut base = facts();
+    let (profile, links) = capture(EMPTY, A, None, &base, &Links::new());
+    let list = &links["l"];
+    let v = read(&profile, json!([]));
+    base["tracks"][1]["placeholder"] = v["playlists"][list]["items"][1]["song"].clone();
+    base["tracks"][1]["tags"] = json!({
+        "title":"Tide", "artist":"", "album":"", "durationMs":0
+    });
+    let mut now = base.clone();
+    now["playlists"][0]["songs"] = json!([1, 0, 0]);
+    let (next, _) = capture(&profile, A, Some(&base), &now, &links);
+    assert_eq!(rows(&read(&next, json!([])), list), ["Tide", "Wave", "Wave"]);
+}
+
+#[test]
 fn playlist_edits_on_two_phones_both_survive() {
     let base = facts();
     let (p, links) = capture(EMPTY, A, None, &base, &Links::new());

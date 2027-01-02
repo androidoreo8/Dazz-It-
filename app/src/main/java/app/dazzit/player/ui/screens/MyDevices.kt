@@ -296,7 +296,11 @@ private fun ReviewLines(review: ProfileReview, first: Boolean) {
         HigListSection(header = "Changes on this device") {
             if (review.likes > 0) HigListRow("${some(review.likes, "like", "likes")} added")
             if (review.unlikes > 0) HigListRow("${some(review.unlikes, "like", "likes")} removed")
-            if (review.ratings > 0) HigListRow(some(review.ratings, "rating", "ratings"))
+            val rated = review.ratings - review.clearedRatings
+            if (rated > 0) HigListRow(some(rated, "rating", "ratings"))
+            if (review.clearedRatings > 0) HigListRow("${some(review.clearedRatings, "rating", "ratings")} cleared")
+            if (review.removedPins > 0) HigListRow("${some(review.removedPins, "pin", "pins")} removed")
+            if (review.removedItems > 0) HigListRow("${some(review.removedItems, "song", "songs")} removed from playlists")
             if (review.newPlaylists.isNotEmpty()) {
                 HigListRow("New playlists", subtitle = review.newPlaylists.joinToString())
             }
@@ -313,6 +317,7 @@ private fun ReviewLines(review: ProfileReview, first: Boolean) {
         if (first) Text("Play counts from before this keep the higher number.", style = HigType.footnote)
     }
     if (review.missing > 0) {
+        for (title in review.missingTitles.take(10)) Text(title, style = HigType.footnote)
         Text("${some(review.missing, "song isn’t", "songs aren’t")} on this device.", style = HigType.footnote)
     }
 }

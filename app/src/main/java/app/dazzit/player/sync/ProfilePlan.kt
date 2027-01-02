@@ -7,6 +7,9 @@ import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.PlaylistReference
+import app.dazzit.player.data.references
+import app.dazzit.player.data.withReferences
 import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.TrackStatEntry
 import app.dazzit.player.data.mergeProfileHistory
@@ -32,13 +35,16 @@ internal data class ProfileView(
     val hourly: List<Int> = emptyList(),
 ) {
     @Serializable
-    data class Song(val local: List<Int> = emptyList())
+    data class Song(val local: List<Int> = emptyList(), val tags: Tags = Tags())
+
+    @Serializable
+    data class Tags(val title: String = "", val artist: String = "")
 
     @Serializable
     data class Playlist(val name: String, val items: List<Item> = emptyList())
 
     @Serializable
-    data class Item(val song: String)
+    data class Item(val song: String, val id: String = "")
 
     @Serializable
     data class Count(val plays: Long = 0L, val listenMs: Long = 0L, val losslessMs: Long = 0L)
@@ -85,9 +91,13 @@ internal data class ProfileReview(
     val pins: Int = 0,
     val settings: Int = 0,
     val plays: Int = 0,
+    val clearedRatings: Int = 0,
+    val removedPins: Int = 0,
+    val removedItems: Int = 0,
     val missing: Int = 0,
+    val missingTitles: List<String> = emptyList(),
 ) {
-    val empty get() = this.copy(missing = 0) == ProfileReview()
+    val empty get() = this.copy(missing = 0, missingTitles = emptyList()) == ProfileReview()
 }
 
 private fun Long.count() = coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
@@ -180,7 +190,11 @@ private class ProfileDiff(
                 newPlaylists = lists.put.filter { it.id !in old }.map { it.name },
                 changedPlaylists = lists.put.filter { it.id in old }.map { it.name },
                 removedPlaylists = lists.drop.mapNotNull { old[it]?.name },
-                pins = addPins.size + dropPins.size + addShelf.size + dropShelf.size,
+                pins = addPins.size + addShelf.size,
+                removedPins = dropPins.size + dropShelf.size,
+                clearedRatings = ratings.values.count { it == 0f },
+                removedItems = lists.removed,
+                missingTitles = missing.map { after.songs[it]?.tags?.title.orEmpty() }.filter { it.isNotBlank() },
                 settings = settings.size, plays = extra.totalPlays, missing = missing.size,
             ),
         )
@@ -255,6 +269,7 @@ private class ProfileDiff(
     }
 
     private inner class Lists {
+        var removed = 0
         val put = mutableListOf<CustomPlaylist>()
         val drop = linkedSetOf<String>()
         val ids = mutableMapOf<String, CustomPlaylist>()
@@ -268,7 +283,6 @@ private class ProfileDiff(
                 val old = twins.firstOrNull()
                 twins.drop(1).mapTo(drop) { it.id }
                 val next = if (old == null) created(id, row) else updated(id, row, old)
-                if (next == null) continue
                 if (next != old) put += next
                 ids[id] = next
                 links[profileRef(next.id)] = id
@@ -281,35 +295,62 @@ private class ProfileDiff(
             }
         }
 
-        private fun created(id: String, row: ProfileView.Playlist): CustomPlaylist? {
-            val songs = row.items.mapNotNull { copies(it.song).firstOrNull() }
-            // Wait for at least one song. An empty copy would only be clutter.
-            if (songs.isEmpty() && row.items.isNotEmpty()) return null
-            return CustomPlaylist(id = "sync-$id", name = row.name, trackIds = songs)
+        private fun reference(item: ProfileView.Item, index: Int, track: String?): PlaylistReference {
+            val key = "profile-" + item.id.ifEmpty { index.toString() }
+            val title = after.songs[item.song]?.tags?.title.orEmpty()
+            return if (track == null) {
+                PlaylistReference(key, MISSING_PREFIX + item.song, title.ifBlank { "Missing song" }, "Missing")
+            } else PlaylistReference(key, track, title)
+        }
+
+        private fun created(id: String, row: ProfileView.Playlist): CustomPlaylist {
+            val refs = row.items.mapIndexed { i, item -> reference(item, i, copies(item.song).firstOrNull()) }
+            return CustomPlaylist(id = "sync-$id", name = row.name).withReferences(refs)
         }
 
         private fun updated(id: String, row: ProfileView.Playlist, old: CustomPlaylist): CustomPlaylist {
             val was = before.playlists[id]
             val known = was?.items.orEmpty().mapTo(hashSetOf()) { canon(it.song) }
             val edited = was == null || was.items.map { canon(it.song) } != row.items.map { it.song }
-            val left = old.trackIds.toMutableList()
-            val songs = mutableListOf<String>()
-            for (item in row.items) {
+            val original = old.references()
+            val remaining = original.groupBy { it.trackId }.mapValues { ArrayDeque(it.value) }
+            val refs = row.items.mapIndexed { index, item ->
                 val ids = copies(item.song)
-                val match = ids.firstOrNull { it in left }
-                if (match != null) left.remove(match)
-                (match ?: ids.firstOrNull())?.let(songs::add)
+                val match = ids.firstOrNull { remaining[it]?.isNotEmpty() == true }
+                val local = match ?: ids.firstOrNull()
+                if (match != null) remaining[match]?.removeFirstOrNull()
+                else remaining[MISSING_PREFIX + item.song]?.removeFirstOrNull()
+                reference(item, index, local)
             }
-            // Songs the profile can't describe stay after the song they followed.
-            val kept = left.filter { track -> !edited || songsOf[track].orEmpty().none { it in known } }
-            for (track in kept.distinct()) {
-                val place = old.trackIds.indexOf(track)
-                val after = old.trackIds.take(place).lastOrNull { it in songs }
-                val at = if (after == null) 0 else songs.lastIndexOf(after) + 1
-                songs.addAll(at, List(kept.count { it == track }) { track })
+            // Retain local rows outside the profile beside their original neighbours.
+            val kept = mutableMapOf<Int, MutableList<PlaylistReference>>()
+            if (remaining.values.any { it.isNotEmpty() }) {
+                val positions = refs.withIndex().associate { it.value.trackId to it.index + 1 }
+                var at = 0
+                for (entry in original) {
+                    val rest = remaining.getValue(entry.trackId)
+                    if (rest.firstOrNull() != entry) {
+                        at = positions[entry.trackId] ?: at
+                        continue
+                    }
+                    rest.removeFirst()
+                    if (entry.trackId.startsWith(MISSING_PREFIX) ||
+                        (edited && songsOf[entry.trackId].orEmpty().any { it in known })) {
+                        removed++
+                    } else kept.getOrPut(at) { mutableListOf() }.add(entry)
+                }
+            }
+            val ordered = if (kept.isEmpty()) refs else buildList {
+                addAll(kept[0].orEmpty())
+                refs.forEachIndexed { index, ref ->
+                    add(ref)
+                    addAll(kept[index + 1].orEmpty())
+                }
             }
             val name = if (was?.name == row.name) old.name else row.name
-            return if (name == old.name && songs == old.trackIds) old else old.copy(name = name, trackIds = songs)
+            return if (ordered.map { it.trackId } == old.trackIds) {
+                if (name == old.name) old else old.copy(name = name)
+            } else old.copy(name = name).withReferences(ordered)
         }
     }
 
