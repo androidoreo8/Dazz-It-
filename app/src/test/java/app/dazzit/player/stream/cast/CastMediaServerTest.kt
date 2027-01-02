@@ -47,6 +47,10 @@ class CastMediaServerTest {
             socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
         }
 
+    /** A closing socket may refuse the connection or drop it without a reply. Neither may carry the song. */
+    private fun assertGone(url: URL) =
+        assertEquals("", runCatching { request(url) }.getOrDefault(""))
+
     private fun body(reply: String) = reply.substringAfter("\r\n\r\n")
 
     @Test
@@ -215,8 +219,8 @@ class CastMediaServerTest {
             assertEquals(content, body(request(URL(first.audioUrl))))
             assertEquals(content, body(request(URL(second.audioUrl))))
             server.close()
-            assertTrue(runCatching { request(URL(first.audioUrl)) }.isFailure)
-            assertTrue(runCatching { request(URL(requireNotNull(first.coverUrl))) }.isFailure)
+            assertGone(URL(first.audioUrl))
+            assertGone(URL(requireNotNull(first.coverUrl)))
             assertEquals(content, body(request(URL(second.audioUrl))))
             assertEquals(2, body(request(URL(requireNotNull(second.coverUrl)))).length)
         }
