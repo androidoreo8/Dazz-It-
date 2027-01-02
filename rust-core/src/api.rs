@@ -4185,6 +4185,7 @@ impl ProfileLink {
         self.endpoint.confirm()
     }
 
+    /// Exchange validated journals. The caller merges the returned peer journal for review.
     pub fn exchange(&self, profile: String) -> Option<String> {
         self.endpoint.exchange(&profile)
     }

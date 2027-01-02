@@ -92,7 +92,8 @@ internal class ProfileSync(
 
     private suspend fun join(candidate: String): Joined {
         val saved = capture()
-        val merged = syncMerge(saved.profile, candidate) ?: throw SyncProblem("The two profiles don’t match.")
+        val merged = syncMerge(saved.profile, candidate)
+            ?: throw SyncProblem("These libraries conflict or are too large to sync.")
         val joined = syncCollapse(merged, saved.writer, saved.links)
             ?: throw SyncProblem("This library is too large to sync.")
         val songs = library()

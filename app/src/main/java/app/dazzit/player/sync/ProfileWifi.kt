@@ -160,7 +160,7 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
         }
     }
 
-    /** Returns the joined journal for review. The connection is closed by then. */
+    /** Returns the validated remote journal for review. The connection is closed by then. */
     suspend fun exchange(peer: ByteArray, profile: String): String {
         val pin = peer.copyOf()
         val host = withContext(Dispatchers.IO) { ProfileKeys.hosts(app, pin) }
