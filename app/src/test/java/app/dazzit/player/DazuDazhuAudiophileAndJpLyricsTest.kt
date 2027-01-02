@@ -523,7 +523,7 @@ class DazuDazhuAudiophileAndJpLyricsTest {
         // Rule 7: Provider order checks word-synced sources before line-only fallbacks
         val order = LyricsProvidersConfig().normalized().providerOrder
         assertEquals(
-            listOf("netease", "karalyr", "kugou", "qq_music", "lrclib", "lyrics_ovh"),
+            listOf("netease", "karalyr", "kugou", "qqmusic", "lrclib", "lyrics_ovh"),
             order,
         )
 
