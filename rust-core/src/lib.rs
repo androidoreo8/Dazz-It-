@@ -18,6 +18,7 @@ pub mod eq_solver;
 pub mod fidelity;
 mod library;
 pub mod library_views;
+mod like_sync;
 mod link;
 mod local;
 pub mod lyric_sync;

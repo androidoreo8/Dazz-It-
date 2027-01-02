@@ -13,6 +13,52 @@ use crate::engine::cue_preview::{
 };
 use crate::fidelity;
 
+/// Only the per-opt-in random ID crosses this boundary, never account credentials.
+#[derive(uniffi::Object)]
+pub struct YoutubeLikeQueue(Mutex<crate::like_sync::Queue>);
+
+#[derive(uniffi::Record, Clone)]
+pub struct YoutubeLikeWrite {
+    pub video_id: String,
+    pub liked: bool,
+    pub wait_ms: i64,
+}
+
+#[uniffi::export]
+impl YoutubeLikeQueue {
+    #[uniffi::constructor]
+    pub fn new(owner: String, saved: String) -> Self {
+        Self(Mutex::new(crate::like_sync::Queue::restore(owner, &saved)))
+    }
+
+    pub fn tap(&self, track_id: String, video_id: String, liked: bool, now_ms: i64) {
+        self.0
+            .lock()
+            .unwrap()
+            .tap(&track_id, video_id, liked, now_ms);
+    }
+
+    pub fn snapshot(&self) -> String {
+        self.0.lock().unwrap().snapshot()
+    }
+
+    /// One writer at a time. Persist the reservation before starting HTTP.
+    pub fn reserve(&self, now_ms: i64) -> Option<YoutubeLikeWrite> {
+        self.0.lock().unwrap().reserve(now_ms)
+    }
+
+    pub fn complete(&self, video_id: String, retry: bool, auth_failed: bool) {
+        self.0
+            .lock()
+            .unwrap()
+            .complete(&video_id, retry, auth_failed);
+    }
+
+    pub fn paused(&self) -> bool {
+        self.0.lock().unwrap().paused
+    }
+}
+
 // ---------------------------------------------------------------------
 // Basic types
 // ---------------------------------------------------------------------

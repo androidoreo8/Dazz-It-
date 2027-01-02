@@ -61,12 +61,23 @@ internal class MusicLogin(
     @Volatile internal var playbackGeneration = Any()
         private set
     internal var onPlaybackSessionChanged: () -> Unit = {}
+    internal var onLikeSyncChanged: () -> Unit = {}
+
+    @Synchronized fun setLikeSync(enabled: Boolean) {
+        val current = session ?: return
+        if (!current.hasValidAuth || enabled == (current.likeSyncId != null)) return
+        val next = current.copy(likeSyncId = if (enabled) java.util.UUID.randomUUID().toString() else null)
+        store.saveSession(next)
+        replaceSession(next)
+    }
 
     @Synchronized fun capture(songs: SongCache) = StreamAttempt(session, songs, this)
 
     @Synchronized private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
         val changed = newLogin || playbackSessionStale(session, next)
+        val consentChanged = session?.likeSyncId != next?.likeSyncId
         session = next
+        if (consentChanged) onLikeSyncChanged()
         watchCookies(next)
         if (changed) {
             playbackGeneration = Any()
@@ -186,7 +197,8 @@ internal class MusicLogin(
             }
             if (generation != attempt) return@launch
             result.onSuccess { profile ->
-                val updated = current.copy(
+                // Preserve a switch change made during the lookup, unless the page changed.
+                val refreshed = current.copy(
                     accountName = profile.accountName ?: current.accountName,
                     accountHandle = profile.accountHandle ?: current.accountHandle,
                     avatarUrl = profile.avatarUrl ?: current.avatarUrl,
@@ -194,6 +206,9 @@ internal class MusicLogin(
                     datasyncId = current.datasyncId ?: profile.datasyncId,
                     pageId = current.pageId ?: profile.pageId.takeIf { current.datasyncId == null },
                     updatedAtEpochMs = System.currentTimeMillis(),
+                )
+                val updated = refreshed.copy(
+                    likeSyncId = session?.likeSyncId.takeUnless { playbackSessionStale(current, refreshed) },
                 )
                 replaceSession(updated)
                 store.saveSession(updated)

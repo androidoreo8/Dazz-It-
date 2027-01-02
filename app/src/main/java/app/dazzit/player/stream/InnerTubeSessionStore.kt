@@ -23,6 +23,8 @@ internal data class InnerTubeSession(
     val avatarUrl: String? = null,
     val updatedAtEpochMs: Long = System.currentTimeMillis(),
     val rotated: RotatedCookies = RotatedCookies(),
+    // Random per opt-in. Never derived from cookies or account metadata.
+    val likeSyncId: String? = null,
 ) {
     // Identity only: never retain credentials in the playback cache.
     internal val playbackScope = Any()
@@ -332,6 +334,7 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
             accountHandle = prefs.getString(KEY_ACCOUNT_HANDLE, null)?.takeIf { it.isNotBlank() },
             avatarUrl = prefs.getString(KEY_AVATAR_URL, null)?.takeIf { it.isNotBlank() },
             updatedAtEpochMs = prefs.getLong(KEY_UPDATED_AT, System.currentTimeMillis()),
+            likeSyncId = prefs.getString(KEY_LIKE_SYNC, null),
         )
     }
 
@@ -349,6 +352,7 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
             .putString(KEY_ACCOUNT_HANDLE, session.accountHandle)
             .putString(KEY_AVATAR_URL, session.avatarUrl)
             .putLong(KEY_UPDATED_AT, session.updatedAtEpochMs)
+            .putString(KEY_LIKE_SYNC, session.likeSyncId)
             .apply()
         return true
     }
@@ -368,6 +372,7 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
         const val KEY_ACCOUNT_HANDLE = "ytm_account_handle"
         const val KEY_AVATAR_URL = "ytm_avatar_url"
         const val KEY_UPDATED_AT = "ytm_updated_at"
+        const val KEY_LIKE_SYNC = "ytm_like_sync"
     }
 }
 
