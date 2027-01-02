@@ -36,6 +36,35 @@ jobs:
       - name: Format, Clippy and tests
         run: DSD_REFERENCES="$RUNNER_TEMP/refs" bash scripts/check.sh
 
+  mixxit-check:
+    name: Mixxit+ reference & memory check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache pinned Basic Spleeter FP16 graphs
+        id: model-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mixxit-models
+          key: spleeter-basic-486643021f18a4d057d282fff1d11b89a30e9887
+      - name: Download pinned Basic Spleeter FP16 graphs
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/mixxit-models"
+          BASE="https://huggingface.co/Best-Practice/spleeter-4stems-onnx/resolve/486643021f18a4d057d282fff1d11b89a30e9887"
+          for stem in vocals drums bass other; do
+            curl -fSL "$BASE/${stem}.fp16.onnx" -o "$RUNNER_TEMP/mixxit-models/${stem}.fp16.onnx"
+          done
+      - name: Install NumPy and ONNX Runtime 1.20.0
+        run: python3 -m pip install --quiet "numpy>=2,<3" "onnxruntime==1.20.0"
+      - name: Run Mixxit+ reference sound check
+        run: python3 tools/check_mixxit.py "$RUNNER_TEMP/mixxit-models"
+      - name: Profile Mixxit+ peak RSS and timing
+        run: python3 tools/check_mixxit.py "$RUNNER_TEMP/mixxit-models" --profile
+
   android:
     name: ${{ matrix.label }}
     strategy:
