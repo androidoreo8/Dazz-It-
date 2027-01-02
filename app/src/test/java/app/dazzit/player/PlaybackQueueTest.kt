@@ -15,6 +15,7 @@ import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.core.dsp.ReplayGainSettings
 import app.dazzit.player.core.smart.SmartSessionMemory
 import app.dazzit.player.ui.*
+import app.dazzit.player.ui.screens.songsAhead
 import app.dazzit.player.core.BackupSection
 import app.dazzit.player.sync.ProfilePlan
 import kotlinx.coroutines.flow.first
@@ -342,6 +343,10 @@ class PlaybackQueueTest {
         val state = initial.copy(playbackMode = PlaybackMode.REPEAT_ALL)
         assertEquals(a, nextTrack(state.copy(playOrder = listOf(a)))?.track)
         assertEquals(a, nextTrack(state.copy(queue = listOf(a)))?.track)
+        // Automatic advance repeats the single song; a manual skip has nowhere to go
+        // and returns null so the caller restarts it, unlike Repeat One.
+        assertNull(nextTrack(state.copy(playOrder = listOf(a)), manual = true))
+        assertNull(nextTrack(state.copy(queue = listOf(a)), manual = true))
     }
 
     @Test fun changingTheOrderKeepsTheSongAndTheListenersQueue() {
@@ -351,7 +356,8 @@ class PlaybackQueueTest {
             assertEquals(initial.activeTrack, state.activeTrack)
             assertEquals(initial.playbackState, state.playbackState)
             assertEquals(listOf(b), state.upNextQueue)
-            assertEquals(if (mode == PlaybackMode.REPEAT_ONE) null else b, nextTrack(state, manual = true)?.track)
+            // Updated owner rule: a manual skip now takes the queued song on Repeat One too.
+            assertEquals(b, nextTrack(state, manual = true)?.track)
         }
         val dj = state.switchMode(PlaybackMode.SMART_DJ).copy(upNextQueue = listOf(c, b), smartDjUpcoming = listOf(c, b))
         assertEquals(c, nextTrack(dj)?.track)
@@ -449,14 +455,89 @@ class PlaybackQueueTest {
         assertTrue(flow.value.smartDjUpcoming.isEmpty())
     }
 
-    @Test fun repeatOneKeepsTheSongAndTheQueueEvenOnSkip() {
+    // Updated owner rule: Repeat One repeats on automatic completion only. A manual skip
+    // now takes the queued song (this used to assert that a skip kept the song and queue).
+    @Test fun repeatOneRepeatsAutomaticallyButManualSkipTakesTheQueuedSong() {
         val flow = MutableStateFlow(initial.copy(playbackMode = PlaybackMode.REPEAT_ONE))
         val queue = PlaybackQueue(flow)
         queue.enqueue(b, false)
         assertEquals(a, queue.advance(false, SmartSessionMemory())?.track)
         assertEquals(listOf(b), flow.value.upNextQueue)
-        assertNull(queue.advance(true, SmartSessionMemory()))
-        assertEquals(listOf(b), flow.value.upNextQueue)
+        assertEquals(b, queue.advance(true, SmartSessionMemory())?.track)
+        assertTrue(flow.value.upNextQueue.isEmpty())
+        assertEquals(PlaybackMode.REPEAT_ONE, flow.value.playbackMode)
+        // The new song is now the one Repeat One repeats when it ends by itself.
+        flow.value = flow.value.copy(activeTrack = b)
+        assertEquals(b, queue.advance(false, SmartSessionMemory())?.track)
+    }
+
+    @Test fun repeatOneManualSkipMatchesRepeatOffQueuedLibraryAndBursts() {
+        fun manual(state: DazzitUiState) = nextTrack(state, manual = true)?.track
+        val queued = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, playOrder = listOf(a, b, c),
+            upNextQueue = listOf(b, c), smartDjUpcoming = listOf(b, c))
+        assertEquals(b, manual(queued))
+        assertEquals(manual(queued.copy(playbackMode = PlaybackMode.SEQUENTIAL)), manual(queued))
+        // Several quick skips move several songs, and Repeat One stays on.
+        val flow = MutableStateFlow(queued)
+        assertEquals(c, PlaybackQueue(flow).advance(true, SmartSessionMemory(), steps = 2)?.track)
+        assertTrue(flow.value.upNextQueue.isEmpty())
+        assertEquals(PlaybackMode.REPEAT_ONE, flow.value.playbackMode)
+        val library = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, libraryRun = true)
+        assertEquals(b, manual(library))
+        assertEquals(manual(library.copy(playbackMode = PlaybackMode.SEQUENTIAL)), manual(library))
+        val atEnd = library.copy(activeTrack = c)
+        assertEquals(manual(atEnd.copy(playbackMode = PlaybackMode.SEQUENTIAL)), manual(atEnd))
+    }
+
+    @Test fun repeatOneAutomaticPeekStillPreloadsTheSameSongButManualSkipIgnoresIt() {
+        val memory = SmartSessionMemory()
+        val state = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, upNextQueue = listOf(b, c),
+            smartDjUpcoming = listOf(b, c))
+        // Automatic completion, gapless preload and blends still repeat this song.
+        assertEquals(Origin.REPEAT, nextTrack(state)?.origin)
+        assertEquals(a, TransitionPreview().peek(state, a.id, memory))
+        val preview = TransitionPreview()
+        assertEquals(a, preview.peek(state, a.id, memory))
+        val flow = MutableStateFlow(state)
+        assertEquals(b, PlaybackQueue(flow, preview).advance(true, memory)?.track)
+    }
+
+    @Test fun repeatOneManualSkipWithNowhereToGoReturnsNullSoTheCallerRestartsTheSong() {
+        val only = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, queue = listOf(a), libraryRun = true)
+        assertNull(nextTrack(only, manual = true))
+        // repeatsOneSong stays true, which is the advancePlayback branch that seeks to 0.
+        assertTrue(only.repeatsOneSong(a.id))
+        val unstarted = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE)
+        assertNull(nextTrack(unstarted, manual = true))
+        assertTrue(unstarted.repeatsOneSong(a.id))
+    }
+
+    @Test fun repeatOneRecoveryAndPreviousAreUnchanged() {
+        val state = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE)
+        // Recovery from a broken file still escapes Repeat One.
+        assertEquals(b, nextTrack(state, manual = true, recovery = true)?.track)
+        assertEquals(b, nextTrack(state.copy(upNextQueue = listOf(b)), manual = true, recovery = true)?.track)
+        // Previous still stays put on Repeat One, even with history behind it.
+        val played = state.copy(activeTrack = c, playOrder = listOf(a, b, c))
+        assertNull(previousDestination(played, c, 1, mutableListOf(b), SmartSessionMemory()))
+    }
+
+    @Test fun repeatOneCoverPreviewShowsTheManualDestination() {
+        val queued = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, upNextQueue = listOf(b, c))
+        assertEquals(b, queued.songsAhead().first())
+        val library = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, libraryRun = true)
+        assertEquals(b, library.songsAhead().first())
+        assertTrue(initial.copy(playbackMode = PlaybackMode.REPEAT_ONE).songsAhead().isEmpty())
+    }
+
+    @Test fun repeatOneCanSkipAsksTheSameManualDecision() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, upNextQueue = listOf(b))
+        assertTrue(vm.canSkip(1))
+        vm._uiState.value = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE)
+        assertFalse(vm.canSkip(1))
+        vm._uiState.value = initial.copy(playbackMode = PlaybackMode.REPEAT_ONE, queue = listOf(a), libraryRun = true)
+        assertFalse(vm.canSkip(1))
     }
 
     @Test fun mixEditorFollowsTheActualNextSongAndDoesNotInventAPairAtTheEnd() {

@@ -54,6 +54,13 @@ class ManualMixGateTest {
         assertNull(gate.update(blend, 152020, true))
     }
 
+    @Test fun aRepeatPairCanNeverStartAManualBlend() {
+        // Automatic Repeat One still repeats the song, but a manual skip must not
+        // blend the song into its own preloaded repeat.
+        gate.update(pair.copy(song2Id = "a"), 152000, true)
+        assertFalse(gate.request("a", "a"))
+    }
+
     @Test fun staleAndImminentTransitionsCannotBeRequested() {
         gate.update(pair, 152000, true)
         gate.clear()
