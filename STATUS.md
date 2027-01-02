@@ -27,6 +27,17 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-0
 - Review fixes: music-server advances buffer before playing or counting, blocked idle starts post no leftover notification, paused commands do not request `START_STICKY`, and empty `null`-intent restarts stop cleanly.
 - 2027-01-02 Gemini Helium: online Widdit guests now search once for a host's local-only song using strict cleaned title/artist, edition and 3 s duration matching (cancelling on skip/leave, respecting Local Only, keeping library copies local, never opening room URLs or reporting lossless/Bit-Perfect); unit tests added, device check pending.
 
+
+## Google Cast queue for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Google Cast appends one prepared song with a 20 s preload hint and its own receiver-only audio and cover URLs. The phone consumes its normal queue once on handoff. Rejected queues use single loads. Near the end, fallback polling drops from 750 to 150 ms.
+- Not built. 54 standalone JVM tests passed with Cast 22.3.1 and substitutes for app dependencies. CI and real TV timing, cover display, playback controls and play reporting remain pending.
+
+## Cast cover art for 2.5.0, unreleased
+
+- 2027-01-02 Gemini Helium. Local cast songs now decode a memory-bounded JPEG cover (up to 720 px, max 512 KB, 1 s cap) via `ArtworkLoader` and serve it from `CastMediaServer` under its own unguessable path, only to the receiver's address, with the same lifetime as the song's stream and CORS/CORP headers for the Cast receiver.
+- Google Cast adds the cover to `MediaMetadata` images, UPnP DIDL adds XML-escaped `<upnp:albumArtURI>`, preloaded next songs carry their own cover, and YouTube songs pass only clean public `https://` artwork URLs (no query, fragment, port override or credentials). Private server cover URLs, file paths and sign-ins are never exposed, and missing/failing covers never stop audio.
+- Focused unit tests added in `CastMediaServerTest`, `CastProtocolTest` and `CastHandoffTest`. Not built or run locally (CI pending); real TV verification pending.
 ## Privacy and safety fixes for 2.5.0, unreleased
 
 - 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).

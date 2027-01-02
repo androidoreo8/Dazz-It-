@@ -1892,7 +1892,9 @@ class DazzitViewModel internal constructor(
         // Decoder recovery uses manual queue policy to escape repeat-one, without a user retry.
         val userRequested = manual && failedTrack == null
         if (!userRequested && next.origin == Origin.LIBRARY) _uiState.update { it.copy(libraryRun = true) }
-        if (!userRequested) bufferOnlineAdvance(next.track)
+        // Cast replaces the track synchronously, including a receiver-side advance.
+        // Publishing an intermediate state here would tear down the playing notification.
+        if (!userRequested && !(castActive && cast.googleActive)) bufferOnlineAdvance(next.track)
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
         emitTrackTransition(
             direction = 1,

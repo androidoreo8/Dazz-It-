@@ -28,29 +28,38 @@ internal class CastPreparation<V>(scope: CoroutineScope, prepare: (Job) -> V) {
     suspend fun await(): V? = result.await()
 }
 
-/** One private preparation per playing song. No receiver URL exists until the phone commits. */
-internal class CastPreload<T, V> {
+/** Only a matching automatic advance can take ownership of the pending stream. */
+internal class CastPreload<T, V>(private val onDiscard: () -> Unit = {}) {
     private var attempted = false
     private var preview: CastPreview<T>? = null
     private var pending: CastPreparation<V>? = null
     private var advancing = false
 
     fun validate() {
-        if (preview?.stillCurrent?.invoke() == false) discard()
+        if (!advancing && preview?.stillCurrent?.invoke() == false) discard()
     }
 
-    fun update(remainingMs: Long, peek: () -> CastPreview<T>?, start: (T) -> CastPreparation<V>) {
-        if (attempted || remainingMs !in 1L..25_000L) return
+    fun owns(preparation: CastPreparation<V>): Boolean {
+        validate()
+        return pending === preparation && preparation.signal.isActive
+    }
+
+    fun update(remainingMs: Long, peek: () -> CastPreview<T>?, start: (T) -> CastPreparation<V>): CastPreparation<V>? {
+        if (attempted || remainingMs !in 1L..25_000L) return null
         attempted = true
-        val choice = peek() ?: return
+        val choice = peek() ?: return null
         preview = choice
-        pending = start(choice.track)
+        return start(choice.track).also { pending = it }
     }
 
     fun discard() {
-        pending?.signal?.cancel()
+        val old = pending
         pending = null
         preview = null
+        if (old != null) {
+            old.signal.cancel()
+            onDiscard()
+        }
     }
 
     // The normal phone advance consumes the queue synchronously. Validate before it edits the tail.

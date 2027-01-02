@@ -1,6 +1,7 @@
 package app.dazzit.player.stream.cast
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -108,7 +109,26 @@ class CastProtocolTest {
         assertTrue("protocolInfo=\"http-get:*:audio/flac:DLNA.ORG_OP=01;DLNA.ORG_CI=0;" in didl)
         assertTrue("size=\"1234\" duration=\"1:02:03.045\"" in didl)
         assertTrue(">http://192.168.1.5:5000/token/track.flac</res>" in didl)
+        assertFalse("albumArtURI" in didl)
         assertEquals("A <Song>", UpnpProtocol.soapValue(didl, "title"))
+    }
+
+    @Test
+    fun didlEscapesAlbumArtUriAndOmitsNonWebUrls() {
+        val art = "http://192.168.1.5:5000/token/cover.jpg?a=1&b=<2>"
+        val withArt = UpnpProtocol.didlLite(
+            "http://192.168.1.5:5000/token/track.flac",
+            CastMetadata("Song", "Artist", "Album", "audio/flac", 1234, 60_000, artUrl = art),
+        )
+        assertTrue("<upnp:albumArtURI>http://192.168.1.5:5000/token/cover.jpg?a=1&amp;b=&lt;2&gt;</upnp:albumArtURI>" in withArt)
+        assertEquals(art, UpnpProtocol.soapValue(withArt, "albumArtURI"))
+        for (bad in listOf("", "file:///storage/cover.jpg", "content://media/external/audio/albumart/1")) {
+            val didl = UpnpProtocol.didlLite(
+                "http://192.168.1.5:5000/token/track.flac",
+                CastMetadata("Song", "Artist", "Album", "audio/flac", 1234, 60_000, artUrl = bad),
+            )
+            assertFalse(bad, "albumArtURI" in didl)
+        }
     }
 
     @Test
@@ -198,5 +218,43 @@ class CastProtocolTest {
         assertEquals(CastRoute.NONE, route("subsonic:1:2", "https", "example.com", localOnly = true))
         assertEquals(CastRoute.NONE, route(cue = 5_000))
         assertEquals(CastRoute.NONE, route("nas:1", "smb", "nas"))
+    }
+
+    @Test
+    fun sizesCoversWithinLimitWithoutUpscaling() {
+        assertEquals(720 to 360, CastSources.fitCoverSize(1440, 720))
+        assertEquals(360 to 720, CastSources.fitCoverSize(720, 1440))
+        assertEquals(720 to 720, CastSources.fitCoverSize(1000, 1000))
+        assertEquals(500 to 500, CastSources.fitCoverSize(500, 500))
+        assertEquals(720 to 1, CastSources.fitCoverSize(4000, 1))
+        assertNull(CastSources.fitCoverSize(0, 500))
+    }
+
+    @Test
+    fun allowsOnlyCleanPublicYouTubeCoverUrls() {
+        val allowed = listOf(
+            "https://lh3.googleusercontent.com/abc123=w1200-h1200-l90-rj",
+            "https://yt3.ggpht.com/abc123=w544-h544-l90-rj",
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+        )
+        for (url in allowed) assertEquals(url, url, CastSources.publicYouTubeCoverUrl(url))
+        val rejected = listOf(
+            "",
+            "http://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oaymwEc&rs=AOn4CL",
+            "https://lh3.googleusercontent.com/abc123?token=secret",
+            "https://lh3.googleusercontent.com/abc123?",
+            "https://lh3.googleusercontent.com/abc123#frag",
+            "https://user:pass@lh3.googleusercontent.com/abc123",
+            "https://lh3.googleusercontent.com:8443/abc123",
+            "https://lh3.googleusercontent.com/",
+            "https://192.168.1.9/Items/1/Images/Primary",
+            "https://evil-ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+            "https://ytimg.com.evil.org/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+            "file:///storage/emulated/0/cover.jpg",
+            "content://media/external/audio/albumart/1",
+            "https://i.ytimg.com/vi/abc/maxresdefault.jpg\r\nX-Inject: 1",
+        )
+        for (url in rejected) assertNull(url, CastSources.publicYouTubeCoverUrl(url))
     }
 }

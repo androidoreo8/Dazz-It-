@@ -1,6 +1,7 @@
 package app.dazzit.player.stream.cast
 
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -54,12 +55,34 @@ internal sealed interface ByteRange {
     }
 }
 
+/** In-memory cover image served alongside its track on [CastMediaServer]. */
+internal class CastCover(
+    val bytes: ByteArray,
+    val width: Int,
+    val height: Int,
+    override val mime: String = "image/jpeg",
+) : CastSource {
+    override val length: Long get() = bytes.size.toLong()
+    override val fileName: String get() = "cover.jpg"
+
+    override fun open(offset: Long): InputStream = open(offset, length - offset)
+
+    override fun open(offset: Long, count: Long): InputStream {
+        val start = offset.toInt().coerceIn(0, bytes.size)
+        val size = count.toInt().coerceIn(0, bytes.size - start)
+        return ByteArrayInputStream(bytes, start, size)
+    }
+}
+
+internal data class PublishedMedia(val audioUrl: String, val coverUrl: String?)
+
 /**
- * Serves exactly one item, read only, at an unguessable path on one local address.
+ * Serves exactly one item (and optional cover image), read only, at unguessable paths on one local address.
  * Nothing else can be requested: there is no directory and no file name lookup.
  */
 internal class CastMediaServer(address: InetAddress, private val receiver: InetAddress) : Closeable {
-    private class Published(val path: String, val source: CastSource)
+    private class PublishedCover(val path: String, val source: CastCover)
+    private class Published(val path: String, val source: CastSource, val cover: PublishedCover?)
 
     private val server = ServerSocket().apply {
         reuseAddress = true
@@ -80,14 +103,27 @@ internal class CastMediaServer(address: InetAddress, private val receiver: InetA
 
     /** Replaces the served item and returns its address. The previous address stops working. */
     @Synchronized
-    fun publish(source: CastSource): String {
+    fun publish(source: CastSource): String = publish(source, null).audioUrl
+
+    /** Replaces the served item and optional cover image, returning both addresses. */
+    @Synchronized
+    fun publish(source: CastSource, cover: CastCover?): PublishedMedia {
         check(!server.isClosed)
-        val token = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val extension = source.fileName.substringAfterLast('.', "")
             .filter { it.isLetterOrDigit() && it.code < 128 }.take(5).lowercase()
-        val path = "/$token/track" + if (extension.isEmpty()) "" else ".$extension"
-        published = Published(path, source)
+        val path = "/${nextToken()}/track" + if (extension.isEmpty()) "" else ".$extension"
+        val publishedCover = cover?.takeIf { it.length > 0 }?.let {
+            PublishedCover("/${nextToken()}/cover.jpg", it)
+        }
+        published = Published(path, source, publishedCover)
         dropConnections()
+        return PublishedMedia(urlFor(path), publishedCover?.let { urlFor(it.path) })
+    }
+
+    private fun nextToken(): String =
+        ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+
+    private fun urlFor(path: String): String {
         val literal = if (':' in host) "[$host]" else host
         return "http://$literal:${server.localPort}$path"
     }
@@ -154,9 +190,13 @@ internal class CastMediaServer(address: InetAddress, private val receiver: InetA
         val out = socket.getOutputStream()
         val method = request.getOrNull(0)
         val item = published
-        if (socket.inetAddress != receiver || item == null || request.getOrNull(1) != item.path) {
-            return respond(out, "404 Not Found", listOf("Content-Length: 0"))
-        }
+        val requestPath = request.getOrNull(1)
+        val (source, isCover) = when {
+            socket.inetAddress != receiver || item == null || requestPath == null -> null
+            requestPath == item.path -> item.source to false
+            item.cover != null && requestPath == item.cover.path -> item.cover.source to true
+            else -> null
+        } ?: return respond(out, "404 Not Found", listOf("Content-Length: 0"))
         // A Cast web receiver can preflight range requests to the current token only.
         if (method == "OPTIONS") return respond(out, "204 No Content", listOf(
             "Access-Control-Allow-Origin: *",
@@ -166,7 +206,6 @@ internal class CastMediaServer(address: InetAddress, private val receiver: InetA
         if (method != "GET" && method != "HEAD") {
             return respond(out, "405 Method Not Allowed", listOf("Allow: GET, HEAD, OPTIONS", "Content-Length: 0"))
         }
-        val source = item.source
         val total = source.length
         val wanted = ByteRange.parse(range, total)
         if (wanted == ByteRange.Unsatisfiable) {
@@ -182,9 +221,14 @@ internal class CastMediaServer(address: InetAddress, private val receiver: InetA
             "Cache-Control: no-store",
             "Access-Control-Allow-Origin: *",
             "Access-Control-Expose-Headers: Accept-Ranges, Content-Length, Content-Range",
-            "transferMode.dlna.org: Streaming",
-            "contentFeatures.dlna.org: ${UpnpProtocol.DLNA_FEATURES}",
         )
+        if (isCover) {
+            headers += "Cross-Origin-Resource-Policy: cross-origin"
+            headers += "transferMode.dlna.org: Interactive"
+        } else {
+            headers += "transferMode.dlna.org: Streaming"
+            headers += "contentFeatures.dlna.org: ${UpnpProtocol.DLNA_FEATURES}"
+        }
         if (part != null) headers += "Content-Range: bytes ${part.start}-${part.end}/$total"
         if (method == "HEAD") return respond(out, if (part == null) "200 OK" else "206 Partial Content", headers)
         source.open(start, count).use { data ->

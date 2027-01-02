@@ -419,7 +419,11 @@ internal fun DazzitViewModel.castTrack(track: LibraryTrack, history: Boolean, sw
 internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast.CastController.Host {
     override val localOnly: Boolean get() = _uiState.value.localOnly
     override val maxKbps: Int get() = _uiState.value.settings.streamQualityWifi.maxBitrateKbps
-    override fun castStarted(track: LibraryTrack, positionMs: Long) = recordPlaybackStart(track, positionMs)
+    override val castChanges get() = _uiState
+    override fun castStarted(track: LibraryTrack, positionMs: Long) {
+        recordPlaybackStart(track, positionMs)
+        if (cast.googleActive) scrobbleManager.onTrackSelected(track, track.durationMs)
+    }
 
     override fun resolveCastTrack(track: LibraryTrack): LibraryTrack {
         if (!ServerLinks.isServerTrack(track.id)) return track
@@ -479,7 +483,10 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
         playing: Boolean,
         buffering: Boolean,
     ) {
-        if (playing && !buffering) listening.advance(track.id, positionMs)
+        if (playing && !buffering) {
+            listening.advance(track.id, positionMs)
+            if (cast.googleActive && cast.heardCurrent) scrobbleManager.onPositionProgress(track, positionMs, durationMs)
+        }
         if (!playing) listening.flush()
         val playback = when {
             buffering -> PlaybackState.Buffering
