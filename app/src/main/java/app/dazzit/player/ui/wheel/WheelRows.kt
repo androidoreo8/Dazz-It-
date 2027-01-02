@@ -197,7 +197,12 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
             WheelRow(
                 key = item.id,
                 title = item.title,
-                subtitle = item.subtitle,
+                subtitle = when {
+                    host.wheelControls -> item.subtitle
+                    category == LibraryCategory.FOLDERS || category == LibraryCategory.PLAYLISTS ->
+                        if (item.tracks.size == 1) "1 song" else "${item.tracks.size} songs"
+                    else -> item.subtitle
+                },
                 track = item.primaryTrack,
                 letter = item.letter,
                 menu = { groupMenu(item.title, item.tracks) },

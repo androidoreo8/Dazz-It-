@@ -34,7 +34,7 @@ internal fun WheelShellState.open(screen: TvScreen) =
 
 internal fun WheelShellState.showPlayer() {
     if (stack.last().kind == WheelKind.QUEUE) pop()
-    if (stack.last().arg != TvScreen.PLAYER.name) open(TvScreen.PLAYER)
+    if (stack.last().kind != WheelKind.ROOT || stack.last().arg != TvScreen.PLAYER.name) open(TvScreen.PLAYER)
 }
 
 internal fun tvRow(title: String, detail: String = "", open: () -> Unit) =
@@ -67,6 +67,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
         if (sessionOpen > 0) {
             field = null
             state.showPlayer()
+            state.stack.last().apply { index = 0; key = null }
         }
     }
     val settings = ui.settings
@@ -171,6 +172,6 @@ private fun recentRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, 
 
 @Composable
 internal fun TvHeading(title: String) {
-    Text(title, style = HigType.title2, color = MaterialTheme.colorScheme.onBackground,
+    Text(tvLabel(title), style = HigType.title2, color = MaterialTheme.colorScheme.onBackground,
         maxLines = 2, overflow = TextOverflow.Ellipsis)
 }

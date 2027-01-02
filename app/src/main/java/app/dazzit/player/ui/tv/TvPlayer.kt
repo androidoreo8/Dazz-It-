@@ -91,9 +91,9 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, s
                     if (canAnimate && settings.trackArtworkVideoEnabled) TvVideo(ui, vm)
                 }
             }
-            Text(track.title, style = HigType.title1, color = colors.label,
+            Text(tvLabel(track.title), style = HigType.title1, color = colors.label,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = HigType.title2, color = colors.secondaryLabel,
+            Text(tvLabel(track.artist), style = HigType.title2, color = colors.secondaryLabel,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             TvProgress(target ?: position.value, ui.durationMs)
         }
@@ -128,7 +128,7 @@ private fun TvLyrics(ui: DazzitUiState, position: Long) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         for (i in index - 1..index + 1) {
             val line = lyrics.lines.getOrNull(i) ?: continue
-            Text(line.text, color = if (i == index) colors.accent else colors.secondaryLabel,
+            Text(tvLabel(line.text), color = if (i == index) colors.accent else colors.secondaryLabel,
                 style = if (i == index) HigType.title1 else HigType.title2,
                 maxLines = if (i == index) 3 else 2, overflow = TextOverflow.Ellipsis)
         }

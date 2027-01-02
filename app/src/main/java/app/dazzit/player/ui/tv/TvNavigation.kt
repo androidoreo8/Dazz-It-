@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,10 +33,17 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 
 internal fun Context.isTelevision(): Boolean =
     getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+private val privateLink = Regex("""(?i)(?:[a-z][a-z0-9+.-]*://|[?&](?:token|sig|signature|key|auth)=)""")
+
+/** A missing tag can fall back to a stream locator. Never render it as a label. */
+internal fun tvLabel(value: String): String =
+    if (privateLink.containsMatchIn(value)) "Unavailable" else value
 
 @Composable
 internal fun TvNavigation(state: WheelShellState, content: @Composable (WheelPage) -> Unit) {
@@ -56,6 +64,10 @@ internal fun TvList(
     if (rows.isEmpty()) return
     val keys = remember(rows) { stableItemKeys(rows, "tv") { it.key } }
     val index = restoreIndex(keys, page.key, page.index)
+    SideEffect {
+        page.index = index
+        page.key = keys[index]
+    }
     val state = page.list
     val requester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -66,46 +78,52 @@ internal fun TvList(
         pressed = null
     }
     LaunchedEffect(Unit) { requester.requestFocus() }
-    LaunchedEffect(index, rows.size) {
-        val layout = state.layoutInfo
-        val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
-        if (item == null || item.offset < 0 || item.offset + item.size > layout.viewportEndOffset) {
-            val count = layout.visibleItemsInfo.count { it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset }
-            val first = if (index <= state.firstVisibleItemIndex) index else (index - count + 1).coerceIn(0, index)
-            state.scrollToItem(first)
-            val visible = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-            if (visible == null || visible.offset + visible.size > state.layoutInfo.viewportEndOffset) {
-                state.scrollToItem(index)
+    LaunchedEffect(index, rows.size, state) {
+        // Also respond to a changed row height (new metadata) or a resized window.
+        snapshotFlow {
+            val layout = state.layoutInfo
+            val visible = layout.visibleItemsInfo
+            val item = visible.firstOrNull { it.index == index }
+            when {
+                layout.totalItemsCount <= index || visible.isEmpty() -> null
+                item != null && item.offset >= 0 && item.offset + item.size <= layout.viewportEndOffset -> null
+                index <= state.firstVisibleItemIndex -> index
+                else -> {
+                    val count = visible.count { it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset }
+                    (index - count + 1).coerceIn(state.firstVisibleItemIndex + 1, index)
+                }
             }
-        }
+        }.filterNotNull().collect { state.scrollToItem(it) }
     }
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
         preview(rows[index])
         LazyColumn(
             state = state,
             userScrollEnabled = false,
-            modifier = Modifier.weight(1f).fillMaxHeight()
+            modifier = Modifier.weight(1f).fillMaxHeight().testTag("tv_list")
                 .focusRequester(requester)
                 .onFocusChanged { if (!it.hasFocus) cancelPress() }
                 .onPreviewKeyEvent { event ->
                     val key = event.nativeKeyEvent
                     val down = key.action == KeyEvent.ACTION_DOWN
-                    val row = rows[index]
+                    val at = restoreIndex(keys, page.key, page.index)
+                    val row = rows[at]
                     when (key.keyCode) {
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (down) {
                             cancelPress()
                             val step = if (key.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
-                            page.index = (restoreIndex(keys, page.key, page.index) + step).coerceIn(rows.indices)
+                            page.index = (at + step).coerceIn(rows.indices)
                             page.key = keys[page.index]
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) {
+                            cancelPress()
                             seek?.invoke(key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT, key.repeatCount)
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
                         KeyEvent.KEYCODE_BUTTON_A -> {
                             if (down && key.repeatCount == 0) {
                                 cancelPress()
-                                pressed = keys[index]
+                                pressed = keys[at]
                                 row.menu?.let { menu ->
                                     hold = scope.launch {
                                         delay(ViewConfiguration.getLongPressTimeout().toLong())
@@ -114,7 +132,7 @@ internal fun TvList(
                                     }
                                 }
                             } else if (key.action == KeyEvent.ACTION_UP) {
-                                val click = !key.isCanceled && pressed == keys[index]
+                                val click = !key.isCanceled && pressed == keys[at]
                                 cancelPress()
                                 if (click) row.open()
                             }
@@ -152,9 +170,9 @@ private fun TvOption(row: WheelRow, active: Boolean) {
             }
             .padding(horizontal = 18.dp, vertical = 12.dp),
     ) {
-        Text(row.title, style = HigType.title2, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tvLabel(row.title), style = HigType.title2, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (row.subtitle.isNotBlank()) {
-            Text(row.subtitle, style = HigType.body, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tvLabel(row.subtitle), style = HigType.body, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
