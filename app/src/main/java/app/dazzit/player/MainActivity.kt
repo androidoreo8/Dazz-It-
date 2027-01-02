@@ -106,6 +106,11 @@ import app.dazzit.player.ui.wheel.LocalWheelHost
 import app.dazzit.player.ui.wheel.WheelHost
 import app.dazzit.player.ui.wheel.WheelShellState
 import app.dazzit.player.ui.wheel.WheelText
+import app.dazzit.player.ui.tv.isTelevision
+import app.dazzit.player.ui.tv.isTvLauncherStart
+import app.dazzit.player.ui.tv.isTvSessionStart
+import app.dazzit.player.ui.tv.handleTvMediaKey
+import app.dazzit.player.ui.tv.TvShell
 import app.dazzit.player.ui.wheel.WheelTextDialog
 import app.dazzit.player.ui.wheel.rememberWheelLayoutOn
 import app.dazzit.player.dap.dapPlayback
@@ -118,6 +123,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class MainActivity : PlayerActivity() {
+    private val television by lazy { isTelevision() }
+    private val tvSessionOpen = mutableStateOf(0)
 
     private val wheelState = WheelShellState()
     private var wheelOnList = false
@@ -138,6 +145,7 @@ class MainActivity : PlayerActivity() {
     private val volumeKeys by lazy { PlayerVolumeKeys(this, player) }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (television) return player.handleTvMediaKey(event) || super.dispatchKeyEvent(event)
         val surface = mainDapWindow
         // Without DAP keys the volume keys work even before the first page is ready.
         val handled = if (surface != null && hasWindowFocus()) {
@@ -363,6 +371,7 @@ class MainActivity : PlayerActivity() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             val off = intent.action == Intent.ACTION_SCREEN_OFF
             AppPowerPolicy.update { it.copy(screenInteractive = !off) }
+            if (television) return
             if (!off) {
                 leavingForLock = false
                 return
@@ -431,6 +440,11 @@ class MainActivity : PlayerActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (television) {
+            val next = kotlin.math.abs(tvSessionOpen.value) + 1
+            if (intent.isTvLauncherStart()) tvSessionOpen.value = -next
+            else if (intent.isTvSessionStart()) tvSessionOpen.value = next
+        }
         if (app.dazzit.player.share.DazzMeHub.acceptView(intent)) return
         handleHome(intent)
         if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED && intent.component?.className == "app.dazzit.player.UsbLaunch") player.onUsbLaunch()
@@ -469,7 +483,12 @@ class MainActivity : PlayerActivity() {
             screenOffRegistered = true
         }
         super.onCreate(savedInstanceState)
-        startupVolumeJob = applyStartupMediaVolume(savedInstanceState != null) { player }
+        if (television) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            if (intent.isTvSessionStart()) tvSessionOpen.value++
+        } else {
+            startupVolumeJob = applyStartupMediaVolume(savedInstanceState != null) { player }
+        }
         if (savedInstanceState == null && app.dazzit.player.share.DazzMeHub.acceptView(intent)) {
             setIntent(Intent(this, MainActivity::class.java))
         }
@@ -492,6 +511,13 @@ class MainActivity : PlayerActivity() {
             val vm = player
             // The position moves many times a second. Only the open player and the mini player follow it.
             val originalState by vm.screenState.collectAsStateWithLifecycle(firstState)
+            if (television) {
+                TvShell(originalState, vm, tvSessionOpen.value)
+                LaunchedEffect(originalState.isStartupReady) {
+                    if (originalState.isStartupReady) reportFullyDrawn()
+                }
+                return@setContent
+            }
             val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
             val uiState = remember(originalState, performance.value) { originalState.withPerformance(performance.value) }
             val navController = rememberNavController()

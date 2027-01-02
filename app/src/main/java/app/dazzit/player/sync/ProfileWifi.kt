@@ -28,11 +28,12 @@ import uniffi.dazzit_core.syncListen
 private const val SERVICE = "_dazzit-sync._tcp."
 
 /** Like DACIt's WifiProof, discovery supplies a route only. No name or address grants trust. */
-private class Discovery(private val context: Context) {
+private class Discovery(private val context: Context, private val allowEthernet: Boolean) {
     private val cm = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
-    private fun onWifi(network: android.net.Network): Boolean {
+    private fun onLocalNetwork(network: android.net.Network): Boolean {
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+        return (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            (allowEthernet && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) &&
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
             cm.getLinkProperties(network)?.linkAddresses.orEmpty().any {
                 it.address is Inet4Address && it.address.isSiteLocalAddress
@@ -42,18 +43,20 @@ private class Discovery(private val context: Context) {
     fun problem(): SyncProblem = if (cm.activeNetwork?.let(cm::getNetworkCapabilities)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
         SyncProblem("Turn off your VPN to sync.")
-    } else SyncProblem("Put both devices on the same Wi-Fi.")
+    } else SyncProblem(if (allowEthernet) "Use the same network on both devices." else "Put both devices on the same Wi-Fi.")
 
     // Recheck this short-lived snapshot before opening and using the socket.
     @Suppress("DEPRECATION")
-    private val wifi = cm.activeNetwork?.takeIf(::onWifi)
-        ?: cm.allNetworks.firstOrNull(::onWifi) ?: throw problem()
+    private val wifi = cm.activeNetwork?.takeIf(::onLocalNetwork)
+        ?: cm.allNetworks.firstOrNull(::onLocalNetwork) ?: throw problem()
     private val nsd = checkNotNull(context.getSystemService(NsdManager::class.java))
-    private val lock = checkNotNull(context.applicationContext.getSystemService(WifiManager::class.java))
-        .createMulticastLock("dazzit_profile_mdns").apply { setReferenceCounted(false) }
+    private val lock = if (cm.getNetworkCapabilities(wifi)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+        checkNotNull(context.applicationContext.getSystemService(WifiManager::class.java))
+            .createMulticastLock("dazzit_profile_mdns").apply { setReferenceCounted(false) }
+    } else null
 
     fun address(): String {
-        if (!onWifi(wifi)) throw problem()
+        if (!onLocalNetwork(wifi)) throw problem()
         val links = checkNotNull(cm.getLinkProperties(wifi)).linkAddresses
         return checkNotNull(links.map { it.address }.first { it is Inet4Address && it.isSiteLocalAddress }.hostAddress)
     }
@@ -72,7 +75,7 @@ private class Discovery(private val context: Context) {
             this.port = port
             if (Build.VERSION.SDK_INT >= 33) network = wifi
         }
-        lock.acquire()
+        lock?.acquire()
         try {
             nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
             try {
@@ -82,7 +85,7 @@ private class Discovery(private val context: Context) {
                 runCatching { nsd.unregisterService(listener) }
             }
         } finally {
-            lock.release()
+            lock?.release()
         }
     }
 
@@ -100,7 +103,7 @@ private class Discovery(private val context: Context) {
                 if (info.serviceType.trim('.') == SERVICE.trim('.')) found.complete(info)
             }
         }
-        lock.acquire()
+        lock?.acquire()
         try {
             if (Build.VERSION.SDK_INT >= 33) {
                 nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, context.mainExecutor, listener)
@@ -126,7 +129,7 @@ private class Discovery(private val context: Context) {
             check(host is Inet4Address && host.isSiteLocalAddress)
             return checkNotNull(host.hostAddress) to info.port.toUShort()
         } finally {
-            lock.release()
+            lock?.release()
         }
     }
 }
@@ -139,7 +142,7 @@ private suspend fun <T> ProfileLink.io(action: () -> T): T = coroutineScope {
     }
 }
 
-internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
+internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle, private val allowEthernet: Boolean = false) {
     private val app = context.applicationContext
 
     suspend fun pair(
@@ -180,7 +183,7 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
                 this@withContext.cancel()
             }
         }
-        val discovery = Discovery(app)
+        val discovery = Discovery(app, allowEthernet)
         lifecycle.addObserver(observer)
         var active: ProfileLink? = null
         try {

@@ -3,7 +3,7 @@
 ## Resume here
 
 - **Merged on `next/301`:** Pure Mode master switch, Surfans size and Play-first focus (plus dedicated Pause/Play keys), two-clock USB DAC fix (plus test rounding fix), lyrics Save and Reject, badge dots removed, shared swipe button spring (with live `mapped` lookup fix), Repeat One manual skip, and Mixxit+ restored (reverted `896b2431`, merged `fix/mixxit-ready`, Pure Mode kept).
-- **Not in `next/301`:** Android TV (reverted in `3fe5a3fe`; kept on `integrate/tv-301`).
+- **On `integrate/tv-301` only (not in `next/301`):** Android TV (`feature/android-tv-4`, reverted from `next/301` in `3fe5a3fe`).
 - **Pending device checks:** Odo DAC listening test at 44.1/48/192 kHz, Pure Mode on a real DAC, Surfans sizes and wheel, lock screen player, likes, lyrics Save and Reject, casting, swipe button touch feel, Repeat One manual skip, and remaining TV checks (TV offline/in use).
 - **Mixxit+ device check (2027-01-03, ARM64 tablet):** Verified on generated 24 s FLACs with loud, quiet, silent, and transient passages (no `range stem=other` error). 44.1 kHz / 16-bit: passed in ~25.2 s, peak 695 MB PSS / 355 MB native heap (493 MB after); sliders, Compare original, and Reset passed. 192 kHz / 24-bit: passed (cancel at 46% resumed from 92%), peak 856 MB PSS / 438 MB native heap (577 MB after).
 - **Release waits for the owner:** decide between 3.0.1 "Stable 2" or `v3.0.1-nightly.1`. Before the app ships: fresh leaderboard server backup, D1 migration `0001` once, then worker deploy.
@@ -55,6 +55,25 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-0
 - Import accepts one self-contained Spleeter graph with four named outputs (96 MiB maximum), or four stem-labeled graphs (48 MiB each). Both use private storage and share the vocal engine.
 - Rust applies 4096-point periodic Hann windows every 1024 samples at 44.1 kHz. A split uses 512 stereo frames and 1024 bins. All four estimates contribute to ratio masks, with the mean mask above the trained band. Preparation runs one graph at a time, waits for memory and cooling, and defaults to charging on slow devices.
 - Verified file hashes, tensor names, dimensions and metadata. A synthetic stereo split through desktop ONNX Runtime 1.20.0 and the reference calculation reconstructed at -156.9 dB residual. Original TensorFlow parity, Android memory, separation quality and device playback remain unchecked.
+
+## Android TV on feature/android-tv-4 (3.0.0 base)
+
+- 2027-01-02 Gemini Helium: Merged `origin/main` (3.0.0, versionCode 211), kept both sides of `STATUS.md`. Fixed `Recently played` missing active/Up Next songs (restoring the Home cover shelf), fixed Recap singular/plural counts (`1 day`, `1 artist`), and added remote-friendly Full screen view on Now Playing (Back or OK exits, Left/Right seeks).
+- CI run [53315063274](https://github.com/androidoreo8/Dazz-It-/actions/runs/53315063274) passed Rust checks, app tests, ARM64 and ARMv7 APKs (`021b9531`). Tested ARMv7 builds on a 1080p ARMv7 Android 14 TV using remote keys only: Leanback banner/launch, focus across Home/Library/Search+keyboard/Search online/Playlists/Recently played/Recap/Settings/Theme/Sources/Output/Sound/My devices/Widdit/Updates, EQ/Bass controls, Play/Pause/Next/Previous/Queue/Hold OK, Full screen seek/exit, clean Back exit with background playback, zero crashes. Left unchecked: audible sound, local music files, lyrics with a vocal track, Video mode (Performance mode defaults on for 32-bit TV), account sign-in, pairing/rooms.
+
+## Android TV on feature/android-tv-3, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Merged the 2.5.0 fixes. TV Home uses artwork, playback and first-run shortcuts. Home keeps four previews per collection and restores the recent shelf while history reloads. Search results show covers. Improved focus, keyboard cancellation, provider sign-in, player seeking, tone controls, album matching and device review. Wired TV pairing requires a private IPv4 address.
+- The earlier build played online music on a 1080p ARMv7 TV. Both APKs built on 2d7c8168. Hold OK now times from key-down and detects delayed callbacks on release. The remote test now measures lazy rows after a page change and checks actual line height separately from horizontal ellipsis. CI rerun pending. Check remote, overscan, sign-in, pairing and playback on the TV. No local builds or device runs.
+
+## Android TV on feature/android-tv-2, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Continued the TV work on the 2.5.0 phone base. Shared APK per ABI, launcher and TV detection, wheel library and song actions, Home, recap, recents, playlists, keyboard and online search. The shared player drives transport, accelerated seek, lyrics, queue and optional video. Settings includes storage, embedded sign-ins, theme, sound, output, phone-scanned My devices pairing and sync, Widdit codes and ABI-matched updates.
+- Performance mode defaults on for weak, low-RAM and 32-bit-only TVs. TV declines native DSD prompts. No changes to playback engines, fidelity or phone layouts. See [Android TV](docs/ANDROID-TV.md) for limits and checks.
+- Added 960 by 540 dp Robolectric remote, focus, Back, text and phone routing coverage plus an ARMv7-only updater case. Verified source manifest, banner dimensions, Kotlin syntax and whitespace only. **Not built, tests not run, no device or TV validation.** CI must check compilation, merged manifest and tests. Real TV checks include remote focus, provider pages, keyboard, storage, pairing, rooms, video, ambient mode, background playback and ARMv7 installation and update.
+
+- 2027-01-02 Gemini Helium: Added [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md) for the static website (tokens, rules, inconsistencies, and ranked suggestions; docs only, no site or app edits).
+- 2027-01-02 Gemini Helium: Applied approved website fixes on `feature/website-fixes` (WebP lightbox with PNG fallback keeping existing full-color RGB WebPs, ARIA tabpanel/arrow/Home/End keys, lightbox focus trap/Escape/inert, live reduced-motion listeners in `site.js`/`wave.js`, CSS fallbacks for backdrop-filter/color-mix/dvh/container queries, token/weight/glass cleanup, removed 01-05 prefixes and em-dashes, updated `docs/WEB-DESIGN.md`). Verified locally with Playwright Chromium and `node --check`; not published.
 
 ## Stable 3.0.0 (planned as 2.5.0)
 
