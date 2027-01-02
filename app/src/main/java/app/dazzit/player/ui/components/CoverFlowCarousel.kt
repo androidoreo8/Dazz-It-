@@ -13,13 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +39,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.snapshotFlow
@@ -281,130 +281,143 @@ fun CoverFlowCarousel(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val cur = if (isDragging) liveDragPos else animIdx.value
-            val centerIdx = cur.roundToInt().coerceIn(0, items.lastIndex)
+            val centerIdx by remember(items.size) {
+                derivedStateOf {
+                    val cur = if (isDragging) liveDragPos else animIdx.value
+                    cur.roundToInt().coerceIn(0, items.lastIndex)
+                }
+            }
             val minSlot = max(0, centerIdx - 5)
             val maxSlot = min(items.lastIndex, centerIdx + 5)
+            // Symmetric 3D CoverFlow placement: side covers recede inward toward center
+            val centerGap = coverPx * 0.56f * safeConfig.sideSpacing
+            val outerStep = coverPx * 0.30f * safeConfig.sideSpacing
+            val offsetYPx = with(density) { offsetY.toPx() }
+            val centerShape = remember { RoundedCornerShape(10.dp) }
+            val sideShape = remember { RoundedCornerShape(8.dp) }
+            val reflectionShape = remember { RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp) }
+            val bgSurface = MaterialTheme.colorScheme.surface
+            val reflectionFade = remember(bgSurface) {
+                Brush.verticalGradient(
+                    0.0f to bgSurface.copy(alpha = 0.25f),
+                    0.62f to bgSurface.copy(alpha = 0.88f),
+                    1.0f to bgSurface,
+                )
+            }
 
             for (idx in minSlot..maxSlot) {
                 val item = items[idx]
-                val rel = idx - cur
-                val absRel = abs(rel)
-                val isCenter = absRel < 0.45f
-                val zOrder = 50f - absRel * 5f
+                key(idx, item.id) {
+                    val distSlots = abs(idx - centerIdx)
+                    val isCenter = distSlots == 0
+                    val zOrder = 50f - distSlots * 5f
+                    val shape = if (isCenter) centerShape else sideShape
 
-                // Symmetric 3D CoverFlow placement: side covers recede inward toward center
-                val centerGap = coverPx * 0.56f * safeConfig.sideSpacing
-                val outerStep = coverPx * 0.30f * safeConfig.sideSpacing
-                val offsetX = when {
-                    absRel <= 1f -> rel * centerGap
-                    else -> sign(rel) * (centerGap + (absRel - 1f) * outerStep)
-                }
-                val tiltDeg = -sign(rel) * (min(absRel, 1.0f) * safeConfig.sideTiltDeg +
-                    ((absRel - 1f).coerceAtLeast(0f)) * 4f).coerceIn(0f, 78f)
-                val coverScale = if (absRel < 1f) {
-                    1.0f - absRel * 0.24f
-                } else {
-                    (0.76f - (absRel - 1f) * 0.045f).coerceIn(0.56f, 0.76f)
-                }
-                val itemAlpha = (1f - ((absRel - 3.6f).coerceAtLeast(0f) / 1.4f)).coerceIn(0f, 1f)
-                val shape = RoundedCornerShape(if (isCenter) 10.dp else 8.dp)
-
-                Column(
-                    modifier = Modifier
-                        .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToPx()) }
-                        .zIndex(zOrder)
-                        .graphicsLayer {
-                            rotationY = if (absRel < 0.01f) 0f else tiltDeg
-                            scaleX = coverScale
-                            scaleY = coverScale
-                            alpha = itemAlpha
-                            cameraDistance = 12f * density.density
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(adaptiveSizeDp)
-                            .clip(shape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .border(
-                                width = if (isCenter && safeConfig.showGlow) 1.5.dp else 0.75.dp,
-                                color = if (isCenter && safeConfig.showGlow) {
-                                    MaterialTheme.colorScheme.primary
+                            .zIndex(zOrder)
+                            .graphicsLayer {
+                                val cur = if (isDragging) liveDragPos else animIdx.value
+                                val rel = idx - cur
+                                val absRel = abs(rel)
+                                val offsetX = when {
+                                    absRel <= 1f -> rel * centerGap
+                                    else -> sign(rel) * (centerGap + (absRel - 1f) * outerStep)
+                                }
+                                val tiltDeg = -sign(rel) * (min(absRel, 1.0f) * safeConfig.sideTiltDeg +
+                                    ((absRel - 1f).coerceAtLeast(0f)) * 4f).coerceIn(0f, 78f)
+                                val coverScale = if (absRel < 1f) {
+                                    1.0f - absRel * 0.24f
                                 } else {
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                },
-                                shape = shape,
-                            )
-                            .spotlightAnchorBounds(item.primaryTrack.id)
-                            .combinedClickable(
-                                onClick = { onItemClick(idx, item) },
-                                onLongClick = onItemLongPress?.let { cb -> { cb(idx, item) } },
-                            )
-                            .testTag("${itemTagPrefix}_$idx"),
+                                    (0.76f - (absRel - 1f) * 0.045f).coerceIn(0.56f, 0.76f)
+                                }
+                                val itemAlpha = (1f - ((absRel - 3.6f).coerceAtLeast(0f) / 1.4f)).coerceIn(0f, 1f)
+                                translationX = offsetX
+                                translationY = offsetYPx
+                                rotationY = if (absRel < 0.01f) 0f else tiltDeg
+                                scaleX = coverScale
+                                scaleY = coverScale
+                                alpha = itemAlpha
+                                cameraDistance = 12f * density.density
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
-                            StitchTrackArtwork(
-                                uri = item.primaryTrack.uri,
-                                coverUrl = item.primaryTrack.coverUrl,
-                                contentDescription = "${item.title} artwork",
-                                maxDimPx = safeConfig.artResolution.maxDimPx,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            LibraryCardArtworkLayer(
-                                uri = item.primaryTrack.uri,
-                                trackKey = item.id,
-                                contentDescription = "${item.title} artwork",
-                                gradientStyle = safeConfig.gradientStyle,
-                                resolutionPx = safeConfig.artResolution.maxDimPx,
-                                isHorizontalGradient = false,
-                                isFocused = isCenter,
-                                shape = shape,
-                                coverUrl = item.primaryTrack.coverUrl,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        if (idx == safeActive) centerOverlay?.invoke()
-                    }
-
-                    if (showReflection) {
-                        val bgSurface = MaterialTheme.colorScheme.surface
                         Box(
                             modifier = Modifier
-                                .size(width = adaptiveSizeDp, height = reflectionHeightDp)
-                                .clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
-                                .clipToBounds(),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(adaptiveSizeDp)
-                                    .graphicsLayer {
-                                        scaleY = -1f
-                                        alpha = safeConfig.reflectionAlpha
+                                .size(adaptiveSizeDp)
+                                .clip(shape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(
+                                    width = if (isCenter && safeConfig.showGlow) 1.5.dp else 0.75.dp,
+                                    color = if (isCenter && safeConfig.showGlow) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                                     },
-                            ) {
+                                    shape = shape,
+                                )
+                                .spotlightAnchorBounds(item.primaryTrack.id)
+                                .combinedClickable(
+                                    onClick = { onItemClick(idx, item) },
+                                    onLongClick = onItemLongPress?.let { cb -> { cb(idx, item) } },
+                                )
+                                .testTag("${itemTagPrefix}_$idx"),
+                        ) {
+                            if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
                                 StitchTrackArtwork(
                                     uri = item.primaryTrack.uri,
                                     coverUrl = item.primaryTrack.coverUrl,
-                                    contentDescription = null,
-                                    maxDimPx = min(180, if (safeConfig.artResolution.maxDimPx == 0) 180 else safeConfig.artResolution.maxDimPx),
+                                    contentDescription = "${item.title} artwork",
+                                    maxDimPx = safeConfig.artResolution.maxDimPx,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                LibraryCardArtworkLayer(
+                                    uri = item.primaryTrack.uri,
+                                    trackKey = item.id,
+                                    contentDescription = "${item.title} artwork",
+                                    gradientStyle = safeConfig.gradientStyle,
+                                    resolutionPx = safeConfig.artResolution.maxDimPx,
+                                    isHorizontalGradient = false,
+                                    isFocused = isCenter,
+                                    shape = shape,
+                                    coverUrl = item.primaryTrack.coverUrl,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
+                            if (idx == safeActive) centerOverlay?.invoke()
+                        }
+
+                        if (showReflection) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0.0f to bgSurface.copy(alpha = 0.25f),
-                                            0.62f to bgSurface.copy(alpha = 0.88f),
-                                            1.0f to bgSurface,
-                                        ),
-                                    ),
-                            )
+                                    .size(width = adaptiveSizeDp, height = reflectionHeightDp)
+                                    .clip(reflectionShape)
+                                    .clipToBounds(),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(adaptiveSizeDp)
+                                        .graphicsLayer {
+                                            scaleY = -1f
+                                            alpha = safeConfig.reflectionAlpha
+                                        },
+                                ) {
+                                    StitchTrackArtwork(
+                                        uri = item.primaryTrack.uri,
+                                        coverUrl = item.primaryTrack.coverUrl,
+                                        contentDescription = null,
+                                        maxDimPx = min(180, if (safeConfig.artResolution.maxDimPx == 0) 180 else safeConfig.artResolution.maxDimPx),
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(reflectionFade),
+                                )
+                            }
                         }
                     }
                 }
