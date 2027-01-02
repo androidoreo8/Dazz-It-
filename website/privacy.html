@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'none';">
+  <title>Privacy Policy — Dazz It!</title>
+  <meta name="description" content="Privacy Policy for Dazz It!, a local-first Android music player with no ads, no Firebase Analytics, no Crashlytics, and no Sentry.">
+  <meta name="theme-color" content="#070709">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Privacy Policy — Dazz It!">
+  <meta property="og:description" content="What stays on your device, which permissions are used, and which optional services contact the network.">
+  <meta property="og:image" content="assets/img/deck.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="assets/img/icon-192.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="ambient-field" aria-hidden="true">
+    <div class="ambient-orb ambient-orb-primary"></div>
+    <div class="ambient-orb ambient-orb-secondary"></div>
+  </div>
+
+  <div class="page-layer">
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a class="brand" href="./">
+          <picture>
+            <source srcset="assets/img/icon-192.webp" type="image/webp">
+            <img class="brand-icon" src="assets/img/icon-192.png" alt="" width="28" height="28">
+          </picture>
+          <span>Dazz It!</span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="./#story">Story</a>
+          <a href="./#audio">Sound</a>
+          <a href="./#gallery">Gallery</a>
+          <a href="privacy.html" aria-current="page">Privacy</a>
+          <a class="nav-cta" href="download.html">Download</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="page-hero">
+        <div class="container-narrow">
+          <h1 class="page-title">Privacy Policy</h1>
+          <p class="page-lead">Dazz It! is a local-first, audiophile Android music player built with <strong>no ads, no Firebase Analytics, no Crashlytics, and no Sentry</strong>.</p>
+        </div>
+      </section>
+
+      <article class="prose">
+        <div class="container-narrow">
+          <div class="meta-block">
+            <p><strong>Last updated:</strong> January 2, 2027</p>
+            <p><strong>Developer:</strong> androidoreo8</p>
+            <p><strong>Contact:</strong> <a href="mailto:jjjbal123@gmail.com">jjjbal123@gmail.com</a></p>
+            <p><strong>Source and Issue Tracker:</strong> <a href="https://github.com/androidoreo8/Dazz-It-" rel="noopener noreferrer">https://github.com/androidoreo8/Dazz-It-</a></p>
+          </div>
+
+          <h2>1. Information That Stays on Your Device</h2>
+          <p>Dazz It! plays your local music without an account. The following data is stored <strong>only on your device</strong>:</p>
+          <ul>
+            <li><strong>Local Library Index and Playlists</strong> (<code>library_index.json</code>, <code>custom_playlists.json</code>, listening stats, ratings, EQ presets, and UI themes).</li>
+            <li><strong>Local Canvas Attachments</strong> (<code>dazzit_local_canvas</code>) pointing to <code>.mp4</code> or <code>.gif</code> files you choose.</li>
+            <li><strong>On-Device Playback and Crash Log</strong> (<code>last_playback_diagnostics.txt</code>) capturing local playback interruptions and crashes (URLs, email addresses, file paths, and long tokens are redacted before saving); viewable, copyable, and clearable anytime under <strong>Settings &rarr; Advanced &rarr; Diagnostics</strong>. Excluded from Android backups.</li>
+            <li><strong>Flight Recorder and Diagnostics</strong> (<code>dazzit_recorder.xml</code> stores only your opt-in preference; recordings stay in memory unless you export them).</li>
+            <li><strong>My devices pairing keys</strong> (<code>profile-keys-v1</code> stored in <code>noBackupFilesDir</code>, encrypted with the Android Keystore).</li>
+            <li><strong>Optional Credentials</strong> (stored using Android Hardware Keystore encryption via <code>EncryptedSharedPreferences</code>, and explicitly <strong>excluded</strong> from Android cloud backup and device transfer):
+              <ul>
+                <li>YouTube Music session cookies (<code>innertube_cookie_secure.xml</code>)</li>
+                <li>Spotify session cookie and tokens (<code>spotify_session_secure.xml</code>)</li>
+                <li>Muzo Connect OAuth key (<code>muzo_connect_secure.xml</code>)</li>
+                <li>Discord OAuth token (<code>dazzit_discord_secure.xml</code>)</li>
+                <li>Scrobbling tokens and secrets (<code>dazzit_scrobble_secrets.xml</code>)</li>
+                <li>Music server and network share sign-ins (<code>dazzit_servers_secure.xml</code>). If a device has no working Keystore, they are kept in the app's private storage (<code>dazzit_servers_private.xml</code>), which backups also skip.</li>
+              </ul>
+            </li>
+            <li><strong>Excluded preferences:</strong> Android cloud backup and device transfer also skip <code>datastore/dazzit_settings.preferences_pb</code> (and <code>.tmp</code>).</li>
+          </ul>
+
+          <h2>2. Permissions Used</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Permission</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>READ_MEDIA_AUDIO</code>, <code>READ_EXTERNAL_STORAGE</code> (API &le; 32)</td>
+                  <td>Scan and play local music files on your device.</td>
+                </tr>
+                <tr>
+                  <td><code>WRITE_EXTERNAL_STORAGE</code> (API &le; 28)</td>
+                  <td>Android 8 and 9 only: save edited tags into songs and save lyric posters to Pictures.</td>
+                </tr>
+                <tr>
+                  <td><code>POST_NOTIFICATIONS</code></td>
+                  <td>Display media playback notification and lock screen controls.</td>
+                </tr>
+                <tr>
+                  <td><code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code>, <code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code></td>
+                  <td>Keep audio playing reliably in the background and during USB DAC or receiver streaming.</td>
+                </tr>
+                <tr>
+                  <td><code>BLUETOOTH</code>, <code>BLUETOOTH_CONNECT</code></td>
+                  <td>Discover and stream to paired Bluetooth devices in DAC It! mode.</td>
+                </tr>
+                <tr>
+                  <td><code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>, <code>ACCESS_WIFI_STATE</code></td>
+                  <td>Online features: lyrics, artwork, Video mode, streaming, casting, Discord, Trip Playlists, the update check, leaderboards, online Dazz Off!, and Widdit. The <strong>Local</strong> home feed keeps the app offline.</td>
+                </tr>
+                <tr>
+                  <td><code>RECORD_AUDIO</code></td>
+                  <td>Opt-in only: used when you start <strong>Speaker and Room AutoEQ</strong> measurement or turn on <strong>Dazzhhh</strong> noise compensation (headphones only, only while the app is open). Sound is analysed on the device and is <strong>never</strong> saved or sent.</td>
+                </tr>
+                <tr>
+                  <td><code>REQUEST_INSTALL_PACKAGES</code></td>
+                  <td>Lets you install an app update or optional add-on you chose to download.</td>
+                </tr>
+                <tr>
+                  <td><code>CHANGE_WIFI_MULTICAST_STATE</code></td>
+                  <td>Local LAN device discovery (mDNS, NSD, UPnP, DLNA), My devices Wi-Fi sync, and Widdit nearby rooms.</td>
+                </tr>
+                <tr>
+                  <td><code>WAKE_LOCK</code></td>
+                  <td>Prevent CPU sleep during active audio playback.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Dazz It! <strong>does not</strong> request camera access, contacts, precise GPS location, or notification-listener access.</p>
+
+          <h2>3. Optional Third-Party Services and Network Requests</h2>
+          <p><strong>On from the start.</strong> Two features contact external services without a further question until you turn them off or set the home feed to <strong>Local</strong>:</p>
+          <ul>
+            <li><strong>Update check.</strong> When the app opens, it asks <code>api.github.com</code> for the newest Dazz It! release. No information about you or your music is sent. Updates are only downloaded when you tap Update.</li>
+            <li><strong>Lyrics, artwork and song details.</strong> The title, artist, album and length of a song are sent to the lookup services listed below when something is missing. Turn off <strong>Auto Online Art and Tags</strong> and the lyric sources in Settings to stop this.</li>
+          </ul>
+          <p>Everything else only contacts external services when you enable or use it:</p>
+          <ul>
+            <li><strong>YouTube Music (when you use the online feeds, play an online song, or use Video mode):</strong> Searches, song IDs, and the temporary guest ID YouTube gives the app go to YouTube (<code>music.youtube.com</code>, <code>youtube.com</code>, <code>i.ytimg.com</code>) and Google's media servers, which also see your IP address. Song links are first requested as a guest, without your account. If you sign in inside the hardened WebView (HTTPS and <code>about:blank</code> only; file, content, database, and mixed-content access disabled), your session is sent only to <code>music.youtube.com</code>. YouTube may refuse playback or ask for a verification check at any time. The optional <strong>YouTube add-on</strong> (<code>app.dazzit.youtube</code>) is a separate app protected by a matching-signature permission; it receives only the song ID and never your account.</li>
+            <li><strong>Video mode and Artwork Video:</strong> Queries <code>itunes.apple.com</code> or <code>video-ssl.itunes.apple.com</code> (<code>.mzstatic.com</code>) or YouTube for muted moving artwork or matching music videos when enabled. Separate switches control video on mobile data and metered Wi-Fi.</li>
+            <li><strong>Discord Social SDK and OAuth2 (optional):</strong> Connects locally to the official Discord app (<code>com.discord/.socialsdk.rpc.IDiscordRpcService</code>) to show Rich Presence. When a track has no HTTP(S) cover URL, Dazz It! sends the track <strong>title and artist</strong> to the public <strong>Apple iTunes Search API</strong> (<code>itunes.apple.com</code>) solely to fetch an album cover URL for Discord display. Diagnostic logs keep only status codes and event types. An optional OAuth2 sign-in flow stores its token in <code>dazzit_discord_secure.xml</code>.</li>
+            <li><strong>Lyric translation (optional, off by default):</strong> Google ML Kit detects the language and translates lyrics on the device. Translation models download over Wi-Fi. The SDK may send device and app information, installation identifiers, diagnostics and usage metrics to Google. See <a href="https://developers.google.com/ml-kit/android-data-disclosure" rel="noopener noreferrer">Google ML Kit data disclosure</a>.</li>
+            <li><strong>Japanese dictionary (for romanized lyrics):</strong> The first time Japanese lyrics need it, Dazz It! downloads a 13 MB dictionary once from <strong>Maven Central</strong> (<code>repo1.maven.org</code>), by itself only on unmetered Wi-Fi, or when you tap Download. Nothing about you or your music is sent, the file is checked before use, and the <strong>Local</strong> home feed blocks the download.</li>
+            <li><strong>Metadata and Lyrics Lookup:</strong> Queries public APIs such as <code>lrclib.net</code>, <code>karalyr.com</code>, <code>music.163.com</code>, <code>api.lyrics.ovh</code>, <code>lyrics.kugou.com</code>, <code>c.y.qq.com</code>, <code>itunes.apple.com</code>, <code>musicbrainz.org</code>, and <code>coverartarchive.org</code> (or a custom lyrics URL you configure).</li>
+            <li><strong>Streaming metadata and playlists (when used):</strong> May contact <code>open.spotify.com</code>, <code>listen.tidal.com</code>, <code>api.tidal.com</code>, <code>resources.tidal.com</code>, <code>open.qobuz.com</code>, <code>play.qobuz.com</code>, <code>www.qobuz.com</code>, <code>www.deezer.com</code>, <code>music.apple.com</code>, <code>monochrome.st</code>, or <code>data.kouzu.in</code> when you sign in, paste links, or enable optional sources.</li>
+            <li><strong>Trip Playlists (user-triggered):</strong> Sends the Origin and Destination text you type to <strong>OpenStreetMap Nominatim</strong> (<code>nominatim.openstreetmap.org</code>) and driving coordinates to <strong>OSRM</strong> (<code>router.project-osrm.org</code>) to estimate travel duration. An offline manual-minutes slider is always available.</li>
+            <li><strong>YouTube Music and Spotify (optional):</strong> Uses your own sign-in inside a WebView solely to access your playlists, liked tracks, streams, or Canvas.</li>
+            <li><strong>Widdit Cloud Sync (optional):</strong> Uses Google Sign-In (<code>CredentialManager</code>) plus Firebase Auth and Firestore strictly for syncing Widdit rooms. The default display name is <code>"Listener"</code> (email addresses are no longer used as defaults), and release error logs keep only error class and code. When a host plays an online song, guests stream it directly using the checked YouTube, Spotify, or Deezer ID; for a host's local file, the guest's app searches YouTube for a matching song once (never opening arbitrary URLs from the room). A custom WebSocket relay option is also available if you configure one.</li>
+            <li><strong>Global Leaderboards and Online Dazz Off! (optional):</strong> A Cloudflare Worker and D1 service backs global leaderboards (with a 2 KiB submission limit and optional rate limiting) and, when a build configures <code>DAZZ_OFF_ORIGIN</code> and Firebase, optional online Dazz Off! reading-clue matches (using Firebase Auth ID tokens; no music, song URLs, or library lists are sent). Offline QR and text leaderboard packs (<code>DAZZC1:</code>, <code>DAZZL1:</code>, <code>DAZZ1:</code>) require no server.</li>
+            <li><strong>Secure DNS (optional, off by default):</strong> Uses DNS-over-HTTPS via Cloudflare (<code>cloudflare-dns.com</code>), Quad9 (<code>dns.quad9.net</code>), AdGuard (<code>dns.adguard-dns.com</code>), or a custom HTTPS endpoint you enter.</li>
+            <li><strong>My devices (LAN Wi-Fi only, no server):</strong> Syncs likes, stars, playlists, pins, and play counts directly between your own devices over local Wi-Fi (VPN off) using Noise protocol encryption (<code>Curve25519</code> and <code>ChaCha20-Poly1305</code>) after QR pairing, with review and undo.</li>
+            <li><strong>Google Cast and UPnP or DLNA casting:</strong> Discovers speakers on your local Wi-Fi. When casting YouTube songs, the phone relays public audio to the speaker over a receiver-only LAN address.</li>
+            <li><strong>Scrobbling (optional):</strong> Sends play history to <strong>Last.fm</strong> (<code>ws.audioscrobbler.com</code>), <strong>Libre.fm</strong> (<code>libre.fm</code>), or <strong>ListenBrainz</strong> (<code>api.listenbrainz.org</code>) only if you connect them.</li>
+            <li><strong>Squig.link AutoEQ (user-triggered):</strong> Downloads headphone frequency-response curves from <code>squig.link</code>.</li>
+            <li><strong>Smart Lyric Sync Models (user-triggered):</strong> Downloads optional AI transcription models from <code>huggingface.co</code>.</li>
+            <li><strong>MixxIt! Vocal Clearing (optional, off by default):</strong> Downloads a model from the HTTPS address you enter, and once the ONNX Runtime library that runs it from <code>repo1.maven.org</code> (Maven Central). If the model was saved by an older app version, the library downloads on unmetered Wi-Fi when a song next needs it. No information about you or your music is sent.</li>
+            <li><strong>Update Checker:</strong> Reads the release list on <code>api.github.com</code> and, when you tap Update, downloads the APK from GitHub.</li>
+            <li><strong>Self-Hosted, LAN, and Web Modules (user-configured):</strong> Connects directly to Subsonic, Navidrome, Jellyfin, SMB, NFS, WebDAV, UPnP, DLNA, or web modules you explicitly add (with strict response-size caps).</li>
+          </ul>
+
+          <h2>4. Data Deletion and Control</h2>
+          <p>You can disconnect any optional integration, clear caches, clear the Playback and Crash Log, reset or disable diagnostics, forget paired devices in <strong>My devices</strong>, or uninstall Dazz It! at any time to remove all local app data. Note that Android <code>allowBackup</code> is enabled for non-sensitive preferences, while encrypted credential files, <code>dazzit_recorder.xml</code>, <code>last_playback_diagnostics.txt</code>, <code>profile-keys-v1</code>, and <code>dazzit_settings.preferences_pb</code> are excluded from backup.</p>
+
+          <h2>5. Contact</h2>
+          <p>Questions or privacy requests? Contact <strong>androidoreo8</strong> at <strong><a href="mailto:jjjbal123@gmail.com">jjjbal123@gmail.com</a></strong> or open an issue at <a href="https://github.com/androidoreo8/Dazz-It-/issues" rel="noopener noreferrer">https://github.com/androidoreo8/Dazz-It-/issues</a>.</p>
+        </div>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <div class="footer-brand">
+            <a class="brand" href="./">
+              <picture>
+                <source srcset="assets/img/icon-192.webp" type="image/webp">
+                <img class="brand-icon" src="assets/img/icon-192.png" alt="" width="26" height="26">
+              </picture>
+              <span>Dazz It!</span>
+            </a>
+            <p>Maintained by androidoreo8. Faithful web copy of PRIVACY.md from v3.0.0.</p>
+          </div>
+          <nav class="footer-links" aria-label="Footer navigation">
+            <a href="./">Home</a>
+            <a href="download.html">Download</a>
+            <a href="terms.html">Terms</a>
+            <a href="https://github.com/androidoreo8/Dazz-It-/blob/main/PRIVACY.md" rel="noopener noreferrer">PRIVACY.md on GitHub</a>
+          </nav>
+        </div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

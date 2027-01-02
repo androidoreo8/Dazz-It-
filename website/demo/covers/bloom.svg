@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+ <linearGradient id="petal" x2="1" y2=".35"><stop stop-color="#350e35"/><stop offset=".48" stop-color="#e41851"/><stop offset="1" stop-color="#ff9c87"/></linearGradient>
+ <g id="p"><path d="M0 0C60-45 143-182 244-77Q266-22 250 14C234 121 68 35 0 0" fill="url(#petal)"/><path d="M0 0Q161-66 250-53M0 0Q178-23 216 45M90 0Q174-7 244-16" fill="none" stroke="#ffcead" opacity=".4"/></g>
+ <g id="q"><use href="#p"/><use href="#p" transform="rotate(36)"/><use href="#p" transform="rotate(72)"/><use href="#p" transform="rotate(108)"/><use href="#p" transform="rotate(144)"/></g>
+ <g id="rose"><use href="#q"/><use href="#q" transform="rotate(180)"/><use href="#q" transform="rotate(19) scale(.6)"/><use href="#q" transform="rotate(199) scale(.6)"/><circle r="26" fill="#1b0e2b"/><circle r="38" stroke="#ffde83" stroke-width="15" stroke-dasharray="3 7" fill="none"/></g>
+</defs>
+<rect width="600" height="600" fill="#ffdbb3"/>
+<use href="#rose" transform="translate(335 351) rotate(-23) scale(1.32)"/>
+<g font-family="Arial,sans-serif" font-weight="900" fill="#260b2b"><text x="19" y="102" font-size="118" letter-spacing="-8">Soft Riot</text><text x="28" y="143" font-size="21" letter-spacing="7">KIRI VALE</text></g>
+</svg>
