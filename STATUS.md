@@ -2,6 +2,11 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Android TV on feature/android-tv-4 (3.0.0 base)
+
+- 2027-01-02 Gemini Helium: Merged `origin/main` (3.0.0, versionCode 211), kept both sides of `STATUS.md`. Fixed `Recently played` missing active/Up Next songs (restoring the Home cover shelf), fixed Recap singular/plural counts (`1 day`, `1 artist`), and added remote-friendly Full screen view on Now Playing (Back or OK exits, Left/Right seeks).
+- CI run [53315063274](https://github.com/androidoreo8/Dazz-It-/actions/runs/53315063274) passed Rust checks, app tests, ARM64 and ARMv7 APKs (`021b9531`). Tested ARMv7 builds on a 1080p ARMv7 Android 14 TV using remote keys only: Leanback banner/launch, focus across Home/Library/Search+keyboard/Search online/Playlists/Recently played/Recap/Settings/Theme/Sources/Output/Sound/My devices/Widdit/Updates, EQ/Bass controls, Play/Pause/Next/Previous/Queue/Hold OK, Full screen seek/exit, clean Back exit with background playback, zero crashes. Left unchecked: audible sound, local music files, lyrics with a vocal track, Video mode (Performance mode defaults on for 32-bit TV), account sign-in, pairing/rooms.
+
 ## Android TV on feature/android-tv-3, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Merged the 2.5.0 fixes. TV Home uses artwork, playback and first-run shortcuts. Home keeps four previews per collection and restores the recent shelf while history reloads. Search results show covers. Improved focus, keyboard cancellation, provider sign-in, player seeking, tone controls, album matching and device review. Wired TV pairing requires a private IPv4 address.
