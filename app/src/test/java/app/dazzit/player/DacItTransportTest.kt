@@ -533,4 +533,175 @@ class DacItTransportTest {
         assertTrue("Expected reserve to wake promptly after acknowledge, took ${elapsedMs}ms", elapsedMs < 500L)
         assertEquals(31000L, window.available(rate))
     }
+
+    @Test fun pcApprovalAllowsSameHostSessionOnlyAndRejectsSecondHost() {
+        val a = trustedPeer("192.168.1.10")
+        val b = trustedPeer("192.168.1.11")
+        val pub = java.net.InetAddress.getByName("8.8.8.8")
+        val loop = java.net.InetAddress.getByName("127.0.0.1")
+        val events = java.util.concurrent.CopyOnWriteArrayList<PcApprovalRequest?>()
+        val shown = java.util.concurrent.CountDownLatch(1)
+        val named = java.util.concurrent.CountDownLatch(1)
+        val gate = PcPeerGate(
+            trusted = null,
+            timeoutMs = 2_000L,
+            onApprovalChanged = { req ->
+                events.add(req)
+                if (req != null) {
+                    shown.countDown()
+                    if (req.name == "Studio PC") named.countDown()
+                }
+            },
+            resolveName = { "Studio PC\n\u202E" },
+        )
+        assertFalse(gate.isApproved(a))
+        assertTrue(gate.canDiscover(a))
+        assertFalse(gate.canDiscover(pub))
+        assertFalse(gate.canDiscover(loop))
+        assertFalse(gate.authorize(pub))
+        assertFalse(gate.authorize(loop))
+
+        val r1 = java.util.concurrent.atomic.AtomicBoolean(false)
+        val r2 = java.util.concurrent.atomic.AtomicBoolean(false)
+        val t1 = kotlin.concurrent.thread { r1.set(gate.authorize(a)) }
+        assertTrue(shown.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(named.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        val t2 = kotlin.concurrent.thread { r2.set(gate.authorize(a)) }
+        Thread.sleep(20)
+
+        val request = events.filterNotNull().last()
+        assertEquals(1, events.filterNotNull().map { it.id }.distinct().size)
+        assertEquals("192.168.1.10", request.address)
+        assertEquals("Studio PC", request.name)
+        assertFalse(gate.authorize(b))
+        assertEquals(1, events.filterNotNull().map { it.id }.distinct().size)
+        gate.decide(request.id + 99L, true)
+        assertFalse(gate.isApproved(a))
+
+        gate.decide(request.id, true)
+        t1.join(2_000)
+        t2.join(2_000)
+        assertFalse(t1.isAlive)
+        assertFalse(t2.isAlive)
+        assertTrue(r1.get())
+        assertTrue(r2.get())
+        assertTrue(gate.isApproved(a))
+        assertFalse(gate.isApproved(b))
+        assertTrue(gate.canDiscover(a))
+        assertFalse(gate.canDiscover(b))
+        assertTrue(gate.authorize(a))
+        assertFalse(gate.authorize(b))
+
+        gate.close()
+        assertFalse(gate.isApproved(a))
+        assertFalse(gate.authorize(a))
+    }
+
+    @Test fun pcApprovalDenyTimeoutAndCloseDoNotApprove() {
+        val a = trustedPeer("192.168.1.10")
+        val events = java.util.concurrent.CopyOnWriteArrayList<PcApprovalRequest?>()
+        val shown = java.util.concurrent.CountDownLatch(1)
+        val dnsStarted = java.util.concurrent.CountDownLatch(1)
+        val dnsRelease = java.util.concurrent.CountDownLatch(1)
+        val dnsReturned = java.util.concurrent.CountDownLatch(1)
+        val denyGate = PcPeerGate(
+            trusted = null,
+            timeoutMs = 2_000L,
+            onApprovalChanged = { req ->
+                events.add(req)
+                if (req != null) shown.countDown()
+            },
+            resolveName = {
+                dnsStarted.countDown()
+                dnsRelease.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                dnsReturned.countDown()
+                "Late PC"
+            },
+        )
+        val deniedResult = java.util.concurrent.atomic.AtomicBoolean(true)
+        val denyThread = kotlin.concurrent.thread { deniedResult.set(denyGate.authorize(a)) }
+        assertTrue(shown.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(dnsStarted.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        denyGate.decide(events.filterNotNull().first().id, false)
+        denyThread.join(2_000)
+        assertFalse(denyThread.isAlive)
+        assertFalse(deniedResult.get())
+        assertFalse(denyGate.isApproved(a))
+        dnsRelease.countDown()
+        assertTrue(dnsReturned.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        Thread.sleep(30)
+        assertNull(events.lastOrNull())
+
+        val timeoutEvents = java.util.concurrent.CopyOnWriteArrayList<PcApprovalRequest?>()
+        val timeoutGate = PcPeerGate(trusted = null, timeoutMs = 80L, onApprovalChanged = { timeoutEvents.add(it) }, resolveName = { "Desk" })
+        assertFalse(timeoutGate.authorize(a))
+        assertFalse(timeoutGate.isApproved(a))
+        assertNull(timeoutEvents.lastOrNull())
+
+        val closeShown = java.util.concurrent.CountDownLatch(1)
+        val closeReq = java.util.concurrent.atomic.AtomicReference<PcApprovalRequest?>(null)
+        val closeGate = PcPeerGate(
+            trusted = null,
+            timeoutMs = 5_000L,
+            onApprovalChanged = { req ->
+                if (req != null) {
+                    closeReq.set(req)
+                    closeShown.countDown()
+                }
+            },
+            resolveName = { "Desk" },
+        )
+        val closeResult = java.util.concurrent.atomic.AtomicBoolean(true)
+        val closeThread = kotlin.concurrent.thread { closeResult.set(closeGate.authorize(a)) }
+        assertTrue(closeShown.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        closeGate.close()
+        closeThread.join(2_000)
+        assertFalse(closeThread.isAlive)
+        assertFalse(closeResult.get())
+        closeGate.decide(requireNotNull(closeReq.get()).id, true)
+        assertFalse(closeGate.isApproved(a))
+    }
+
+    @Test fun pcTypedAddressAndNameSanitization() {
+        val trusted = trustedPeer("192.168.1.20")
+        val other = trustedPeer("192.168.1.21")
+        var prompts = 0
+        val gate = PcPeerGate(trusted = trusted, onApprovalChanged = { prompts++ })
+        assertTrue(gate.isApproved(trusted))
+        assertFalse(gate.isApproved(other))
+        assertTrue(gate.canDiscover(trusted))
+        assertFalse(gate.canDiscover(other))
+        assertTrue(gate.authorize(trusted))
+        assertFalse(gate.authorize(other))
+        assertEquals(0, prompts)
+        assertEquals("Computer", sanitizePeerName(null, "192.168.1.20"))
+        assertEquals("Computer", sanitizePeerName("192.168.1.20", "192.168.1.20"))
+        assertEquals("Computer", sanitizePeerName(" \n\t ", "192.168.1.20"))
+        assertEquals("Studio-PC", sanitizePeerName("  Studio-PC\r\n\u202E ", "192.168.1.20"))
+    }
+
+    @Test fun listenAddressPrefersActiveLanWithoutBreakingHotspotOrTether() {
+        val wifi = trustedPeer("192.168.1.42") as java.net.Inet4Address
+        val eth = trustedPeer("192.168.1.50") as java.net.Inet4Address
+        val ap = trustedPeer("192.168.43.1") as java.net.Inet4Address
+        val usb = trustedPeer("192.168.42.129") as java.net.Inet4Address
+        val cell = trustedPeer("10.1.2.3") as java.net.Inet4Address
+        val vpn = trustedPeer("10.8.0.2") as java.net.Inet4Address
+        val linkLocal = java.net.InetAddress.getByName("169.254.1.5") as java.net.Inet4Address
+
+        assertEquals(wifi, selectListenAddress(wifi, listOf("wlan0" to wifi, "rmnet_data0" to cell, "tun0" to vpn)))
+        assertEquals(eth, selectListenAddress(eth, listOf("eth0" to eth)))
+        assertNull(selectListenAddress(null, listOf("ap0" to ap)))
+        assertNull(selectListenAddress(wifi, listOf("wlan0" to wifi, "ap0" to ap)))
+        assertNull(selectListenAddress(wifi, listOf("wlan0" to wifi, "rndis0" to usb)))
+        assertNull(selectListenAddress(wifi, listOf("wlan0" to wifi, "ncm0" to usb)))
+        assertNull(selectListenAddress(wifi, listOf("wlan0" to wifi, "eth0" to eth)))
+        assertNull(selectListenAddress(linkLocal, listOf("wlan0" to linkLocal)))
+        for (name in listOf("wlan0", "ap0", "swlan0", "eth0", "rndis0", "ncm0")) {
+            assertTrue(isLocalLanInterface(name))
+        }
+        for (name in listOf("rmnet_data0", "tun0", "lo")) {
+            assertFalse(isLocalLanInterface(name))
+        }
+    }
 }

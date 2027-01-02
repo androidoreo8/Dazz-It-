@@ -1,5 +1,11 @@
 # Status
 
+## PC receiver approval and listener binding, unreleased
+
+- 2027-01-02 Gemini Helium. When no PC address is entered, the DACIt PC receiver now asks on the phone with Allow and Deny before accepting audio, commands or capabilities. Approval lasts for the active session, waits up to 40 seconds and allows one pending computer at a time. A manually entered address counts as approval. Existing PC senders and the BPA1 header are unchanged.
+- DACIt and Widdit TCP listeners (and DACIt UDP audio) bind to the active Wi-Fi or Ethernet address when no other local hotspot, tether or Ethernet interface is present, falling back to wildcard otherwise. Broadcast discovery stays on wildcard so discovery continues to work.
+- Added unit tests in `DacItTransportTest.kt`. Source review and line-ending checks only; not built or tested locally. CI and two-device checks pending.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.
