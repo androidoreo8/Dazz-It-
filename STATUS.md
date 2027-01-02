@@ -5,6 +5,8 @@
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
 - Device checks on that build, Lenovo Y700 and Samsung A04: local and online playback, online songs changing in the background (two of three runs passed), online Widdit join, leave and own-song restore, matching settings cards.
 - The one failed background change stopped the queue. YouTube began asking both devices for a verification check soon after. That is the likely cause, not proven. Consider one delayed retry after a passing network fault.
+- `bb76e493` passed CI run 53292472782 as 3.0.0. Widdit guests now search songs only first and accept repeated titles or partial artists when lengths match within 3 seconds.
+- On that build a guest found the host's file on YouTube, but YouTube asked both devices for a verification check, so hearing it is still unverified. Check again from another network.
 - Casting was last checked on an earlier 2.5.0 build because the TV was in use. Online Widdit playback was checked on `f06c1b7c`.
 - Later, not in this release: preset rooms, PC pairing, leaderboard signing, cast queue, slow-device scrolling, video bar trimming, Android TV.
 
