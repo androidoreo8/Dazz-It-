@@ -3,6 +3,8 @@
  * Dynamic song colors flow from :root custom properties updated via CSSOM.
  */
 
+@import url("../fonts/fonts.css");
+
 :root {
   /* Obsidian OLED palette */
   --bg: #070709;
@@ -65,8 +67,8 @@
   --r-pill: 999px;
 
   /* Typography */
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Layout */
   --max-w: 1220px;
@@ -399,6 +401,7 @@ input {
  * -------------------------------------------------------------------------- */
 .showcase {
   position: relative;
+  overflow-x: clip;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -412,9 +415,12 @@ input {
   overflow: hidden;
 }
 
-.showcase-grid {
+.showcase-layout {
   position: relative;
   z-index: 2;
+}
+
+.showcase-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 460px);
   gap: clamp(32px, 5vw, 84px);
@@ -423,6 +429,48 @@ input {
 
 .showcase-narrative {
   min-width: 0;
+}
+
+.wheel-gallery {
+  width: 100%;
+  padding-block: var(--s-6) var(--s-12);
+}
+
+.wheel-gallery h2 {
+  margin: 0;
+  text-wrap: balance;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  line-height: 1.14;
+  letter-spacing: -0.03em;
+}
+
+.wheel-gallery p {
+  margin: var(--s-2) 0 var(--s-5);
+  color: var(--ink-soft);
+}
+
+.wheel-shots {
+  display: flex;
+  gap: var(--s-3);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline-strong) transparent;
+  padding-bottom: var(--s-3);
+}
+
+.wheel-shots img {
+  flex: 1 0 min(74%, 212px);
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 480 / 592;
+  border-radius: var(--r-group);
+  scroll-snap-align: start;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wheel-shots { scroll-behavior: smooth; }
 }
 
 /* Hero block inside left rail */
@@ -497,8 +545,8 @@ input {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--s-4);
-  padding-block: var(--s-6);
+  gap: 10px;
+  padding-block: 10px;
 }
 
 .device-halo {
@@ -507,7 +555,7 @@ input {
   flex-direction: column;
   align-items: center;
   width: 100%;
-  max-width: min(410px, calc((100vh - var(--nav-h) - 118px) * 390 / 740 + 22px));
+  max-width: min(404px, calc((100vh - var(--nav-h) - 138px) * 390 / 820 + 12px));
 }
 
 .device-halo::before {
@@ -529,8 +577,8 @@ input {
   position: relative;
   z-index: 1;
   width: 100%;
-  padding: 11px;
-  border-radius: var(--r-device);
+  padding: 6px;
+  border-radius: 34px;
   background:
     linear-gradient(155deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 18%, rgba(16, 16, 20, 0.98) 46%, rgba(30, 30, 36, 0.95) 84%, rgba(255, 255, 255, 0.14) 100%);
   box-shadow:
@@ -563,7 +611,7 @@ input {
 }
 
 .demo-active .device-screen {
-  aspect-ratio: 390 / 740;
+  aspect-ratio: 390 / 820;
 }
 
 .demo-mount {
@@ -626,6 +674,19 @@ input {
   transition: opacity var(--t-mid) var(--ease-spring), transform var(--t-mid) var(--ease-spring);
 }
 
+.device-switch:not([hidden]) {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 99px;
+  padding: 3px;
+  background: var(--surface);
+  font-size: .85rem;
+}
+.device-switch span { margin: 0 16px; font: 500 12px var(--font-mono); color: var(--ink-soft); }
+.device-switch button { border: 0; background: none; border-radius: 99px; padding: 0 16px; min-height: 44px; cursor: pointer; }
+.device-switch [aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+
 .device-hint.is-hidden {
   opacity: 0;
   transform: translateY(-4px);
@@ -636,7 +697,7 @@ input {
   margin: 0;
   min-height: 20px;
   font-size: 0.82rem;
-  color: var(--accent-2);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
   opacity: 0;
   transform: translateY(4px);
@@ -918,7 +979,6 @@ input {
 .fidelity-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   padding: 10px 20px;
   border-radius: var(--r-pill);
   border: 1px solid var(--tone-direct-border);
@@ -930,14 +990,6 @@ input {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   transition: color var(--t-mid) var(--ease-spring), background-color var(--t-mid) var(--ease-spring), border-color var(--t-mid) var(--ease-spring), transform var(--t-mid) var(--ease-pop);
-}
-
-.fidelity-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  flex-shrink: 0;
 }
 
 .fidelity-pill[data-status="direct"] {
@@ -1928,15 +1980,18 @@ input {
     margin-bottom: 0;
   }
 
-  .showcase-grid {
+  .showcase-layout {
     display: flex;
     flex-direction: column;
     gap: var(--s-6);
   }
 
+  .showcase-grid,
   .showcase-narrative {
     display: contents;
   }
+
+  .wheel-gallery { order: 2; padding-block: 0 var(--s-4); }
 
   .hero-block {
     order: 1;
@@ -1956,7 +2011,8 @@ input {
   }
 
   .device-halo {
-    max-width: 340px;
+    scroll-margin-top: var(--nav-h);
+    max-width: 370px;
   }
 
   .story-chapters {
@@ -2070,8 +2126,14 @@ input {
     gap: var(--s-4) var(--s-6);
   }
 
+  .hero-block { display: contents; }
+  .hero-title, .hero-lead, .showcase-narrative .hero-actions { order: 1; margin: 0; }
+  .showcase-layout { padding-top: 24px; gap: 14px; }
+  .hero-facts { order: 2; width: 100%; margin: 0; }
+  .showcase-stage { order: 1; scroll-margin-top: var(--nav-h); }
+  .wheel-gallery { order: 1; }
   .device-halo {
-    max-width: 300px;
+    max-width: min(350px, 100%);
   }
 
   .feature-ledger-row,
