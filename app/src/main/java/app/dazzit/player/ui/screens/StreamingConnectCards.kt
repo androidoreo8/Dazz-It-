@@ -81,7 +81,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -182,11 +181,13 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
     val session = muzo.session
     val error = muzo.error
     val busy = muzo.busy
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsRowSurface(nested = true)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -278,7 +279,6 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
                     }
                 }
             }
-        }
     }
 }
 
@@ -302,15 +302,14 @@ internal fun SpotifyConnectCard(
     var spDcDraft by remember { mutableStateOf("") }
     var spDcValidationError by remember { mutableStateOf<String?>(null) }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .searchTarget("spotify_streaming_card").testTag("spotify_streaming_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -629,7 +628,6 @@ internal fun SpotifyConnectCard(
                 }
             }
             }
-        }
     }
 
     if (showPasteSpDcDialog && settings.spotifyUnofficialEnabled) {
