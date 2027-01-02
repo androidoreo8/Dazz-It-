@@ -2,6 +2,11 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Direct USB playback on composite DACs
+
+- 2027-01-02: The owner heard distortion on an Odo (31b2:2003) with ordinary and separated songs at 44.1 and 192 kHz. Direct USB now follows the speaker terminal's clock, checks its advertised range, selects idle before programming it and verifies it before and after selecting playback. An unconfirmed initial open falls back to Android. The probe and playback log record the clock and packet format.
+- Synchronous playback uses nominal timing. A partial underrun now fills its packet and only delivered source frames count. Tests use the reported interface and endpoint layout with synthetic clock IDs. The actual clock descriptors and cause on the Odo still need device confirmation.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.

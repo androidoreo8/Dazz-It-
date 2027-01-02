@@ -97,7 +97,8 @@ mod tests {
     use crate::usb::descriptors::parse_hex;
 
     fn attempt(rates: &[u32], reads: &[u32]) -> (bool, usize, Vec<bool>) {
-        let info = parse_hex(include_str!("fixtures/uac2.hex")).unwrap();
+        // Synthetic Odo endpoint layout. Clock IDs are hypothetical.
+        let info = parse_hex(include_str!("fixtures/sync_composite.hex")).unwrap();
         let mut ranges = (rates.len() as u16).to_le_bytes().to_vec();
         for rate in rates {
             ranges.extend(rate.to_le_bytes().repeat(2));
@@ -110,7 +111,7 @@ mod tests {
             &info,
             44100,
             &mut |req, bytes| {
-                assert_eq!(req.index, 0x0101);
+                assert_eq!(req.index, 0x0700);
                 match (req.request_type, req.request) {
                     (0xa1, 2) => bytes.copy_from_slice(&ranges[..bytes.len()]),
                     (0x21, 1) => {

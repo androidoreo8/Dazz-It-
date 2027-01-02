@@ -234,6 +234,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                             channels = usbFormat.channels,
                             useFeedback = true,
                             expectedDevice = usbDevice,
+                            onClock = ::appendProbeLog,
                             initialVolume = { _uiState.value.volume },
                             forceSoftware = dacAppVolume,
                             duck = localEngine::usbDuckGain,
@@ -251,7 +252,6 @@ internal fun DazzitViewModel.startPreparedTrack(
                             directMain = java.lang.ref.WeakReference(sink)
                             routes.onDirectUsb(sink.deviceId)
                             // Opening and queueing PCM are not proof of delivery.
-                            appendProbeLog("USB PCM, ${usbFormat.formatted()}, alt ${sink.activeAltSetting?.altSetting}")
                             sink
                         }
                         is UsbDirectPcmSink.OpenResult.Unavailable -> {
