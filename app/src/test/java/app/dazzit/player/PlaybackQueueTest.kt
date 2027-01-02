@@ -69,7 +69,8 @@ class PlaybackQueueTest {
         assertEquals("abcdefghi_-", built.videoId)
         assertNull(built.uri)
         assertFalse("elsewhere" in built.coverUrl)
-        assertNull(initial.copy(localOnly = true).widditTrack(room))
+        assertNull(initial.copy(settings = initial.settings.copy(
+            homeFeedMode = app.dazzit.player.data.HomeFeedMode.LOCAL)).widditTrack(room))
         val saved = a.copy(id = "dl:New", videoId = "abcdefghi_-")
         val streamed = built.copy(title = "Queued")
         assertEquals(saved, initial.copy(activeTrack = saved, queue = listOf(streamed, saved)).widditTrack(room))
