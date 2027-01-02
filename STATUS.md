@@ -4,6 +4,7 @@
 
 - 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).
 - All 29 leaderboard worker Node tests passed. Focused Kotlin unit tests added; Android/Rust builds, tests, R8 and device checks not run.
+- 2027-01-02: Moved "Filter AI music" and "Reset AI filter allowlist" from Advanced to Library settings, renamed Player UI/Library Interface/Widgets UI page titles to Player/Library/Widgets (keeping old names in search keywords), removed the duplicate Player group heading; not built.
 
 ## Status pills for 2.5.0, unreleased
 

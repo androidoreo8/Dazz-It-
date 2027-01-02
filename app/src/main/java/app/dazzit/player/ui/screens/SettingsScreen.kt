@@ -744,7 +744,7 @@ fun SettingsScreen(
                             when (category) {
                                 SettingsCategory.PLAYER_UI -> {
                                     item(key = "g_player") {
-                                        SettingsGroup("Player") {
+                                        SettingsGroup(null) {
                                             SettingsNavRow(
                                                 icon = Icons.Outlined.Tune,
                                                 title = "Player UI Studio",

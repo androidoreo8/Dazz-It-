@@ -94,18 +94,10 @@ internal fun TrackRecoverySheets(vm: DazzitViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ContentAndBackgroundSettings() {
-    val context = LocalContext.current
+internal fun AiMusicFilterSettings() {
     val vm = LocalAudioTools.current
     var enabled by remember { mutableStateOf(DiscoveryFilter.enabled) }
-    var restricted by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(context) {
-        restricted = !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) ||
-            (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
-        onPauseOrDispose { }
-    }
     HigListSection {
         HigToggleRow("Filter AI music", enabled, {
             enabled = it
@@ -115,6 +107,21 @@ internal fun ContentAndBackgroundSettings() {
             DiscoveryFilter.reset()
             vm?.setTransientStatus("Artist allowlist cleared")
         })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ContentAndBackgroundSettings() {
+    val context = LocalContext.current
+    val vm = LocalAudioTools.current
+    var restricted by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        restricted = !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName) ||
+            (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
+        onPauseOrDispose { }
+    }
+    HigListSection {
         if (vm != null) {
             val state by vm.uiState.collectAsStateWithLifecycle()
             if (!state.localOnly) {
