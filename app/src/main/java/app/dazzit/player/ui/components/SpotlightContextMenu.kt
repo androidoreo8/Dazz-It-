@@ -134,6 +134,7 @@ data class SpotlightMenuTarget(
     val badge: String? = null,
     val actions: List<SpotlightMenuAction>,
     val anchorBounds: Rect? = null,
+    val isCollection: Boolean = false,
 )
 
 enum class AnchoredMenuPlacement { ABOVE, BELOW, CLAMPED_SHIFT }
@@ -419,7 +420,7 @@ fun SpotlightContextMenuHost(
     }
     val activeTarget = pinnedTarget?.let { menu ->
         val track = menu.track
-        if (recovery == null || track.isReferenceTone) menu
+        if (recovery == null || track.isReferenceTone || menu.isCollection) menu
         else if (recovery.uiState.value.settings.homeFeedMode == app.dazzit.player.data.HomeFeedMode.LOCAL) {
             menu.copy(actions = menu.actions.filterNot { it.id == "start_radio" || it.id == "download_stream" })
         } else menu.copy(actions = buildList {
@@ -653,7 +654,7 @@ private fun SpotlightActions(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val ratings by StarRatingsStore.ratings.collectAsStateWithLifecycle()
-    val ratingKey = if (track.isReferenceTone) "" else StarRatingsStore.trackKey(track)
+    val ratingKey = if (menu.isCollection || track.isReferenceTone) "" else StarRatingsStore.trackKey(track)
     LaunchedEffect(context, more) {
         if (more && ratingKey.isNotEmpty()) withContext(Dispatchers.IO) { StarRatingsStore.ensureLoaded(context) }
     }

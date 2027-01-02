@@ -753,6 +753,49 @@ internal fun DazzitViewModel.shareTrackImpl(track: LibraryTrack?) {
     }
 }
 
+private const val MAX_SHARED_COLLECTION_TRACKS = 50
+
+internal fun buildCollectionShareText(
+    title: String,
+    subtitle: String,
+    tracks: List<LibraryTrack>,
+): String {
+    val heading = listOf(title.trim(), subtitle.trim())
+        .filter { it.isNotEmpty() }
+        .joinToString(" — ")
+        .ifEmpty { "Collection" }
+    if (tracks.isEmpty()) return heading
+    val lines = tracks.take(MAX_SHARED_COLLECTION_TRACKS).mapIndexed { idx, track ->
+        val name = track.title.ifBlank { "Untitled" }
+        val artist = track.artist.trim()
+        if (artist.isNotEmpty()) "${idx + 1}. $name — $artist" else "${idx + 1}. $name"
+    }
+    val extra = tracks.size - lines.size
+    val footer = if (extra > 0) "\n…and $extra more" else ""
+    return "$heading\n${lines.joinToString("\n")}$footer"
+}
+
+internal fun DazzitViewModel.shareCollectionImpl(
+    title: String,
+    subtitle: String,
+    tracks: List<LibraryTrack>,
+) {
+    if (tracks.isEmpty()) return
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "Collection" })
+        putExtra(Intent.EXTRA_TEXT, buildCollectionShareText(title, subtitle, tracks))
+    }
+    val chooser = Intent.createChooser(sendIntent, "Share collection").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching {
+        getApplication<Application>().startActivity(chooser)
+    }.onFailure {
+        setTransientStatus("Share unavailable")
+    }
+}
+
 internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
     sleepTimerJob?.cancel()
     sleepTimerJob = null

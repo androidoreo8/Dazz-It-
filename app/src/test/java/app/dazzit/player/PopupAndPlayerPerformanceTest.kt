@@ -10,6 +10,8 @@ import app.dazzit.player.ui.components.CanvasPhase
 import app.dazzit.player.ui.components.hardwareVolumeFraction
 import app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY
 import app.dazzit.player.ui.hig.FinishColors
+import app.dazzit.player.ui.hig.MIN_MENU_TINT_ALPHA
+import app.dazzit.player.ui.hig.menuTintForFinish
 import app.dazzit.player.ui.hig.popupBlurRadiusDp
 import app.dazzit.player.ui.hig.popupCaptureShrink
 import app.dazzit.player.ui.hig.popupInnerCardBorderColor
@@ -234,5 +236,51 @@ class PopupAndPlayerPerformanceTest {
 
         assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, true, DEFAULT_CARD_TRANSPARENCY, darkColors).alpha < 1f)
         assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, false, DEFAULT_CARD_TRANSPARENCY, lightColors).alpha < 1f)
+    }
+
+    @Test
+    fun menuTintStaysReadableOverRawBrightAndDarkArtwork() {
+        val wood = WoodPaletteArgb(base = 0xFF4A3122L, grain = 0xFF28170EL, sheen = 0xFF7D583EL)
+        val darkColors = FinishColors(
+            isDark = true,
+            surface = Color(0xFF121216),
+            onSurface = Color.White,
+            surfaceContainer = Color(0xFF1A1A20),
+            surfaceContainerHigh = Color(0xFF24242C),
+            accent = Color(0xFF64B5F6),
+            tertiary = Color(0xFFBA68C8),
+            wood = wood,
+        )
+        val lightColors = FinishColors(
+            isDark = false,
+            surface = Color(0xFFF7F7FC),
+            onSurface = Color.Black,
+            surfaceContainer = Color(0xFFECECF4),
+            surfaceContainerHigh = Color(0xFFE2E2EC),
+            accent = Color(0xFF1976D2),
+            tertiary = Color(0xFF7B1FA2),
+            wood = wood,
+        )
+        for (transparency in listOf(0f, 0.2f, 0.5f, 0.8f)) {
+            for (finish in SurfaceFinish.entries) {
+                for ((dark, colors) in listOf(true to darkColors, false to lightColors)) {
+                    val tint = menuTintForFinish(finish, dark, transparency, colors)
+                    assertTrue(
+                        "$finish dark=$dark t=$transparency alpha=${tint.alpha}",
+                        tint.alpha >= MIN_MENU_TINT_ALPHA,
+                    )
+                    if (!finish.isOpaquePhysical) {
+                        val label = if (dark) Color.White else Color.Black
+                        for (rawScene in listOf(Color.White, Color.Black)) {
+                            val behind = tint.compositeOver(rawScene)
+                            assertTrue(
+                                "$finish dark=$dark t=$transparency on $rawScene",
+                                contrast(label, behind) >= 4.5f,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -82,6 +82,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -152,13 +153,17 @@ import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputFacts
+import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.WidditPlayback
 import app.dazzit.player.hardware.TrackLyrics
+import app.dazzit.player.ui.components.CompactPillIconSize
+import app.dazzit.player.ui.components.CompactStatusPill
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -285,13 +290,13 @@ internal fun Modifier.observePlayerInteraction(interaction: PlayerInteraction): 
 @Composable
 internal fun rememberPlayerVisibility(
     interaction: PlayerInteraction,
-    trackId: String?,
+    @Suppress("UNUSED_PARAMETER") trackId: String?,
     lyrics: Boolean,
     canFade: Boolean,
     seconds: Int,
 ): Boolean {
     val running = !usingDapKeys() && canFade && seconds > 0 && !interaction.touching
-    val visible = remember(trackId, lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
+    val visible = remember(lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
     if (running) LaunchedEffect(visible) {
         delay(seconds * 1000L)
         visible.value = false
@@ -929,6 +934,53 @@ private data class MetadataPopupSelection(
     val youtubeUrl: String,
 )
 
+internal data class StreamRoomBadge(
+    val label: String,
+    val active: Boolean,
+)
+
+/**
+ * Read-only badge label for Stream Info when Rust reports [OutputStatus.IDLE] during an active
+ * Widdit room or DAC It! stream. Never produces an [OutputStatus] and never claims Bit-Perfect.
+ */
+internal fun resolveStreamInfoRoomBadge(
+    outputStatus: OutputStatus,
+    widditPlayback: WidditPlayback,
+    dacItSending: Boolean,
+    isPlaying: Boolean,
+    senderPaused: Boolean,
+    senderIdle: Boolean,
+    muteHost: Boolean = false,
+): StreamRoomBadge? {
+    if (outputStatus != OutputStatus.IDLE) return null
+    return when {
+        widditPlayback == WidditPlayback.OFFLINE_HOST -> when {
+            senderPaused -> StreamRoomBadge("Paused", active = false)
+            isPlaying && !senderIdle -> StreamRoomBadge(
+                if (muteHost) "Streaming" else "Playing",
+                active = true,
+            )
+            else -> StreamRoomBadge("Hosting", active = false)
+        }
+        widditPlayback.onlineHost -> if (isPlaying) {
+            StreamRoomBadge("Playing", active = true)
+        } else {
+            StreamRoomBadge("Hosting", active = false)
+        }
+        widditPlayback == WidditPlayback.OFFLINE_GUEST -> if (isPlaying) {
+            StreamRoomBadge("Listening", active = true)
+        } else {
+            StreamRoomBadge("Guest", active = false)
+        }
+        dacItSending -> when {
+            senderPaused -> StreamRoomBadge("Paused", active = false)
+            isPlaying && !senderIdle -> StreamRoomBadge("Sending", active = true)
+            else -> StreamRoomBadge("Ready", active = false)
+        }
+        else -> null
+    }
+}
+
 private data class StreamInfoRowItem(
     val label: String,
     val value: String,
@@ -1211,7 +1263,15 @@ fun FileInfoSheet(
 
     val bufferMs by rememberUpdatedState(uiState.streamBufferMs)
     val underruns by rememberUpdatedState(uiState.streamUnderruns)
-    val playbackItems = remember(track, facts?.deviceType, facts?.mixerBehaviorGranted, uiState.eqEnabled, uiState.settings.pureMode) {
+    val playbackItems = remember(
+        track,
+        facts?.deviceType,
+        facts?.mixerBehaviorGranted,
+        uiState.eqEnabled,
+        uiState.settings.pureMode,
+        uiState.widditPlayback,
+        uiState.dacItSending,
+    ) {
         buildList {
             add(
                 StreamInfoRowItem(
@@ -1267,7 +1327,12 @@ fun FileInfoSheet(
             add(StreamInfoRowItem("Format", track?.let { "${it.codec.name}, ${it.format.formatted()}" } ?: "—"))
             add(StreamInfoRowItem("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—"))
             add(StreamInfoRowItem("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—"))
-            add(StreamInfoRowItem("Sink", facts?.deviceType?.name ?: "Auto"))
+            val sinkLabel = facts?.deviceType?.name ?: when {
+                uiState.widditPlayback == WidditPlayback.OFFLINE_HOST -> "Widdit Room"
+                uiState.dacItSending -> "DAC It! Stream"
+                else -> "Auto"
+            }
+            add(StreamInfoRowItem("Sink", sinkLabel))
             add(StreamInfoRowItem("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT"))
             add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms, $underruns xrun" }))
             add(StreamInfoRowItem("EQ", if (uiState.eqEnabled && !uiState.settings.pureMode) "Active" else "Off"))
@@ -1357,7 +1422,48 @@ fun FileInfoSheet(
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            FidelityStatusPill(status = uiState.outputStatus)
+            val roomBadge = resolveStreamInfoRoomBadge(
+                outputStatus = uiState.outputStatus,
+                widditPlayback = uiState.widditPlayback,
+                dacItSending = uiState.dacItSending,
+                isPlaying = uiState.isPlaying,
+                senderPaused = uiState.senderPaused,
+                senderIdle = uiState.senderIdle,
+                muteHost = uiState.muteHost,
+            )
+            if (roomBadge != null) {
+                val badgeTint = if (roomBadge.active) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.outline
+                }
+                val badgeBg = if (roomBadge.active) {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                CompactStatusPill(
+                    color = badgeBg,
+                    borderColor = badgeTint.copy(alpha = 0.5f),
+                    modifier = Modifier.testTag("stream_info_room_badge"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(badgeTint),
+                    )
+                    Icon(
+                        imageVector = if (roomBadge.active) Icons.Outlined.SpeakerGroup else Icons.Outlined.PauseCircle,
+                        contentDescription = null,
+                        tint = badgeTint,
+                        modifier = Modifier.size(CompactPillIconSize),
+                    )
+                    Text(text = roomBadge.label, color = badgeTint)
+                }
+            } else {
+                FidelityStatusPill(status = uiState.outputStatus)
+            }
         }
 
         if (track != null) {

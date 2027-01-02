@@ -169,6 +169,7 @@ fun HigPopoverMenu(
         val keys = app.dazzit.player.dap.BindDapWindow(onDismissRequest, popup = true)
         PopupGlass(
             shape = shape,
+            menu = true,
             modifier = modifier.then(keys)
                 .dapFocusBoundary()
                 .graphicsLayer {

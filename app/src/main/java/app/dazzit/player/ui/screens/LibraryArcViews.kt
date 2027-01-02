@@ -78,6 +78,7 @@ import app.dazzit.player.ui.components.LibraryCardArtworkLayer
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
+import app.dazzit.player.ui.components.computeMaxVisibleRailLetters
 import app.dazzit.player.ui.components.computeScrubTargetIndex
 import app.dazzit.player.ui.components.computeVerticalScrubTargetIndex
 import app.dazzit.player.ui.components.computeWrappedScrollFraction
@@ -1432,14 +1433,18 @@ internal fun VerticalAzRail(
             contentAlignment = Alignment.TopCenter,
         ) {
             val trackHeightDp = maxHeight
-            val shortRail = trackHeightDp < 220.dp
+            val shortRail = trackHeightDp < 260.dp
             val verticalInsetDp = 6.dp
-            val pillHeightDp = if (shortRail) 14.dp else 13.dp
+            val fontScale = density.fontScale.coerceAtLeast(1f)
+            val pillHeightDp = ((if (shortRail) 14f else 13f) * fontScale).dp
             val innerHeightPx = with(density) { (trackHeightDp - verticalInsetDp * 2).toPx() }.coerceAtLeast(1f)
             val pillHeightPx = with(density) { pillHeightDp.toPx() }
-            // Allow fewer letters on short DAP screens (e.g. 480x640) so labels never overflow or touch the thumb.
-            val letterStepDp = if (shortRail) (16f * density.fontScale.coerceAtLeast(1f)) else 13.2f
-            val maxVisibleLetters = ((trackHeightDp.value - 12f) / letterStepDp).toInt().coerceIn(2, 26)
+            // Allow fewer evenly spaced letters on short landscape/DAP screens so labels never collapse or overflow.
+            val maxVisibleLetters = computeMaxVisibleRailLetters(
+                trackHeightDp = trackHeightDp.value,
+                fontScale = fontScale,
+                verticalInsetDp = verticalInsetDp.value,
+            )
             val visibleLetters = remember(rawLetters, maxVisibleLetters) {
                 sampleAlphabetLetters(rawLetters, maxVisibleLetters)
             }
@@ -1565,7 +1570,7 @@ internal fun VerticalAzRail(
 
                 Column(
                     modifier = Modifier.fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = if (visibleLetters.size == 1) Arrangement.Center else Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     visibleLetters.forEach { letter ->

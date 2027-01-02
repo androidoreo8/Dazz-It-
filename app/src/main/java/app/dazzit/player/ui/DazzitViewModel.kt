@@ -2495,6 +2495,9 @@ class DazzitViewModel internal constructor(
 
     fun shareTrack(track: LibraryTrack?) = shareTrackImpl(track)
 
+    fun shareCollection(title: String, subtitle: String, tracks: List<LibraryTrack>) =
+        shareCollectionImpl(title, subtitle, tracks)
+
     fun setSleepTimerMinutes(minutes: Int?) = setSleepTimerMinutesImpl(minutes)
 
     fun startTrackRadio(seedTrack: LibraryTrack, adventurousness: Float = 0.5f) = startTrackRadioImpl(seedTrack, adventurousness)
