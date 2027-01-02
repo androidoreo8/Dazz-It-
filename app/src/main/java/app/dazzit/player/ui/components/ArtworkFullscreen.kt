@@ -163,7 +163,8 @@ internal fun ArtworkFullscreenHost(
     var expanded by rememberSaveable(style.name) { mutableStateOf(false) }
     val open = expanded && eligible
     val showVideo = eligible && state.settings.trackArtworkVideoEnabled && (open || !state.showLyrics) &&
-        LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current && !state.settings.deepPerformanceMode
+        LocalDazzitMotion.current.enabled && !systemMotionOff() &&
+        !LocalDeepPerformanceMode.current && !state.settings.deepPerformanceMode
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(vm, showVideo, lifecycle) {
         val host = Any()

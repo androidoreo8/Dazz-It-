@@ -29,6 +29,21 @@ class VideoFollowTest {
     }
 
     @Test
+    fun jumpingIntoTheEndingSeeksOnceUntilRepeatOrSeekBack() {
+        val follow = VideoFollow()
+        val seeks = mutableListOf<Long>()
+        fun hold(position: Long) = follow.holdEnding(position, 180_000) { seeks.add(it) }
+        assertFalse(hold(20_000))
+        assertTrue(hold(181_000))
+        follow.reset()
+        assertTrue(hold(182_000))
+        assertEquals(listOf(179_999L), seeks)
+        assertFalse(hold(0))
+        assertTrue(hold(179_500))
+        assertEquals(listOf(179_999L, 179_999L), seeks)
+    }
+
+    @Test
     fun repeatPauseAndSeekDiscardOldBufferingLead() {
         val follow = VideoFollow()
         assertEquals(500L, follow.target(0, 500, 0))

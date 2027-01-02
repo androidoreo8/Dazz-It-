@@ -24,10 +24,17 @@ private val audioSuffix = Regex("""\s*(?:[\[(]\s*)?(?:official\s+)?audio\s*[\])]
 private val videoIdPattern = Regex("[A-Za-z0-9_-]{11}")
 private val suffix = Regex("""\s*(?:official\s+)?(?:music\s+)?video(?:\s+(?:hd|4k))?$""", RegexOption.IGNORE_CASE)
 private val punctuation = Regex("""[^\p{L}\p{N}]+""")
+private val feature = Regex(
+    """(?:[\[(]\s*(?:feat(?:uring)?|ft|with)|\s+(?:feat(?:uring)?|ft))(?:\.\s*|\s+)([^\[\]()]+?)(?=\s+-\s+|[\[\]()]|$)[\])]?""",
+    RegexOption.IGNORE_CASE,
+)
 private fun String.key() = lowercase().replace(punctuation, " ").trim()
 private fun String.artistKey() = key().removeSuffix("vevo").removeSuffix(" topic").trim()
+private fun String.featuredArtists() = feature.findAll(this).flatMap {
+    app.dazzit.player.core.ArtistSplitter.split(it.groupValues[1])
+}.map { it.key() }.toSet()
 private fun String.songKey(artist: String) =
-    plainVideoTitle(this).replace(suffix, "").key().removePrefix("$artist ")
+    plainVideoTitle(replace(feature, " ")).replace(suffix, "").key().removePrefix("$artist ")
 
 // A provider classification takes precedence over title text on a user upload.
 private fun LibraryTrack.officialUpload(): Boolean = when (musicVideoType) {
@@ -42,11 +49,13 @@ internal fun chooseMusicVideo(track: LibraryTrack, results: List<LibraryTrack>):
     val recording = if (audioLabel.containsMatchIn(track.title)) track.title.replace(audioSuffix, "") else track.title
     val title = recording.songKey(artist)
     if (artist.isBlank() || title.isBlank()) return null
+    val guests = recording.featuredArtists()
     val duration = track.durationMs
     return results.filter { item ->
         videoIdPattern.matches(item.videoId.orEmpty()) && item.videoId != track.videoId && item.officialUpload() &&
             item.artist.artistKey() == artist && !nonSong.containsMatchIn(item.title) &&
             sameVersion(recording, item.title) && item.title.songKey(artist) == title &&
+            (guests.isEmpty() || item.title.featuredArtists().let { it.isEmpty() || it == guests }) &&
             item.durationMs > 0 && (if (duration > 0) item.durationMs >= duration - 3_000L else item.durationMs > 45_000L)
     }.minWithOrNull(compareBy<LibraryTrack>(
         { !followsSong(it.durationMs, duration, fullVideo = true) },
@@ -118,13 +127,17 @@ internal fun pictureHeight(shortSide: Int, constrained: Boolean, metered: Boolea
 /** At most two player answers for the current song, including a possible link renewal.
  * Surface and lifecycle changes reuse an answer. No account credentials or audio cache. */
 internal class MusicVideoSession(
-    val trackId: String,
+    track: LibraryTrack,
     private val allowed: () -> Boolean,
     private val openConnection: StreamConnection? = null,
     private val answer: (String, Boolean, StreamConnection) -> String = { id, fresh, open ->
         InnerTubeMedia.pictureAnswer(id, open, fresh)
     },
 ) {
+    private val trackId = track.id
+    private val sourceVideoId = track.videoId
+    fun matches(track: LibraryTrack?) = track != null && track.id == trackId && track.videoId == sourceVideoId
+
     private val resolution = Mutex()
     @Volatile private var attempts = 0
     private var selected: String? = null
@@ -154,7 +167,7 @@ internal class MusicVideoSession(
         resolution.withLock { resolveOnce(track, awaitProbe) }
 
     private suspend fun resolveOnce(track: LibraryTrack, awaitProbe: suspend () -> Boolean): MusicVideoSession? {
-        if (done || track.id != trackId || !awaitProbe()) return null
+        if (done || !matches(track) || !awaitProbe()) return null
         if (current != null) return this
         if (attempts >= 2) return finish()
         val own = track.videoId?.takeIf {
@@ -173,7 +186,7 @@ internal class MusicVideoSession(
             throw e
         } catch (_: Exception) {
             kotlin.coroutines.coroutineContext.ensureActive()
-            return finish()
+            return if (allowed()) finish() else null
         }
         val id = chooseMusicVideo(track, results)?.videoId
             ?: return finish()

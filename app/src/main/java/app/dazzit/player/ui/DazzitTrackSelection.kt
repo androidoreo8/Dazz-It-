@@ -226,7 +226,6 @@ internal fun DazzitViewModel.choose(
     }
     if (replacement != null || (app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) &&
             track.uri == null && track.videoId == null)) {
-        val spotifyTrackId = track.id.removePrefix("spotify:")
         _uiState.update {
             it.copy(statusEvent = statusMessage("Finding a match…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
         }
@@ -299,7 +298,6 @@ internal fun DazzitViewModel.choose(
             play(matched.copy(id = track.id), reader.takeIf { matched.videoId != null }) {
                 matched.videoId == null || !stalePreparation(reader)
             }
-            if (track.id.startsWith("spotify:")) resolveSpotifyCanvasForTrack(matched.copy(id = track.id), explicitSpotifyTrackId = spotifyTrackId)
         }
         return
     }
