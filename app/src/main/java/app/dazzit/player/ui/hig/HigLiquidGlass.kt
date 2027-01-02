@@ -588,6 +588,9 @@ fun Modifier.higLiquidGlass(
     glintBoost: Float = 0f,
     corner: Dp? = null,
     lightVelocity: () -> Offset = { Offset.Zero },
+    blurProgress: Float = 1f,
+    minTranslucentAlpha: Float = 0f,
+    enforceMinAlpha: Boolean = false,
 ): Modifier = composed {
     val colors = rememberHigColors()
     val hairline = higHairline()
@@ -609,7 +612,11 @@ fun Modifier.higLiquidGlass(
     val accent = palette.primary
     val base = palette.surface
 
-    val solidFallback = !glassEnabled || deepPerf || finish.isSolid
+    val progress = blurProgress.coerceIn(0f, 1f)
+    val stepFraction = quantizeBlurStep(progress, 8) / 8f
+    val alphaScale = if (progress >= 0.999f) 1f else focusCurve(progress)
+
+    val solidFallback = deepPerf || finish.isSolid || (!glassEnabled && finish.usesBlur)
     val nestedInBlur = LocalInsideHazeSurface.current || LocalInPopupGlass.current
     val canBlur = activeHaze != null && glassEnabled && finish.usesBlur && !policy.skipBlur && !nestedInBlur
     val boost = glintBoost.coerceIn(0f, 1f)
@@ -625,24 +632,31 @@ fun Modifier.higLiquidGlass(
 
     if (finish == SurfaceFinish.LIQUID && !solidFallback) {
         val scene = glassSceneColor()
-        val adaptiveAlpha = adaptiveLiquidTintAlpha(
+        val rawAdaptiveAlpha = adaptiveLiquidTintAlpha(
             luminance = if (colors.isDark) 0.55f else 0.45f,
             isDark = colors.isDark,
             transparency = glassTransparency,
         ).let { if (isOverlay) cardOpacity(it, cardTransparency) else it }
-        val face = tintOverride ?: (if (colors.isDark) Color(0xFF0A0A0F) else Color(0xFFF7F7FC))
-            .copy(alpha = adaptiveAlpha)
+        val flooredAlpha = when {
+            enforceMinAlpha && minTranslucentAlpha > 0f -> maxOf(rawAdaptiveAlpha, minTranslucentAlpha)
+            minTranslucentAlpha > 0f -> maxOf(rawAdaptiveAlpha, cardOpacity(minTranslucentAlpha, cardTransparency))
+            else -> rawAdaptiveAlpha
+        }
+        val adaptiveAlpha = (flooredAlpha * alphaScale).coerceIn(0f, 1f)
+        val face = tintOverride?.let { it.copy(alpha = if (progress >= 0.999f) it.alpha else it.alpha * alphaScale) }
+            ?: (if (colors.isDark) Color(0xFF0A0A0F) else Color(0xFFF7F7FC))
+                .copy(alpha = adaptiveAlpha)
         val rim = liquidRimBrush(colors.isDark)
         val clipped = clip(shape)
         val plate = when {
             canBlur && activeHaze != null -> {
-                val blurDp = blurRadiusForFinish(finish, style, isOverlay)
+                val blurDp = blurRadiusForFinish(finish, style, isOverlay) * stepFraction
                 val faceTints = remember(face) { listOf(HazeTint(face)) }
                 val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
                 val scale = dockBlurScale()
                 clipped.hazeEffect(state = activeHaze) {
                     inputScale = scale
-                    backgroundColor = scene
+                    backgroundColor = if (progress >= 0.999f) scene else Color.Transparent
                     blurRadius = blurDp
                     noiseFactor = 0f
                     tints = faceTints
@@ -650,7 +664,7 @@ fun Modifier.higLiquidGlass(
                 }
             }
             // Zero-overhead fallback on weak DAPs, nested blur surfaces, or without backdrop.
-            weakChip -> clipped.background(lerp(base, face.copy(alpha = 1f), adaptiveAlpha).copy(alpha = 0.82f))
+            weakChip -> clipped.background(lerp(base, face.copy(alpha = 1f), adaptiveAlpha).copy(alpha = maxOf(0.82f, flooredAlpha) * alphaScale))
             else -> clipped.background(face)
         }
         val innerEdge = if (canBlur) {
@@ -709,15 +723,31 @@ fun Modifier.higLiquidGlass(
     }
     val tint = finishTint(finish, finishColors, tintAlpha)
 
-    val resolvedTint = when {
-        !glassEnabled || deepPerf -> base.copy(alpha = 1f)
+    val rawTint = when {
+        deepPerf -> if (finish.isSolid || finish.isOpaquePhysical) tint.copy(alpha = 1f) else base.copy(alpha = 1f)
+        !glassEnabled && finish.usesBlur -> base.copy(alpha = 1f)
         solidFallback || finish.isOpaquePhysical -> tint.copy(alpha = 1f)
         tintOverride != null && finish != SurfaceFinish.TRANSLUCENT -> tintOverride
         tintOverride != null -> tintOverride.copy(alpha = tintAlpha)
         else -> tint
     }
+    val flooredTint = if (!solidFallback && !finish.isOpaquePhysical && !deepPerf) {
+        val targetAlpha = when {
+            enforceMinAlpha && minTranslucentAlpha > 0f -> maxOf(rawTint.alpha, minTranslucentAlpha)
+            minTranslucentAlpha > 0f -> maxOf(rawTint.alpha, cardOpacity(minTranslucentAlpha, cardTransparency))
+            else -> rawTint.alpha
+        }
+        rawTint.copy(alpha = targetAlpha.coerceIn(0f, 1f))
+    } else {
+        rawTint
+    }
+    val resolvedTint = if (progress >= 0.999f || solidFallback || finish.isOpaquePhysical || deepPerf) {
+        flooredTint
+    } else {
+        flooredTint.copy(alpha = flooredTint.alpha * alphaScale)
+    }
 
-    val radius = blurRadiusForFinish(finish, style, isOverlay)
+    val radius = blurRadiusForFinish(finish, style, isOverlay) * stepFraction
     val noise = noiseFactorForFinish(finish)
     val flatRim = palette.onSurface.copy(alpha = if (finish == SurfaceFinish.TRANSLUCENT) 0.16f else 0.12f)
 
@@ -728,7 +758,7 @@ fun Modifier.higLiquidGlass(
             .clip(shape)
             .hazeEffect(state = activeHaze) {
                 inputScale = scale
-                backgroundColor = base
+                backgroundColor = if (progress >= 0.999f) base else Color.Transparent
                 blurRadius = radius
                 noiseFactor = noise
                 tints = resolvedTints
@@ -739,8 +769,8 @@ fun Modifier.higLiquidGlass(
             .background(color = resolvedTint, shape = shape)
     }
 
-    // Translucent, UMat3, Matte, disabled, or Performance Mode: zero blur/gloss, crisp hairline only.
-    if (solidFallback || finish == SurfaceFinish.TRANSLUCENT || (weakChip && !finish.isOpaquePhysical)) {
+    // Translucent, UMat3, Matte, disabled blur finishes, or Performance Mode: zero blur/gloss, crisp hairline only.
+    if (solidFallback || finish == SurfaceFinish.TRANSLUCENT || (!isOverlay && weakChip && !finish.isOpaquePhysical)) {
         return@composed baseLayer.border(hairline, flatRim, shape)
     }
 
@@ -762,11 +792,6 @@ fun Modifier.higLiquidGlass(
     val tracking = if (interactive) Modifier.trackGlassLight(glint) else Modifier
 
     val sheenAlpha = (style.innerSheenAlpha + boost * 0.08f).coerceIn(0f, 0.34f)
-    // Keep large overlays crisp and light while preserving optical depth and rim.
-    if (isOverlay && (finish == SurfaceFinish.ACRYLIC || finish == SurfaceFinish.FROST)) {
-        return@composed baseLayer.border(borderWidth, rimBrush, shape).litByVideo(shape)
-    }
-
     baseLayer
         .then(tracking)
         .drawWithCache {
@@ -777,7 +802,7 @@ fun Modifier.higLiquidGlass(
                 size = size,
                 density = density,
                 sheenAlpha = sheenAlpha,
-                simple = isOverlay,
+                simple = weakChip,
             )
             onDrawBehind {
                 texture.draw(this, if (interactive && glint.floatValue >= 0f) glint.floatValue else size.width * 0.18f)

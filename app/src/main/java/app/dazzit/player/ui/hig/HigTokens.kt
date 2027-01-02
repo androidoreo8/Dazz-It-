@@ -238,9 +238,15 @@ internal fun resolveHigSurfaceColor(
     policy: HigSurfacePolicy,
     minTranslucentAlpha: Float = 0.55f,
     enforceMinAlpha: Boolean = false,
+    solidBaseColor: Color? = null,
 ): Color {
-    if (policy.solidSurface) return material.tintColor(isDark, 1f).copy(alpha = 1f)
-    val base = material.tintColor(isDark, 0.7f)
+    val fallback = solidBaseColor ?: material.tintColor(isDark, 1f)
+    if (policy.solidSurface) return fallback.copy(alpha = 1f)
+    val base = if (solidBaseColor != null) {
+        solidBaseColor.copy(alpha = if (isDark) material.darkAlpha else material.lightAlpha)
+    } else {
+        material.tintColor(isDark, 0.7f)
+    }
     val alpha = cardOpacity(base.alpha.coerceAtLeast(minTranslucentAlpha), policy.cardTransparency)
     return base.copy(alpha = if (enforceMinAlpha) alpha.coerceAtLeast(minTranslucentAlpha) else alpha)
 }
@@ -266,8 +272,16 @@ fun Modifier.higMaterial(
     val policy = rememberHigSurfacePolicy()
     val finish = LocalSurfaceFinish.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val surfaceColor = MaterialTheme.colorScheme.surface
     if (!finish.usesBlur || finish == app.dazzit.player.data.SurfaceFinish.LIQUID) {
-        return@composed this.higLiquidGlass(LiquidGlassStyle.Overlay, shape, activeHaze)
+        return@composed this.higLiquidGlass(
+            style = LiquidGlassStyle.Overlay,
+            shape = shape,
+            hazeState = activeHaze,
+            blurProgress = blurProgress,
+            minTranslucentAlpha = minTranslucentAlpha,
+            enforceMinAlpha = enforceMinAlpha,
+        )
     }
     val progress = blurProgress.coerceIn(0f, 1f)
     val borderColor = if (colors.isDark) {
@@ -280,8 +294,9 @@ fun Modifier.higMaterial(
     if (canBlur && activeHaze != null) {
         val step = quantizeBlurStep(progress, 8)
         val stepFraction = step / 8f
-        val base = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-        val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy, minTranslucentAlpha, enforceMinAlpha)
+        val targetTint = resolveHigSurfaceColor(
+            material, colors.isDark, policy, minTranslucentAlpha, enforceMinAlpha, solidBaseColor = surfaceColor,
+        )
         val animatedTint = if (progress >= 0.999f) targetTint else targetTint.copy(alpha = targetTint.alpha * focusCurve(progress))
         val targetRadius = material.blurRadius * stepFraction
         val scale = dockBlurScale()
@@ -290,14 +305,16 @@ fun Modifier.higMaterial(
             .clip(shape)
             .hazeEffect(state = activeHaze) {
                 inputScale = scale
-                backgroundColor = if (progress >= 0.999f) base else Color.Transparent
+                backgroundColor = if (progress >= 0.999f) surfaceColor else Color.Transparent
                 tints = hazeTints
                 blurRadius = targetRadius
             }
             .border(width = hairline, color = borderColor, shape = shape)
             .litByVideo(shape)
     } else {
-        val fallbackColor = resolveHigSurfaceColor(material, colors.isDark, policy, minTranslucentAlpha, enforceMinAlpha)
+        val fallbackColor = resolveHigSurfaceColor(
+            material, colors.isDark, policy, minTranslucentAlpha, enforceMinAlpha, solidBaseColor = surfaceColor,
+        )
         val resolvedColor = if (policy.solidSurface || progress >= 0.999f) {
             fallbackColor
         } else {

@@ -11,6 +11,9 @@ import app.dazzit.player.ui.components.hardwareVolumeFraction
 import app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY
 import app.dazzit.player.ui.hig.FinishColors
 import app.dazzit.player.ui.hig.MIN_MENU_TINT_ALPHA
+import app.dazzit.player.ui.hig.UNTONED_POPUP_MIN_ALPHA
+import app.dazzit.player.ui.hig.cardToLiquidTransparency
+import app.dazzit.player.ui.hig.isPopupCustomSurfaceActive
 import app.dazzit.player.ui.hig.menuTintForFinish
 import app.dazzit.player.ui.hig.popupBlurRadiusDp
 import app.dazzit.player.ui.hig.popupCaptureShrink
@@ -292,6 +295,85 @@ class PopupAndPlayerPerformanceTest {
                         assertTrue(
                             "toned $finish dark=$dark t=$transparency",
                             contrast(label, tonedTint.compositeOver(tonedBright)) >= 4.5f,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun popupCustomSurfaceActivePreservesNonBlurFinishesWhenGlassIsOff() {
+        for (finish in SurfaceFinish.entries) {
+            assertFalse("deepPerf should disable custom popup for $finish", isPopupCustomSurfaceActive(finish, true, true))
+            assertFalse("deepPerf should disable custom popup for $finish", isPopupCustomSurfaceActive(finish, false, true))
+            assertTrue("glassEnabled should enable custom popup for $finish", isPopupCustomSurfaceActive(finish, true, false))
+            val expectedGlassOff = !finish.usesBlur
+            assertEquals(
+                "glassEnabled=false mismatch for $finish",
+                expectedGlassOff,
+                isPopupCustomSurfaceActive(finish, false, false),
+            )
+        }
+    }
+
+    @Test
+    fun cardToLiquidTransparencyMapsInverseRangeSafely() {
+        assertEquals(1.0f, cardToLiquidTransparency(0f), 0.001f)
+        assertEquals(0.8f, cardToLiquidTransparency(DEFAULT_CARD_TRANSPARENCY), 0.001f)
+        assertEquals(0.5f, cardToLiquidTransparency(0.5f), 0.001f)
+        assertEquals(0.2f, cardToLiquidTransparency(0.8f), 0.001f)
+        assertEquals(0.2f, cardToLiquidTransparency(2.0f), 0.001f)
+        assertEquals(1.0f, cardToLiquidTransparency(-1.0f), 0.001f)
+    }
+
+    @Test
+    fun untonedPopupFinishesHoldContrastFloorAndFinishAwareReadableMatchesBackground() {
+        val maple = WoodPaletteArgb(base = 0xFFE0C090L, grain = 0xFFB08A58L, sheen = 0xFFF2DEC0L)
+        val ebony = WoodPaletteArgb(base = 0xFF241D1AL, grain = 0xFF14100EL, sheen = 0xFF4A3D36L)
+        for (transparency in listOf(0f, 0.2f, 0.5f, 0.8f)) {
+            for (dark in listOf(true, false)) {
+                for (wood in listOf(maple, ebony)) {
+                    val colors = FinishColors(
+                        isDark = dark,
+                        surface = if (dark) Color(0xFF121216) else Color(0xFFF7F7FC),
+                        onSurface = if (dark) Color.White else Color.Black,
+                        surfaceContainer = if (dark) Color(0xFF1A1A20) else Color(0xFFECECF4),
+                        surfaceContainerHigh = if (dark) Color(0xFF24242C) else Color(0xFFE2E2EC),
+                        accent = if (dark) Color(0xFF64B5F6) else Color(0xFF1976D2),
+                        tertiary = if (dark) Color(0xFFBA68C8) else Color(0xFF7B1FA2),
+                        wood = wood,
+                    )
+                    for (finish in listOf(SurfaceFinish.TRANSLUCENT, SurfaceFinish.BRUSHED, SurfaceFinish.Y2K)) {
+                        val alpha = popupTintForFinish(finish, dark, transparency, colors).alpha
+                        assertTrue("$finish dark=$dark t=$transparency alpha=$alpha", alpha >= UNTONED_POPUP_MIN_ALPHA)
+                    }
+                    assertTrue(popupTintForFinish(SurfaceFinish.TRANSLUCENT, dark, DEFAULT_CARD_TRANSPARENCY, colors).alpha < 1f)
+                    for (finish in listOf(
+                        SurfaceFinish.WOOD, SurfaceFinish.CARBON, SurfaceFinish.FROST,
+                        SurfaceFinish.TRANSLUCENT, SurfaceFinish.BRUSHED, SurfaceFinish.Y2K,
+                    )) {
+                        val status = Color(0xFF5EE38A)
+                        val readable = popupReadable(status, dark, transparency, finish, colors)
+                        val tint = popupTintForFinish(finish, dark, transparency, colors)
+                        val wash = when {
+                            finish == SurfaceFinish.CARBON && !dark -> 0.64f
+                            finish != SurfaceFinish.WOOD -> 0f
+                            dark -> ((Color(wood.base).luminance() - 0.08f) * 1.25f).coerceIn(0f, 0.56f)
+                            else -> (0.68f - Color(wood.base).luminance()).coerceIn(0f, 0.65f)
+                        }
+                        val washed = if (wash > 0f) androidx.compose.ui.graphics.lerp(tint, colors.surface, wash) else tint
+                        val plate = when {
+                            finish.isSolid || finish.isOpaquePhysical -> washed
+                            finish.usesBlur -> washed.compositeOver(
+                                if (dark) Color(0.36f, 0.36f, 0.36f) else Color(0.64f, 0.64f, 0.64f),
+                            )
+                            else -> washed.compositeOver(if (dark) Color.White else Color.Black)
+                        }
+                        val behind = popupInnerCardColor(dark).compositeOver(plate)
+                        assertTrue(
+                            "finish=$finish dark=$dark t=$transparency contrast=${contrast(readable, behind)}",
+                            contrast(readable, behind) >= 4.5f,
                         )
                     }
                 }

@@ -79,6 +79,7 @@ internal fun PopupGlass(
     shape: Shape,
     lightVelocity: () -> Offset = { Offset.Zero },
     menu: Boolean = false,
+    extraOffsetY: () -> Float = { 0f },
     content: @Composable () -> Unit,
 ) {
     if (!popupCustomSurfaceActive()) {
@@ -142,13 +143,13 @@ internal fun PopupGlass(
     }
     val style = LiquidGlassStyle.Overlay
     val rim = when (finish) {
-        SurfaceFinish.LIQUID -> Modifier.border(1.dp, liquidRimBrush(dark), shape)
+        SurfaceFinish.LIQUID -> Modifier.border(higHairline(), liquidRimBrush(dark), shape)
         SurfaceFinish.TRANSLUCENT -> Modifier.border(higHairline(), palette.onSurface.copy(alpha = 0.16f), shape)
         else -> {
             val brush = remember(finish, finishColors) {
                 finishRim(finish, finishColors, style.specularTopAlpha, style.specularBottomAlpha)
             }
-            Modifier.border(1.dp, brush, shape)
+            Modifier.border(higHairline(), brush, shape)
         }
     }
     var positionX by remember { mutableFloatStateOf(0f) }
@@ -166,7 +167,7 @@ internal fun PopupGlass(
             val sceneLayer = when {
                 Build.VERSION.SDK_INT >= 33 && lens != null -> layer.refract(
                     lens, shape, corner = null, isDark = dark,
-                    transparency = 0.7f,
+                    transparency = cardToLiquidTransparency(policy.cardTransparency),
                     lightVelocity = lightVelocity,
                 )
                 else -> layer.graphicsLayer()
@@ -174,7 +175,7 @@ internal fun PopupGlass(
             Box(sceneLayer.drawBehind {
                 drawRect(base)
                 backdrop?.let { scene ->
-                    translate(scene.x - positionX, scene.y - positionY) {
+                    translate(scene.x - positionX, scene.y - positionY - extraOffsetY()) {
                         drawImage(scene.image, dstSize = scene.size, filterQuality = quality)
                     }
                 }
@@ -194,6 +195,7 @@ internal fun PopupGlass(
             }
         })
         val translucentInnerCards = usesSnapshot ||
+            finish.isOpaquePhysical ||
             finish == SurfaceFinish.TRANSLUCENT ||
             finish == SurfaceFinish.BRUSHED ||
             finish == SurfaceFinish.Y2K
@@ -203,6 +205,23 @@ internal fun PopupGlass(
     }
 }
 
+/** Pure policy check keeping non-blur finishes true even when live glass blur is off. */
+internal fun isPopupCustomSurfaceActive(
+    finish: SurfaceFinish,
+    glassEnabled: Boolean,
+    deepPerf: Boolean,
+): Boolean = when {
+    deepPerf -> false
+    !finish.usesBlur -> true
+    else -> glassEnabled
+}
+
+/** Maps inverted card transparency (`0` = solid, `0.8` = clearest) into Liquid Glass (`0.2..1.0`). */
+internal fun cardToLiquidTransparency(cardTransparency: Float): Float {
+    val fraction = (cardTransparency / MAX_CARD_TRANSPARENCY).coerceIn(0f, 1f)
+    return (1.0f - 0.8f * fraction).coerceIn(0.2f, 1.0f)
+}
+
 /** Finishes that show the scene through frosted glass. The still picture is cheap enough for weak chips too. */
 @Composable
 internal fun popupGlassActive(): Boolean =
@@ -210,25 +229,71 @@ internal fun popupGlassActive(): Boolean =
 
 @Composable
 internal fun popupCustomSurfaceActive(): Boolean =
-    popupGlassActive() ||
-        (!LocalDeepPerformanceMode.current && LocalLiquidGlassEnabled.current && !LocalSurfaceFinish.current.isSolid)
+    isPopupCustomSurfaceActive(
+        finish = LocalSurfaceFinish.current,
+        glassEnabled = LocalLiquidGlassEnabled.current,
+        deepPerf = LocalDeepPerformanceMode.current,
+    )
 
 /** [tonePixels] already keeps the picture readable, so this tint can let its colour through. */
 internal fun popupTint(dark: Boolean, transparency: Float): Color =
     (if (dark) Color(0xFF121216) else Color(0xFFF7F7FC)).copy(alpha = popupCover(dark, transparency))
 
+private fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance() + 0.05f
+    val lb = b.luminance() + 0.05f
+    return maxOf(la, lb) / minOf(la, lb)
+}
+
 /** Shifts a status colour just enough to read as text on popup glass, whatever cover is behind it. */
 internal fun popupReadable(color: Color, dark: Boolean, transparency: Float): Color {
     val grey = if (dark) POPUP_MAX_LIGHT else 1f - POPUP_MAX_LIGHT
     val plate = popupTint(dark, transparency).compositeOver(Color(grey, grey, grey))
-    val behind = popupInnerCardColor(dark).compositeOver(plate).luminance() + 0.05f
+    val behind = popupInnerCardColor(dark).compositeOver(plate)
     val ink = if (dark) Color.White else Color.Black
     return (0..20).firstNotNullOfOrNull { step ->
-        lerp(color, ink, step / 20f).takeIf {
-            val text = it.luminance() + 0.05f
-            maxOf(text, behind) / minOf(text, behind) >= 4.5f
-        }
+        lerp(color, ink, step / 20f).takeIf { contrastRatio(it, behind) >= 4.5f }
     } ?: ink
+}
+
+/** Finish-aware overload accounting for wood/physical washes, frosted toning, and untoned scrims. */
+internal fun popupReadable(
+    color: Color,
+    dark: Boolean,
+    transparency: Float,
+    finish: SurfaceFinish,
+    colors: FinishColors,
+): Color {
+    val tint = popupTintForFinish(finish, dark, transparency, colors)
+    val wash = when {
+        finish == SurfaceFinish.CARBON && !colors.isDark -> 0.64f
+        finish != SurfaceFinish.WOOD -> 0f
+        colors.isDark -> ((Color(colors.wood.base).luminance() - 0.08f) * 1.25f).coerceIn(0f, 0.56f)
+        else -> (0.68f - Color(colors.wood.base).luminance()).coerceIn(0f, 0.65f)
+    }
+    val washed = if (wash > 0f) lerp(tint, colors.surface, wash) else tint
+    val plate = when {
+        finish.isSolid || finish.isOpaquePhysical -> washed
+        finish.usesBlur -> {
+            val grey = if (dark) POPUP_MAX_LIGHT else 1f - POPUP_MAX_LIGHT
+            washed.compositeOver(Color(grey, grey, grey))
+        }
+        else -> washed.compositeOver(if (dark) Color.White else Color.Black)
+    }
+    val hasInnerCard = finish.usesBlur ||
+        finish.isOpaquePhysical ||
+        finish == SurfaceFinish.TRANSLUCENT ||
+        finish == SurfaceFinish.BRUSHED ||
+        finish == SurfaceFinish.Y2K
+    val behind = if (hasInnerCard) popupInnerCardColor(dark).compositeOver(plate) else plate
+    val targetInk = if (contrastRatio(Color.White, behind) >= contrastRatio(Color.Black, behind)) {
+        Color.White
+    } else {
+        Color.Black
+    }
+    return (0..20).firstNotNullOfOrNull { step ->
+        lerp(color, targetInk, step / 20f).takeIf { contrastRatio(it, behind) >= 4.5f }
+    } ?: targetInk
 }
 
 /** Solid at 0, about half at the default setting, and mostly picture from the middle up. */
@@ -239,6 +304,7 @@ private fun popupCover(dark: Boolean, transparency: Float): Float {
 }
 
 internal const val MIN_MENU_TINT_ALPHA = 220f / 255f
+internal const val UNTONED_POPUP_MIN_ALPHA = 0.86f
 
 /**
  * Keeps popover menus readable over bright artwork across all shells and finishes.
@@ -269,9 +335,11 @@ internal fun popupTintForFinish(
     // Frost is milky, so it hides more than clear glass.
     SurfaceFinish.FROST ->
         finishTint(finish, colors, (popupCover(dark, transparency) + 0.12f).coerceAtMost(1f))
-    SurfaceFinish.TRANSLUCENT -> finishTint(finish, colors, cardOpacity(0.72f, transparency))
+    SurfaceFinish.TRANSLUCENT -> finishTint(
+        finish, colors, cardOpacity(0.72f, transparency).coerceAtLeast(UNTONED_POPUP_MIN_ALPHA),
+    )
     SurfaceFinish.BRUSHED, SurfaceFinish.Y2K -> finishTint(
-        finish, colors, cardOpacity(if (dark) 0.78f else 0.84f, transparency).coerceAtLeast(0.55f),
+        finish, colors, cardOpacity(if (dark) 0.86f else 0.88f, transparency).coerceAtLeast(UNTONED_POPUP_MIN_ALPHA),
     )
     SurfaceFinish.WOOD, SurfaceFinish.ANODIZED, SurfaceFinish.CARBON,
     SurfaceFinish.TONAL, SurfaceFinish.MATTE -> finishTint(finish, colors, 1f).copy(alpha = 1f)
