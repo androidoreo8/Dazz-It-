@@ -54,6 +54,16 @@ Approved or already started, in this order.
 4. Converting PCM to DSD while playing. The setting and the core exist, but the output is not connected
 5. The rest of the approved move of audio work into Rust, listed in [RUST-AUDIT.md](RUST-AUDIT.md)
 6. Equalizer page redesign, parked for now. The page feels overwhelming and unintuitive today. Make it inviting and exciting: simple first, with the advanced controls one step away. Keep every existing EQ feature and saved preset.
+7. Small music players (480x640 screens with a wheel and buttons), parked for now:
+   - Bigger text, icons and touch areas, sized so a list still shows about five rows. A size setting with Normal, Large and Larger, set to Large on these screens
+   - A simpler player: large play, previous and next, a thicker seek bar, and the small action row moved behind one button
+   - The wheel starts on Play in the player, and on the last used row in lists
+   - One clear highlight everywhere. Today lists use a filled bar and other screens use a thin outline
+   - Settings in the same wheel lists as the rest, so nobody lands on a touch layout
+   - Faster scrolling when the wheel turns quickly, and a jump by letter in long lists
+   - The same buttons everywhere: turn to move, press to open, Back to leave, hold for the song menu
+   - A shorter Home that the owner can reorder. Today it has 22 rows
+   - Check every screen using only the wheel and buttons, with the screen never touched
 
 ## 6. Maybe
 
