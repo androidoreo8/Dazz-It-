@@ -120,7 +120,7 @@
 .dd-hero { height:63%; position:relative }
 .dd-hero > img { mask-image:linear-gradient(black 34%,transparent 99%) }
 .dd-host[data-screen=home] canvas { z-index:1 }
-.dd-dap[data-screen=home] .dd-main { display:none }
+.dd-dap:is([data-screen=home],[data-screen=library]) .dd-main { display:none }
 .dd-dap .dd-bleed { height:61%; opacity:.7 }
 .dd-dap .dd-bleed img { object-position:top }
 .dd-dap .dd-backdrop { background:#0d0f12 }
@@ -151,8 +151,6 @@
 .dd-dap .dd-pill { padding-block:3px }
 .dd-dap .dd-switch { margin:4px 0 }
 .dd-dap .dd-scroll { padding-bottom:252px }
-.dd-dap .dd-list { top:126px }
-.dd-dap .dd-stack { inset:129px 0 292px }
 
 /* Settings, library and Draw */
 .dd-scroll { height:100%; overflow:auto; padding:12px 20px 248px; scrollbar-width:none }
@@ -238,15 +236,21 @@
 .dd-dap { container-type:inline-size; background:linear-gradient(112deg,#42474d,#262a31 28%,#15181c 84%,#3e4249); border-radius:inherit }
 .dd-dap .dd-frame { top:0; transform-origin:top; border-radius:18px; z-index:1 }
 .dd-wheel-menu { position:absolute; inset:30px 10px 22px; display:grid; grid-template-rows:50px 1fr 54px; gap:5px }
-.dd-wheel-menu header,.dd-wheel-menu > button { display:flex; align-items:center; justify-content:start; font-size:22px; padding:0 16px; gap:12px; border:1px solid #ffffff26; background:#101114; border-radius:16px }
-.dd-wheel-menu header { font-size:26px; font-weight:600; justify-content:space-between }
-.dd-wheel-menu header small { font:400 20px Inter,sans-serif; color:#bfc3cb }
+.dd-wheel-menu header,.dd-wheel-menu > button { display:flex; align-items:center; justify-content:start; font:400 22px Inter,sans-serif; padding:0 16px; gap:10px; border:1px solid #ffffff26; background:#101114; border-radius:16px }
+.dd-wheel-menu header { font-size:26px; padding-right:10px }
+.dd-wheel-menu header strong { font-weight:600 }
+.dd-wheel-menu header button { margin-left:-8px; height:100%; width:48px }
+.dd-wheel-menu header small { margin-left:auto; font:400 20px Inter,sans-serif; color:#bfc3cb }
 .dd-wheel-menu > div { overflow:auto; scrollbar-width:none }
-.dd-wheel-menu > div button { width:100%; justify-content:start; text-align:left; gap:16px; height:78px; padding:0 15px; border-radius:16px; font:400 24px Inter,sans-serif }
+.dd-wheel-menu > div button { width:100%; justify-content:start; text-align:left; gap:13px; height:78px; padding:0 13px; border-radius:16px; font:400 25px Inter,sans-serif; letter-spacing:-.025em }
+.dd-wheel-menu > div svg { width:27px; height:27px }
+.dd-wheel-menu img { width:45px; height:45px; border-radius:7px }
+.dd-wheel-menu > div span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .dd-wheel-menu button svg { color:var(--dd-a) }
 .dd-wheel-menu [aria-pressed=true] { background:var(--dd-a); color:#060d10 }
 .dd-wheel-menu [aria-pressed=true] svg { color:inherit }
-.dd-wheel-menu button small { display:block; font-size:18px }
+.dd-wheel-menu button small { display:block; color:#bfc3cb; font-size:19px; letter-spacing:-.01em }
+.dd-wheel-menu [aria-pressed=true] small { color:#060d10cc }
 .dd-dap .dd-frame { --footer:385px }
 .dd-dap .dd-standard { padding:0 26px 16px }
 .dd-dap .dd-meta strong { font-size:28px }
@@ -254,7 +258,6 @@
 .dd-dap .dd-controls button { width:70px; height:70px }
 .dd-dap .dd-transport button { width:80px; height:80px }
 .dd-dap .dd-carousel button span,.dd-dap .dd-seek small { font-size:16px }
-.dd-dap .dd-main [data-page=library] { padding-top:12px }
 .dd-dap .dd-scroll h3 { margin:0 }
 .dd-hardware { position:absolute; inset:133.333cqw 0 0; display:flex; justify-content:space-between; padding:5cqw 4cqw; color:#dadde0 }
 .dd-hardware > button,.dd-dial { width:44px; height:44px; border-radius:50%; box-shadow:0 2px 4px #0009,inset 0 1px 2px #fff4; background:linear-gradient(#3b4048,#202327) }

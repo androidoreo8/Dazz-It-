@@ -4,7 +4,7 @@ export const actions=['Lyrics','Queue','Like','Playlist','EQ','Output','Pipeline
 export const sections=['Appearance','Audio','Playback']
 export const rail=['home','library','settings']
 export const menu=['Now Playing','Music','Albums','Artists','Genres','Playlists','Settings','Draw']
-export const symbols=['player','library','vinyl','person','genres','queue','settings','draw']
+export const symbols=['now','note','album','person','categories','collection','settings','draw']
 
 export function markup(kit) {
   const {button:b,art,info,playKey,slider,icon,songs,time}=kit
@@ -77,7 +77,7 @@ export function markup(kit) {
       </div>
       <nav aria-label="Demo navigation">${rail.map(n=>b('nav-'+n,n,n)).join('')}</nav>
     </div>
-    <div class="dd-wheel-menu"><header>Dazz It! <small></small></header><div></div>
+    <div class="dd-wheel-menu"><header>${b('wheelback','Back','left')}<strong></strong><small></small></header><div></div>
       ${b('player','Now playing','player','<span data-title></span><span data-artist></span>')}</div>
     <div class="dd-sheet">
       <div class="dd-stage" data-drag="swap">${machines(kit)}</div>
