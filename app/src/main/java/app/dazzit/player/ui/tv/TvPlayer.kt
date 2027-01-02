@@ -1,12 +1,17 @@
 package app.dazzit.player.ui.tv
 
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +77,51 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, h
     }
     val settings = ui.settings
     val canAnimate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current && !systemMotionOff()
+    var fullScreen by remember { mutableStateOf(false) }
+    BackHandler(enabled = fullScreen) { fullScreen = false }
+    if (fullScreen) {
+        val requester = remember { FocusRequester() }
+        val colors = rememberHigColors()
+        RestoreTvFocus(requester)
+        Column(
+            Modifier.fillMaxSize()
+                .focusRequester(requester)
+                .onPreviewKeyEvent { event ->
+                    val key = event.nativeKeyEvent
+                    when (key.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                            if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) fullScreen = false
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (key.action == KeyEvent.ACTION_DOWN && ui.durationMs > 0) {
+                                target = tvSeek(target ?: position.value, ui.durationMs,
+                                    key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT, key.repeatCount)
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }.focusable(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (ui.showLyrics) TvLyrics(ui, target ?: position.value)
+                else Box(Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)) {
+                    TvCover(track, Modifier.fillMaxSize(), 640)
+                    if (canAnimate && settings.trackArtworkVideoEnabled) TvVideo(ui, vm)
+                }
+            }
+            Text(tvLabel(track.title), style = HigType.title1, color = colors.label,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tvLabel(track.artist), style = HigType.title2, color = colors.secondaryLabel,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TvProgress(target ?: position.value, ui.durationMs)
+        }
+        return
+    }
     val rows = buildList {
         add(WheelRow("transport", if (ui.isPlaying) "Pause" else "Play", "Left and right to seek",
             menu = { state.push(WheelPage(WheelKind.ACTIONS, track.title, tracks = listOf(track))) },
@@ -80,6 +130,7 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, h
         add(tvRow("Next") { vm.skipNext(true) })
         add(tvRow("Queue") { state.push(WheelPage(WheelKind.QUEUE, "Queue")) })
         add(WheelRow("lyrics", if (ui.showLyrics) "Show cover" else "Lyrics") { vm.toggleLyrics() })
+        add(WheelRow("fullscreen", "Full screen", "Back or OK to exit") { fullScreen = true })
         if (canAnimate) {
             val enabled = settings.trackArtworkVideoEnabled
             val preferVideo = settings.preferMusicVideo
