@@ -96,6 +96,24 @@ class WidditLocalMatchTest {
         )
     }
 
+    @Test fun acceptsRepeatedTitlesAndPartialArtistsOnlyWithMatchingLengths() {
+        val later = widditSourceTrack(hostRoom.copy(
+            trackTitle = "\"Later\" (Rock ver.)", trackArtist = "muque", trackAlbum = "DOPE!", trackDurationMs = 187_000L))!!
+        fun pick(source: LibraryTrack, title: String, artist: String, durationMs: Long) =
+            pickWidditOnlineMatch(source, listOf(candidate(title = title, artist = artist, album = "", durationMs = durationMs)))
+        val twice = "\"Later\" (Rock ver.) - Later (Rock ver.)"
+        assertNotNull(pick(later, twice, "muque", 187_000L))
+        assertNull(pick(later, twice, "muque", 0L))
+        assertNull(pick(later, twice, "muque", 192_000L))
+        assertNull(pick(later, "\"Later\"", "muque", 187_000L))
+        assertNull(pick(later, "$twice (Live)", "muque", 187_000L))
+
+        val shared = widditSourceTrack(hostRoom.copy(trackArtist = "The Harbor, Yona & Ngs"))!!
+        assertNotNull(pick(shared, "Midnight Echoes", "The Harbor", 211_000L))
+        assertNull(pick(shared, "Midnight Echoes", "The Harbor", 0L))
+        assertNull(pick(shared, "Midnight Echoes", "Someone Else", 210_000L))
+    }
+
     @Test fun rejectsVersionDurationArtistTitleAndIdMismatches() {
         val source = widditSourceTrack(hostRoom)!!
         val rejected = listOf(

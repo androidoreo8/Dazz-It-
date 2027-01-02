@@ -84,7 +84,7 @@ internal fun matchTitleKey(title: String): TitleKey {
     )
 }
 
-private fun artistKeys(artist: String): Set<String> {
+internal fun artistKeys(artist: String): Set<String> {
     val parts = artist.split(artistSplit) + artist
     return parts.map { foldMatchText(it).removeSuffix(" topic").removePrefix("the ") }
         .filterTo(HashSet()) { it.isNotEmpty() && it != "unknown artist" }

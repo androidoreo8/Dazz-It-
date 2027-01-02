@@ -9,6 +9,7 @@ import app.dazzit.player.integrations.widdit.WidditProtocol
 import app.dazzit.player.integrations.widdit.WidditRoom
 import app.dazzit.player.integrations.widdit.isDeviceUri
 import app.dazzit.player.stream.cast.CastPreview
+import app.dazzit.player.stream.artistKeys
 import app.dazzit.player.stream.foldMatchText
 import app.dazzit.player.stream.isCatalogOnlyTrackId
 import app.dazzit.player.stream.matchTitleKey
@@ -147,18 +148,30 @@ internal fun widditSourceTrack(room: WidditRoom): LibraryTrack? {
     )
 }
 
+/** YouTube writes some titles twice or in two languages, as "one - other". */
+private fun widditTitleSides(title: String): List<String> =
+    title.split(" - ").takeIf { it.size == 2 }.orEmpty().map { matchTitleKey(it).base }.filter { it.isNotEmpty() }
+
 internal fun isConfidentWidditMatch(
     source: LibraryTrack,
     candidate: LibraryTrack,
     requireVideoId: Boolean,
 ): Boolean {
     if (requireVideoId && candidate.videoId?.let(WIDDIT_VIDEO_ID::matches) != true) return false
+    // Spelling differences are only trusted when both lengths are known and agree below.
+    val timed = source.durationMs > 0L && candidate.durationMs > 0L
     val sourceTitle = matchTitleKey(source.title).base
     val candidateTitle = matchTitleKey(candidate.title).base
-    if (sourceTitle.isEmpty() || sourceTitle != candidateTitle) return false
+    if (sourceTitle.isEmpty() || candidateTitle.isEmpty()) return false
+    if (sourceTitle != candidateTitle &&
+        !(timed && (sourceTitle in widditTitleSides(candidate.title) || candidateTitle in widditTitleSides(source.title)))
+    ) return false
     val sourceArtist = widditArtistKey(source.artist)
     val candidateArtist = widditArtistKey(candidate.artist)
-    if (sourceArtist in WIDDIT_UNKNOWN_ARTISTS || sourceArtist != candidateArtist) return false
+    if (sourceArtist in WIDDIT_UNKNOWN_ARTISTS || candidateArtist in WIDDIT_UNKNOWN_ARTISTS) return false
+    if (sourceArtist != candidateArtist &&
+        !(timed && artistKeys(source.artist).any { it in artistKeys(candidate.artist) })
+    ) return false
     val sourceEditions = widditEditionSet(source.title)
     if (widditEditionSet(candidate.title) != sourceEditions) return false
     val sourceAllEditions = sourceEditions + widditEditionSet(source.album)
@@ -198,7 +211,10 @@ internal fun pickWidditOnlineMatch(source: LibraryTrack, candidates: List<Librar
     val strict = candidates.filter { isConfidentWidditMatch(source, it, requireVideoId = true) }
     if (strict.isEmpty()) return null
     val byVideoId = strict.associateBy { requireNotNull(it.videoId) }
-    val ranked = rankedMatches(widditRankedCopy(source), byVideoId.values.map(::widditRankedCopy))
+    val ranked = rankedMatches(widditRankedCopy(source), byVideoId.values.map {
+        // The artists already matched above, even when only one of several is listed.
+        widditRankedCopy(it).copy(artist = widditArtistKey(source.artist))
+    })
     return ranked.firstNotNullOfOrNull { byVideoId[it.videoId]?.let(::widditOnlineMatchTrack) }
 }
 
