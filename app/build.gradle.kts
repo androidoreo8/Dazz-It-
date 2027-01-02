@@ -59,6 +59,10 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
+        // The editable public leaderboard URL must never receive an ID token.
+        val matchOrigin = providers.environmentVariable("DAZZ_OFF_ORIGIN").orNull.orEmpty().trimEnd('/')
+        require(matchOrigin.isEmpty() || matchOrigin.matches(Regex("https://[a-zA-Z0-9.-]+")))
+        buildConfigField("String", "DAZZ_OFF_ORIGIN", "\"${if (hasGoogleServicesJson) matchOrigin else ""}\"")
         val dualLab = hasGeneratedUniffi && providers.gradleProperty("dualDazzLab").orNull == "true"
         buildConfigField("boolean", "DUAL_DAZZ_LAB", dualLab.toString())
         versionCode = 209

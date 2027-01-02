@@ -34,6 +34,8 @@ internal object DazzMeHub {
         data class Fingerprint(val pin: String) : Page
         data class Pairing(val pin: String) : Page
         data class Match(val challenge: MatchChallenge?) : Page
+        data object Online : Page
+        data class Playing(val match: OnlineMatch) : Page
         data class Songs(val challenge: SongChallenge) : Page
         data class Draw(val card: DrawCard, val sending: Boolean) : Page
     }
@@ -132,7 +134,12 @@ internal object DazzMeHub {
                         is Page.Layout -> LayoutSharePanel(vm, current.value, ::dismiss)
                         is Page.Presets -> PresetPanel(vm, current.preset, ::dismiss)
                         is Page.Eq -> EqShareSection(vm, current.code, ::dismiss)
-                        is Page.Match -> MatchLobby(current.challenge, ::dismiss)
+                        is Page.Match -> MatchLobby(current.challenge, { page = Page.Online }, ::dismiss)
+                        Page.Online -> OnlineLobby(
+                            start = { entry, code -> page = Page.Playing(OnlineMatch(entry, code)) },
+                            back = { page = Page.Match(null) },
+                        )
+                        is Page.Playing -> OnlineRound(current.match, scroll) { page = Page.Online }
                         is Page.Pairing -> if (Build.VERSION.SDK_INT >= 33) {
                             DevicePairPanel(current.pin, ::dismiss)
                         } else Text("Device pairing needs Android 13 or later.")
@@ -166,7 +173,8 @@ internal object DazzMeHub {
                             })
                         }
                     }
-                    if (current !is Page.Match && current !is Page.Pairing) {
+                    if (current !is Page.Match && current !is Page.Pairing &&
+                        current != Page.Online && current !is Page.Playing) {
                         HigButton(if (current == Page.Menu || current is Page.Stats || current is Page.Draw) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
                     }
                 }
