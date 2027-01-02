@@ -323,7 +323,8 @@ class BackupRepositoryRoundTripTest {
         val appData = BackupAppData(setOf("Singer"), SpeedDialState(listOf(
             SpeedDialPin(PinKind.PLAYLIST, "custom_playlist_p", "Mix")), "p"), setOf("missing"),
             starRatings = mapOf("yt:abc" to 3.25f, "missing" to 5f))
-        val theme = DeclarativeThemePack(name = "Night", darkTheme = false)
+        val theme = DeclarativeThemePack(name = "Night", darkTheme = false, playerDockActionIds = listOf("video"))
+        settings.setArtworkVideo(false, true)
         val input = BackupBundle(2, history = ListeningStatsData(totalPlays = 7), appData = appData,
             preferences = mapOf("lyrics_offset_ms" to BackupPreference("int", "300")),
             playlists = listOf(CustomPlaylist("p", "Mix", listOf("missing", "yt:abc"), 123)),
@@ -346,6 +347,9 @@ class BackupRepositoryRoundTripTest {
         assertEquals(input.preferences?.get("lyrics_offset_ms"), output.preferences?.get("lyrics_offset_ms"))
         assertEquals("Night", output.themes?.activeThemePackName)
         assertFalse(settings.settingsFlow.first().darkTheme)
+        assertFalse(settings.settingsFlow.first().trackArtworkVideoEnabled)
+        assertTrue(settings.settingsFlow.first().preferMusicVideo)
+        assertEquals(listOf("video"), settings.settingsFlow.first().playerDockActionIds)
         val reloaded = PeqLibrary(app, { PeqOutput("output", "Wired") }, {})
         reloaded.start()
         assertEquals(true to preset, reloaded.current())

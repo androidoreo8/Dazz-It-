@@ -94,8 +94,9 @@ internal fun pictureFormats(id: String, raw: String): PictureFormats? {
         val tag = f.optInt("itag")
         val height = when (tag) { 133 -> 240; 134 -> 360; 135 -> 480; else -> continue }
         val mime = f.optString("mimeType")
-        if (!mime.startsWith("video/mp4") || !mime.contains("avc1") || f.has("audioQuality") ||
-            f.has("drmFamilies") || f.has("licenseInfos") || f.optInt("fps") > 30 ||
+        if (mime.substringBefore(';').trim() != "video/mp4" || !mime.contains("avc1") ||
+            mime.contains("mp4a") || f.has("audioQuality") || f.has("audioChannels") ||
+            f.has("drmFamilies") || f.has("drmTrackType") || f.has("licenseInfos") || f.optInt("fps") > 30 ||
             f.optInt("width") > 960 || f.optInt("height") > 960
         ) continue
         val url = f.optString("url")
@@ -125,7 +126,7 @@ internal class MusicVideoSession(
     },
 ) {
     private val resolution = Mutex()
-    private var attempts = 0
+    @Volatile private var attempts = 0
     private var selected: String? = null
     @Volatile private var current: PictureFormats? = null
     @Volatile private var done = false
@@ -155,6 +156,7 @@ internal class MusicVideoSession(
     private suspend fun resolveOnce(track: LibraryTrack, awaitProbe: suspend () -> Boolean): MusicVideoSession? {
         if (done || track.id != trackId || !awaitProbe()) return null
         if (current != null) return this
+        if (attempts >= 2) return finish()
         val own = track.videoId?.takeIf {
             videoIdPattern.matches(it) && track.musicVideoType != ART_TRACK &&
                 (track.musicVideoType.isNotBlank() || !VideoKinds.isArtTrack(it)) &&
@@ -213,6 +215,7 @@ internal class MusicVideoSession(
     fun read(
         tag: Int, start: Long, count: Int, signal: Job? = null, active: () -> Boolean,
     ): Pair<Long, ByteArray> {
+        if (start !in 0L until 256_000_000L || count !in 1..256 * 1024) throw IOException("Invalid video range")
         val open = connection(signal)
         fun fetch(format: PictureFormat): Pair<Long, ByteArray> {
             if (!active() || !allowed() || done) throw IOException()

@@ -97,6 +97,53 @@ class MusicVideoTest {
         }
     }
 
+    @Test fun refusalDoesNotChangeClientsOrTrySearch() = runBlocking {
+        var answers = 0
+        val session = MusicVideoSession(video.id, { true }, { error("Unexpected request") }) { _, _, _ ->
+            answers++
+            answer().replace("OK", "LOGIN_REQUIRED")
+        }
+        repeat(3) { assertNull(session.resolve(video) { true }) }
+        assertEquals(1, answers)
+    }
+
+    @Test fun correctRangeAfterRenewalIsUsableButWrongOffsetsAndShortBodiesAreTerminal() = runBlocking {
+        for (kind in listOf("good", "offset", "short", "mime", "whole")) {
+            var reads = 0
+            var disconnects = 0
+            val open: StreamConnection = { address ->
+                object : HttpURLConnection(URL(address)) {
+                    override fun getResponseCode(): Int {
+                        assertEquals("bytes=8-11", getRequestProperty("Range"))
+                        assertFalse(instanceFollowRedirects)
+                        assertFalse(useCaches)
+                        reads++
+                        return if (reads == 1) 403 else if (kind == "whole") 200 else 206
+                    }
+                    override fun getHeaderField(name: String?) =
+                        if (kind == "offset") "bytes 0-3/16" else "bytes 8-11/16"
+                    override fun getContentType() = if (kind == "mime") "text/html" else "video/mp4"
+                    override fun getInputStream() = ByteArray(if (kind == "short") 2 else 4).inputStream()
+                    override fun connect() = Unit
+                    override fun usingProxy() = false
+                    override fun disconnect() { disconnects++ }
+                }
+            }
+            val session = MusicVideoSession(video.id, { true }, open) { _, _, _ -> answer() }
+            assertSame(session, session.resolve(video) { true })
+            if (kind == "good") {
+                assertEquals(16L, session.read(134, 8, 4) { true }.first)
+            } else {
+                val error = assertThrows(IOException::class.java) { session.read(134, 8, 4) { true } }
+                assertEquals("Video unavailable", error.message)
+                assertNull(error.cause)
+                assertNull(session.resolve(video) { true })
+            }
+            assertEquals(2, reads)
+            assertEquals(reads, disconnects)
+        }
+    }
+
     @Test fun sampleCanCrossARangeAndEndAtEof() {
         val end = 256 * 1024 + 4L
         val window = PictureWindow { start, count ->
