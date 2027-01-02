@@ -768,15 +768,29 @@ internal fun CinemaLyricsViewport(
                     }
                     val start = starts[page]
                     val end = starts.getOrNull(page + 1) ?: lead.length
-                    LyricWordText(
-                        line = line, text = lead.substring(start, end).trimEnd(), nextTimeMs = nextLine?.timeMs,
-                        position = wordPosition, effect = if (line == currentLine) wordStyle else null,
-                        ink = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
-                        style = style, modifier = Modifier.fillMaxWidth(),
-                        pageCues = remember(cues, start, end, lead) {
-                            pageCues(cues, start, start + lead.substring(start, end).trimEnd().length)
-                        },
-                    )
+                    val lineIdx = if (line == currentLine) safeIdx else lyrics.lines.indexOf(line)
+                    if (showInterludeDots(lyrics.lines, lineIdx)) {
+                        InterludeProgressDots(
+                            startMs = line.timeMs,
+                            endMs = lyrics.lines.getOrNull(lineIdx + 1)?.timeMs,
+                            position = wordPosition,
+                            ink = ink,
+                            dotSize = (11f * fontScale).dp,
+                            spacing = (9f * fontScale).dp,
+                        )
+                    } else if (lead.trim() == "♪") {
+                        Text("♪", color = ink.copy(alpha = 0.45f), style = style)
+                    } else {
+                        LyricWordText(
+                            line = line, text = lead.substring(start, end).trimEnd(), nextTimeMs = nextLine?.timeMs,
+                            position = wordPosition, effect = if (line == currentLine) wordStyle else null,
+                            ink = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
+                            style = style, modifier = Modifier.fillMaxWidth(),
+                            pageCues = remember(cues, start, end, lead) {
+                                pageCues(cues, start, start + lead.substring(start, end).trimEnd().length)
+                            },
+                        )
+                    }
                 }
                 if (!support.isNullOrBlank()) {
                     Text(
@@ -862,17 +876,31 @@ internal fun MinimalSingleLineViewport(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                LyricWordText(
-                    line = line, text = lead, nextTimeMs = nextTime, position = wordPosition,
-                    effect = if (line == currentLine) wordStyle else null,
-                    ink = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), textColor),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        textAlign = TextAlign.Center,
-                        fontSize = (28f * fontScale).sp,
-                        lineHeight = (36f * fontScale).sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
+                val lineIdx = if (line == currentLine) safeIdx else lyrics.lines.indexOf(line)
+                if (showInterludeDots(lyrics.lines, lineIdx)) {
+                    InterludeProgressDots(
+                        startMs = line.timeMs,
+                        endMs = lyrics.lines.getOrNull(lineIdx + 1)?.timeMs,
+                        position = wordPosition,
+                        ink = textColor,
+                        dotSize = (12f * fontScale).dp,
+                        spacing = (10f * fontScale).dp,
+                    )
+                } else if (lead.trim() == "♪") {
+                    Text("♪", color = textColor.copy(alpha = 0.45f), fontSize = (28f * fontScale).sp)
+                } else {
+                    LyricWordText(
+                        line = line, text = lead, nextTimeMs = nextTime, position = wordPosition,
+                        effect = if (line == currentLine) wordStyle else null,
+                        ink = lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), textColor),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            textAlign = TextAlign.Center,
+                            fontSize = (28f * fontScale).sp,
+                            lineHeight = (36f * fontScale).sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
                 if (!support.isNullOrBlank()) {
                     Text(
                         text = support,

@@ -45,6 +45,7 @@ internal data class MiniCaptionSlot(
     val isSynced: Boolean,
     val showUnsyncedBadge: Boolean,
     val isHoldingIntro: Boolean,
+    val showInterludeDots: Boolean = false,
 )
 
 internal fun miniCaptionSlot(
@@ -67,6 +68,7 @@ internal fun miniCaptionSlot(
     }
     val nextLineTimeMs = if (isLoading || showPreIntro) null else lines.getOrNull(cueIndex + 1)?.timeMs
     val showUnsyncedBadge = !isSynced && lines.isNotEmpty() && !isLoading && !showPreIntro
+    val dots = !isLoading && !showPreIntro && showInterludeDots(lines, cueIndex)
     return MiniCaptionSlot(
         text = text,
         reading = reading,
@@ -76,6 +78,7 @@ internal fun miniCaptionSlot(
         isSynced = isSynced,
         showUnsyncedBadge = showUnsyncedBadge,
         isHoldingIntro = isHoldingIntro,
+        showInterludeDots = dots,
     )
 }
 
@@ -94,13 +97,19 @@ internal fun MiniLyricContent(
     secondaryInk: Color,
     maxLines: Int,
     showInterlude: Boolean = lead.trim() == "♪" && nextMs != null,
+    isPlaying: Boolean = false,
 ) {
     val secondary = miniSecond(layout, support, next)
     if (showInterlude && nextMs != null) {
+        val pos = if (isPlaying) {
+            rememberSmoothKaraokePositionMs(positionMs, isPlaying = true, globalOffsetMs = 0)
+        } else {
+            rememberUpdatedState(positionMs)
+        }
         InterludeProgressDots(
             startMs = line?.timeMs,
             endMs = nextMs,
-            position = rememberUpdatedState(positionMs),
+            position = pos,
             ink = ink,
             dotSize = 7.dp,
             spacing = 6.dp,

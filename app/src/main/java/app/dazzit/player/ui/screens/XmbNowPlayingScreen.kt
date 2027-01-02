@@ -564,6 +564,7 @@ fun XmbNowPlayingScreen(
                                     lyrics = uiState.activeLyrics,
                                     positionMs = uiState.positionMs,
                                     isLoading = uiState.isLoadingLyrics,
+                                    isPlaying = uiState.isPlaying,
                                     visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                     autoRomanize = settings.autoRomanizeLyrics,
                                     swapRomanizationAsMain = settings.swapRomanizationAsMain,

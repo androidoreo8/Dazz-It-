@@ -143,6 +143,7 @@ fun BottomLyricsCaptionStrip(
     trackAlbum: String = "",
     durationMs: Long = 0L,
     sampleReadings: Map<String, String>? = null,
+    isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
@@ -357,6 +358,8 @@ fun BottomLyricsCaptionStrip(
                             // The prompt is no line of the song, so [slot.line] is null for it.
                             lyricInk(isMythicPrompt(slot.text, slot.line?.timeMs, slot.isSynced), colorScheme.onSurface),
                             colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
+                            showInterlude = slot.showInterludeDots,
+                            isPlaying = isPlaying,
                         )
                         LyricMeaning(slot.text, compact = true, ink = colorScheme.onSurface,
                             align = if (miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_LEFT)

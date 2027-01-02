@@ -254,13 +254,28 @@ internal fun BigWordsStage(
             ) {
                 val (prevText, _) = lyricLines(prevLine.text, if (romanize) readings[prevLine.text] else null, swap)
                 val prevIndex = lyrics.lines.indexOf(prevLine).coerceAtLeast(0)
-                val prevPhrase = rememberPhrases(lyrics, prevLine, prevIndex, prevText).lastOrNull()
-                if (prevPhrase != null) {
-                    val prevMythic = isMythicPrompt(prevLine.text, prevLine.timeMs, lyrics.isSynced)
+                if (showInterludeDots(lyrics.lines, prevIndex)) {
                     Box(Modifier.fillMaxSize().graphicsLayer {
                         alpha = (1f - clockTransitionProgress(position.value, shownLine.timeMs, fadeMs)).coerceIn(0f, 1f)
-                    }) {
-                        Phrase(prevPhrase, position, scale, lyricInk(prevMythic, ink), lyricInk(prevMythic, otherInk, ink), moving)
+                    }, contentAlignment = Alignment.Center) {
+                        InterludeProgressDots(
+                            startMs = prevLine.timeMs,
+                            endMs = lyrics.lines.getOrNull(prevIndex + 1)?.timeMs,
+                            position = position,
+                            ink = ink,
+                            dotSize = (12f * scale).dp,
+                            spacing = (10f * scale).dp,
+                        )
+                    }
+                } else {
+                    val prevPhrase = rememberPhrases(lyrics, prevLine, prevIndex, prevText).lastOrNull()
+                    if (prevPhrase != null) {
+                        val prevMythic = isMythicPrompt(prevLine.text, prevLine.timeMs, lyrics.isSynced)
+                        Box(Modifier.fillMaxSize().graphicsLayer {
+                            alpha = (1f - clockTransitionProgress(position.value, shownLine.timeMs, fadeMs)).coerceIn(0f, 1f)
+                        }) {
+                            Phrase(prevPhrase, position, scale, lyricInk(prevMythic, ink), lyricInk(prevMythic, otherInk, ink), moving)
+                        }
                     }
                 }
             }

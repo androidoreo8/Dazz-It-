@@ -103,7 +103,8 @@ internal fun JapaneseKaraokeBouncingBallViewport(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (moving && cues.isNotEmpty()) BoxWithConstraints(
+            val isInterludeDots = showInterludeDots(lyrics.lines, safeIdx)
+            if (!isInterludeDots && moving && cues.isNotEmpty()) BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(34.dp),
@@ -134,15 +135,28 @@ internal fun JapaneseKaraokeBouncingBallViewport(
                         .testTag("japanese_karaoke_bouncing_ball"),
                 )
             }
-            LyricWordText(
-                line, primaryText, nextTimeMs, smoothPosState, LyricsAnimationStyle.PLAIN_SWEEP,
-                lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), primaryColor, MaterialTheme.colorScheme.onSurface),
-                MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = (26f * fontScale).sp, lineHeight = (34f * fontScale).sp,
-                    textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
-                ),
-                modifier = Modifier.fillMaxWidth(), pending = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f),
-            )
+            if (isInterludeDots) {
+                InterludeProgressDots(
+                    startMs = line.timeMs,
+                    endMs = nextTimeMs,
+                    position = smoothPosState,
+                    ink = primaryColor,
+                    dotSize = (12f * fontScale).dp,
+                    spacing = (10f * fontScale).dp,
+                )
+            } else if (primaryText.trim() == "♪") {
+                Text("♪", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), fontSize = (26f * fontScale).sp)
+            } else {
+                LyricWordText(
+                    line, primaryText, nextTimeMs, smoothPosState, LyricsAnimationStyle.PLAIN_SWEEP,
+                    lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), primaryColor, MaterialTheme.colorScheme.onSurface),
+                    MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = (26f * fontScale).sp, lineHeight = (34f * fontScale).sp,
+                        textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+                    ),
+                    modifier = Modifier.fillMaxWidth(), pending = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f),
+                )
+            }
             if (!secondaryText.isNullOrBlank()) {
                 Text(
                     text = secondaryText,
@@ -210,25 +224,41 @@ internal fun KaraokeStageViewport(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        androidx.compose.material3.LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.width(96.dp).height(3.dp).clip(CircleShape),
-            color = sungGold, trackColor = unsungIce,
-        )
-        Spacer(Modifier.height(10.dp))
-        LyricWordText(
-            line = currentLine, text = lead, nextTimeMs = nextLine?.timeMs, position = wordPosition,
-            effect = wordStyle ?: LyricsAnimationStyle.PLAIN_SWEEP,
-            ink = lyricInk(isMythicPrompt(currentLine.text, currentLine.timeMs, lyrics.isSynced), sungGold, onStage),
-            pending = unsungIce,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = (30f * fontScale).sp,
-                lineHeight = (38f * fontScale).sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        val isInterludeDots = showInterludeDots(lyrics.lines, safeIdx)
+        if (!isInterludeDots) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.width(96.dp).height(3.dp).clip(CircleShape),
+                color = sungGold, trackColor = unsungIce,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        if (isInterludeDots) {
+            InterludeProgressDots(
+                startMs = currentLine.timeMs,
+                endMs = nextLine?.timeMs,
+                position = wordPosition,
+                ink = sungGold,
+                dotSize = (13f * fontScale).dp,
+                spacing = (10f * fontScale).dp,
+            )
+        } else if (lead.trim() == "♪") {
+            Text("♪", color = onStage.copy(alpha = 0.45f), fontSize = (30f * fontScale).sp)
+        } else {
+            LyricWordText(
+                line = currentLine, text = lead, nextTimeMs = nextLine?.timeMs, position = wordPosition,
+                effect = wordStyle ?: LyricsAnimationStyle.PLAIN_SWEEP,
+                ink = lyricInk(isMythicPrompt(currentLine.text, currentLine.timeMs, lyrics.isSynced), sungGold, onStage),
+                pending = unsungIce,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = (30f * fontScale).sp,
+                    lineHeight = (38f * fontScale).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (!support.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -377,18 +407,31 @@ internal fun MelodyKaraokeGuideViewport(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                LyricWordText(
-                    line, mainText, lines.getOrNull(idx + 1)?.timeMs, smoothPosState,
-                    if (isCurrent) LyricsAnimationStyle.PLAIN_SWEEP else null,
-                    // Melody guide only runs on synced lyrics, on its own dark panel.
-                    lyricInk(isMythicPrompt(line.text, line.timeMs, synced = true),
-                        if (isCurrent) Color(0xFFFFB764) else Color.White.copy(alpha = .64f), Color.White),
-                    MaterialTheme.typography.headlineSmall.copy(
-                        fontSize = ((if (isCurrent) 24f else 16f) * fontScale).sp,
-                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                    ),
-                    pending = Color.White.copy(alpha = .65f),
-                )
+                if (showInterludeDots(lines, idx)) {
+                    InterludeProgressDots(
+                        startMs = line.timeMs,
+                        endMs = lines.getOrNull(idx + 1)?.timeMs,
+                        position = smoothPosState,
+                        ink = if (isCurrent) Color(0xFFFFB764) else Color.White.copy(alpha = 0.64f),
+                        dotSize = ((if (isCurrent) 12f else 8f) * fontScale).dp,
+                        spacing = ((if (isCurrent) 10f else 6f) * fontScale).dp,
+                    )
+                } else if (mainText.trim() == "♪") {
+                    Text("♪", color = Color.White.copy(alpha = 0.45f), fontSize = ((if (isCurrent) 24f else 16f) * fontScale).sp)
+                } else {
+                    LyricWordText(
+                        line, mainText, lines.getOrNull(idx + 1)?.timeMs, smoothPosState,
+                        if (isCurrent) LyricsAnimationStyle.PLAIN_SWEEP else null,
+                        // Melody guide only runs on synced lyrics, on its own dark panel.
+                        lyricInk(isMythicPrompt(line.text, line.timeMs, synced = true),
+                            if (isCurrent) Color(0xFFFFB764) else Color.White.copy(alpha = .64f), Color.White),
+                        MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = ((if (isCurrent) 24f else 16f) * fontScale).sp,
+                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        ),
+                        pending = Color.White.copy(alpha = .65f),
+                    )
+                }
                 if (isCurrent) LyricMeaning(line.text, fontScale)
             }
         }
