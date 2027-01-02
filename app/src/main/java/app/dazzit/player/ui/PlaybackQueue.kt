@@ -84,7 +84,9 @@ internal fun nextTrack(
     val active = state.activeTrack?.takeIf { it.id == currentId }
     // A skip only goes to a song the listener lined up. Escaping a broken file may look further.
     val skip = manual && !recovery
-    if (skip && state.repeatsOneSong(currentId)) return null
+    // A manual skip escapes Repeat One and picks what repeat-off would pick below.
+    // Automatic completion still repeats (next branch). Repeat All around one song has nowhere to go.
+    if (skip && state.repeatAllOfOneSong(currentId)) return null
     if (!manual && state.playbackMode == PlaybackMode.REPEAT_ONE) {
         return (active ?: state.queue.firstOrNull { it.id == currentId && state.allowsPlayback(it) })
             ?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.REPEAT) }
@@ -118,13 +120,20 @@ internal fun nextTrack(
             library[(index + 1) % library.size]
         }
     }
-    return track?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.LIBRARY) }
+    val picked = track?.takeIf { state.allowsPlayback(it) } ?: return null
+    // Repeat One with only this song in the library: nowhere to go, so the caller restarts it.
+    if (skip && state.playbackMode == PlaybackMode.REPEAT_ONE && picked.id == currentId) return null
+    return NextTrack(picked, Origin.LIBRARY)
 }
 
-/** Repeat One, or Repeat All around a single song: a skip has nowhere to go. */
-internal fun DazzitUiState.repeatsOneSong(currentId: String?): Boolean = playbackMode == PlaybackMode.REPEAT_ONE ||
+/** Repeat All around a single song: a manual skip has nowhere to go. */
+internal fun DazzitUiState.repeatAllOfOneSong(currentId: String?): Boolean =
     playbackMode == PlaybackMode.REPEAT_ALL && upNextQueue.none { allowsPlayback(it) } &&
     repeatOrder().let { order -> order.isNotEmpty() && order.all { it.id == currentId } }
+
+/** Repeat One, or [repeatAllOfOneSong]: automatic advance repeats and previous stays put. */
+internal fun DazzitUiState.repeatsOneSong(currentId: String?): Boolean =
+    playbackMode == PlaybackMode.REPEAT_ONE || repeatAllOfOneSong(currentId)
 
 /** What is left once [id] starts. Songs ahead of it that can't play now are passed over, so it never waits twice. */
 internal fun List<LibraryTrack>.after(id: String): List<LibraryTrack> =

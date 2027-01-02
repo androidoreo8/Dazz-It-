@@ -2,12 +2,17 @@
 
 ## Resume here
 
-- **Merged on `next/301`:** Pure Mode master switch, Surfans size and Play-first focus (plus dedicated Pause/Play keys), two-clock USB DAC fix (plus test rounding fix), lyrics Save and Reject, badge dots removed, and shared swipe button spring (with live `mapped` lookup fix).
-- **Not in `next/301`:** Mixxit+ (reverted in `896b2431`); its unfinished reference check is on `fix/mixxit-sound` and its fp32 fix is on `fix/mixxit-prepare-3`.
-- **Pending device checks:** Odo DAC listening test at 44.1/48/192 kHz, Pure Mode on a real DAC, Surfans sizes and wheel, lock screen player, likes, lyrics Save and Reject, casting (and swipe button touch feel).
+- **Merged on `next/301`:** Pure Mode master switch, Surfans size and Play-first focus (plus dedicated Pause/Play keys), two-clock USB DAC fix (plus test rounding fix), lyrics Save and Reject, badge dots removed, shared swipe button spring (with live `mapped` lookup fix), Repeat One manual skip, and Mixxit+ restored (reverted `896b2431`, merged `fix/mixxit-ready`, Pure Mode kept).
+- **Not in `next/301`:** Android TV (reverted in `3fe5a3fe`; kept on `integrate/tv-301`).
+- **Pending device checks:** Odo DAC listening test at 44.1/48/192 kHz, Pure Mode on a real DAC, Surfans sizes and wheel, lock screen player, likes, lyrics Save and Reject, casting, swipe button touch feel, Repeat One manual skip, and remaining TV checks (TV offline/in use).
+- **Mixxit+ device check (2027-01-03, ARM64 tablet):** Verified on generated 24 s FLACs with loud, quiet, silent, and transient passages (no `range stem=other` error). 44.1 kHz / 16-bit: passed in ~25.2 s, peak 695 MB PSS / 355 MB native heap (493 MB after); sliders, Compare original, and Reset passed. 192 kHz / 24-bit: passed (cancel at 46% resumed from 92%), peak 856 MB PSS / 438 MB native heap (577 MB after).
 - **Release waits for the owner:** decide between 3.0.1 "Stable 2" or `v3.0.1-nightly.1`. Before the app ships: fresh leaderboard server backup, D1 migration `0001` once, then worker deploy.
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
+
+## Repeat One manual skip, unreleased (`feature/repeat-one-skip`)
+
+- 2027-01-02: With Repeat One on, a manual skip now goes to the next song (queued songs first, then the library or play order a repeat-off skip would take) and Repeat One then repeats that new song. Automatic end-of-song, gapless preload and blends still repeat the same song. With nowhere to go the skip restarts the current song. Previous, Repeat All around one song, broken-file recovery and Widdit guest permissions are unchanged. Tests updated and added; device checks pending.
 
 ## Swipe button spring, unreleased
 
