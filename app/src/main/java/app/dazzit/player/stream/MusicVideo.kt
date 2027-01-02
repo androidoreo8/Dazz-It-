@@ -47,9 +47,9 @@ internal fun chooseMusicVideo(track: LibraryTrack, results: List<LibraryTrack>):
         videoIdPattern.matches(item.videoId.orEmpty()) && item.videoId != track.videoId && item.officialUpload() &&
             item.artist.artistKey() == artist && !nonSong.containsMatchIn(item.title) &&
             sameVersion(recording, item.title) && item.title.songKey(artist) == title &&
-            item.durationMs > 45_000L && (duration <= 0 || item.durationMs >= duration - 3_000L)
+            item.durationMs > 0 && (if (duration > 0) item.durationMs >= duration - 3_000L else item.durationMs > 45_000L)
     }.minWithOrNull(compareBy<LibraryTrack>(
-        { !followsSong(it.durationMs, duration) },
+        { !followsSong(it.durationMs, duration, fullVideo = true) },
         { it.musicVideoType != OFFICIAL },
         { abs(it.durationMs - duration) },
     ))

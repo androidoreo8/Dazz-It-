@@ -14,6 +14,9 @@ class VideoFollowTest {
         assertTrue(followsSong(201_000, 200_000))
         assertFalse(followsSong(230_000, 200_000))
         assertFalse(followsSong(30_000, 30_000))
+        assertTrue(followsSong(30_000, 30_000, fullVideo = true))
+        assertFalse(followsSong(30_000, 0, fullVideo = true))
+        assertFalse(followsSong(185_000, 180_000, fullVideo = true))
     }
 
     @Test
@@ -54,5 +57,10 @@ class VideoFollowTest {
         assertEquals(66_000L, follow.target(4_500, 64_500, 63_000))
         assertEquals(72_000L, follow.target(9_000, 69_000, 67_500))
         assertNull(follow.target(13_500, 73_500, 70_000))
+        assertFalse(follow.stalled)
+        assertNull(follow.target(15_000, 75_000, 70_000))
+        assertTrue(follow.stalled)
+        assertEquals(2_000L, follow.target(15_500, 2_000, 70_000))
+        assertFalse(follow.stalled)
     }
 }

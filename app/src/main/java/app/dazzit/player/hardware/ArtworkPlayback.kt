@@ -63,8 +63,8 @@ internal class ArtworkPlayback(private val trackId: String, private val fullFirs
 class SongClock(val position: () -> Long, val durationMs: () -> Long, val speed: () -> Float)
 
 /** A full video runs as long as its song. Short loops and cuts with an intro play on their own. */
-internal fun followsSong(videoMs: Long, songMs: Long): Boolean =
-    videoMs > 45_000L && kotlin.math.abs(videoMs - songMs) <= 3_000L
+internal fun followsSong(videoMs: Long, songMs: Long, fullVideo: Boolean = false): Boolean =
+    songMs > 0 && videoMs > 0 && (fullVideo || videoMs > 45_000L) && kotlin.math.abs(videoMs - songMs) <= 3_000L
 
 /** Decides when the video has to jump to stay with the song, and learns how long a jump takes to load. */
 internal class VideoFollow {
@@ -73,10 +73,13 @@ internal class VideoFollow {
     private var tries = 0
     private var quietUntil = 0L
     private var lead = 0L
+    var stalled = false
+        private set
 
     fun reset() {
         lastSong = -1L
         lead = 0L
+        stalled = false
         tries = 0
         quietUntil = 0L
     }
@@ -91,6 +94,7 @@ internal class VideoFollow {
         val behind = song - video
         // Only a real discontinuity starts a new correction budget. A slow link
         // must not keep seeking, and an old buffering estimate cannot bias a seek.
+        stalled = tries >= 3 && now >= quietUntil && kotlin.math.abs(behind) > 4_000L
         if (now < quietUntil || kotlin.math.abs(behind) <= (if (jumped) 100L else 750L) || tries >= 3) return null
         if (tries > 0) lead = (lead + behind).coerceIn(0L, 4_000L)
         tries++
