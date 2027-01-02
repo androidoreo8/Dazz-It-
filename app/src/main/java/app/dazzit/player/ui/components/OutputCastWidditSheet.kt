@@ -291,20 +291,7 @@ fun OutputCastWidditSheet(
                 }
             }
 
-            feedbackBanner?.let { msg ->
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            feedbackBanner?.let { FloatingStatusPill(text = it) }
 
             when (selectedTab) {
                 OutputHubTab.OUTPUT -> {
@@ -1030,28 +1017,8 @@ private fun WidditSection(
                 }
             }
 
-            state.errorMessage?.let { err ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-
-            state.statusMessage?.let { status ->
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            state.errorMessage?.let { FloatingStatusPill(text = it, issue = true) }
+            state.statusMessage?.let { FloatingStatusPill(text = it) }
 
             when {
                 state.active && state.room != null -> {

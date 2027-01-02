@@ -31,9 +31,7 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
         if (!active && !busy) state.transientStatus?.takeIf {
             it.contains("room", true) || it.contains("request", true) || it.contains("password", true)
         }?.let { message ->
-            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Text(message, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
-            }
+            FloatingStatusPill(text = message)
         }
         if (!active && busy) {
             Text(state.dacItStatus ?: "Disconnect Stream first.")

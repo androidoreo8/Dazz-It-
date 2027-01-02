@@ -1,5 +1,10 @@
 # Status
 
+## Status pills for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.
+- Added layout tests for 320 and 384 dp widths, including notification swaps, ellipsis and the Stop target. Source, syntax and whitespace checks only. CI builds, tests and device checks pending.
+
 ## Cast fixes for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Connecting restarts Google Cast discovery for up to ten seconds. Matching TV addresses show Google Cast first and reveal DLNA on connection failure. Paused songs show a Play hint. Only Mirror screen opens Android mirroring.

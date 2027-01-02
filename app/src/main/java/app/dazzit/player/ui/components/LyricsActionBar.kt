@@ -67,13 +67,11 @@ internal fun LyricsBottomActionBar(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (!compactPane && track?.needsTagFix == true) {
-            Text(
+            FloatingStatusPill(
                 "Fix tags to look up lyrics",
                 Modifier.testTag("lyrics_fix_tags_banner")
                     .higPressable(onClick = { onOpenEditTags?.invoke() }, enabled = onOpenEditTags != null, role = Role.Button)
-                    .heightIn(min = HigSpacing.minTouch).wrapContentHeight()
                     .semantics { contentDescription = "Fix missing or garbled tags. Online lyrics lookup skipped." },
-                style = HigType.footnote, color = colors.primary,
             )
         }
         if (!compactPane) BetterLyricsOffer(track, offerSource)
@@ -195,12 +193,10 @@ private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
     val keep = actions.onKeepOwnLyrics ?: return
     if (track == null || lyrics?.insteadOf == null) return
     var asking by remember(track.id, track.uri, lyrics) { mutableStateOf(false) }
-    Text(
+    FloatingStatusPill(
         "Better lyrics found. Replace yours?",
         Modifier.testTag("lyrics_better_found")
-            .higPressable(onClick = { asking = true }, role = Role.Button)
-            .heightIn(min = HigSpacing.minTouch).wrapContentHeight(),
-        style = HigType.footnote, color = MaterialTheme.colorScheme.primary,
+            .higPressable(onClick = { asking = true }, role = Role.Button),
     )
     if (asking) {
         val colors = rememberHigColors()
