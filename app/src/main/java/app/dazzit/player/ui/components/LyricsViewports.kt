@@ -629,8 +629,15 @@ private fun StyledLyricRow(
         ) {
             val isApple = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
                 windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
-            if (line.text == "♪" && isActive && isApple) {
-                AppleInterludeDots()
+            if (line.text.trim() == "♪" && isActive) {
+                InterludeProgressDots(
+                    startMs = line.timeMs,
+                    endMs = nextLineTimeMs,
+                    position = wordPosition,
+                    ink = highlightAccent,
+                    dotSize = (10f * fontScale).dp,
+                    spacing = (8f * fontScale).dp,
+                )
             } else {
                 LyricWordText(
                     line = line,
@@ -897,31 +904,6 @@ internal fun MinimalSingleLineViewport(
 
 
 @Composable
-private fun AppleInterludeDots() {
-    val motion = LocalDazzitMotion.current
-    val dotAlpha = if (motion.enabled && !LocalDeepPerformanceMode.current) {
-        val inf = rememberInfiniteTransition(label = "interludeDots")
-        inf.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-            label = "interludeDotAlpha",
-        )
-    } else null
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(3) { idx ->
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .graphicsLayer { alpha = ((dotAlpha?.value ?: 0.75f) - idx * 0.14f).coerceIn(0.25f, 1f) }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface),
-            )
-        }
-    }
-}
-
-
 @Composable
 internal fun LyricsEmptyState(
     track: LibraryTrack?,
@@ -957,30 +939,71 @@ internal fun LyricsEmptyState(
 
 @Composable
 internal fun PhraseStage(
-    lyrics: TrackLyrics, active: Int, position: Long, scale: Float,
+    lyrics: TrackLyrics, active: Int, position: State<Long>, scale: Float,
     mode: LyricsAnimationStyle, window: LyricsWindowStyle, romanize: Boolean, swap: Boolean,
     readings: Map<String, String>, animate: Boolean, single: Boolean, seek: (Long) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val moving = animate && motion.enabled && !LocalDeepPerformanceMode.current
     val ink = stageInk(window)
     val typed = mode == LyricsAnimationStyle.TELETYPE
+    val index = active.coerceIn(0, lyrics.lines.lastIndex)
+    val line = lyrics.lines[index]
+    val next = lyrics.lines.getOrNull(index + 1)
+    val prev = remember(lyrics, index) {
+        (index - 1 downTo 0).firstOrNull { lyrics.lines[it].text.isNotBlank() }?.let { lyrics.lines[it] }
+    }
+    val transitionMs = (320f / motion.clampedSpeed).toLong().coerceAtLeast(1L)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val size = ((maxWidth.value * 0.086f).coerceIn(24f, 46f) * scale)
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                AnimatedContent(targetState = active.coerceIn(0, lyrics.lines.lastIndex),
-                    transitionSpec = {
-                        if (!animate) (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(null)
-                        else (fadeIn(motion.microSpringSpec()) + slideInVertically(motion.smoothSpringSpec()) { it / 5 }) togetherWith
-                            (fadeOut(motion.microSpringSpec()) + slideOutVertically(motion.smoothSpringSpec()) { -it / 5 })
-                    }, label = "lyricPhrase") { index ->
-                    val line = lyrics.lines[index]
-                    val next = lyrics.lines.getOrNull(index + 1)
-                    val (lead, support) = lyricLines(line.text, if (romanize) readings[line.text] else null, swap)
-                    val progress = LyricsResolver.lineProgressFraction(line, next?.timeMs, position).coerceIn(0f, 1f)
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val seekLine = Modifier.clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }
+                if (prev != null && moving && line.timeMs != null &&
+                    clockTransitionProgress(position.value, line.timeMs, transitionMs) < 1f
+                ) {
+                    val (prevLead, prevSupport) = lyricLines(prev.text, if (romanize) readings[prev.text] else null, swap)
+                    Column(
+                        Modifier.fillMaxWidth().graphicsLayer {
+                            val t = clockTransitionProgress(position.value, line.timeMs, transitionMs)
+                            val inv = 1f - t
+                            val eased = 1f - inv * inv * inv
+                            alpha = (1f - eased).coerceIn(0f, 1f)
+                            translationY = -size * 0.5f * density * eased
+                        }.padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (prev.text.trim() == "♪") {
+                            InterludeProgressDots(prev.timeMs, line.timeMs, position, ink, dotSize = (12f * scale).dp, spacing = (10f * scale).dp)
+                        } else {
+                            Text(prevLead, color = ink, style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size * 1.45f).sp,
+                            ), fontFamily = if (typed) androidx.compose.ui.text.font.FontFamily.Monospace else null)
+                            if (prevSupport != null) Text(prevSupport, color = ink.copy(alpha = 0.8f), fontSize = (15f * scale).sp)
+                        }
+                    }
+                }
+                val (lead, support) = lyricLines(line.text, if (romanize) readings[line.text] else null, swap)
+                val progress = LyricsResolver.lineProgressFraction(line, next?.timeMs, position.value).coerceIn(0f, 1f)
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).graphicsLayer {
+                        if (!moving || prev == null || line.timeMs == null) {
+                            alpha = 1f
+                            translationY = 0f
+                            return@graphicsLayer
+                        }
+                        val t = clockTransitionProgress(position.value, line.timeMs, transitionMs)
+                        val inv = 1f - t
+                        val eased = 1f - inv * inv * inv
+                        alpha = eased.coerceIn(0f, 1f)
+                        translationY = size * 0.45f * density * (1f - eased)
+                    }.padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val seekLine = Modifier.clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }
+                    if (line.text.trim() == "♪") {
+                        InterludeProgressDots(line.timeMs, next?.timeMs, position, ink, modifier = seekLine,
+                            dotSize = (12f * scale).dp, spacing = (10f * scale).dp)
+                    } else {
                         val type = androidx.compose.material3.LocalTextStyle.current.copy(
                             fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size * 1.45f).sp,
                         )
@@ -999,10 +1022,14 @@ internal fun PhraseStage(
                             fontFamily = if (typed) androidx.compose.ui.text.font.FontFamily.Monospace else null)
                         if (support != null) Text(support, color = ink.copy(alpha = 0.8f), fontSize = (15f * scale).sp)
                         LyricMeaning(line.text, scale, TextAlign.Start, ink)
-                        if (mode == LyricsAnimationStyle.CUE_CARDS && !single && next != null) {
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                                .background(ink.copy(alpha = 0.09f)).clickable(enabled = next.timeMs != null) { next.timeMs?.let(seek) }.padding(16.dp)) {
-                                Text("UP NEXT", color = ink.copy(alpha = 0.72f), style = HigType.caption1)
+                    }
+                    if (mode == LyricsAnimationStyle.CUE_CARDS && !single && next != null) {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(ink.copy(alpha = 0.09f)).clickable(enabled = next.timeMs != null) { next.timeMs?.let(seek) }.padding(16.dp)) {
+                            Text("UP NEXT", color = ink.copy(alpha = 0.72f), style = HigType.caption1)
+                            if (next.text.trim() == "♪") {
+                                InterludeProgressDots(next.timeMs, lyrics.lines.getOrNull(index + 2)?.timeMs, position, ink, dotSize = 8.dp, spacing = 6.dp)
+                            } else {
                                 Text(lyricLines(next.text, if (romanize) readings[next.text] else null, swap).first,
                                     color = ink, fontSize = (size * 0.68f).sp, lineHeight = size.sp)
                             }

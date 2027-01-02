@@ -87,7 +87,28 @@ class LyricExperienceTest {
 
     @Test fun savedStageNames() {
         check(LyricsAnimationStyle.fromStoredName("BIG_WORDS") == LyricsAnimationStyle.BIG_WORDS)
+        check(LyricsAnimationStyle.fromStoredName("GHOSTLIGHT") == LyricsAnimationStyle.GHOSTLIGHT)
         check(LyricsAnimationStyle.fromStoredName("SPOTLIGHT") == LyricsAnimationStyle.SPOTLIGHT)
+        val styles = LyricsAnimationStyle.entries
+        check(styles.indexOf(LyricsAnimationStyle.GHOSTLIGHT) == styles.indexOf(LyricsAnimationStyle.BIG_WORDS) + 1)
+        check(LyricsAnimationStyle.GHOSTLIGHT.ownsLayout)
+    }
+
+    @Test fun interludeDotsAndClockTransitionsFreezeCleanly() {
+        check(interludeProgress(0L, 0L, 9000L) == 0f)
+        check(interludeProgress(4500L, 0L, 9000L) == 0.5f)
+        check(interludeProgress(9000L, 0L, 9000L) == 1f)
+        check(interludeProgress(500L, null, 9000L) == 0f)
+        check(interludeDotFill(0f, 0) == 0f && interludeDotFill(0f, 1) == 0f && interludeDotFill(0f, 2) == 0f)
+        check(interludeDotFill(0.5f, 0) == 1f && interludeDotFill(0.5f, 1) == 0.5f && interludeDotFill(0.5f, 2) == 0f)
+        check(interludeDotFill(1f, 0) == 1f && interludeDotFill(1f, 1) == 1f && interludeDotFill(1f, 2) == 1f)
+        check(clockTransitionProgress(1000L, 1000L, 360L) == 0f)
+        check(clockTransitionProgress(1180L, 1000L, 360L) == 0.5f)
+        check(clockTransitionProgress(1500L, 1000L, 360L) == 1f)
+        check(clockTransitionProgress(900L, 1000L, 360L) == 0f)
+        check(clockTransitionProgress(1000L, null, 360L) == 1f)
+        check(BuiltInLyricProviders.DEFAULT_ORDER.indexOf(BuiltInLyricProviders.NETEASE) <
+            BuiltInLyricProviders.DEFAULT_ORDER.indexOf(BuiltInLyricProviders.LRCLIB))
     }
 
     @Test fun duetRequiresTwoExplicitLeads() {

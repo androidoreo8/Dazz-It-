@@ -846,6 +846,9 @@ fun CanvasLyricsStage(
                         val wordPosition: State<Long> = if (animateEntry && isPlaying && lyrics.isSynced &&
                             (wordStyle != null || animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
                                 animationStyle == LyricsAnimationStyle.BIG_WORDS ||
+                                animationStyle == LyricsAnimationStyle.GHOSTLIGHT ||
+                                animationStyle == LyricsAnimationStyle.CUE_CARDS ||
+                                animationStyle == LyricsAnimationStyle.TELETYPE ||
                                 lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE) &&
                             animationStyle != LyricsAnimationStyle.JAPANESE_KARAOKE &&
                             animationStyle != LyricsAnimationStyle.MELODY_KARAOKE
@@ -860,6 +863,12 @@ fun CanvasLyricsStage(
                                         romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry, onBackdrop,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }
+                                !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.GHOSTLIGHT -> {
+                                    GhostlightStage(
+                                        stagedLyrics, stagedActiveIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
+                                        romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
+                                    ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
+                                }
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.SPOTLIGHT -> {
                                     SpotlightStage(
                                         stagedLyrics, stagedActiveIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
@@ -868,7 +877,7 @@ fun CanvasLyricsStage(
                                 }
                                 !autoScrollLockedOff && lyrics.isSynced && (animationStyle == LyricsAnimationStyle.CUE_CARDS ||
                                     animationStyle == LyricsAnimationStyle.TELETYPE) -> {
-                                    PhraseStage(stagedLyrics, stagedActiveIdx, effectivePosMs, fontScale,
+                                    PhraseStage(stagedLyrics, stagedActiveIdx, wordPosition, fontScale,
                                         animationStyle, lyricsWindowStyle, autoRomanize, swapRomanizationAsMain,
                                         romanizedLinesMap, animateEntry, false) {
                                         onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L))

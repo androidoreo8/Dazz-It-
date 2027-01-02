@@ -94,6 +94,17 @@ internal fun MiniLyricContent(
     maxLines: Int,
 ) {
     val secondary = miniSecond(layout, support, next)
+    if (lead.trim() == "♪") {
+        InterludeProgressDots(
+            startMs = line?.timeMs,
+            endMs = nextMs,
+            position = rememberUpdatedState(positionMs),
+            ink = ink,
+            dotSize = 7.dp,
+            spacing = 6.dp,
+        )
+        return
+    }
     if (layout.minimal) {
         val meaning = line != null && !LocalTranslationOnTop.current &&
             LocalLyricTranslation.current.lines[line.text] != null

@@ -239,22 +239,47 @@ internal fun BigWordsStage(
         Modifier.fillMaxSize().clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }.testTag("lyrics_big_words"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AnimatedContent(
-            targetState = StageKey(index, current),
-            transitionSpec = {
-                // New words bring their own entrance, so only the old phrase is animated here.
-                val leave = if (moving) motion.duration(130) else 0
-                (fadeIn(snap()) togetherWith fadeOut(tween(leave, easing = FastOutLinearInEasing))).using(null)
-            },
+        val shownLine = line
+        val prevLine = remember(lyrics, index) {
+            (index - 1 downTo 0).firstOrNull { lyrics.lines[it].text.isNotBlank() }?.let { lyrics.lines[it] }
+        }
+        val nextTimeMs = lyrics.lines.getOrNull(index + 1)?.timeMs
+        val fadeMs = (130f / motion.clampedSpeed).toLong().coerceAtLeast(1L)
+        Box(
+            Modifier.weight(1f).fillMaxWidth().semantics { contentDescription = lead },
             contentAlignment = Alignment.Center,
-            label = "bigWords",
-            modifier = Modifier.weight(1f).fillMaxWidth().semantics { contentDescription = lead },
-        ) { key ->
-            val shownLine = lyrics.lines.getOrNull(key.line) ?: return@AnimatedContent
-            val (text, _) = lyricLines(shownLine.text, if (romanize) readings[shownLine.text] else null, swap)
-            val phrase = rememberPhrases(lyrics, shownLine, key.line, text).getOrNull(key.phrase) ?: return@AnimatedContent
-            val mythic = isMythicPrompt(shownLine.text, shownLine.timeMs, lyrics.isSynced)
-            Phrase(phrase, position, scale, lyricInk(mythic, ink), lyricInk(mythic, otherInk, ink), moving)
+        ) {
+            if (prevLine != null && moving && shownLine.timeMs != null &&
+                clockTransitionProgress(position.value, shownLine.timeMs, fadeMs) < 1f
+            ) {
+                val (prevText, _) = lyricLines(prevLine.text, if (romanize) readings[prevLine.text] else null, swap)
+                val prevIndex = lyrics.lines.indexOf(prevLine).coerceAtLeast(0)
+                val prevPhrase = rememberPhrases(lyrics, prevLine, prevIndex, prevText).lastOrNull()
+                if (prevPhrase != null) {
+                    val prevMythic = isMythicPrompt(prevLine.text, prevLine.timeMs, lyrics.isSynced)
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        alpha = (1f - clockTransitionProgress(position.value, shownLine.timeMs, fadeMs)).coerceIn(0f, 1f)
+                    }) {
+                        Phrase(prevPhrase, position, scale, lyricInk(prevMythic, ink), lyricInk(prevMythic, otherInk, ink), moving)
+                    }
+                }
+            }
+            if (shownLine.text.trim() == "♪") {
+                InterludeProgressDots(
+                    startMs = shownLine.timeMs,
+                    endMs = nextTimeMs,
+                    position = position,
+                    ink = ink,
+                    dotSize = (12f * scale).dp,
+                    spacing = (10f * scale).dp,
+                )
+            } else {
+                val phrase = phrases.getOrNull(current)
+                if (phrase != null) {
+                    val mythic = isMythicPrompt(shownLine.text, shownLine.timeMs, lyrics.isSynced)
+                    Phrase(phrase, position, scale, lyricInk(mythic, ink), lyricInk(mythic, otherInk, ink), moving)
+                }
+            }
         }
         Column(
             Modifier.fillMaxWidth().heightIn(max = 84.dp).verticalScroll(rememberScrollState())
@@ -305,28 +330,31 @@ private fun Phrase(
                 translationY = centreY
             },
         ) {
-            placed.forEachIndexed { i, item -> Word(item, i < shown, if (i == phrase.key) ink else otherInk, moving) }
+            placed.forEachIndexed { i, item -> Word(item, position, if (i == phrase.key) ink else otherInk, moving) }
         }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.Word(item: PlacedWord, shown: Boolean, ink: Color, moving: Boolean) {
+private fun androidx.compose.foundation.layout.BoxScope.Word(item: PlacedWord, position: State<Long>, ink: Color, moving: Boolean) {
     val motion = LocalDazzitMotion.current
     val density = LocalDensity.current
-    val landed = remember(item) { Animatable(if (shown) 1f else 0f) }
-    LaunchedEffect(landed, shown, moving) {
-        if (!moving || !shown) landed.snapTo(if (shown) 1f else 0f)
-        else landed.animateTo(1f, tween(motion.duration(155), easing = AppleEntranceEase))
-    }
+    val landMs = (155f / motion.clampedSpeed).toLong().coerceAtLeast(1L)
     Spacer(
         Modifier
             .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
             .absoluteOffset { IntOffset(item.x.roundToInt(), item.y.roundToInt()) }
             .size(with(density) { item.layout.size.width.toDp() }, with(density) { item.layout.size.height.toDp() })
             .graphicsLayer {
-                val rest = 1f - landed.value
-                alpha = (landed.value * 1.6f).coerceAtMost(1f)
+                val landed = if (!moving) {
+                    if (position.value >= item.word.startMs) 1f else 0f
+                } else {
+                    val t = clockTransitionProgress(position.value, item.word.startMs, landMs)
+                    val inv = 1f - t
+                    1f - inv * inv * inv
+                }
+                val rest = 1f - landed
+                alpha = (landed * 1.6f).coerceAtMost(1f)
                 translationY = item.layout.size.height * .065f * rest
             }
             .drawBehind { drawText(item.layout, color = ink) },

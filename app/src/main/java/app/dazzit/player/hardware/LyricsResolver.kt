@@ -1363,7 +1363,7 @@ object LyricsResolver {
                 }
             }
             best = pickBetter(best, candidate)
-            if (best != null && best.tier >= TIER_LINE_SYNCED) {
+            if (best != null && best.tier >= TIER_WORD_SYNCED) {
                 return best
             }
         }
@@ -1699,7 +1699,7 @@ object LyricsResolver {
                 )
                 val parsed = parseLyricsText(decoded, "Kugou")?.copy(matchExplanation = explanation) ?: continue
                 best = pickBetter(best, candidate(parsed, decoded))
-                if (best != null && best.tier >= TIER_LINE_SYNCED) break
+                if (best != null && best.tier >= TIER_WORD_SYNCED) break
             } catch (_: Exception) {
             }
         }

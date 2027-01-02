@@ -191,11 +191,11 @@ object BuiltInLyricProviders {
     const val LYRICS_OVH = "lyrics_ovh"
 
     val DEFAULT_ORDER: List<String> = listOf(
-        LRCLIB,
         NETEASE,
         KARALYR,
         KUGOU,
         QQ_MUSIC,
+        LRCLIB,
         LYRICS_OVH,
     )
 

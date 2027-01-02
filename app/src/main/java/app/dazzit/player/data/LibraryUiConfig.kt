@@ -246,6 +246,7 @@ enum class LyricsAnimationStyle(
     SPOTLIGHT("Spotlight", "Main"),
     VINYL_SCROLL("None", ""),
     BIG_WORDS("Kinetic Poster", "Phrase"),
+    GHOSTLIGHT("Ghostlight", "Sweep"),
     APPLE_WORD_GLOW("Dazzle Flow", "Smooth", isWordEffect = true),
     RISE_AND_GLOW("Rise and glow", "Glow", isWordEffect = true),
     SHIMMER_SWEEP("Shimmer sweep", "Shimmer", isWordEffect = true),

@@ -47,13 +47,24 @@ internal fun SpotlightStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                LyricWordText(
-                    line, lead, lyrics.lines.getOrNull(index + 1)?.timeMs, position,
-                    LyricsAnimationStyle.SPOTLIGHT, lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
-                    TextStyle(fontSize = (size * scale).sp, fontWeight = FontWeight.Bold,
-                        lineHeight = 1.24.em, textAlign = TextAlign.Center),
-                    pending = ink.copy(alpha = .48f), motionAllowed = animate,
-                )
+                if (line.text.trim() == "♪") {
+                    InterludeProgressDots(
+                        startMs = line.timeMs,
+                        endMs = lyrics.lines.getOrNull(index + 1)?.timeMs,
+                        position = position,
+                        ink = ink,
+                        dotSize = (12f * scale).dp,
+                        spacing = (10f * scale).dp,
+                    )
+                } else {
+                    LyricWordText(
+                        line, lead, lyrics.lines.getOrNull(index + 1)?.timeMs, position,
+                        LyricsAnimationStyle.SPOTLIGHT, lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
+                        TextStyle(fontSize = (size * scale).sp, fontWeight = FontWeight.Bold,
+                            lineHeight = 1.24.em, textAlign = TextAlign.Center),
+                        pending = ink.copy(alpha = .48f), motionAllowed = animate,
+                    )
+                }
                 if (!support.isNullOrBlank()) {
                     Text(support, color = ink.copy(alpha = .78f), fontSize = (16 * scale).sp, textAlign = TextAlign.Center)
                 }
