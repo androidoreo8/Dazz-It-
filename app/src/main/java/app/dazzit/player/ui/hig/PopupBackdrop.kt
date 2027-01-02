@@ -229,7 +229,7 @@ private fun popupCover(dark: Boolean, transparency: Float): Float {
     return least + (1f - least) * solid * solid * solid * solid
 }
 
-internal const val MIN_MENU_TINT_ALPHA = 0.86f
+internal const val MIN_MENU_TINT_ALPHA = 220f / 255f
 
 /** Keeps popover menus readable over bright artwork across all shells and finishes. */
 internal fun menuTintForFinish(
