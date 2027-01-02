@@ -1,6 +1,14 @@
 package app.dazzit.player.integrations.widdit
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,5 +111,96 @@ class WidditPlaybackEchoTest {
             if (host.sample(song("a", true, 0), t, true)) sent++
         }
         assertTrue(sent in 1..2)
+    }
+
+    @Test fun initialCloudRoomSeedPreventsFirstSnapshotFromRewindingHost() {
+        val history = WidditPlaybackHistory()
+        val echo = WidditPlaybackEcho()
+        val room = WidditRoom(
+            roomCode = "ABCDEF",
+            trackId = "yt:aaaaaaaaaaa",
+            trackTitle = "Song A",
+            trackArtist = "Artist",
+            playing = true,
+            positionMs = 12_000L,
+            playbackEpochMs = 1_700_000_000_000L,
+        )
+        rememberInitialWidditPlayback(history, echo, room, nowElapsedMs = 1_000L)
+        assertFalse(history.accept(room))
+        assertFalse(echo.sample(WidditLocalPlayback("local-id", "Song A", "Artist", true, 12_500L), 1_500L, true))
+        assertFalse(echo.sample(WidditLocalPlayback("local-id", "Song A", "Artist", true, 13_000L), 2_000L, true))
+        assertTrue(history.accept(room.copy(positionMs = 20_000L, playbackEpochMs = 1_700_000_008_000L)))
+    }
+
+    @Test fun detachedLeaveRunsAfterParentCancelledAndTimesOut() = runBlocking {
+        val parentScope = CoroutineScope(SupervisorJob())
+        val leaveScope = CoroutineScope(SupervisorJob())
+        val started = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        try {
+            parentScope.cancel()
+            val job = launchDetachedWidditLeave(leaveScope, timeoutMs = 500L) {
+                started.complete(Unit)
+                delay(20L)
+                finished.complete(Unit)
+            }
+            started.await()
+            job.join()
+            assertTrue(finished.isCompleted)
+
+            val timedOut = launchDetachedWidditLeave(leaveScope, timeoutMs = 30L) {
+                delay(5_000L)
+            }
+            timedOut.join()
+            assertTrue(timedOut.isCompleted)
+        } finally {
+            leaveScope.cancel()
+        }
+    }
+
+    @Test fun guestLeaveRemovesOnlySelfAndRejectsInvalidStates() {
+        val members = listOf("host", "guest1", "guest2")
+        val names = mapOf<String, Any?>("host" to "Host", "guest1" to "One", "guest2" to "Two")
+        val update = requireNotNull(guestLeaveFields("guest1", "host", "active", members, names))
+        assertEquals(setOf("memberUids", "memberNames"), update.keys)
+        assertEquals(listOf("host", "guest2"), update["memberUids"])
+        assertEquals(mapOf<String, Any?>("host" to "Host", "guest2" to "Two"), update["memberNames"])
+
+        assertNull(guestLeaveFields("host", "host", "active", members, names))
+        assertNull(guestLeaveFields("guest1", "host", "closed", members, names))
+        assertNull(guestLeaveFields("stranger", "host", "active", members, names))
+        assertNull(guestLeaveFields("guest1", "host", "active", listOf("guest1"), mapOf("guest1" to "One")))
+    }
+
+    @Test fun sharedQueueRevertsToLatestConfirmedSnapshotOnFailure() {
+        val q0 = listOf(mapOf("id" to "q0"))
+        val q1 = listOf(mapOf("id" to "q1"))
+        val q2 = listOf(mapOf("id" to "q2"))
+        val qServer = listOf(mapOf("id" to "server"))
+        val state = WidditSharedQueueState()
+
+        val room0 = WidditRoom(sharedQueue = q0)
+        val edit1 = WidditRoom(sharedQueue = q1)
+        state.beginEdit(room0, edit1)
+        assertEquals(q0, state.onEditFailure(edit1))
+
+        state.beginEdit(room0, edit1)
+        assertEquals(q1, state.onSnapshot(WidditRoom(sharedQueue = qServer)).sharedQueue)
+        assertEquals(qServer, state.onEditFailure(edit1))
+
+        state.beginEdit(WidditRoom(sharedQueue = qServer), edit1)
+        val edit2 = WidditRoom(sharedQueue = q2)
+        state.beginEdit(edit1, edit2)
+        val qServer2 = listOf(mapOf("id" to "server2"))
+        assertEquals(q2, state.onSnapshot(WidditRoom(sharedQueue = qServer2)).sharedQueue)
+        assertNull(state.onEditFailure(edit1))
+        assertEquals(qServer2, state.onEditFailure(edit2))
+
+        state.beginEdit(WidditRoom(sharedQueue = qServer2), edit1)
+        val qMerged = listOf(mapOf("id" to "merged"))
+        assertEquals(qMerged, state.onEditSuccess(edit1, qMerged))
+        assertEquals(qMerged, state.onSnapshot(WidditRoom(sharedQueue = qMerged)).sharedQueue)
+        state.reset()
+        assertEquals(q0, state.onSnapshot(room0).sharedQueue)
     }
 }

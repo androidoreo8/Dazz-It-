@@ -3,6 +3,7 @@
 ## Online Widdit song sharing for 2.5.0, unreleased
 - 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
 - Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. The new build is not yet tested on the devices.
+- 2027-01-02 Gemini Helium: Fixed online Widdit guest restore/stop/checkpoint/no-play-count on leave/end/sign-out, detached leave write with timeout, transactional guest leave matching Firestore rules, cloud room creation history/echo seed, shared queue revert preserving newer snapshots, unknown-duration join seek clamp, live room resume `roomSync`, guest YouTube refusal handling, and damaged saved-views JSON fallback; awaiting CI and device checks.
 
 ## Privacy and safety fixes for 2.5.0, unreleased
 
