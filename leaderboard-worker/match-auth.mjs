@@ -61,6 +61,10 @@ export async function authenticate(request, env, entering) {
   check(header?.startsWith("Bearer "));
   const token = header.slice(7);
   const c = await verify(token, env.FIREBASE_PROJECT_ID);
+  const uid = await opaque("dazz-off:" + c.aud + ":" + c.sub);
+  // Cap calls to Identity Toolkit even if the same account changes networks.
+  const limiter = entering ? env.MATCH_ENTRY : env.MATCH_RATE;
+  if (!(await limiter.limit({ key: uid })).success) return null;
   if (entering) {
     // Ask the issuing provider about revocation only on entry. Request no profile fields.
     const url = new URL("https://identitytoolkit.googleapis.com/v1/accounts:lookup");
@@ -72,7 +76,8 @@ export async function authenticate(request, env, entering) {
     });
     check(response.ok);
     const account = (await response.json()).users?.[0];
-    check(account?.localId === c.sub && !account.disabled && Number(account.validSince) <= c.auth_time);
+    check(account?.localId === c.sub && !account.disabled &&
+      /^\d+$/.test(account.validSince) && Number(account.validSince) <= c.auth_time);
   }
-  return opaque("dazz-off:" + c.aud + ":" + c.sub);
+  return uid;
 }
