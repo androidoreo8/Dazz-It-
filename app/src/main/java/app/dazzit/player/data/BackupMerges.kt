@@ -74,3 +74,12 @@ internal fun mergeListeningStats(a: ListeningStatsData, b: ListeningStatsData): 
         playLog = sessions.take(MAX_PLAY_LOG_ENTRIES),
     )
 }
+
+/** A profile already counted every writer. Local file IDs may differ for the same
+ * play, so summing the per-file rows would count restored copies twice. */
+internal fun mergeProfileHistory(local: ListeningStatsData, floors: ListeningStatsData): ListeningStatsData =
+    mergeListeningStats(local, floors).copy(
+        totalPlays = maxOf(local.totalPlays, floors.totalPlays),
+        totalListeningMs = maxOf(local.totalListeningMs, floors.totalListeningMs),
+        losslessListeningMs = maxOf(local.losslessListeningMs, floors.losslessListeningMs),
+    )

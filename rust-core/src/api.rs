@@ -4080,6 +4080,18 @@ pub fn sync_merge(local: String, incoming: String) -> Option<String> {
     crate::sync::merge(&local, &incoming)
 }
 
+/// History-only backup. Never export pins, device keys, or unrelated edits.
+#[uniffi::export]
+pub fn sync_history(profile: String) -> Option<String> {
+    crate::sync::history(&profile)
+}
+
+/// Undo an import without losing plays recorded locally since then.
+#[uniffi::export]
+pub fn sync_undo(previous: String, current: String, writer: String) -> Option<String> {
+    crate::sync::undo(&previous, &current, &writer)
+}
+
 /// The journal with this phone's latest edits, and its playlist links.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SyncUpdate {
@@ -4179,6 +4191,7 @@ impl ProfileLink {
         self.endpoint.confirm()
     }
 
+    /// Exchange validated journals. The caller merges the returned peer journal for review.
     pub fn exchange(&self, profile: String) -> Option<String> {
         self.endpoint.exchange(&profile)
     }

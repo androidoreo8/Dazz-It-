@@ -1,6 +1,6 @@
 //! Each socket carries either a confirmed QR pairing or one pinned exchange.
 //! Discovery is untrusted. No profile data is sent during the pairing session.
-use super::{journal, merge, MAX_BYTES};
+use super::{journal, MAX_BYTES};
 use snow::{Builder, HandshakeState, TransportState};
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
@@ -302,17 +302,18 @@ impl Endpoint {
             return None;
         }
         journal(profile)?;
-        let merged = if channel.host {
-            let incoming = channel.read_profile(self)?;
-            let candidate = merge(profile, &incoming)?;
+        // Validate both frames here. Merge against the latest local snapshot
+        // after the socket closes, so oversized unions are not network errors.
+        let incoming = if channel.host {
+            let incoming = journal(&channel.read_profile(self)?)?;
             channel.write_profile(self, profile)?;
-            candidate
+            incoming
         } else {
             channel.write_profile(self, profile)?;
-            merge(profile, &channel.read_profile(self)?)?
+            journal(&channel.read_profile(self)?)?
         };
         self.live()?;
-        Some(merged)
+        serde_json::to_string(&incoming).ok()
     }
 }
 
@@ -485,10 +486,12 @@ mod tests {
         let client = prepare(b, false, Some(pin_a), None).unwrap();
         let (left, right) = join(host, client).unwrap();
         let empty = r#"{"formatVersion":1,"changes":{}}"#;
-        let profile = format!("{}{empty}", " ".repeat(CHUNK));
+        let other = r#"{"changes":{},"formatVersion":1,"revision":2}"#;
+        let profile = format!("{}{other}", " ".repeat(CHUNK));
         let handle = std::thread::spawn(move || left.exchange(&profile));
         let result = right.exchange(empty).unwrap();
-        assert_eq!(handle.join().unwrap().unwrap(), result);
+        assert_eq!(journal(&handle.join().unwrap().unwrap()), journal(empty));
+        assert_eq!(journal(&result), journal(other));
         assert!(right.exchange(empty).is_none());
     }
 

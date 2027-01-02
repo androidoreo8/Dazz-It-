@@ -146,6 +146,8 @@ class BackupActions internal constructor(
     private val playlistsReady: () -> Boolean = { true },
     private val activate: (Boolean, PeqPreset) -> Unit,
 ) {
+    internal var profileProvider: (() -> app.dazzit.player.sync.ProfileSync)? = null
+
     private val progress = MutableStateFlow(BackupStatus())
     val status = progress.asStateFlow()
 
@@ -186,7 +188,11 @@ class BackupActions internal constructor(
     internal val ready get() = state.value.isStartupReady && playlistsReady()
 
     internal suspend fun buildBackupJson(selected: Set<BackupSection>): String =
-        BackupBundleCodec.encode(buildBundle(selected))
+        BackupBundleCodec.encode(
+            if (BackupSection.LISTENING_HISTORY in selected) {
+                profileProvider?.invoke()?.export(selected) ?: buildBundle(selected)
+            } else buildBundle(selected)
+        )
 
     internal suspend fun buildBundle(selected: Set<BackupSection>): BackupBundle {
         val current = state.value
@@ -252,15 +258,16 @@ class BackupActions internal constructor(
                 if (updated.customPlaylists === next) break
             }
         }
-        SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists)
+        SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists, plan.restoreQuickAdd)
         StanShelfStore.sync(context, plan.addShelf, plan.dropShelf)
         settings.changeLikedTracks(plan.like, plan.unlike)
-        if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true)
+        if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true, durable = true)
+        if (plan.clearSettings.isNotEmpty()) settings.clearProfileSettings(plan.clearSettings)
         if (plan.settings.isNotEmpty()) restoreSettings(plan.settings)
-        if (plan.history != ListeningStatsData()) stats.restore(plan.history)
+        if (plan.history != ListeningStatsData()) stats.restore(plan.history, profile = true)
     }
 
-    internal suspend fun forgetPlays(extra: ListeningStatsData) = stats.subtract(extra)
+    internal suspend fun forgetPlays(extra: ListeningStatsData, undoId: String) = stats.subtract(extra, undoId)
 
     internal suspend fun applyBackupJson(text: String, selected: Set<BackupSection>): BackupRestoreSummary {
         val bundle = BackupBundleCodec.decode(text).getOrThrow()
@@ -278,7 +285,10 @@ class BackupActions internal constructor(
                 BackupSection.LISTENING_HISTORY -> {
                     val history = requireNotNull(bundle.history)
                     if (history == ListeningStatsData()) return@restore false
-                    stats.restore(history)
+                    val profile = profileProvider?.invoke()
+                    if (profile == null || !profile.restoreHistory(history, bundle.historyProfile)) {
+                        stats.restore(history)
+                    }
                 }
                 BackupSection.APP_DATA -> {
                     if (bundle.schemaVersion == 1) {

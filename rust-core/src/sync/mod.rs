@@ -260,6 +260,54 @@ pub(super) fn merge(local: &str, incoming: &str) -> Option<String> {
     encode(&out)
 }
 
+// A backup keeps the original writer and tick of every counter. Only include
+// the song declarations those counters reference. Peers and trust stay local.
+pub(super) fn history(profile: &str) -> Option<String> {
+    counters(profile, None)
+}
+
+pub(super) fn undo(previous: &str, current: &str, writer: &str) -> Option<String> {
+    if !model::device_id(writer) {
+        return None;
+    }
+    merge(previous, &counters(current, Some(writer))?)
+}
+
+fn counters(profile: &str, writer: Option<&str>) -> Option<String> {
+    use model::Change;
+    let parsed = parse(profile)?;
+    let changes = model::changes(&parsed)?;
+    let mut keep = BTreeSet::new();
+    for (&id, op) in &changes {
+        if writer.is_some_and(|w| !id.ends_with(w)) {
+            continue;
+        }
+        match op {
+            Change::Tally { scope, target, .. } => {
+                if scope == "song" {
+                    keep.insert(target.as_str());
+                }
+            }
+            Change::Legacy { song, .. } => keep.extend(song.as_deref()),
+            Change::LegacyDay { .. } | Change::LegacyHour { .. } => {}
+            _ => continue,
+        }
+        keep.insert(id);
+    }
+    let mut events = Map::new();
+    for id in keep {
+        let value = if writer.is_some() {
+            // Undo rejoins the old journal. Keep extension fields byte-for-byte.
+            parsed["changes"].get(id)?.clone()
+        } else {
+            serde_json::to_value(changes.get(id)?).ok()?
+        };
+        events.insert(id.to_owned(), value);
+    }
+    prune(&mut events);
+    encode(&serde_json::json!({"formatVersion":1,"changes":events}))
+}
+
 // Logical time is one greater than every observed tick, independent of the
 // wall clock. Fixed-width keys sort by tick first, then installation id.
 pub(super) fn append(profile: &str, device: &str, edits: &str) -> Option<String> {

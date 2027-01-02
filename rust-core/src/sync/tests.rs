@@ -297,6 +297,25 @@ fn only_what_changed_here_is_captured() {
 }
 
 #[test]
+fn reordering_a_missing_song_retains_its_original_tags() {
+    let mut base = facts();
+    let (profile, links) = capture(EMPTY, A, None, &base, &Links::new());
+    let list = &links["l"];
+    let v = read(&profile, json!([]));
+    base["tracks"][1]["placeholder"] = v["playlists"][list]["items"][1]["song"].clone();
+    base["tracks"][1]["tags"] = json!({
+        "title":"Tide", "artist":"", "album":"", "durationMs":0
+    });
+    let mut now = base.clone();
+    now["playlists"][0]["songs"] = json!([1, 0, 0]);
+    let (next, _) = capture(&profile, A, Some(&base), &now, &links);
+    assert_eq!(
+        rows(&read(&next, json!([])), list),
+        ["Tide", "Wave", "Wave"]
+    );
+}
+
+#[test]
 fn playlist_edits_on_two_phones_both_survive() {
     let base = facts();
     let (p, links) = capture(EMPTY, A, None, &base, &Links::new());
@@ -365,4 +384,39 @@ fn three_devices_converge_without_transitive_duration_matches() {
     assert_eq!(combined, merge(&a, &bc).unwrap());
     let v = read(&combined, json!([]));
     assert_eq!(v["songs"].as_object().unwrap().len(), 2);
+}
+
+#[test]
+fn selective_backup_restored_twice_and_rejoined_preserves_writer_counts() {
+    let start = facts();
+    let (first, links) = capture(EMPTY, A, None, &start, &Links::new());
+    let mut later = start.clone();
+    later["plays"] = json!(5);
+    later["tracks"][0]["plays"] = json!(5);
+    let (latest, _) = capture(&first, A, Some(&start), &later, &links);
+    let backup = super::history(&latest).unwrap();
+    let restored = merge(EMPTY, &backup).unwrap();
+    let twice = merge(&restored, &backup).unwrap();
+    assert_eq!(restored, twice);
+    assert_eq!(merge(&latest, &twice).unwrap(), latest);
+    let visible = read(&twice, json!([]));
+    assert_eq!(visible["totals"]["plays"], 5);
+    assert_eq!(visible["likes"], json!({}));
+    assert_eq!(visible["playlists"], json!({}));
+    assert_eq!(visible["pins"], json!({}));
+}
+
+#[test]
+fn undo_keeps_later_local_plays_with_their_original_identity() {
+    let start = facts();
+    let (first, links) = capture(EMPTY, A, None, &start, &Links::new());
+    let mut remote = start.clone();
+    remote["plays"] = json!(7);
+    let (joined, _) = capture(&first, B, Some(&start), &remote, &links);
+    let mut played = remote.clone();
+    played["plays"] = json!(8);
+    let (latest, _) = capture(&joined, A, Some(&remote), &played, &links);
+    let undone = super::undo(&first, &latest, A).unwrap();
+    assert_eq!(read(&undone, json!([]))["totals"]["plays"], 3);
+    assert_eq!(merge(&undone, &latest).unwrap(), latest);
 }

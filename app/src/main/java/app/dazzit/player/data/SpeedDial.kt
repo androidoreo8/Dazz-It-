@@ -128,16 +128,17 @@ internal object SpeedDial {
     }
 
     @Synchronized
-    private fun update(context: Context, change: (SpeedDialState) -> SpeedDialState?): Boolean {
+    private fun update(context: Context, durable: Boolean = false, change: (SpeedDialState) -> SpeedDialState?): Boolean {
         val before = load(context)
         val after = change(before) ?: return false
         if (after != before) {
+            val editor = requireNotNull(store).edit()
+                .putString(PREF_PINS, SpeedDialRules.encode(after.pins))
+                .putString(PREF_QUICK_ADD, after.quickAddId)
+            if (durable) check(editor.commit()) else editor.apply()
             mutable.value = after
             shownCount = shownCount?.let { (it + after.pins.size - before.pins.size).coerceAtLeast(0) }
-            store?.edit()
-                ?.putString(PREF_PINS, SpeedDialRules.encode(after.pins))
-                ?.putString(PREF_QUICK_ADD, after.quickAddId)
-                ?.apply()
+            app.dazzit.player.sync.profileEdited()
         }
         return true
     }
@@ -151,14 +152,20 @@ internal object SpeedDial {
             .commit())
         shownCount = null
         mutable.value = next
+        app.dazzit.player.sync.profileEdited()
     }
 
     /** Device sync. Pins that don't fit stay in the shared profile. */
-    fun sync(context: Context, add: List<SpeedDialPin>, drop: List<SpeedDialPin>, lists: Set<String>) {
-        update(context) { state ->
+    fun sync(
+        context: Context, add: List<SpeedDialPin>, drop: List<SpeedDialPin>, lists: Set<String>,
+        restoreQuickAdd: String? = null,
+    ) {
+        update(context, durable = true) { state ->
             val kept = state.pins.filterNot { pin -> drop.any { SpeedDialRules.samePin(it, pin.kind, pin.id) } }
             val next = state.copy(pins = (kept + add).distinctBy { it.kind to it.id }.take(SpeedDialRules.STORED))
-            lists.fold(next) { all, id -> SpeedDialRules.playlistDeleted(all, id) }
+            val result = lists.fold(next) { all, id -> SpeedDialRules.playlistDeleted(all, id) }
+            if (restoreQuickAdd != null && result.quickAddId == null) result.copy(quickAddId = restoreQuickAdd)
+            else result
         }
     }
 

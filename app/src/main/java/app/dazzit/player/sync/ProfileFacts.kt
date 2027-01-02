@@ -16,6 +16,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import uniffi.dazzit_core.syncPortableSetting
 
+internal const val MISSING_PREFIX = "unresolved:profile:"
+
 /** A private stand-in for a local id. It is only ever compared on this device. */
 internal fun profileRef(id: String): String =
     MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
@@ -66,6 +68,7 @@ internal fun profileFacts(snapshot: BackupBundle, library: List<LibraryTrack>): 
                 require(rating in 0f..5f)
                 add(buildJsonObject {
                     put("id", profileRef(id))
+                    if (id.startsWith(MISSING_PREFIX)) put("placeholder", id.removePrefix(MISSING_PREFIX))
                     put("tags", buildJsonObject {
                         put("title", title)
                         put("artist", track?.artist ?: ref?.artist ?: stats?.artist ?: songs[id]?.subtitle.orEmpty())

@@ -2335,17 +2335,17 @@ class DazzitViewModel internal constructor(
 
     fun snoozeUpdateLater(hours: Long = 24L) = snoozeUpdateLaterImpl(hours)
 
-    val backups by lazy {
+    val backups: BackupActions by lazy {
         BackupActions(getApplication<Application>(), viewModelScope, _uiState, settingsRepo, statsRepo,
             playlistRepo, playlistWriteLock, linkedTrackStore, peqLibrary, appearance, { playlistsRestored }) { enabled, preset ->
             clearActiveEarmagination()
             _uiState.update { it.copy(eqEnabled = enabled, eqPreset = preset, eqError = null, eqAudition = null) }
             syncDspChain()
             syncMediaSession(force = true)
-        }
+        }.also { actions -> actions.profileProvider = { profileSync } }
     }
 
-    internal val profileSync by lazy {
+    internal val profileSync: app.dazzit.player.sync.ProfileSync by lazy {
         app.dazzit.player.sync.ProfileSync(getApplication<Application>(), backups) {
             val current = _uiState.value
             (current.savedTracks + current.linkedTracks +

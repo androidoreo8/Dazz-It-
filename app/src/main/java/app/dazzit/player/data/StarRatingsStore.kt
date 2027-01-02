@@ -69,6 +69,7 @@ object StarRatingsStore {
         if (next == 0f) editor.remove(id) else editor.putFloat(id, next)
         editor.apply()
         state.value = if (next == 0f) current - id else current + (id to next)
+        app.dazzit.player.sync.profileEdited()
     }
 
     fun exportJson(): String = encodeRatings(state.value)
@@ -108,13 +109,14 @@ object StarRatingsStore {
     }
 
     @Synchronized
-    internal fun restore(context: Context, incoming: Map<String, Float>, merge: Boolean): Int {
+    internal fun restore(context: Context, incoming: Map<String, Float>, merge: Boolean, durable: Boolean = false): Int {
         val next = mergeRatings(ensureLoaded(context), incoming, merge)
         val editor = preferences(context).edit()
         editor.clear()
         next.forEach { (id, stars) -> editor.putFloat(id, stars) }
-        editor.apply()
+        if (durable) check(editor.commit()) else editor.apply()
         state.value = next
+        app.dazzit.player.sync.profileEdited()
         return incoming.values.count { it > 0 }
     }
 }

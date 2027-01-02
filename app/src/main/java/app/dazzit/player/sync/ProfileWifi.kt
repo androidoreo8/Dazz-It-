@@ -28,28 +28,34 @@ import uniffi.dazzit_core.syncListen
 private const val SERVICE = "_dazzit-sync._tcp."
 
 /** Like DACIt's WifiProof, discovery supplies a route only. No name or address grants trust. */
-private class Discovery(context: Context) {
+private class Discovery(private val context: Context) {
     private val cm = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
-    private val wifi = cm.activeNetwork.also { network ->
-        val caps = network?.let(cm::getNetworkCapabilities)
-        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-            throw SyncProblem("Turn off your VPN to sync.")
-        }
-        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
-            throw SyncProblem("Put both devices on the same Wi-Fi.")
-        }
-    }!!
+    private fun onWifi(network: android.net.Network): Boolean {
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+            cm.getLinkProperties(network)?.linkAddresses.orEmpty().any {
+                it.address is Inet4Address && it.address.isSiteLocalAddress
+            }
+    }
+
+    fun problem(): SyncProblem = if (cm.activeNetwork?.let(cm::getNetworkCapabilities)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+        SyncProblem("Turn off your VPN to sync.")
+    } else SyncProblem("Put both devices on the same Wi-Fi.")
+
+    // Recheck this short-lived snapshot before opening and using the socket.
+    @Suppress("DEPRECATION")
+    private val wifi = cm.activeNetwork?.takeIf(::onWifi)
+        ?: cm.allNetworks.firstOrNull(::onWifi) ?: throw problem()
     private val nsd = checkNotNull(context.getSystemService(NsdManager::class.java))
     private val lock = checkNotNull(context.applicationContext.getSystemService(WifiManager::class.java))
         .createMulticastLock("dazzit_profile_mdns").apply { setReferenceCounted(false) }
 
     fun address(): String {
-        check(cm.activeNetwork == wifi)
-        val caps = checkNotNull(cm.getNetworkCapabilities(wifi))
-        check(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
-        check(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))
+        if (!onWifi(wifi)) throw problem()
         val links = checkNotNull(cm.getLinkProperties(wifi)).linkAddresses
-        return checkNotNull(links.map { it.address }.single { it is Inet4Address && it.isSiteLocalAddress }.hostAddress)
+        return checkNotNull(links.map { it.address }.first { it is Inet4Address && it.isSiteLocalAddress }.hostAddress)
     }
 
     suspend fun advertise(port: Int, use: suspend () -> Unit) {
@@ -96,7 +102,11 @@ private class Discovery(context: Context) {
         }
         lock.acquire()
         try {
-            nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, listener)
+            if (Build.VERSION.SDK_INT >= 33) {
+                nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, context.mainExecutor, listener)
+            } else {
+                nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, listener)
+            }
             val target = try {
                 checkNotNull(withTimeout(30000) { found.await() })
             } finally {
@@ -150,7 +160,7 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
         }
     }
 
-    /** Returns the joined journal for review. The connection is closed by then. */
+    /** Returns the validated remote journal for review. The connection is closed by then. */
     suspend fun exchange(peer: ByteArray, profile: String): String {
         val pin = peer.copyOf()
         val host = withContext(Dispatchers.IO) { ProfileKeys.hosts(app, pin) }
@@ -170,13 +180,17 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
                 this@withContext.cancel()
             }
         }
+        val discovery = Discovery(app)
         lifecycle.addObserver(observer)
         var active: ProfileLink? = null
         try {
             withTimeout(120000) {
-                val discovery = Discovery(app)
                 val local = discovery.address()
-                val target = if (host) null else discovery.discover()
+                val target = if (host) null else try {
+                    discovery.discover()
+                } catch (_: IllegalStateException) {
+                    throw discovery.problem()
+                }
                 check(local == discovery.address())
                 val link = withContext(Dispatchers.IO) {
                     ProfileKeys.open(app, pin) { identity ->
@@ -188,7 +202,7 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
                 }
                 suspend fun authenticate(): String {
                     check(local == discovery.address())
-                    return checkNotNull(link.io { link.authenticate() })
+                    return link.io { link.authenticate() } ?: throw discovery.problem()
                 }
                 val comparison = if (host) {
                     var code: String? = null
@@ -203,7 +217,7 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
                 use(link, comparison)
             }
         } catch (_: TimeoutCancellationException) {
-            throw SyncProblem("Couldn’t find the other device.")
+            throw discovery.problem()
         } finally {
             lifecycle.removeObserver(observer)
             active?.let { it.cancel(); it.close() }

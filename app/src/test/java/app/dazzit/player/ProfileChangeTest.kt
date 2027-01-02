@@ -12,6 +12,7 @@ import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.SpeedDialState
 import app.dazzit.player.data.TrackStatEntry
 import app.dazzit.player.data.mergeListeningStats
+import app.dazzit.player.data.mergeProfileHistory
 import app.dazzit.player.data.minus
 import app.dazzit.player.sync.ProfileView
 import app.dazzit.player.sync.profileChange
@@ -82,9 +83,13 @@ class ProfileChangeTest {
         assertEquals(listOf("a"), plan.dropPins.map { it.id })
         assertEquals(setOf("Sky"), plan.addShelf)
         assertEquals(setOf("Sea"), plan.dropShelf)
-        val (evening, new) = plan.putPlaylists
+        val (evening, new, unavailable) = plan.putPlaylists
         assertEquals("Evening", evening.name)
-        assertEquals(listOf("c", "a", "x"), evening.trackIds)
+        assertEquals(listOf("c", "a", "x", "unresolved:profile:Far"), evening.trackIds)
+        assertEquals("Missing", evening.entries.last().issue)
+        assertEquals("Missing", unavailable.entries.single().issue)
+        assertEquals(1, change.review.removedItems)
+        assertEquals(1, change.review.clearedRatings)
         assertEquals(listOf("b"), new.trackIds)
         assertEquals("Q", change.links[profileRef(new.id)])
         assertEquals(BackupPreference("boolean", "false"), plan.settings["dark_theme"])
@@ -95,7 +100,7 @@ class ProfileChangeTest {
         assertEquals(setOf("a"), undo.like)
         assertEquals(mapOf("a" to 3f, "b" to 0f), undo.ratings)
         assertEquals(listOf(own), undo.putPlaylists)
-        assertEquals(setOf(new.id), undo.dropPlaylists)
+        assertEquals(setOf(new.id, unavailable.id), undo.dropPlaylists)
         val history = requireNotNull(snapshot.history)
         val joined = mergeListeningStats(history, plan.history)
         assertEquals(8, joined.totalPlays)
@@ -104,6 +109,16 @@ class ProfileChangeTest {
         assertEquals(4, restored.totalPlays)
         assertEquals(350, restored.totalListeningMs)
         assertEquals(history.tracks, restored.tracks)
+    }
+
+    @Test
+    fun restoringOneWriterUnderAnotherFileIdDoesNotMultiplyItsPlays() {
+        val original = requireNotNull(snapshot.history)
+        val copy = original.copy(tracks = mapOf("b" to stat.copy(id = "b")))
+        val restored = mergeProfileHistory(original, copy)
+        assertEquals(3, restored.totalPlays)
+        assertEquals(300L, restored.totalListeningMs)
+        assertEquals(restored, mergeProfileHistory(restored, copy))
     }
 
     @Test

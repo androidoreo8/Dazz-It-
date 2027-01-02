@@ -1,11 +1,17 @@
 package app.dazzit.player.sync
 
 import android.content.Context
+import app.dazzit.player.core.BackupBundle
+import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.core.BackupSection
 import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.mergeProfileHistory
 import app.dazzit.player.ui.BackupActions
 import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +19,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.syncCollapse
+import uniffi.dazzit_core.syncHistory
 import uniffi.dazzit_core.syncMerge
+import uniffi.dazzit_core.syncUndo
 import uniffi.dazzit_core.syncUpdate
 import uniffi.dazzit_core.syncView
 
@@ -23,14 +31,20 @@ private val sections = setOf(
     BackupSection.LISTENING_HISTORY, BackupSection.APP_DATA, BackupSection.SETTINGS, BackupSection.PLAYLISTS,
 )
 
-/** Nothing runs here during playback. What changed is worked out when a sync starts. */
+// Library edits only. Plays are counted when a sync or backup starts, never during playback.
+private val edits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+internal fun profileEdited() {
+    edits.tryEmit(Unit)
+}
+
 internal class ProfileSync(
     context: Context,
     private val backups: BackupActions,
     private val library: () -> List<LibraryTrack>,
 ) {
     private val app = context.applicationContext
-    private val store = ProfileStore(app)
+    private val store by lazy { ProfileStore(app) }
     private val lock = Mutex()
     private val mutable = MutableStateFlow<ProfileState?>(null)
     val state = mutable.asStateFlow()
@@ -54,15 +68,19 @@ internal class ProfileSync(
         val saved = mutable.value ?: store.load()
         mutable.value = saved
         val plan = saved.pending ?: return saved
+        if (saved.subtract != null) backups.forgetPlays(saved.subtract, saved.writer)
         backups.applyProfile(plan)
-        val done = saved.copy(base = facts(), pending = null)
+        val done = saved.copy(base = facts(), pending = null, subtract = null)
         save(done)
         return done
     }
 
-    private suspend fun capture(): ProfileState {
+    private suspend fun capture(history: ListeningStatsData? = null): ProfileState {
         val saved = current()
-        val now = facts()
+        val now = if (history == null) facts() else {
+            profileFacts(backups.buildBundle(sections).copy(history = history), library())
+        }
+        if (now == saved.base) return saved
         val next = syncUpdate(saved.profile, saved.writer, saved.base, now, saved.links)
             ?: throw SyncProblem("This library is too large to sync.")
         val captured = saved.copy(profile = next.profile, links = next.links, base = now)
@@ -70,31 +88,123 @@ internal class ProfileSync(
         return captured
     }
 
+    private fun project(profile: String, tags: String): ProfileView =
+        ProfileView.read(syncView(profile, tags) ?: throw SyncProblem("This library is too large to sync."))
+
     private suspend fun join(candidate: String): Joined {
         val saved = capture()
-        val merged = syncMerge(saved.profile, candidate) ?: throw SyncProblem("The two profiles don’t match.")
-        val joined = checkNotNull(syncCollapse(merged, saved.writer, saved.links))
+        val merged = syncMerge(saved.profile, candidate)
+            ?: throw SyncProblem("These libraries conflict or are too large to sync.")
+        val joined = syncCollapse(merged, saved.writer, saved.links)
+            ?: throw SyncProblem("This library is too large to sync.")
         val songs = library()
         val tags = localProfileTags(songs)
-        val before = ProfileView.read(checkNotNull(syncView(saved.profile, tags)))
-        val after = ProfileView.read(checkNotNull(syncView(joined.profile, tags)))
+        val before = project(saved.profile, tags)
+        val after = project(joined.profile, tags)
         val change = profileChange(before, after, backups.buildBundle(sections), songs, joined.links)
         return Joined(saved, joined.profile, change)
     }
 
     suspend fun load() = run { current(); Unit }
 
-    /** Called after startup, and only when the marker exists. */
-    suspend fun resume() {
-        if (store.interrupted) load()
+    /** Coalesce bursts of edits. Explicit sync and backup also catch up after process death. */
+    suspend fun watch(): Unit = withContext(Dispatchers.IO) {
+        suspend fun refresh() {
+            try {
+                if (mutable.value == null && !store.exists) return
+                this@ProfileSync.run {
+                    if (current().devices.isNotEmpty()) capture()
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Leave the old baseline intact. A manual sync reports the error.
+            } catch (_: LinkageError) {
+                // Android-only build without bindings.
+            }
+        }
+        if (store.interrupted) {
+            while (!backups.ready) delay(1000)
+            refresh()
+        }
+        edits.collect {
+            if (mutable.value?.devices?.isEmpty() == true) return@collect
+            delay(1500)
+            refresh()
+        }
+    }
+
+    /** A backup must never fail because of the shared profile. */
+    suspend fun export(selected: Set<BackupSection>): BackupBundle = try {
+        archive(selected)
+    } catch (_: SyncProblem) {
+        backups.buildBundle(selected)
+    }
+
+    private suspend fun archive(selected: Set<BackupSection>): BackupBundle = run {
+        if (!store.exists) return@run backups.buildBundle(selected)
+        val saved = current()
+        val bundle = backups.buildBundle(selected)
+        if (saved.base == null) return@run bundle
+        val archived = syncHistory(capture(bundle.history).profile)
+            ?: throw SyncProblem("This library is too large to back up.")
+        bundle.copy(historyProfile = archived)
+    }
+
+    /** An old backup has floors only. A new one has the original compact writer counters. */
+    suspend fun restoreHistory(history: ListeningStatsData, archived: String?): Boolean = try {
+        rejoin(history, archived)
+    } catch (_: SyncProblem) {
+        // Nothing was written yet. The ordinary history restore still works.
+        false
+    }
+
+    private suspend fun rejoin(history: ListeningStatsData, archived: String?): Boolean = run {
+        if (archived == null && !store.exists) return@run false
+        // Validate the section before recording a resumable write.
+        val section = BackupBundle(BackupBundle.CURRENT_SCHEMA_VERSION, history = history)
+        BackupBundleCodec.encode(section)
+        val saved = capture()
+        val local = backups.buildBundle(setOf(BackupSection.LISTENING_HISTORY)).history ?: ListeningStatsData()
+        val restored = mergeProfileHistory(local, history)
+        if (archived == null && restored == local) return@run true
+        val incoming = if (archived != null) {
+            if (syncHistory(archived) != archived) throw SyncProblem("This history profile is not readable.")
+            archived
+        } else {
+            val facts = profileFacts(section, library())
+            checkNotNull(syncUpdate(EMPTY_PROFILE, newWriter(), null, facts, emptyMap())).profile
+        }
+        val merged = syncMerge(saved.profile, incoming)
+            ?: throw SyncProblem("This library is too large to sync.")
+        val songs = library()
+        val tags = localProfileTags(songs)
+        val view = project(merged, tags)
+        val floors = historyFloors(view, songs, restored)
+        val target = mergeProfileHistory(restored, floors)
+        withContext(NonCancellable) {
+            save(saved.copy(profile = merged, pending = ProfilePlan(history = target)))
+            current()
+        }
+        true
     }
 
     suspend fun outgoing(): String = run { capture().profile }
 
-    suspend fun review(candidate: String): ProfileReview = run { join(candidate).change.review }
+    class Review(val summary: ProfileReview, val changes: ProfilePlan)
 
-    suspend fun accept(candidate: String, device: String) = run {
+    // Creation times for newly received playlists are assigned locally at apply time.
+    private fun Joined.review() = Review(change.review, change.plan.copy(
+        putPlaylists = change.plan.putPlaylists.map { it.copy(createdAtMs = 0L) },
+    ))
+
+    suspend fun review(candidate: String): Review = run { join(candidate).review() }
+
+    suspend fun accept(candidate: String, device: String, approved: Review): Review? = run {
         val joined = join(candidate)
+        check(device in joined.before.devices)
+        val fresh = joined.review()
+        if (approved.changes != fresh.changes || approved.summary != fresh.summary) return@run fresh
         val old = joined.before
         // Once writing starts it finishes, even when the sheet is closed.
         withContext(NonCancellable) {
@@ -108,19 +218,21 @@ internal class ProfileSync(
                 pending = joined.change.plan,
             ))
             current()
-            Unit
         }
+        null
     }
 
     suspend fun undo() = run {
         val saved = capture()
         val undo = saved.undo ?: return@run
+        val previous = syncUndo(undo.profile, saved.profile, saved.writer)
+            ?: throw SyncProblem("This library is too large to undo.")
         withContext(NonCancellable) {
             save(saved.copy(
-                writer = newWriter(), profile = undo.profile, links = undo.links, undo = null,
+                writer = newWriter(), profile = previous, links = undo.links, undo = null,
                 pending = undo.plan.copy(history = ListeningStatsData()),
+                subtract = undo.plan.history,
             ))
-            backups.forgetPlays(undo.plan.history)
             current()
             Unit
         }
@@ -132,6 +244,7 @@ internal class ProfileSync(
             val used = saved.devices.values.mapTo(hashSetOf()) { it.name }
             val name = generateSequence(1) { it + 1 }.map { "Device $it" }.first { it !in used }
             save(saved.copy(devices = saved.devices + (device to ProfileDevice(name))))
+            capture()
         }
     }
 

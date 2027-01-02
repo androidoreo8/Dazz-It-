@@ -342,6 +342,9 @@ internal fun LazyListScope.settingsAdvancedSection(
                     )
                 }
             }
+            SettingsNavRow(
+                Icons.Outlined.Devices, "My devices", "Wi-Fi", MyDevices::open, "my_devices_row",
+            )
             SettingsSubmenuGroupCard(
                 title = "Backup and restore",
                 valueBadge = "Settings, playlists, history",
@@ -363,9 +366,6 @@ internal fun LazyListScope.settingsAdvancedSection(
                 ) { uri ->
                     if (uri != null) backups?.restore(uri, selectedSections)
                 }
-                SettingsNavRow(
-                    Icons.Outlined.Devices, "My devices", "One profile on all of them", MyDevices::open, "my_devices_row",
-                )
                 app.dazzit.player.ui.components.SelectableBackupSettingsCard(
                     selectedSections = selectedSections,
                     statusMessage = backupStatus.message,

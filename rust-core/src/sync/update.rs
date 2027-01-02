@@ -15,6 +15,7 @@ pub(crate) type Links = BTreeMap<String, String>;
 struct Track {
     id: String,
     tags: Song,
+    placeholder: Option<String>,
     liked: bool,
     pinned: bool,
     quarters: u8,
@@ -49,8 +50,18 @@ struct Facts {
 }
 
 impl Facts {
-    fn read(text: &str) -> Option<Self> {
-        Self::deserialize(local(text)?).ok()
+    fn read(text: &str, journal: &Value) -> Option<Self> {
+        let mut facts = Self::deserialize(local(text)?).ok()?;
+        for track in &mut facts.tracks {
+            if let Some(tags) = track
+                .placeholder
+                .as_ref()
+                .and_then(|song| journal["changes"][song].get("tags"))
+            {
+                track.tags = Song::deserialize(tags).ok()?;
+            }
+        }
+        Some(facts)
     }
 
     /// Local ids in order. A bad position ends the sync instead of guessing.
@@ -270,10 +281,10 @@ pub(crate) fn update(
     let mut journal = parse(profile)?;
     let first = base.is_none();
     let base = match base {
-        Some(text) => Facts::read(text)?,
+        Some(text) => Facts::read(text, &journal)?,
         None => Facts::default(),
     };
-    let now = Facts::read(now)?;
+    let now = Facts::read(now, &journal)?;
     let seen = project(model::changes(&journal)?, &[])?;
     let pins = &seen["pins"];
     let mut ed = Editor::open(&journal, device)?;
