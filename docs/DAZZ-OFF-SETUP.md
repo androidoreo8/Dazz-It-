@@ -1,6 +1,6 @@
 # Turn on online Dazz Off!
 
-The online button starts hidden. Leave `DAZZ_OFF_ORIGIN` empty to keep it that way. Local practice and shared rules still work. Nothing here has been deployed or checked on phones yet.
+In v3.0.0, online Dazz Off! support is built into the app and Cloudflare Worker, but the online button starts hidden unless `DAZZ_OFF_ORIGIN` is configured at build time. Local practice and shared rules always work. Online Dazz Off! between two phones has **not** been checked by us on real hardware for v3.0.0.
 
 ## What players get
 
@@ -56,7 +56,7 @@ Cloudflare [includes SQLite Durable Objects on Workers Free](https://developers.
 ## 4. Check two phones
 
 - Before setup, open **Home → account menu** (or the mode menu when signed out) **→ Dazz Me! → Dazz Off!**. Practice should work and there should be no online button.
-- After setup, use **Output & Widdit → Widdit → Cloud Sync** to sign in with different accounts. No listening room is needed. Go back to Dazz Off! and choose **Play online**.
+- After setup, open the **Output & Widdit** sheet (**Widdit → Cloud Sync**) to sign in with different accounts. No listening room is needed. Go back to Dazz Off! and choose **Play online**.
 - On one phone choose **Invite a friend**. On the other enter the eight characters and tap **Join** within two minutes. Check for identical clues, try tapping twice, let one round expire and compare both final scores.
 - On two fresh accounts choose **Find a player**. Later attempts pair within three groups based on the last random score, under 75, 75 to 199, and 200 or higher. New players start in the middle.
 - Turn off data and Wi-Fi for five seconds, then restore them. The game should catch up. Try **Leave** and a separate outage longer than 20 seconds. An unfinished game should close without a score. Results disappear from room storage after one minute. Process death loses the local session.

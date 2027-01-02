@@ -1,6 +1,6 @@
 # On-device lyric alignment candidates
 
-Research only, 2027-01-02. **Evaluate multilingual Whisper Tiny first. No model is approved.** It has the smallest credible four-language export here. Use Base as a quality comparison if Tiny misses too many words. Neither has demonstrated reliable timing on the target phones. No weights were downloaded or run.
+Research only, 2027-01-02. **Word-by-word alignment is not included in v3.0.0. Evaluate multilingual Whisper Tiny first. No model is approved.** It has the smallest credible four-language export here. Use Base as a quality comparison if Tiny misses too many words. Neither has demonstrated reliable timing on the target phones. No weights were downloaded or run.
 
 ## Size and rights
 
