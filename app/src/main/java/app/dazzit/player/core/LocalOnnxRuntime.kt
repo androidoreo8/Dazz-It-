@@ -59,6 +59,7 @@ object LocalOnnxRuntime {
     fun <T> withSession(
         context: Context,
         modelFile: File,
+        selfContained: Boolean = false,
         block: (OrtEnvironment, OrtSession) -> T,
     ): Result<T> = runCatching {
         require(modelFile.isFile && modelFile.length() > 0L) { "Model file missing or empty." }
@@ -68,9 +69,15 @@ object LocalOnnxRuntime {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
         }
         opts.use { sessionOpts ->
-            ortEnv.createSession(modelFile.absolutePath, sessionOpts).use { session ->
-                block(ortEnv, session)
-            }
+            val session = if (selfContained) {
+                // A buffer gives the graph no model directory for external weight files.
+                sessionOpts.setCPUArenaAllocator(false)
+                modelFile.inputStream().channel.use { channel ->
+                    val buffer = channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0L, channel.size())
+                    ortEnv.createSession(buffer, sessionOpts)
+                }
+            } else ortEnv.createSession(modelFile.absolutePath, sessionOpts)
+            session.use { block(ortEnv, it) }
         }
     }
 
