@@ -54,9 +54,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -68,7 +65,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.ui.hig.HigSimpleAlertDialog
-import app.dazzit.player.ui.hig.LocalPopupHost
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.theme.projectMomentumPx
 import app.dazzit.player.ui.theme.rubberBandPx
@@ -93,8 +89,6 @@ import app.dazzit.player.ui.components.extractPaintDropletPaletteFromBitmap
 import app.dazzit.player.ui.components.rememberXmbWaveState
 import app.dazzit.player.ui.screens.LocalPlayerExtraActions
 import app.dazzit.player.ui.screens.PlayerExtraActions
-import app.dazzit.player.ui.theme.DazzitMotionConfig
-import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.dap.DapControls
 import app.dazzit.player.dap.DapWindow
 import app.dazzit.player.dap.DapRadialQuickMenuBus
@@ -150,23 +144,7 @@ class MainActivity : ComponentActivity() {
         showDapApps.value = true
     }
 
-    /** While a speaker is playing, the volume keys belong to it. */
-    private fun speakerVolumeKey(event: android.view.KeyEvent): Boolean {
-        val step = when (event.keyCode) {
-            android.view.KeyEvent.KEYCODE_VOLUME_UP -> 4
-            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -4
-            else -> return false
-        }
-        if (!player.cast.active) return false
-        if (player.cast.state.value.volume == null) return false
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-            if (hasWindowFocus()) CustomVolumeHudBus.pressKey(if (step > 0) 1 else -1)
-            player.cast.adjustVolume(step) { level ->
-                CustomVolumeHudBus.show(level / 100f)
-            }
-        }
-        return true
-    }
+    private val volumeKeys by lazy { PlayerVolumeKeys(this, player) }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val surface = mainDapWindow
@@ -174,20 +152,10 @@ class MainActivity : ComponentActivity() {
         val handled = if (surface != null && hasWindowFocus()) {
             routeDap(surface, event)
         } else {
-            releaseVolumeEdge(event)
-            volumeKey(event)
+            volumeKeys.releaseVolumeEdge(event)
+            volumeKeys.volumeKey(event)
         }
         return handled || super.dispatchKeyEvent(event)
-    }
-
-    private fun releaseVolumeEdge(event: android.view.KeyEvent) {
-        // Release even if focus or DAP routing changed between the two key events.
-        if (event.action == android.view.KeyEvent.ACTION_UP) {
-            when (event.keyCode) {
-                android.view.KeyEvent.KEYCODE_VOLUME_UP -> CustomVolumeHudBus.releaseKey(1)
-                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> CustomVolumeHudBus.releaseKey(-1)
-            }
-        }
     }
 
     /** Reverse steps back. On a top page it goes to the tab bar, then leaves unless this is Home. */
@@ -300,7 +268,7 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
-        releaseVolumeEdge(event)
+        volumeKeys.releaseVolumeEdge(event)
         val power = AppPowerPolicy.state.value
         if (!power.screenInteractive || power.lockscreenVisible) {
             dapControls.clear()
@@ -354,49 +322,9 @@ class MainActivity : ComponentActivity() {
                 }
             }) return true
         // The volume editor draws its own preview above the sheet. Keep other dialogs unchanged.
-        if (app.dazzit.player.ui.components.isVolumeEditor(surface.view)) return volumeKey(event)
-        if (surface !== mainDapWindow && player.directMain?.get()?.isNativeTransportActive != true) return dapControls.enabled() && speakerVolumeKey(event)
-        return volumeKey(event)
-    }
-
-    private fun volumeKey(event: android.view.KeyEvent): Boolean {
-        if (speakerVolumeKey(event)) return true
-        val directionUsb = when (event.keyCode) {
-            android.view.KeyEvent.KEYCODE_VOLUME_UP -> 1
-            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -1
-            else -> 0
-        }
-        if (directionUsb != 0 && player.directMain?.get()?.isNativeTransportActive == true) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-                val level = (player.uiState.value.volume + 0.02f * directionUsb).coerceIn(0f, 1f)
-                player.setVolume(level)
-                CustomVolumeHudBus.pressKey(directionUsb)
-                CustomVolumeHudBus.show(level, directionUsb)
-            }
-            return true
-        }
-        if (
-            (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
-            app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(this).customVolumeHudEnabled
-        ) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-                val dir = if (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
-                    android.media.AudioManager.ADJUST_RAISE
-                } else {
-                    android.media.AudioManager.ADJUST_LOWER
-                }
-                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, 0)
-                val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
-                val direction = if (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-                CustomVolumeHudBus.pressKey(direction)
-                CustomVolumeHudBus.show(cur.toFloat() / max.toFloat(), direction)
-            }
-            return true
-        }
-        return false
+        if (app.dazzit.player.ui.components.isVolumeEditor(surface.view)) return volumeKeys.volumeKey(event)
+        if (surface !== mainDapWindow && player.directMain?.get()?.isNativeTransportActive != true) return dapControls.enabled() && volumeKeys.speakerVolumeKey(event)
+        return volumeKeys.volumeKey(event)
     }
 
     private fun handleHome(intent: Intent) {
@@ -565,7 +493,6 @@ class MainActivity : ComponentActivity() {
             val vm = player
             // The position moves many times a second. Only the open player and the mini player follow it.
             val originalState by vm.screenState.collectAsStateWithLifecycle(firstState)
-            val songPosition = vm.songPosition.collectAsStateWithLifecycle(firstState.positionMs)
             val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
             val uiState = remember(originalState, performance.value) { originalState.withPerformance(performance.value) }
             val navController = rememberNavController()
@@ -597,16 +524,6 @@ class MainActivity : ComponentActivity() {
                 // Lets Android's own launch timing include the saved library.
                 runCatching { reportFullyDrawn() }
             }
-            val motion = remember(
-                uiState.settings.animationsEnabled,
-                uiState.settings.animationSpeed,
-            ) {
-                DazzitMotionConfig(
-                    enabled = uiState.settings.animationsEnabled,
-                    speed = uiState.settings.animationSpeed,
-                )
-            }
-
             val pickSingleAudio = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument(),
             ) { uri ->
@@ -896,31 +813,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(uiState.settings.hideStatusBar, uiState.settings.darkTheme) {
-                val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = !uiState.settings.darkTheme
-                controller.isAppearanceLightNavigationBars = !uiState.settings.darkTheme
-                if (android.os.Build.VERSION.SDK_INT >= 29) {
-                    window.isStatusBarContrastEnforced = false
-                }
-                controller.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (uiState.settings.hideStatusBar) {
-                    controller.hide(WindowInsetsCompat.Type.statusBars())
-                } else {
-                    controller.show(WindowInsetsCompat.Type.statusBars())
-                }
-            }
-
-            DazzitTheme(
-                darkTheme = uiState.settings.darkTheme,
-                xmbColorTheme = uiState.settings.xmbColorTheme,
-                customAccent = uiState.settings.customAccent,
-                motionConfig = motion,
-                onUiSoundTick = vm::playUiNavigationTick,
-                onPlayerUiSfx = vm::playPlayerUiSfx,
-            ) {
-                app.dazzit.player.ui.components.ProvidePlayerSurroundings(uiState, vm) {
+            PlayerWindow(uiState, vm) { motion ->
                 app.dazzit.player.ui.screens.TrackRecoverySheets(vm)
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
@@ -1291,18 +1184,10 @@ class MainActivity : ComponentActivity() {
                         LocalWheelHost provides wheelHost,
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
-                        LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,
                         app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
-                        app.dazzit.player.ui.components.LocalSongPosition provides songPosition,
                         LocalPlayerExtraActions provides playerExtraActions,
                         app.dazzit.player.ui.screens.LocalDazzDraw provides dazzDraw,
                         app.dazzit.player.ui.components.LocalNavPill provides app.dazzit.player.ui.components.rememberSharedNavPill(activeTopTab),
-                        app.dazzit.player.ui.hig.LocalCoverTint provides app.dazzit.player.ui.components.rememberCoverTint(
-                            uri = uiState.activeTrack?.uri,
-                            coverUrl = uiState.activeTrack?.coverUrl,
-                            trackId = uiState.activeTrack?.id,
-                            enabled = uiState.settings.coverColoursEnabled && !uiState.settings.deepPerformanceMode,
-                        ),
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
                             isExpanded = isPlayerExpanded,
@@ -1595,7 +1480,6 @@ class MainActivity : ComponentActivity() {
                     if (!contentShown) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                     })
-                }
                 }
                 }
                 }

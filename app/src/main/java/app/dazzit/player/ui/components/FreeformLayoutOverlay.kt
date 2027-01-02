@@ -98,7 +98,8 @@ fun FreeformDeckEditHost(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    LaunchedEffect(context) { FreeformLayoutPrefs.ensureLoaded(context) }
+    // Read the saved map before collectAsState takes its first snapshot, including in Studio.
+    remember(context) { FreeformLayoutPrefs.ensureLoaded(context) }
 
     val states by FreeformLayoutPrefs.states.collectAsState()
     val editingStyleKey by FreeformLayoutPrefs.editingStyleKey.collectAsState()
