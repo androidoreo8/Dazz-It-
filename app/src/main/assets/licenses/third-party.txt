@@ -44,6 +44,8 @@ Haze 1.6.10 - Apache License 2.0 - Copyright Chris Banes and contributors - http
 
 Coil Compose 2.7.0 - Apache License 2.0 - Copyright Coil Contributors - https://github.com/coil-kt/coil
 
+ZXing Core 3.5.3 - Apache License 2.0 - Copyright ZXing authors - https://github.com/zxing/zxing
+
 Firebase Firestore and Firebase Auth (Firebase BoM 34.0.0) - Apache License 2.0 - Copyright Google LLC - https://github.com/firebase/firebase-android-sdk
 
 Firebase BoM 34.0.0 - Apache License 2.0 - Copyright Google LLC - https://github.com/firebase/firebase-android-sdk
