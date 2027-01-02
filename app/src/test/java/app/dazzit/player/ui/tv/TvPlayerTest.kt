@@ -3,6 +3,7 @@ package app.dazzit.player.ui.tv
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import android.util.LruCache
 import android.view.KeyEvent
 import android.view.View.MeasureSpec
 import android.view.ViewConfiguration
@@ -10,11 +11,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.core.content.ContextCompat
 import app.dazzit.player.R
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
@@ -25,6 +29,7 @@ import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.LocalTelevisionPlayer
 import app.dazzit.player.ui.screens.StudioPlayer
@@ -59,11 +64,31 @@ class TvPlayerTest {
         sourceLabel = "Sample",
     )
 
+    @Suppress("UNCHECKED_CAST")
+    private fun preloadSampleArtwork(activity: ComponentActivity): Uri {
+        val uri = Uri.parse("android.resource://${activity.packageName}/${R.drawable.studio_evening_light}")
+        val drawable = checkNotNull(ContextCompat.getDrawable(activity, R.drawable.studio_evening_light))
+        val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, bmp.width, bmp.height)
+        drawable.draw(canvas)
+        val img = bmp.asImageBitmap()
+        val cacheField = EmbeddedArtCache::class.java.getDeclaredField("cache").apply { isAccessible = true }
+        val sizesField = EmbeddedArtCache::class.java.getDeclaredField("sizes").apply { isAccessible = true }
+        val cache = cacheField.get(EmbeddedArtCache) as LruCache<String, ImageBitmap>
+        val sizes = sizesField.get(EmbeddedArtCache) as MutableMap<String, MutableSet<Int>>
+        listOf(0, 256, 512).forEach { dim ->
+            cache.put("${uri}_$dim", img)
+            synchronized(sizes) { sizes.getOrPut(uri.toString()) { mutableSetOf() }.add(dim) }
+        }
+        return uri
+    }
+
     private fun sampleState(activity: ComponentActivity, option: TvPlayerOption, showLyrics: Boolean = false): DazzitUiState {
-        val cover = "android.resource://${activity.packageName}/${R.drawable.studio_evening_light}"
+        val uri = preloadSampleArtwork(activity)
         val track = LibraryTrack(
             id = "tv:sample",
-            uri = Uri.parse(cover),
+            uri = uri,
             title = "Evening Light",
             artist = "Dazz It!",
             album = "Quiet Sessions",
@@ -120,12 +145,12 @@ class TvPlayerTest {
         }
     }
 
-    private fun diag(nodes: List<SemanticsNode>): String {
+    private fun diag(activity: ComponentActivity, view: ComposeView, nodes: List<SemanticsNode>): String {
         val focused = nodes.filter { it.focused() }.map {
             it.tag() ?: it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)
         }
         val tagged = nodes.filter { it.tag() != null }.map { "${it.tag()}(f=${it.focused()},s=${it.selected()})" }
-        return "focused=$focused tagged=$tagged"
+        return "life=${activity.lifecycle.currentState} winFocus=${view.hasWindowFocus()} viewFocus=${view.hasFocus()} touch=${view.isInTouchMode} focused=$focused tagged=$tagged"
     }
 
     private fun key(view: ComposeView, widthPx: Int, heightPx: Int, code: Int, hold: Boolean = false) {
@@ -201,8 +226,8 @@ class TvPlayerTest {
         }
 
         val initial = layout(view, w, h)
-        assertTrue("Initial focus missing: ${diag(initial)}", initial.any { it.tag() == "tv_player_surface" && it.focused() })
-        assertTrue("Initial strip missing: ${diag(initial)}", initial.any { it.tag() == "tv_player_strip" })
+        assertTrue("Initial focus missing: ${diag(activity, view, initial)}", initial.any { it.tag() == "tv_player_surface" && it.focused() })
+        assertTrue("Initial strip missing: ${diag(activity, view, initial)}", initial.any { it.tag() == "tv_player_strip" })
 
         // Short OK plays/pauses; Hold OK opens song menu; Left/Right seek.
         key(view, w, h, KeyEvent.KEYCODE_DPAD_CENTER)
@@ -315,7 +340,7 @@ class TvPlayerTest {
                 active.value = sampleState(activity, option)
                 val nodes = layout(view, w, h)
                 if (w == 960 && h == 540) saveShot(view, w, h, option.id)
-                assertTrue("${option.id} missing player focus at ${w}x${h}: ${diag(nodes)}",
+                assertTrue("${option.id} missing player focus at ${w}x${h}: ${diag(activity, view, nodes)}",
                     nodes.any { it.tag() == "tv_player_surface" && it.focused() })
                 assertTrue("${option.id} fell back to plain list at ${w}x${h}",
                     nodes.none { it.tag() == "tv_list" })

@@ -462,9 +462,9 @@ fun XmbNowPlayingScreen(
                                     .testTag("now_playing_hero_artwork"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val stageFraction = if (hero != null) 1f else defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
-                                val stageW = maxWidth * stageFraction
-                                val stageH = maxHeight * stageFraction
+                                val stageFraction = if (hero != null) 1f else if (tvMode) 0.86f else defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                val stageW = if (tvMode && hero == null) minOf(maxWidth, maxHeight) * stageFraction else maxWidth * stageFraction
+                                val stageH = if (tvMode && hero == null) minOf(maxWidth, maxHeight) * stageFraction else maxHeight * stageFraction
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
                                     PaintDropletArtworkSplashReveal(
                                         transitionState = sharedCtx?.paintDropletState,

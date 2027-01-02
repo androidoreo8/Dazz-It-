@@ -27,6 +27,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -202,7 +204,23 @@ internal fun TvPlayerSurface(
         }
     }
 
-    RestoreTvFocus(requester)
+    val tvView = LocalView.current
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(requester) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
+    }
+    LaunchedEffect(requester, resumed, hasFocus) {
+        if (resumed && !hasFocus) {
+            // Re-request focus after layout/deck changes so remote control never gets stranded.
+            repeat(4) {
+                withFrameNanos { }
+                if (hasFocus) return@LaunchedEffect
+                if (!tvView.hasFocus()) tvView.requestFocus()
+                runCatching { requester.requestFocus() }
+            }
+        }
+    }
     BackHandler(enabled = controlsOpen || fullScreen) {
         if (controlsOpen) controlsOpen = false else fullScreen = false
     }
@@ -300,10 +318,7 @@ internal fun TvPlayerSurface(
                     .weight(1f)
                     .fillMaxWidth()
                     .clip(frameShape)
-                    .focusProperties {
-                        canFocus = false
-                        onEnter = { cancelFocusChange() }
-                    },
+                    .focusProperties { canFocus = false },
             ) {
                 CompositionLocalProvider(LocalTelevisionPlayer provides true) {
                     deck()
