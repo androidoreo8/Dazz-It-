@@ -221,6 +221,8 @@ internal fun TvPlayerSurface(
             runCatching { inputMode.requestInputMode(InputMode.Keyboard) }
             tvView.isFocusable = true
             tvView.isFocusableInTouchMode = true
+            if (!tvView.hasFocus()) tvView.requestFocus()
+            runCatching { requester.requestFocus() }
             repeat(4) {
                 withFrameNanos { }
                 if (hasFocus) return@LaunchedEffect

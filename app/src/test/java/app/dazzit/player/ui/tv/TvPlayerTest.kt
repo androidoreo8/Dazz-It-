@@ -151,7 +151,10 @@ class TvPlayerTest {
             it.tag() ?: it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)
         }
         val tagged = nodes.filter { it.tag() != null }.map { "${it.tag()}(f=${it.focused()},s=${it.selected()})" }
-        return "life=${activity.lifecycle.currentState} winFocus=${view.hasWindowFocus()} viewFocus=${view.hasFocus()} touch=${view.isInTouchMode} focused=$focused tagged=$tagged"
+        val child = view.getChildAt(0)
+        return "life=${activity.lifecycle.currentState} winFocus=${view.hasWindowFocus()} viewFocus=${view.hasFocus()} " +
+            "childFocus=${child?.hasFocus()} childFocusable=${child?.isFocusable}/${child?.isFocusableInTouchMode} " +
+            "touch=${view.isInTouchMode} findFocus=${view.findFocus()?.javaClass?.simpleName} focused=$focused tagged=$tagged"
     }
 
     private fun key(view: ComposeView, widthPx: Int, heightPx: Int, code: Int, hold: Boolean = false) {
@@ -175,8 +178,15 @@ class TvPlayerTest {
         bitmap.recycle()
     }
 
+    // Robolectric resets its looper between tests while Compose retains the frame clock.
     @Test
-    fun playerOptionsAndPhoneDefaultUnchanged() = withScreen { _, view ->
+    fun televisionPlayersAndControls() {
+        playerOptionsAndPhoneDefaultUnchanged()
+        remoteControlsFocusOrderAndMenuWork()
+        everyPlayerRendersAt1080pAnd720pInSafeAreaAndSavesPicker()
+    }
+
+    private fun playerOptionsAndPhoneDefaultUnchanged() = withScreen { _, view ->
         assertTrue(tvPlayerOptions.none { it.style == PlayerUiStyle.DAZHU_GD })
         assertTrue(tvPlayerOptions.map { it.style }.toSet().containsAll(PlayerUiStyle.selectable))
         var seenPhoneDefault: Boolean? = null
@@ -185,8 +195,7 @@ class TvPlayerTest {
         assertEquals(false, seenPhoneDefault)
     }
 
-    @Test
-    fun remoteControlsFocusOrderAndMenuWork() = withScreen { activity, view ->
+    private fun remoteControlsFocusOrderAndMenuWork() = withScreen { activity, view ->
         val w = 960
         val h = 540
         var plays = 0
@@ -302,8 +311,7 @@ class TvPlayerTest {
         assertTrue(layout(view, w, h).none { it.tag() == "tv_player_controls" })
     }
 
-    @Test
-    fun everyPlayerRendersAt1080pAnd720pInSafeAreaAndSavesPicker() = withScreen { activity, view ->
+    private fun everyPlayerRendersAt1080pAnd720pInSafeAreaAndSavesPicker() = withScreen { activity, view ->
         val active = mutableStateOf(sampleState(activity, tvPlayerOptions.first()))
         view.setContent {
             val current = active.value
