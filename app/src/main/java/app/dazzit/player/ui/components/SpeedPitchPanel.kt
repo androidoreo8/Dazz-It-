@@ -37,6 +37,9 @@ import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigSwitch
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.screens.PAUSED_BY_PURE_MODE
+import app.dazzit.player.ui.screens.pureModeDim
+import app.dazzit.player.ui.screens.rememberPureModeOffPrompt
 import app.dazzit.player.ui.screens.settingsRowSurface
 import kotlin.math.roundToInt
 
@@ -52,6 +55,8 @@ private val concertTunings = listOf(
 @Composable
 fun SpeedPitchPanel(settings: Tuning432Settings, onChange: (Tuning432Settings) -> Unit) {
     val colors = rememberHigColors()
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     var custom by remember(settings.referenceHz) {
         mutableStateOf(concertTunings.none { it.second == settings.referenceHz })
     }
@@ -65,12 +70,12 @@ fun SpeedPitchPanel(settings: Tuning432Settings, onChange: (Tuning432Settings) -
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Speed & Pitch", style = HigType.headline, color = colors.label)
-                Text(settings.summaryLabel, style = HigType.footnote, color = colors.secondaryLabel)
+                Text(if (pure) PAUSED_BY_PURE_MODE else settings.summaryLabel, style = HigType.footnote, color = colors.secondaryLabel)
             }
             HigSwitch(
                 checked = settings.enabled,
-                onCheckedChange = { onChange(settings.copy(enabled = it)) },
-                modifier = Modifier.testTag("tuning_432_enable_switch"),
+                onCheckedChange = { if (promptOff != null) promptOff() else onChange(settings.copy(enabled = it)) },
+                modifier = Modifier.pureModeDim(pure).testTag("tuning_432_enable_switch"),
             )
         }
         if (settings.enabled) {

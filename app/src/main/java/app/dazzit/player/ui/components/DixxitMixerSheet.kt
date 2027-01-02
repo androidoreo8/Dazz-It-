@@ -78,6 +78,9 @@ import app.dazzit.player.data.DixxitTempoMode
 import app.dazzit.player.data.generatePreviewWaveformBars
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.screens.LocalAudioTools
+import app.dazzit.player.ui.screens.PAUSED_BY_PURE_MODE
+import app.dazzit.player.ui.screens.pureModeDim
+import app.dazzit.player.ui.screens.rememberPureModeOffPrompt
 import app.dazzit.player.ui.withShownTrack
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.util.Locale
@@ -201,48 +204,79 @@ fun DixxitMixerSheet(
             }
 
             // MixxIt! live controls
+            val promptPureOff = rememberPureModeOffPrompt()
+            val purePaused = promptPureOff != null
+            val pureDim = Modifier.pureModeDim(purePaused)
             app.dazzit.player.ui.hig.HigToggleRow(
                 title = "Live MixxIt!",
-                subtitle = "Blend queued tracks with bass swap, vocal ducking, and filter sweep.",
+                subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                else "Blend queued tracks with bass swap, vocal ducking, and filter sweep.",
                 checked = autoEnabled,
                 onCheckedChange = { enabled ->
-                    autoEnabled = enabled
-                    DixxitMixStore.setAutoEnabled(context, enabled)
+                    if (promptPureOff != null) {
+                        promptPureOff()
+                    } else {
+                        autoEnabled = enabled
+                        DixxitMixStore.setAutoEnabled(context, enabled)
+                    }
                 },
+                modifier = pureDim,
             )
             if (autoEnabled) {
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Strict native rate",
-                    subtitle = "Skip the blend when the DAC needs to change rates.",
+                    subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                    else "Skip the blend when the DAC needs to change rates.",
                     checked = DixxitMixStore.strictNativeFlow.collectAsState().value,
-                    onCheckedChange = { DixxitMixStore.setStrictNative(context, it) },
+                    onCheckedChange = {
+                        if (promptPureOff != null) promptPureOff() else DixxitMixStore.setStrictNative(context, it)
+                    },
+                    modifier = pureDim,
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Auto transition style",
-                    subtitle = "Match the transition to each song’s rhythm, key, vocals and energy.",
+                    subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                    else "Match the transition to each song’s rhythm, key, vocals and energy.",
                     checked = autoPickStyle,
                     onCheckedChange = { enabled ->
-                        autoPickStyle = enabled
-                        DixxitMixStore.setAutoPickStyle(context, enabled)
+                        if (promptPureOff != null) {
+                            promptPureOff()
+                        } else {
+                            autoPickStyle = enabled
+                            DixxitMixStore.setAutoPickStyle(context, enabled)
+                        }
                     },
+                    modifier = pureDim,
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Loudness matching",
-                    subtitle = "Level-match incoming tracks within ±6 dB during overlap.",
+                    subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                    else "Level-match incoming tracks within ±6 dB during overlap.",
                     checked = autoMatchLoudness,
                     onCheckedChange = { enabled ->
-                        autoMatchLoudness = enabled
-                        DixxitMixStore.setAutoMatchLoudness(context, enabled)
+                        if (promptPureOff != null) {
+                            promptPureOff()
+                        } else {
+                            autoMatchLoudness = enabled
+                            DixxitMixStore.setAutoMatchLoudness(context, enabled)
+                        }
                     },
+                    modifier = pureDim,
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Skip silence",
-                    subtitle = "Skip silence while keeping the opening notes intact.",
+                    subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                    else "Skip silence while keeping the opening notes intact.",
                     checked = autoSkipSilence,
                     onCheckedChange = { enabled ->
-                        autoSkipSilence = enabled
-                        DixxitMixStore.setAutoSkipSilence(context, enabled)
+                        if (promptPureOff != null) {
+                            promptPureOff()
+                        } else {
+                            autoSkipSilence = enabled
+                            DixxitMixStore.setAutoSkipSilence(context, enabled)
+                        }
                     },
+                    modifier = pureDim,
                 )
                 // Optional on-demand ML Vocal Separation pack (0 MB added to APK)
                 val weakChip = remember(context) { app.dazzit.player.core.LowEndChipsetProfile.detect(context).isWeakChipset }
@@ -252,12 +286,21 @@ fun DixxitMixerSheet(
                 var stemUrlDraft by remember(stemState.modelUrl) { mutableStateOf(stemState.modelUrl) }
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Vocal clearing",
-                    subtitle = if (weakChip) "This player uses lightweight vocal clearing." else stemState.statusNote,
-                    enabled = !weakChip,
+                    subtitle = when {
+                        purePaused -> PAUSED_BY_PURE_MODE
+                        weakChip -> "This player uses lightweight vocal clearing."
+                        else -> stemState.statusNote
+                    },
+                    enabled = !weakChip || purePaused,
                     checked = !weakChip && stemState.enabled,
                     onCheckedChange = { enabled ->
-                        app.dazzit.player.data.VocalStemPackStore.setEnabled(context, enabled)
+                        if (promptPureOff != null) {
+                            promptPureOff()
+                        } else if (!weakChip) {
+                            app.dazzit.player.data.VocalStemPackStore.setEnabled(context, enabled)
+                        }
                     },
+                    modifier = pureDim,
                 )
                 if (!weakChip && stemState.enabled) {
                     val stage = stemState.stage
@@ -356,12 +399,18 @@ fun DixxitMixerSheet(
                 }
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Smart queue order",
-                    subtitle = "Match analyzed songs by tempo and key when enabled and at each song change.",
+                    subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                    else "Match analyzed songs by tempo and key when enabled and at each song change.",
                     checked = autoSmartQueue,
                     onCheckedChange = { enabled ->
-                        autoSmartQueue = enabled
-                        DixxitMixStore.setAutoSmartQueue(context, enabled)
+                        if (promptPureOff != null) {
+                            promptPureOff()
+                        } else {
+                            autoSmartQueue = enabled
+                            DixxitMixStore.setAutoSmartQueue(context, enabled)
+                        }
                     },
+                    modifier = pureDim,
                 )
                 if (p1 != null || p2 != null) {
                     val s1Info = p1?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> ", ${k.label}" } ?: ""}" } ?: "analyzing…"

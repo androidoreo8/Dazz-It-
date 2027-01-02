@@ -270,9 +270,14 @@ object ReplayGainEngine {
  * Zero-allocation real-time ReplayGain gain stage for float PCM buffers.
  */
 class ReplayGainProcessor {
-    internal data class Target(val enabled: Boolean, val db: Float, val glide: Boolean)
-    @Volatile internal var target = Target(false, 0f, false)
-        private set
+    internal data class Target(val enabled: Boolean, val db: Float, val glide: Boolean) {
+        companion object {
+            val OFF = Target(false, 0f, false)
+        }
+    }
+    @Volatile private var rawTarget = Target.OFF
+    internal val target: Target
+        get() = PureModeGate.gate(rawTarget, Target.OFF)
     @Volatile private var linearGain: Float = 1.0f
     @Volatile private var jump = true
     private var current = 1.0f
@@ -283,14 +288,15 @@ class ReplayGainProcessor {
         // Being told the same level again must not cut a glide short.
         if (!glide && next != linearGain) jump = true
         this.linearGain = next
-        if (enabled != target.enabled || gainDb != target.db) {
-            target = Target(enabled, gainDb, glide)
+        if (enabled != rawTarget.enabled || gainDb != rawTarget.db) {
+            rawTarget = Target(enabled, gainDb, glide)
         }
     }
 
-    fun isActive(): Boolean = target.enabled
+    fun isActive(): Boolean = PureModeGate.allowsProcessing && rawTarget.enabled
 
     fun processInPlace(samples: FloatArray, count: Int = samples.size) {
+        if (!PureModeGate.allowsProcessing) return
         val target = linearGain
         if (jump) {
             jump = false

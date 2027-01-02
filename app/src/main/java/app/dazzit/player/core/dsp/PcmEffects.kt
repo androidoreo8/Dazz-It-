@@ -53,10 +53,12 @@ internal class PcmEffects(
                 settings.strength > 0f
 
         /** True when one of the shared effects is on, so untouched PCM must not be sent straight to the output. */
-        fun anyGlobalActive(): Boolean = abs(globalChannelBalance) > 0.005f ||
-            globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
-            globalDazzhhh != null || globalDazzmosphere.enabled || globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
-            isIso226Active(globalIso226Loudness) || globalLookaheadLimiter.enabled
+        fun anyGlobalActive(): Boolean = PureModeGate.allowsProcessing && (
+            abs(globalChannelBalance) > 0.005f ||
+                globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
+                globalDazzhhh != null || globalDazzmosphere.enabled || globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
+                isIso226Active(globalIso226Loudness) || globalLookaheadLimiter.enabled
+            )
     }
 
     private var rate = 0
@@ -80,6 +82,10 @@ internal class PcmEffects(
         ladder: R2rDacSettings,
         tuning: Tuning432Settings,
     ): Boolean {
+        if (!PureModeGate.allowsProcessing) {
+            close()
+            return false
+        }
         if (sampleRate != rate || channelCount != channels) {
             close()
             rate = sampleRate
@@ -138,12 +144,14 @@ internal class PcmEffects(
     }
 
     fun process(samples: FloatArray) {
+        if (!PureModeGate.allowsProcessing) return
         pitchBeforeRoom?.processPitchShiftInPlace(samples)
         native?.process(samples, replay?.target)
         fallback?.process(samples, replay)
     }
 
     fun takeTail(): FloatArray? {
+        if (!PureModeGate.allowsProcessing) return null
         native?.let { return it.takeTail() }
         val chain = fallback ?: return null
         fallback = null

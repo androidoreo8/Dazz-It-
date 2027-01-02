@@ -23,6 +23,7 @@ import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PcmEffects
+import app.dazzit.player.core.dsp.PureModeGate
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
@@ -146,13 +147,15 @@ class PcmReceiverOutput(
         longestGapMs = 0L
         running.set(true)
 
-        val dspActive = (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) ||
-            PcmDither.isAudiblyChanging(ditherSettingsRef.get()) ||
-            PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
-            tuning432Ref.get().enabled ||
-            tubeAmpRef.get().isAudiblyChanging() ||
-            r2rDacRef.get().isAudiblyChanging() ||
-            PcmEffects.anyGlobalActive()
+        val dspActive = PureModeGate.allowsProcessing && (
+            (eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true) ||
+                PcmDither.isAudiblyChanging(ditherSettingsRef.get()) ||
+                PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
+                tuning432Ref.get().enabled ||
+                tubeAmpRef.get().isAudiblyChanging() ||
+                r2rDacRef.get().isAudiblyChanging() ||
+                PcmEffects.anyGlobalActive()
+            )
 
         val thread = Thread({
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
@@ -433,11 +436,16 @@ class PcmReceiverOutput(
 
                 val resumed = diagnostics.waitingForData()
                 if (resumed) diagnostics.data(System.nanoTime(), timingEpoch.get())
-                val curTuning = tuning432Ref.get()
-                val curDither = ditherSettingsRef.get()
-                val dspNowActive = effects.update(format.sampleRate, ch, eqPresetRef.get(),
-                    tubeAmpRef.get(), r2rDacRef.get(), curTuning) ||
-                    PcmDither.isAudiblyChanging(curDither) || PcmDither.isAudiblyChanging(ditherModeRef.get())
+                val curTuning = PureModeGate.gate(tuning432Ref.get(), Tuning432Settings())
+                val curDither = PureModeGate.gate(ditherSettingsRef.get(), DitherSettings())
+                val curDitherMode = PureModeGate.gate(ditherModeRef.get(), DitherMode.OFF)
+                val dspNowActive = effects.update(
+                    format.sampleRate, ch,
+                    PureModeGate.gate(eqPresetRef.get(), null),
+                    PureModeGate.gate(tubeAmpRef.get(), TubeAmpSettings()),
+                    PureModeGate.gate(r2rDacRef.get(), R2rDacSettings()),
+                    curTuning,
+                ) || PcmDither.isAudiblyChanging(curDither) || PcmDither.isAudiblyChanging(curDitherMode)
 
                 var wroteViaUsb = false
                 val activeUsb = usbSink?.takeIf { it.isNativeTransportActive }

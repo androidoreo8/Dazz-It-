@@ -23,10 +23,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.dsp.CrossfeedLevel
+import app.dazzit.player.ui.hig.HigAlertDialog
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigCheckmark
@@ -37,7 +39,45 @@ import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigToggleRow
 import app.dazzit.player.ui.hig.HigType
 
-private const val PURE_MODE_NOTE = "Turns off every sound effect and keeps your settings for later."
+private const val PURE_MODE_NOTE = "Turns off everything that changes the sound. Your settings come back when you turn it off."
+internal const val PAUSED_BY_PURE_MODE = "Paused by Pure Mode"
+
+internal fun Modifier.pureModeDim(paused: Boolean): Modifier =
+    if (paused) graphicsLayer { alpha = 0.55f } else this
+
+/** When Pure Mode is on, returns a lambda that asks to turn it off; null otherwise. */
+@Composable
+internal fun rememberPureModeOffPrompt(): (() -> Unit)? {
+    val vm = LocalAudioTools.current ?: return null
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
+    if (!state.settings.pureMode) return null
+    var show by remember { mutableStateOf(false) }
+    if (show) {
+        HigAlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text("Pure Mode is on") },
+            text = { Text("Turn off Pure Mode to use this setting?") },
+            confirmButton = {
+                HigButton(
+                    text = "Turn off",
+                    onClick = {
+                        show = false
+                        vm.setPureMode(false)
+                    },
+                    style = HigButtonStyle.Filled,
+                )
+            },
+            dismissButton = {
+                HigButton(
+                    text = "Keep on",
+                    onClick = { show = false },
+                    style = HigButtonStyle.Gray,
+                )
+            },
+        )
+    }
+    return { show = true }
+}
 
 @Composable
 internal fun PureModeRow() {
@@ -62,18 +102,24 @@ internal fun CrossfeedRow() {
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     val settings = state.settings
     val replaced = state.dspExtras().dazzmosphere.enabled
-    val detail = if (replaced && settings.crossfeed != CrossfeedLevel.OFF) "Paused" else settings.crossfeed.title
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
+    val detail = when {
+        pure -> PAUSED_BY_PURE_MODE
+        replaced && settings.crossfeed != CrossfeedLevel.OFF -> "Paused"
+        else -> settings.crossfeed.title
+    }
     AudioToolRow("Crossfeed", detail, Icons.Outlined.Headphones) {
         HigSegmentedControl(
             options = CrossfeedLevel.entries.map { it.title },
             selectedIndex = settings.crossfeed.ordinal,
-            onSelect = { vm.setCrossfeed(CrossfeedLevel.entries[it]) },
-            modifier = Modifier.fillMaxWidth().testTag("crossfeed_level"),
+            onSelect = { if (promptOff != null) promptOff() else vm.setCrossfeed(CrossfeedLevel.entries[it]) },
+            modifier = Modifier.fillMaxWidth().pureModeDim(pure).testTag("crossfeed_level"),
         )
         Text(
             when {
+                pure -> PAUSED_BY_PURE_MODE
                 replaced -> "Dazzmosphere takes over while it is on."
-                settings.pureMode && settings.crossfeed != CrossfeedLevel.OFF -> "Paused by Pure Mode."
                 state.activeOutputDeviceType == OutputDeviceType.SPEAKER && settings.crossfeed != CrossfeedLevel.OFF ->
                     "Starts when you connect headphones."
                 else -> "Lets each ear hear a little of the other side, like speakers do."
@@ -89,7 +135,9 @@ internal fun ImpulseRow() {
     val vm = LocalAudioTools.current ?: return
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     val settings = state.settings
-    AudioToolRow("Correction file", if (settings.impulseEnabled) settings.impulseName else "Off", Icons.Outlined.Tune) {
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
+    AudioToolRow("Correction file", if (pure) PAUSED_BY_PURE_MODE else if (settings.impulseEnabled) settings.impulseName else "Off", Icons.Outlined.Tune) {
         val names by vm.impulseNames.collectAsStateWithLifecycle()
         var message by remember { mutableStateOf<String?>(null) }
         var loading by remember { mutableStateOf(false) }
@@ -113,9 +161,9 @@ internal fun ImpulseRow() {
             HigToggleRow(
                 "Use correction",
                 settings.impulseEnabled,
-                { vm.setImpulse(it) },
-                modifier = Modifier.testTag("impulse_toggle"),
-                subtitle = if (settings.pureMode && settings.impulseEnabled) "Paused by Pure Mode." else null,
+                { if (promptOff != null) promptOff() else vm.setImpulse(it) },
+                modifier = Modifier.pureModeDim(pure).testTag("impulse_toggle"),
+                subtitle = if (pure) PAUSED_BY_PURE_MODE else null,
             )
         }
         if (names.isNotEmpty()) HigListSection {

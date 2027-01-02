@@ -55,14 +55,22 @@ internal fun AudioToolRow(title: String, detail: String, icon: ImageVector? = nu
 internal fun PlayerAudioTools(activeDockIds: List<String>, openEditor: () -> Unit) {
     val vm = LocalAudioTools.current ?: return
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     PureModeRow()
     StemMixerMenu(vm, state)
-    if ("equalizer" !in activeDockIds) AudioToolRow("Equalizer", if (state.eqEnabled) state.eqPreset.name else "Off") {
+    if ("equalizer" !in activeDockIds) AudioToolRow("Equalizer", if (pure) PAUSED_BY_PURE_MODE else if (state.eqEnabled) state.eqPreset.name else "Off") {
         HigNavigationRow("Open equalizer", openEditor)
-        HigToggleRow("Parametric EQ", state.eqEnabled, vm::toggleEqEnabled)
+        HigToggleRow(
+            "Parametric EQ",
+            state.eqEnabled,
+            { if (promptOff != null) promptOff() else vm.toggleEqEnabled(it) },
+            modifier = Modifier.pureModeDim(pure),
+            subtitle = if (pure) PAUSED_BY_PURE_MODE else null,
+        )
         ProfilePicker(vm, state.eqPreset, state.eqEnabled, quick = true)
     }
-    if ("speed_pitch" !in activeDockIds) AudioToolRow("Speed & Pitch", state.settings.tuning432.summaryLabel) {
+    if ("speed_pitch" !in activeDockIds) AudioToolRow("Speed & Pitch", if (pure) PAUSED_BY_PURE_MODE else state.settings.tuning432.summaryLabel) {
         SpeedPitchPanel(state.settings.tuning432, vm::setTuning432)
     }
     CrossfeedRow()

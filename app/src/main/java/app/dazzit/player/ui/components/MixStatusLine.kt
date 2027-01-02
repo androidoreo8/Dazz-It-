@@ -4,12 +4,15 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.AutomixStatus
+import app.dazzit.player.core.dsp.PureModeGate
 import app.dazzit.player.data.DixxitPreset
 import app.dazzit.player.ui.hig.GlassTextShadow
 import app.dazzit.player.ui.hig.HigType
@@ -33,8 +36,8 @@ private val AutomixStatus.mixName: String
     }
 
 /** What the mixer is doing now, in one short line. Null when there is nothing true to say. */
-internal fun AutomixStatus.mixNotice(positionMs: Long = 0L): String? {
-    if (!enabled || handedOver) return null
+internal fun AutomixStatus.mixNotice(positionMs: Long = 0L, pureMode: Boolean = PureModeGate.active): String? {
+    if (!enabled || handedOver || (pureMode && !inMix)) return null
     val from = bpmFrom?.roundToInt()
     val to = bpmTo?.roundToInt()
     val untilMs = outroCueMs?.minus(positionMs)
@@ -70,7 +73,8 @@ internal fun AutomixStatus.mixNotice(positionMs: Long = 0L): String? {
 /** Plain small text, so it can stay on screen without covering the artwork. */
 @Composable
 fun MixStatusLine(status: AutomixStatus, positionMs: Long, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    val notice = status.mixNotice(positionMs) ?: return
+    val pureMode by PureModeGate.activeFlow.collectAsStateWithLifecycle()
+    val notice = status.mixNotice(positionMs, pureMode) ?: return
     // Only a change of state fades. A countdown just ticks.
     val state = notice.filterNot(Char::isDigit)
     Crossfade(targetState = state, modifier = modifier.testTag("mix_status_line"), animationSpec = higSmoothSpring(), label = "mixStatus") { shown ->

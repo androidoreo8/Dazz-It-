@@ -70,6 +70,8 @@ fun ReplayGainCard(
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     val rgModes = listOf("OFF" to "Off", "TRACK" to "Track", "ALBUM" to "Album", "AUTO" to "Auto")
 
     Column(
@@ -82,13 +84,13 @@ fun ReplayGainCard(
     ) {
             Text("ReplayGain", style = MaterialTheme.typography.titleSmall)
             Text(
-                text = if (settings.replayGainMode == "OFF") {
-                    "Off"
-                } else {
-                    "On (${settings.replayGainMode}). Changes the signal, so Bit-Perfect is not shown."
+                text = when {
+                    pure -> PAUSED_BY_PURE_MODE
+                    settings.replayGainMode == "OFF" -> "Off"
+                    else -> "On (${settings.replayGainMode}). Changes the signal, so Bit-Perfect is not shown."
                 },
                 style = MonoSmStyle,
-                color = if (settings.replayGainMode == "OFF") {
+                color = if (!pure && settings.replayGainMode == "OFF") {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.tertiary
@@ -97,13 +99,13 @@ fun ReplayGainCard(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().pureModeDim(pure),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 rgModes.forEach { (key, label) ->
                     FilterChip(
                         selected = settings.replayGainMode.equals(key, ignoreCase = true),
-                        onClick = { vm.setReplayGainSettings(mode = key) },
+                        onClick = { if (promptOff != null) promptOff() else vm.setReplayGainSettings(mode = key) },
                         label = { Text(label) },
                         modifier = Modifier.testTag("settings_replaygain_mode_${key.lowercase()}"),
                     )

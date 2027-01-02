@@ -130,5 +130,7 @@ internal object StemLibrary {
     fun levelsFor(context: Context, key: String) =
         levels[key] ?: StemLevels.decode(prefs(context).getString(key, null))
 
-    fun active(key: String): StemLevels? = levels[key]?.takeUnless { it.bypass || key == original }
+    fun active(key: String): StemLevels? =
+        if (!app.dazzit.player.core.dsp.PureModeGate.allowsProcessing) null
+        else levels[key]?.takeUnless { it.bypass || key == original }
 }

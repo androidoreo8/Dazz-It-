@@ -85,7 +85,7 @@ object SettingsSearchEngine {
         // DSP & PEQ
         IndexedSetting("peq", "Parametric EQ (PEQ)", "Import PEQ and manage saved profiles", SettingsCategory.DSP_PEQ, listOf("import", "peace", "json", "autoeq", "profiles", "eq", "peq", "parametric", "equalizer", "filter", "band")),
         IndexedSetting("geq", "10-Band Graphic EQ", "Classic slider equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "geq", "graphic", "10-band", "slider", "equalizer")),
-        IndexedSetting("pure_mode", "Pure Mode", "Turn every sound effect off at once", SettingsCategory.DSP_PEQ, listOf("pure", "pure mode", "bypass", "direct", "effects off", "original sound", "clean")),
+        IndexedSetting("pure_mode", "Pure Mode", "Turns off everything that changes the sound. Your settings come back when you turn it off.", SettingsCategory.DSP_PEQ, listOf("pure", "pure mode", "bypass", "direct", "effects off", "original sound", "clean")),
         IndexedSetting("crossfeed", "Crossfeed", "Make headphones sound more like speakers", SettingsCategory.DSP_PEQ, listOf("crossfeed", "headphones", "speakers", "bs2b", "soundstage", "stereo width", "spatial")),
         IndexedSetting("dazzmosphere", "Dazzmosphere", "Place virtual speakers for headphones", SettingsCategory.DSP_PEQ, listOf("listening room", "headphones", "iem", "spatial", "head size", "match my ears", "reflections")),
         IndexedSetting("dazzhhh", "Dazzhhh", "Dynamic Noise Compensation", SettingsCategory.DSP_PEQ, listOf("microphone", "iem", "quiet", "isolation", "tips", "tap test", "dynamic nc")),

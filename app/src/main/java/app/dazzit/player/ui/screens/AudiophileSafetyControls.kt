@@ -27,18 +27,20 @@ internal fun Iso226LoudnessControls(
     pureMode: Boolean,
     onUpdate: (Iso226LoudnessSettings) -> Unit,
 ) {
+    val promptOff = rememberPureModeOffPrompt()
     SettingsGroup(null, Modifier.testTag("dsp_iso226_card")) {
         SettingsSwitchRow(
             icon = Icons.Outlined.GraphicEq,
             title = "Equal-loudness",
             checked = settings.enabled,
-            onToggle = { onUpdate(settings.copy(enabled = it)) },
+            onToggle = { if (promptOff != null) promptOff() else onUpdate(settings.copy(enabled = it)) },
             subtitle = when {
-                pureMode && settings.enabled -> "Paused by Pure Mode."
+                pureMode -> PAUSED_BY_PURE_MODE
                 settings.enabled && attenuationDb >= -0.5f -> "Bypassed near full volume."
                 else -> "Gently lifts bass and treble at quiet listening levels."
             },
             tag = "dsp_iso226_toggle",
+            modifier = Modifier.pureModeDim(pureMode),
         )
         if (settings.enabled) {
             LabeledDspSlider(
@@ -67,15 +69,17 @@ internal fun LookaheadLimiterControls(
     pureMode: Boolean,
     onUpdate: (LookaheadLimiterSettings) -> Unit,
 ) {
+    val promptOff = rememberPureModeOffPrompt()
     SettingsGroup(null, Modifier.testTag("dsp_limiter_card")) {
         SettingsSwitchRow(
             icon = Icons.Outlined.GraphicEq,
             title = "Peak limiter",
             checked = settings.enabled,
-            onToggle = { onUpdate(settings.copy(enabled = it)) },
-            subtitle = if (pureMode && settings.enabled) "Paused by Pure Mode."
+            onToggle = { if (promptOff != null) promptOff() else onUpdate(settings.copy(enabled = it)) },
+            subtitle = if (pureMode) PAUSED_BY_PURE_MODE
             else "Prevents clipping with a short lookahead buffer.",
             tag = "dsp_limiter_toggle",
+            modifier = Modifier.pureModeDim(pureMode),
         )
         if (settings.enabled) {
             LabeledDspSlider(

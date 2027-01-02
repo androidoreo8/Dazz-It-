@@ -69,7 +69,7 @@ internal fun LazyListScope.settingsAudioDacSection(
             SettingsNavRow(
                 icon = Icons.Outlined.GraphicEq,
                 title = "MixxIt!",
-                value = "Auto & Custom",
+                value = if (settings.pureMode) PAUSED_BY_PURE_MODE else "Auto & Custom",
                 onClick = { onOpenDixxitSheet() },
                 tag = "settings_open_dixxit_button",
             )
@@ -441,7 +441,7 @@ internal fun LazyListScope.settingsDspPeqSection(
         SettingsGroup("Character") {
             SettingsSubmenuGroupCard(
                 title = "Speed and pitch",
-                valueBadge = settings.tuning432.summaryLabel,
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else settings.tuning432.summaryLabel,
                 icon = Icons.Outlined.Tune,
                 expanded = expandedSubmenuId == "dsp_432",
                 tag = "settings_group_dsp_432",
@@ -454,7 +454,7 @@ internal fun LazyListScope.settingsDspPeqSection(
             }
             SettingsSubmenuGroupCard(
                 title = "Tube amplifier",
-                valueBadge = if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off",
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off",
                 icon = Icons.Outlined.LightMode,
                 expanded = expandedSubmenuId == "dsp_tube",
                 tag = "settings_group_dsp_tube",
@@ -467,7 +467,7 @@ internal fun LazyListScope.settingsDspPeqSection(
             }
             SettingsSubmenuGroupCard(
                 title = "R2R DAC",
-                valueBadge = if (settings.r2rDac.enabled) "On" else "Off",
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else if (settings.r2rDac.enabled) "On" else "Off",
                 icon = Icons.Outlined.Memory,
                 expanded = expandedSubmenuId == "dsp_r2r",
                 tag = "settings_group_dsp_r2r",
@@ -480,7 +480,7 @@ internal fun LazyListScope.settingsDspPeqSection(
             }
             SettingsSubmenuGroupCard(
                 title = "Dither",
-                valueBadge = if (settings.ditherSettings.enabled) settings.ditherSettings.shape.title else "Off",
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else if (settings.ditherSettings.enabled) settings.ditherSettings.shape.title else "Off",
                 icon = Icons.Outlined.BlurOn,
                 expanded = expandedSubmenuId == "dsp_dither",
                 tag = "settings_group_dsp_dither",
@@ -506,7 +506,7 @@ internal fun LazyListScope.settingsDspPeqSection(
         SettingsGroup("Loudness & Safety") {
             SettingsSubmenuGroupCard(
                 title = "ReplayGain",
-                valueBadge = settings.replayGainMode,
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else settings.replayGainMode,
                 icon = Icons.Outlined.LinearScale,
                 expanded = expandedSubmenuId == "replaygain",
                 tag = "settings_group_replaygain",
@@ -516,7 +516,7 @@ internal fun LazyListScope.settingsDspPeqSection(
             }
             SettingsSubmenuGroupCard(
                 title = "ISO 226 Loudness",
-                valueBadge = if (isoSettings.enabled) "${isoSettings.referenceDb.toInt()} dB" else "Off",
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else if (isoSettings.enabled) "${isoSettings.referenceDb.toInt()} dB" else "Off",
                 icon = Icons.Outlined.GraphicEq,
                 expanded = expandedSubmenuId == "dsp_iso226",
                 tag = "settings_group_dsp_iso226",
@@ -531,7 +531,7 @@ internal fun LazyListScope.settingsDspPeqSection(
             }
             SettingsSubmenuGroupCard(
                 title = "Lookahead Limiter",
-                valueBadge = if (limiterSettings.enabled) "${limiterSettings.ceilingDb} dB" else "Off",
+                valueBadge = if (settings.pureMode) PAUSED_BY_PURE_MODE else if (limiterSettings.enabled) "${limiterSettings.ceilingDb} dB" else "Off",
                 icon = Icons.Outlined.Tune,
                 expanded = expandedSubmenuId == "dsp_limiter",
                 tag = "settings_group_dsp_limiter",

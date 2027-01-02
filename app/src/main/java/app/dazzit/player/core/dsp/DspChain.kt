@@ -187,12 +187,14 @@ object DspChainComposer {
         peqPreset: PeqPreset,
         extras: DspToneAndGraphicState,
     ): Boolean {
+        if (!PureModeGate.allowsProcessing) return false
         if (nonEqActive(extras)) return true
         val composed = composeEffectivePreset(peqEnabled, peqPreset, extras) ?: return false
         return PeqEngine.changesAudio(composed)
     }
 
     fun nonEqActive(extras: DspToneAndGraphicState): Boolean {
+        if (!PureModeGate.allowsProcessing) return false
         if (PcmDither.isAudiblyChanging(extras.ditherSettings)) return true
         if (PcmDither.isAudiblyChanging(extras.ditherMode)) return true
         if (extras.tuning432.enabled) return true
