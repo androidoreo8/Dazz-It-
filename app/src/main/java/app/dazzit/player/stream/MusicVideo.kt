@@ -140,7 +140,8 @@ internal class MusicVideoSession(
 
     private val resolution = Mutex()
     @Volatile private var attempts = 0
-    private var selected: String? = null
+    @Volatile private var selected: String? = null
+    internal val videoId: String? get() = selected ?: sourceVideoId
     @Volatile private var current: PictureFormats? = null
     @Volatile private var done = false
 
