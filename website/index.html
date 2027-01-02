@@ -5,454 +5,656 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'none';">
   <title>Dazz It! — Local-first Android music player</title>
-  <meta name="description" content="A local-first Android music player with tactile decks, honest audio reporting, synced lyrics, and a Rust audio core. No ads, no tracking.">
-  <meta name="theme-color" content="#0b0b0d">
-  <!-- Replace relative Open Graph paths with your deployed base URL for absolute social cards -->
+  <meta name="description" content="A local-first Android music player with tactile decks, honest sound badges, synced lyrics, and a Rust audio core. No ads, no tracking.">
+  <meta name="theme-color" content="#070709">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Dazz It! — Local-first Android music player">
-  <meta property="og:description" content="Tactile decks, honest audio reporting, synced lyrics, and a Rust audio core for Android 8+. No ads, no tracking.">
+  <meta property="og:description" content="Tactile decks, honest sound badges, synced lyrics, and a Rust audio core for Android 8+. No ads, no tracking.">
   <meta property="og:image" content="assets/img/deck.png">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="192x192" href="assets/img/icon-192.png">
   <link rel="stylesheet" href="assets/style.css">
   <script src="assets/wave.js" defer></script>
+  <script type="module" src="assets/site.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <header class="site-header">
-    <div class="container nav-inner">
-      <a class="brand" href="./" aria-current="page">
-        <picture>
-          <source srcset="assets/img/icon-192.webp" type="image/webp">
-          <img class="brand-icon" src="assets/img/icon-192.png" alt="" width="30" height="30">
-        </picture>
-        <span>Dazz It!</span>
-      </a>
-      <nav class="nav-links" aria-label="Main navigation">
-        <a href="#audio">Audio</a>
-        <a href="#decks">Decks</a>
-        <a href="#limits">Limits</a>
-        <a href="#faq">FAQ</a>
-        <a class="nav-cta" href="download.html">Download</a>
-      </nav>
-    </div>
-  </header>
+  <div class="ambient-field" aria-hidden="true">
+    <div class="ambient-orb ambient-orb-primary"></div>
+    <div class="ambient-orb ambient-orb-secondary"></div>
+  </div>
 
-  <main id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <canvas class="wave-canvas" data-wave="hero" aria-hidden="true"></canvas>
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <p class="hero-eyebrow"><span class="hero-dot" aria-hidden="true"></span>Version 3.0.0 for Android 8 and up</p>
-          <h1 class="hero-title" id="hero-title">Dazz It!</h1>
-          <p class="hero-lead">A local-first Android music player built with tactile decks, honest sound badges, and a Rust audio core.</p>
-          <div class="hero-actions">
-            <a class="btn-primary" href="download.html">Download</a>
-            <a class="btn-secondary" href="#decks">See the decks</a>
-          </div>
-          <p class="hero-meta">No ads. No tracking. Around 21 MB APK for phones, tablets, and small music players.</p>
-        </div>
-
-        <div class="device-stage">
-          <div>
-            <div class="device-frame device-frame-hero">
-              <div class="device-screen">
-                <picture>
-                  <source srcset="assets/img/deck.webp" type="image/webp">
-                  <img src="assets/img/deck.png" alt="Dazz It! CD Player deck on a Lenovo Legion Y700 tablet showing a Processing status pill and FLAC 16-bit 44.1 kHz badge" width="640" height="1000" fetchpriority="high" decoding="async">
-                </picture>
-              </div>
-            </div>
-            <p class="device-caption">CD Player deck on Lenovo Legion Y700 running v3.0.0</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="decks" aria-labelledby="decks-title">
-      <div class="container split">
-        <div data-reveal>
-          <p class="kicker">Play and browse</p>
-          <h2 class="section-title" id="decks-title">Your music library and YouTube, together</h2>
-          <p class="section-lead">Play local lossless FLAC, WAV, and ALAC files in 16 to 24 bit with Rust decoding and Direct USB Exclusive output.</p>
-          <p class="section-note">YouTube also plays inside the app as a guest or signed in, with an optional backup add-on that never receives your account. Video mode plays muted short clips or music videos within 3 seconds of your track and stops when the screen turns off. YouTube streams are always lossy.</p>
-          <p class="section-note">Browse your collection with Mixtape, Book, or the rebuilt Card Deck view.</p>
-        </div>
-
-        <div class="device-stage" data-reveal>
-          <div>
-            <div class="device-frame">
-              <div class="device-screen">
-                <picture>
-                  <source srcset="assets/img/library.webp" type="image/webp">
-                  <img src="assets/img/library.png" alt="Dazz It! Card Deck library view showing Local, YouTube, and Spotify filters alongside an amber FLAC 24/192 badge" width="600" height="938" loading="lazy" decoding="async">
-                </picture>
-              </div>
-            </div>
-            <p class="device-caption">Card Deck library view with flowing waves on Lenovo Legion Y700</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band band-tinted" aria-labelledby="tactile-title">
-      <div class="container">
-        <div class="badges-head" data-reveal>
-          <p class="kicker">Tactile decks</p>
-          <h2 class="section-title" id="tactile-title">Decks you can touch</h2>
-          <p class="section-lead">Switch between modern artwork views and analog-inspired players that respond to your hands. Vinyl, Edge, cassette, CD, and reel decks each include a full-screen view.</p>
-          <ul class="deck-names" aria-label="Included player decks">
-            <li>Default with rolling covers</li>
-            <li>Wheel style</li>
-            <li>Dazzle</li>
-            <li>Flowing covers</li>
-            <li>Classic Cassette</li>
-            <li>Portable cassette</li>
-            <li>Open Reel</li>
-            <li>Vinyl Full Platter</li>
-            <li>Edge Deck</li>
-            <li>CD Player and CD Tray</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section class="band band-wave" id="audio" aria-labelledby="audio-title">
-      <canvas class="wave-canvas" data-wave="soft" aria-hidden="true"></canvas>
-      <div class="container">
-        <div class="badges-head" data-reveal>
-          <p class="kicker">Honest audio</p>
-          <h2 class="section-title" id="audio-title">Honest sound badges</h2>
-          <p class="section-lead">Only the Rust fidelity core sets the output badge. Dazz It! never calls YouTube, mixed, resampled, processed, or unverified audio Bit-Perfect.</p>
-        </div>
-
-        <div class="status-ledger" data-reveal>
-          <div class="status-row">
-            <span class="pill pill-direct"><span class="pill-dot" aria-hidden="true"></span>Bit-Perfect</span>
-            <p>Shown only when audio genuinely bypasses Android's mixer with no EQ, balance, app volume, dither, resampling, Dazzmosphere, or Dazzhhh.</p>
-          </div>
-          <div class="status-row">
-            <span class="pill pill-processing"><span class="pill-dot" aria-hidden="true"></span>Processing</span>
-            <p>Shown whenever sound shaping is active, including Parametric or Graphic EQ, Tube, R2R, Dither, Dazzmosphere, or Dazzhhh noise compensation.</p>
-          </div>
-          <div class="status-row">
-            <span class="pill pill-lossy"><span class="pill-dot" aria-hidden="true"></span>Lossy</span>
-            <p>Shown for lossy files and streams. YouTube playback is always lossy and never labeled Bit-Perfect.</p>
-          </div>
-          <div class="status-row">
-            <span class="pill pill-unverified"><span class="pill-dot" aria-hidden="true"></span>Unverified</span>
-            <p>Shown when Android or the output route cannot verify an untouched path. Dazz It! does not decode Dolby, THX, or MQA.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" aria-labelledby="lyrics-title">
-      <div class="container split split-reverse">
-        <div data-reveal>
-          <p class="kicker">Lyrics</p>
-          <h2 class="section-title" id="lyrics-title">Read, follow, and share the words</h2>
-          <p class="section-lead">Follow synced lyrics word by word on a calm blurred backdrop with subtle drifting waves.</p>
-          <p class="section-note">Share up to six lines as a picture or synced video. DST audio is not supported for lyric video export. Optional translation uses Google ML Kit, is off by default, and may send diagnostic data to Google.</p>
-        </div>
-
-        <div class="device-stage" data-reveal>
-          <div>
-            <div class="device-frame device-frame-phone">
-              <div class="device-screen">
-                <picture>
-                  <source srcset="assets/img/lyrics.webp" type="image/webp">
-                  <img src="assets/img/lyrics.png" alt="Dazz It! synced lyrics screen on a Samsung Galaxy A04 phone highlighting the current word" width="480" height="1033" loading="lazy" decoding="async">
-                </picture>
-              </div>
-            </div>
-            <p class="device-caption">Synced lyrics on Samsung Galaxy A04</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band band-tinted" id="together" aria-labelledby="together-title">
-      <div class="container">
-        <div class="badges-head" data-reveal>
-          <p class="kicker">Together and across devices</p>
-          <h2 class="section-title" id="together-title">Listen together with Widdit</h2>
-          <p class="section-lead">Host a shared listening session online or right next to friends on the same Wi-Fi network.</p>
-        </div>
-
-        <div class="together-grid" data-reveal>
-          <div class="together-primary">
-            <h3>Widdit rooms</h3>
-            <p>Online rooms use Google sign-in for shared playback, guest requests, and host songs. Nearby rooms run directly over Wi-Fi and carry the host's sound straight to guests.</p>
-            <p>You can also cast music, including YouTube, to Google Cast and DLNA or UPnP speakers on your network.</p>
-          </div>
-          <div class="together-secondary">
-            <h3>My devices sync</h3>
-            <p>Keep likes, star ratings, playlists, pins, and play counts in sync between your own phones and tablets over encrypted local Wi-Fi.</p>
-            <p>Pair with a QR code, review every change, and undo if you need to. No account and no server.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" aria-labelledby="draw-title">
-      <div class="container split">
-        <div data-reveal>
-          <p class="kicker">Discovery and journal</p>
-          <h2 class="section-title" id="draw-title">Dazz Draw and quarter-star ratings</h2>
-          <p class="section-lead">Hold the Player tab to pull 1 or 10 songs from your local library, online feeds, or both at once.</p>
-          <div class="inline-highlights">
-            <div class="inline-highlight">
-              <strong>Quarter-star ratings</strong>
-              <span>Hold Play and slide across five stars for exact ratings.</span>
-            </div>
-            <div class="inline-highlight">
-              <strong>Listening Pressing</strong>
-              <span>Save and share a sealed record card inside Dazz Wazzit!.</span>
-            </div>
-            <div class="inline-highlight">
-              <strong>Presets and challenges</strong>
-              <span>Share named look and sound presets, QR codes, and Iz Dazz It? challenges.</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="device-stage" data-reveal>
-          <div>
-            <div class="device-frame">
-              <div class="device-screen">
-                <picture>
-                  <source srcset="assets/img/home.webp" type="image/webp">
-                  <img src="assets/img/home.png" alt="Dazz It! Home screen showing Dazz Wazzit! buttons and recent tracks on a Lenovo Legion Y700 tablet" width="600" height="938" loading="lazy" decoding="async">
-                </picture>
-              </div>
-            </div>
-            <p class="device-caption">Home and Dazz Wazzit! on Lenovo Legion Y700</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band band-tinted" aria-labelledby="privacy-title">
-      <div class="container split split-reverse">
-        <div data-reveal>
-          <p class="kicker">Privacy and control</p>
-          <h2 class="section-title" id="privacy-title">Local first, quiet by default</h2>
-          <p class="section-lead">No ads, no Firebase Analytics, no Crashlytics, and no Sentry. Your library index, ratings, and playlists stay on your device.</p>
-          <p class="section-note">AI music is filtered out by default. Dazzhhh headphone noise compensation uses your microphone only while open and never saves or sends audio. Optional Diagnostics and the Flight recorder stay off or local unless you turn them on or export them.</p>
-          <p class="section-note"><a href="privacy.html">Read the full privacy policy</a></p>
-        </div>
-
-        <div class="device-stage" data-reveal>
-          <div>
-            <div class="device-frame">
-              <div class="device-screen">
-                <picture>
-                  <source srcset="assets/img/settings.webp" type="image/webp">
-                  <img src="assets/img/settings.png" alt="Dazz It! Player settings screen showing Player UI Studio, Edit Player Layout, DAP controls, and warm amber toggle" width="600" height="938" loading="lazy" decoding="async">
-                </picture>
-              </div>
-            </div>
-            <p class="device-caption">Grouped Player settings with amber controls on Lenovo Legion Y700</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="limits" aria-labelledby="limits-title">
-      <div class="container-narrow">
-        <div data-reveal>
-          <p class="kicker">Known limits</p>
-          <h2 class="section-title" id="limits-title">What is not perfect in 3.0.0</h2>
-          <p class="section-lead">Here is what to expect before you install.</p>
-        </div>
-
-        <ul class="limits-list" data-reveal>
-          <li>
-            <strong>YouTube playback</strong>
-            <span>Always lossy and never Bit-Perfect. YouTube may refuse songs, limit playback, or ask for a verification check at any time, even when signed in, pausing playback until it clears.</span>
-          </li>
-          <li>
-            <strong>Online Widdit</strong>
-            <span>If YouTube asks a phone for verification, that phone stays silent until it clears. Host local files play for guests in YouTube quality only when a match exists there. Use nearby Widdit to send the host's sound directly.</span>
-          </li>
-          <li>
-            <strong>Nearby Widdit timing</strong>
-            <span>Both devices need 3.0.0 for matching timing. A beta 2 device can join, though it plays slightly ahead.</span>
-          </li>
-          <li>
-            <strong>Casting gaps</strong>
-            <span>A few seconds of silence remain between songs when casting.</span>
-          </li>
-          <li>
-            <strong>MQA text badge</strong>
-            <span>Reads local FLAC tag text to show a label only. There is no MQA unfolding or decoding.</span>
-          </li>
-          <li>
-            <strong>Lyric video export</strong>
-            <span>DST audio is not supported.</span>
-          </li>
-          <li>
-            <strong>Repeat One</strong>
-            <span>Tapping skip restarts the current song.</span>
-          </li>
-          <li>
-            <strong>Not yet verified on hardware</strong>
-            <span>USB DAC output with the 3.0.0 build, online Dazz Off! between two phones, and a physical scroll-wheel player were not verified on real hardware for 3.0.0.</span>
-          </li>
-          <li>
-            <strong>Still in progress</strong>
-            <span>Mixxit+, Android TV, PC pairing, and preset rooms are not included in 3.0.0.</span>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="band band-tinted" id="faq" aria-labelledby="faq-title">
-      <div class="container-narrow">
-        <div data-reveal>
-          <p class="kicker">FAQ</p>
-          <h2 class="section-title" id="faq-title">Common questions</h2>
-        </div>
-
-        <div class="faq-list" data-reveal>
-          <details class="faq-item">
-            <summary>Is Dazz It! really bit-perfect?</summary>
-            <div class="faq-body">
-              <p>Only when audio genuinely bypasses Android's mixer with no DSP such as EQ, balance, app volume, dither, resampling, Dazzmosphere, or Dazzhhh. Otherwise the pill shows Processing, Lossy, or Unverified. YouTube streams are always lossy.</p>
-            </div>
-          </details>
-
-          <details class="faq-item">
-            <summary>Can Dazz It! decode MQA, Dolby Atmos, or THX?</summary>
-            <div class="faq-body">
-              <p>No. The MQA badge only reads local FLAC tag text with no unfolding or decoding, and Dazz It! does not decode Dolby or THX. System sound effects on phone speakers are controlled by Android. Only Direct USB Exclusive bypasses Android's mixer to a USB DAC.</p>
-            </div>
-          </details>
-
-          <details class="faq-item">
-            <summary>Does Discord Rich Presence ask for my password or microphone?</summary>
-            <div class="faq-body">
-              <p>No microphone permission is ever used for Discord. Dazz It! connects locally to the official Discord app via Discord's Social SDK RPC and keeps diagnostic logs to status codes and event types. An optional OAuth2 sign-in flow also exists in the app.</p>
-            </div>
-          </details>
-
-          <details class="faq-item">
-            <summary>How do I import .osu or .osz beatmaps into dazu!?</summary>
-            <div class="faq-body">
-              <p>Open Settings, then Player, then Player UI Studio, then dazu!, and tap Import beatmap.</p>
-            </div>
-          </details>
-
-          <details class="faq-item">
-            <summary>Where are My devices, Trip Playlists, and DAC It!?</summary>
-            <div class="faq-body">
-              <p>Find My devices under Settings, Advanced, My devices (same Wi-Fi, VPN off, review before applying). Find Trip Playlists in Library Playlists, on the Home quick pill, or as an optional Trip swipebar action. Find DAC It! under Settings, Audio, DAC It! or as an optional Dac It swipebar action.</p>
-            </div>
-          </details>
-
-          <details class="faq-item">
-            <summary>Why did Open Reel stay paused when I swiped to a new song?</summary>
-            <div class="faq-body">
-              <p>Manual unmounted swipes stay paused so audio never starts by surprise. Skipping from the bottom player bar mounts, threads, and resumes automatically only if you were already playing.</p>
-            </div>
-          </details>
-
-          <details class="faq-item">
-            <summary>Where are playback and crash logs?</summary>
-            <div class="faq-body">
-              <p>Open Settings, Advanced, Diagnostics, Playback and Crash Log to view, copy, or clear the local log.</p>
-            </div>
-          </details>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="credits" aria-labelledby="credits-title">
-      <div class="container-narrow">
-        <div data-reveal>
-          <p class="kicker">AI credits</p>
-          <h2 class="section-title" id="credits-title">Built with human direction and AI models</h2>
-          <p class="section-lead">Directed, tested on hardware, and released by androidoreo8. Code, reviews, and documentation were written with AI models.</p>
-        </div>
-
-        <ul class="credits-grid" data-reveal>
-          <li>
-            <strong>Claude Opus 5.6</strong>
-            <span>In-app YouTube playback and add-on, reactive waves, Edge and Open Reel redraws, Mixtape, Book, Card Deck, rolling covers, faster opening, My devices UI and apply, sideways library fixes, swipes, lyric order, online Widdit song sharing, Google sign-in CI check, pill and label polish, coordination, reviews, testing, and releases.</span>
-          </li>
-          <li>
-            <strong>GPT-6.3 Astra</strong>
-            <span>Dazz Draw (local, online, and mixed), quarter-star ratings, Listening Pressing, Edge Deck full-screen, Rust DSP and scans, Dazzmosphere and Dazzhhh, secure My devices pairing, profile, and undo, YouTube casting and Cast fixes, Widdit requests, controls, and 400 ms buffer fix, presets and challenges, online Dazz Off!, Video mode, MQA text badge, one pill design, cleanup, background online queue and folder fixes.</span>
-          </li>
-          <li>
-            <strong>Claude Sonnet 5.6</strong>
-            <span>Cassette and CD full-screen views, softer machine lighting, Rust USB Direct lossless decoding, unified browse pages, cover-coloured bars, Home and Explore scroll restore, YouTube account fixes.</span>
-          </li>
-          <li>
-            <strong>Gemini Helium</strong>
-            <span>Interruptible deck and app animations, privacy and safety fixes across sign-in WebView, diagnostics, backups, crash redaction, Discord logs, Widdit defaults and logs, web modules, and leaderboard worker, shorter Player, Library, and Widgets names, AI filter moved to Library, unified settings cards, online Widdit leave, sync, and host-file matching, music-server background playback, reviews, and server tests.</span>
-          </li>
-          <li>
-            <strong>Claude Opus 5.6 and Claude Sonnet 5.6</strong>
-            <span>Wheel layout, vinyl full-screen view, custom accent colour, Hint Highlights, lyric intro lines.</span>
-          </li>
-          <li>
-            <strong>Claude Opus 5.6 and GPT-6.3 Astra</strong>
-            <span>Lyric sharing, interruptible record swaps and quick skips, streaming limits and account handling, My devices playlist sync fix.</span>
-          </li>
-          <li>
-            <strong>DeepSeek V4.1 Flash Free</strong>
-            <span>Reviews of decks, popups, and streaming, and fixes with Claude Opus 5.6.</span>
-          </li>
-          <li>
-            <strong>Codex and earlier commits</strong>
-            <span>Earlier v2.0.1 and v2.0.2 commits (USB DAC timing and volume, honest output reporting, lyric layouts, settings regrouping, headphone profiles, DACIt pairing and security, QR sharing, diagnostics) plus earlier commits where the model was not recorded.</span>
-          </li>
-        </ul>
-
-        <p class="section-note" data-reveal>Design inspirations are acknowledgments, not code dependencies. Read the full provenance list in <a href="https://github.com/androidoreo8/Dazz-It-/blob/docs/stable-3.0.0/docs/INSPIRATIONS.md" rel="noopener noreferrer">docs/INSPIRATIONS.md on GitHub</a>.</p>
-      </div>
-    </section>
-
-    <section class="closing-cta" aria-labelledby="cta-title">
-      <div class="container-narrow">
-        <h2 class="section-title" id="cta-title">Ready to listen honestly?</h2>
-        <p class="section-lead">Download the APK for your phone, tablet, or compact music player. Android 8 or newer.</p>
-        <div class="hero-actions">
-          <a class="btn-primary" href="download.html">Download Dazz It!</a>
-          <a class="btn-secondary" href="https://github.com/androidoreo8/Dazz-It-" rel="noopener noreferrer">Source on GitHub</a>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container">
-      <div class="footer-inner">
-        <div class="footer-brand">
-          <a class="brand" href="./">
-            <picture>
-              <source srcset="assets/img/icon-192.webp" type="image/webp">
-              <img class="brand-icon" src="assets/img/icon-192.png" alt="" width="28" height="28">
-            </picture>
-            <span>Dazz It!</span>
-          </a>
-          <p>Maintained by androidoreo8. Source-available under PolyForm Noncommercial License 1.0.0, not OSI-approved open source.</p>
-        </div>
-        <nav class="footer-links" aria-label="Footer navigation">
-          <a href="download.html">Download</a>
-          <a href="privacy.html">Privacy</a>
-          <a href="terms.html">Terms</a>
-          <a href="https://github.com/androidoreo8/Dazz-It-/releases" rel="noopener noreferrer">Releases</a>
-          <a href="https://github.com/androidoreo8/Dazz-It-/issues" rel="noopener noreferrer">Report an issue</a>
-          <a href="https://github.com/androidoreo8/Dazz-It-/blob/docs/stable-3.0.0/docs/INSPIRATIONS.md" rel="noopener noreferrer">Inspirations</a>
+  <div class="page-layer">
+    <header class="site-header">
+      <div class="container nav-inner">
+        <a class="brand" href="./" aria-current="page">
+          <picture>
+            <source srcset="assets/img/icon-192.webp" type="image/webp">
+            <img class="brand-icon" src="assets/img/icon-192.png" alt="" width="28" height="28">
+          </picture>
+          <span>Dazz It!</span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="#story">Story</a>
+          <a href="#audio">Sound</a>
+          <a href="#gallery">Gallery</a>
+          <a href="#faq">FAQ</a>
+          <a class="nav-cta" href="download.html">Download</a>
         </nav>
       </div>
-      <p class="footer-note">Earlier releases through v1.0.17-nightly.3 remain under the MIT License for copies obtained under MIT. The optional YouTube add-on is a separate app licensed under GPL-3.0.</p>
+    </header>
+
+    <main id="main">
+      <!-- 1 & 2. Hero + Scroll Story sharing ONE pinned live device -->
+      <section class="showcase" aria-labelledby="hero-title">
+        <div class="showcase-waves" aria-hidden="true">
+          <canvas class="wave-canvas" data-wave="hero"></canvas>
+        </div>
+
+        <div class="container showcase-grid">
+          <div class="showcase-narrative">
+            <div class="hero-block">
+              <h1 class="hero-title" id="hero-title">Music played honestly.</h1>
+              <p class="hero-lead">A local-first Android player with tactile decks, synced lyrics, and a Rust audio core that never fakes bit-perfect output.</p>
+              <div class="hero-actions">
+                <a class="btn-primary" href="download.html">Download APK</a>
+                <a class="btn-secondary" href="#story">Explore decks</a>
+              </div>
+              <dl class="hero-facts" aria-label="Release facts">
+                <div class="hero-fact">
+                  <dt>Release</dt>
+                  <dd>v3.0.0</dd>
+                </div>
+                <div class="hero-fact">
+                  <dt>Android</dt>
+                  <dd>8.0 and up</dd>
+                </div>
+                <div class="hero-fact">
+                  <dt>Size</dt>
+                  <dd>~21 MB APK</dd>
+                </div>
+                <div class="hero-fact">
+                  <dt>Tracking</dt>
+                  <dd>None</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="story-chapters" id="story">
+              <div class="chapter-bar" role="tablist" aria-label="App walkthrough chapters">
+                <button class="chapter-tab" type="button" role="tab" aria-selected="true" aria-controls="chapter-player" data-chapter-tab data-screen="player" data-deck="cd">Decks</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-lyrics" data-chapter-tab data-screen="lyrics">Lyrics</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-library" data-chapter-tab data-screen="library">Library</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-draw" data-chapter-tab data-screen="draw">Draw</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-settings" data-chapter-tab data-screen="settings">Controls</button>
+              </div>
+
+              <article class="story-chapter is-active" id="chapter-player" data-chapter data-screen="player" data-deck="cd">
+                <p class="story-index">01</p>
+                <h2 class="chapter-title">Decks you can actually touch</h2>
+                <p class="chapter-lead">Switch straight from clean rolling artwork to hardware-inspired players built for your hands.</p>
+                <div class="deck-switcher" role="group" aria-label="Switch live deck">
+                  <button class="deck-btn" type="button" data-deck="cd" aria-pressed="true">CD</button>
+                  <button class="deck-btn" type="button" data-deck="vinyl" aria-pressed="false">Vinyl</button>
+                  <button class="deck-btn" type="button" data-deck="cassette" aria-pressed="false">Cassette</button>
+                  <button class="deck-btn" type="button" data-deck="reel" aria-pressed="false">Open Reel</button>
+                  <button class="deck-btn" type="button" data-deck="dazzle" aria-pressed="false">Dazzle</button>
+                </div>
+                <p class="plain-deck-list">Ten built-in styles: Default with rolling covers, Wheel style, Dazzle, Flowing covers, Classic Cassette, Portable cassette, Open Reel, Vinyl Full Platter, Edge Deck, CD Player and CD Tray.</p>
+              </article>
+
+              <article class="story-chapter" id="chapter-lyrics" data-chapter data-screen="lyrics">
+                <p class="story-index">02</p>
+                <h2 class="chapter-title">Words timed to every beat</h2>
+                <p class="chapter-lead">Follow synced lyrics word by word over softly drifting waves and blurred artwork.</p>
+                <p class="chapter-detail">Share up to six lines as a picture or synced video. DST audio is not supported for lyric video export. Optional translation uses Google ML Kit, stays off by default, and may send diagnostics to Google.</p>
+              </article>
+
+              <article class="story-chapter" id="chapter-library" data-chapter data-screen="library">
+                <p class="story-index">03</p>
+                <h2 class="chapter-title">Local lossless and YouTube together</h2>
+                <p class="chapter-lead">Play local 16 to 24 bit FLAC, WAV, and ALAC files decoded in Rust, alongside YouTube inside the app.</p>
+                <div class="feature-ledger">
+                  <div class="feature-ledger-row">
+                    <strong>Browse views</strong>
+                    <span>Mixtape, Book, and the rebuilt Card Deck view.</span>
+                  </div>
+                  <div class="feature-ledger-row">
+                    <strong>YouTube playback</strong>
+                    <span>Guest or signed in, plus an optional backup add-on that never receives your account. Always lossy.</span>
+                  </div>
+                  <div class="feature-ledger-row">
+                    <strong>Video mode</strong>
+                    <span>Muted short clips or music videos within 3 seconds of the track, pausing when the screen turns off.</span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="story-chapter" id="chapter-draw" data-chapter data-screen="draw">
+                <p class="story-index">04</p>
+                <h2 class="chapter-title">Dazz Draw and quarter-star ratings</h2>
+                <p class="chapter-lead">Hold the Player tab to pull 1 or 10 songs from your local library, online feeds, or both at once.</p>
+                <div class="feature-ledger">
+                  <div class="feature-ledger-row">
+                    <strong>Quarter-stars</strong>
+                    <span>Hold Play and slide across five stars for exact ratings.</span>
+                  </div>
+                  <div class="feature-ledger-row">
+                    <strong>Listening Pressing</strong>
+                    <span>Save and share a sealed record card inside Dazz Wazzit!.</span>
+                  </div>
+                  <div class="feature-ledger-row">
+                    <strong>Shareable setups</strong>
+                    <span>Named look and sound presets, QR codes, and Iz Dazz It? challenges.</span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="story-chapter" id="chapter-settings" data-chapter data-screen="settings">
+                <p class="story-index">05</p>
+                <h2 class="chapter-title">Quiet controls, tuned for handhelds</h2>
+                <p class="chapter-lead">Grouped settings for phones, tablets, and compact music players, with physical button controls and optional UI sounds.</p>
+                <p class="chapter-detail">Change player layouts, transitions, gestures, and audio routing without hunting through hidden submenus.</p>
+              </article>
+            </div>
+          </div>
+
+          <aside class="showcase-stage" aria-label="Live app preview">
+            <div class="device-halo" id="device-halo">
+              <div class="device-frame">
+                <div class="device-screen">
+                  <div class="device-fallback" id="device-fallback">
+                    <picture>
+                      <source id="fallback-source" srcset="assets/img/deck.webp" type="image/webp">
+                      <img id="fallback-img" src="assets/img/deck.png" alt="Dazz It! CD Player deck on Lenovo Legion Y700 showing a Processing status pill and FLAC 16-bit 44.1 kHz badge" width="640" height="1000" fetchpriority="high" decoding="async">
+                    </picture>
+                  </div>
+                  <div class="demo-mount" id="demo-mount" aria-label="Interactive Dazz It! player"></div>
+                </div>
+              </div>
+            </div>
+            <div class="device-footer">
+              <p class="device-hint" id="device-hint">Pick a chapter or scroll to explore the app</p>
+              <p class="device-now-playing" id="device-now-playing" aria-live="polite"></p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 4. Interactive Honest Sound Lab -->
+      <section class="band band-deep" id="audio" aria-labelledby="audio-title">
+        <div class="wave-layer wave-layer-soft" aria-hidden="true">
+          <canvas class="wave-canvas" data-wave="soft"></canvas>
+        </div>
+        <div class="container page-layer">
+          <h2 class="section-heading" id="audio-title">Honest sound badges</h2>
+          <p class="section-lead">Only the Rust fidelity core sets the output badge. Flip the switches to see when Bit-Perfect holds and when it steps down.</p>
+
+          <div class="sound-layout" data-reveal>
+            <div class="sound-readout" aria-live="polite">
+              <div class="sound-verdict-wrap">
+                <span class="fidelity-pill" id="fidelity-pill" data-status="direct">
+                  <span class="fidelity-dot" aria-hidden="true"></span>
+                  <span id="fidelity-pill-label">Bit-Perfect</span>
+                </span>
+                <p class="sound-reason" id="fidelity-reason">Nothing touches the sound on a verified direct USB path.</p>
+              </div>
+
+              <ul class="signal-chain" aria-label="Signal path">
+                <li class="signal-node" id="node-source" data-state="clean">
+                  <span class="signal-node-label">Source</span>
+                  <span class="signal-node-state">Local FLAC</span>
+                </li>
+                <li class="signal-node" id="node-mixer" data-state="clean">
+                  <span class="signal-node-label">Mixer</span>
+                  <span class="signal-node-state">Bypassed</span>
+                </li>
+                <li class="signal-node" id="node-dsp" data-state="clean">
+                  <span class="signal-node-label">DSP</span>
+                  <span class="signal-node-state">Off</span>
+                </li>
+                <li class="signal-node" id="node-output" data-state="clean">
+                  <span class="signal-node-label">Badge</span>
+                  <span class="signal-node-state">Bit-Perfect</span>
+                </li>
+              </ul>
+
+              <p class="section-note">Dazz It! does not decode Dolby, THX, or MQA. The MQA badge only reads local FLAC tag text.</p>
+            </div>
+
+            <div class="sound-controls" role="group" aria-label="Audio path switches">
+              <div class="sound-toggle-row">
+                <div class="sound-toggle-copy">
+                  <strong>USB exclusive</strong>
+                  <span>Direct DAC path bypassing Android's mixer.</span>
+                </div>
+                <button class="switch-btn" type="button" role="switch" aria-checked="true" aria-label="USB exclusive" data-sound-toggle="usb">
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sound-toggle-row">
+                <div class="sound-toggle-copy">
+                  <strong>YouTube source</strong>
+                  <span>Online stream inside the app. Always lossy.</span>
+                </div>
+                <button class="switch-btn" type="button" role="switch" aria-checked="false" aria-label="YouTube source" data-sound-toggle="youtube">
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sound-toggle-row">
+                <div class="sound-toggle-copy">
+                  <strong>EQ</strong>
+                  <span>Parametric or Graphic EQ, Tube, or R2R shaping.</span>
+                </div>
+                <button class="switch-btn" type="button" role="switch" aria-checked="false" aria-label="EQ" data-sound-toggle="eq">
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sound-toggle-row">
+                <div class="sound-toggle-copy">
+                  <strong>App volume</strong>
+                  <span>Software volume, balance, Dazzmosphere, or Dazzhhh.</span>
+                </div>
+                <button class="switch-btn" type="button" role="switch" aria-checked="false" aria-label="App volume" data-sound-toggle="volume">
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </button>
+              </div>
+
+              <div class="sound-toggle-row">
+                <div class="sound-toggle-copy">
+                  <strong>Resampling</strong>
+                  <span>Sample rate conversion or dither before output.</span>
+                </div>
+                <button class="switch-btn" type="button" role="switch" aria-checked="false" aria-label="Resampling" data-sound-toggle="resample">
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="status-ledger" data-reveal>
+            <div class="status-row">
+              <span class="status-name status-name-direct">Bit-Perfect</span>
+              <p>Only when audio genuinely bypasses Android's mixer with no EQ, balance, app volume, dither, resampling, Dazzmosphere, or Dazzhhh.</p>
+            </div>
+            <div class="status-row">
+              <span class="status-name status-name-processing">Processing</span>
+              <p>Shown whenever sound shaping is active, including Parametric or Graphic EQ, Tube, R2R, Dither, Dazzmosphere, or Dazzhhh noise compensation.</p>
+            </div>
+            <div class="status-row">
+              <span class="status-name status-name-lossy">Lossy</span>
+              <p>Shown for lossy files and streams. YouTube playback is always lossy and never labeled Bit-Perfect.</p>
+            </div>
+            <div class="status-row">
+              <span class="status-name status-name-unverified">Unverified</span>
+              <p>Shown when Android or the output route cannot confirm an untouched path.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Real Screenshots Gallery -->
+      <section class="band" id="gallery" aria-labelledby="gallery-title">
+        <div class="container">
+          <h2 class="section-heading" id="gallery-title">Captured on real hardware</h2>
+          <p class="section-lead">Tap any screen to inspect it full size. Swipe left or right, or use arrow keys.</p>
+
+          <div class="gallery-spread" data-reveal>
+            <div class="gallery-col">
+              <button class="shot-card" type="button" data-gallery-index="0" data-full="assets/img/deck.png" data-title="CD Player deck" data-device="Legion Y700, v3.0.0">
+                <div class="shot-frame">
+                  <picture>
+                    <source srcset="assets/img/deck.webp" type="image/webp">
+                    <img src="assets/img/deck.png" alt="Dazz It! CD Player deck on Lenovo Legion Y700 showing a Processing status pill and FLAC 16-bit 44.1 kHz badge" width="640" height="1000" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+                <div class="shot-meta">
+                  <span class="shot-title">CD Player deck</span>
+                  <span class="shot-device">Legion Y700</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="gallery-col">
+              <button class="shot-card" type="button" data-gallery-index="1" data-full="assets/img/library.png" data-title="Card Deck library" data-device="Legion Y700, v3.0.0">
+                <div class="shot-frame">
+                  <picture>
+                    <source srcset="assets/img/library.webp" type="image/webp">
+                    <img src="assets/img/library.png" alt="Dazz It! Card Deck library view showing Local, YouTube, and Spotify filters with flowing waves" width="600" height="938" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+                <div class="shot-meta">
+                  <span class="shot-title">Card Deck library</span>
+                  <span class="shot-device">Legion Y700</span>
+                </div>
+              </button>
+
+              <button class="shot-card" type="button" data-gallery-index="2" data-full="assets/img/settings.png" data-title="Player settings" data-device="Legion Y700, v3.0.0">
+                <div class="shot-frame">
+                  <picture>
+                    <source srcset="assets/img/settings.webp" type="image/webp">
+                    <img src="assets/img/settings.png" alt="Dazz It! grouped Player settings screen with Player UI Studio, DAP controls, and warm amber toggle" width="600" height="938" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+                <div class="shot-meta">
+                  <span class="shot-title">Player settings</span>
+                  <span class="shot-device">Legion Y700</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="gallery-col">
+              <button class="shot-card" type="button" data-gallery-index="3" data-full="assets/img/lyrics.png" data-title="Synced lyrics" data-device="Galaxy A04, v3.0.0">
+                <div class="shot-frame">
+                  <picture>
+                    <source srcset="assets/img/lyrics.webp" type="image/webp">
+                    <img src="assets/img/lyrics.png" alt="Dazz It! synced lyrics screen on Samsung Galaxy A04 highlighting the active word" width="480" height="1033" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+                <div class="shot-meta">
+                  <span class="shot-title">Synced lyrics</span>
+                  <span class="shot-device">Galaxy A04</span>
+                </div>
+              </button>
+
+              <button class="shot-card" type="button" data-gallery-index="4" data-full="assets/img/home.png" data-title="Home and Dazz Wazzit!" data-device="Legion Y700, v3.0.0">
+                <div class="shot-frame">
+                  <picture>
+                    <source srcset="assets/img/home.webp" type="image/webp">
+                    <img src="assets/img/home.png" alt="Dazz It! Home screen showing Dazz Wazzit! and recent tracks on Lenovo Legion Y700" width="600" height="938" loading="lazy" decoding="async">
+                  </picture>
+                </div>
+                <div class="shot-meta">
+                  <span class="shot-title">Home</span>
+                  <span class="shot-device">Legion Y700</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6a. Widdit and My devices sync -->
+      <section class="band band-deep" id="together" aria-labelledby="together-title">
+        <div class="container">
+          <h2 class="section-heading" id="together-title">Listen together, sync locally</h2>
+          <div class="spread-two" data-reveal>
+            <div class="spread-col">
+              <h3>Widdit rooms</h3>
+              <p>Host shared listening sessions online with Google sign-in for guest requests and host songs. Nearby rooms run directly over Wi-Fi and send the host's sound straight to guests.</p>
+              <p>Cast music, including YouTube, to Google Cast and DLNA or UPnP speakers on your network.</p>
+            </div>
+            <div class="spread-col spread-col-aside">
+              <h3>My devices sync</h3>
+              <p>Keep likes, star ratings, playlists, pins, and play counts aligned across your own phones and tablets over encrypted local Wi-Fi.</p>
+              <p>Pair with a QR code, review every change, and undo anytime. No account and no server.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6b. Privacy + Install steps -->
+      <section class="band" id="privacy" aria-labelledby="privacy-title">
+        <div class="container utility-split">
+          <div data-reveal>
+            <h2 class="section-heading" id="privacy-title">Private by default</h2>
+            <p class="section-lead">No ads, no Firebase Analytics, no Crashlytics, and no Sentry. Your library index, ratings, and playlists stay on your device.</p>
+            <ul class="privacy-list">
+              <li><strong>AI music filter:</strong> on by default.</li>
+              <li><strong>Dazzhhh microphone:</strong> only while open, never saved or sent.</li>
+              <li><strong>Diagnostics:</strong> Flight recorder and logs stay off or local until you export them.</li>
+            </ul>
+            <p class="section-note"><a href="privacy.html">Read the full privacy policy</a></p>
+          </div>
+
+          <div id="install" data-reveal>
+            <h2 class="section-heading">Install on Android</h2>
+            <ol class="steps-list">
+              <li>Download the 64-bit APK for most phones, or 32-bit for older devices, from <a href="download.html">Downloads</a>.</li>
+              <li>Open the downloaded file on your phone, tablet, or compact player.</li>
+              <li>Allow <strong>Install unknown apps</strong> for your browser or file manager if Android asks.</li>
+              <li>Launch Dazz It!, grant music access, and pick your folders.</li>
+            </ol>
+            <p class="section-note">Upgrading from v1.0.17-nightly.3 or earlier? Export your data in Backup and Restore first because the app ID changed in nightly.4.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6c. FAQ with smooth opening -->
+      <section class="band band-deep" id="faq" aria-labelledby="faq-title">
+        <div class="container-narrow">
+          <h2 class="section-heading" id="faq-title">Common questions</h2>
+
+          <div class="faq-list" data-reveal>
+            <details class="faq-item">
+              <summary>
+                <span>Is Dazz It! really bit-perfect?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>Only when audio genuinely bypasses Android's mixer with no DSP such as EQ, balance, app volume, dither, resampling, Dazzmosphere, or Dazzhhh. Otherwise the pill shows Processing, Lossy, or Unverified. YouTube streams are always lossy.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Can Dazz It! decode MQA, Dolby Atmos, or THX?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>No. The MQA badge only reads local FLAC tag text with no unfolding or decoding, and Dazz It! does not decode Dolby or THX. System sound effects on phone speakers are controlled by Android. Only Direct USB Exclusive bypasses Android's mixer to a USB DAC.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Does Discord Rich Presence ask for my password or microphone?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>No microphone permission is ever used for Discord. Dazz It! connects locally to the official Discord app via Discord's Social SDK RPC and keeps diagnostic logs to status codes and event types. An optional OAuth2 sign-in flow also exists in the app.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>How do I import .osu or .osz beatmaps into dazu!?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>Open Settings, Player, Player UI Studio, dazu!, and tap Import beatmap.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Where are My devices, Trip Playlists, and DAC It!?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>Find My devices under Settings, Advanced, My devices (same Wi-Fi, VPN off, review before applying). Find Trip Playlists in Library Playlists, on the Home quick pill, or as an optional swipebar action. Find DAC It! under Settings, Audio, DAC It! or as an optional swipebar action.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Why did Open Reel stay paused when I swiped to a new song?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>Manual unmounted swipes stay paused so audio never starts by surprise. Skipping from the bottom player bar mounts, threads, and resumes automatically only if you were already playing.</p>
+                </div>
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Where are playback and crash logs?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-panel">
+                <div class="faq-body">
+                  <p>Open Settings, Advanced, Diagnostics, Playback and Crash Log to view, copy, or clear the local log.</p>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6d. Compact honest limits + credits -->
+      <section class="band" id="limits" aria-labelledby="limits-title">
+        <div class="container">
+          <h2 class="section-heading" id="limits-title">Known limits in 3.0.0</h2>
+          <p class="section-lead">Straight notes on what is rough or unverified before you install.</p>
+
+          <ul class="limits-grid" data-reveal>
+            <li>
+              <strong>YouTube playback</strong>
+              <span>Always lossy. YouTube may refuse songs, limit playback, or ask for verification at any time, even signed in.</span>
+            </li>
+            <li>
+              <strong>Online Widdit</strong>
+              <span>Verification silences that phone until cleared. Host local files play in YouTube quality only when matched; use nearby Widdit for direct sound.</span>
+            </li>
+            <li>
+              <strong>Nearby Widdit timing</strong>
+              <span>Both devices need 3.0.0 to match timing. A beta 2 device plays slightly ahead.</span>
+            </li>
+            <li>
+              <strong>Casting gaps</strong>
+              <span>A few seconds of silence remain between songs when casting.</span>
+            </li>
+            <li>
+              <strong>MQA text badge</strong>
+              <span>Reads local FLAC tag text only. No unfolding or decoding.</span>
+            </li>
+            <li>
+              <strong>Lyric video export</strong>
+              <span>DST audio is not supported.</span>
+            </li>
+            <li>
+              <strong>Repeat One</strong>
+              <span>Tapping skip restarts the current song.</span>
+            </li>
+            <li>
+              <strong>Not yet verified on hardware</strong>
+              <span>USB DAC output in 3.0.0, online Dazz Off! between two phones, and a physical scroll-wheel player.</span>
+            </li>
+            <li>
+              <strong>Still in progress</strong>
+              <span>Mixxit+, Android TV, PC pairing, and preset rooms are not included in 3.0.0.</span>
+            </li>
+          </ul>
+
+          <details class="credits-details">
+            <summary>
+              <span>Credits and AI build attribution</span>
+              <span class="faq-plus" aria-hidden="true"></span>
+            </summary>
+            <ul class="credits-list">
+              <li>
+                <strong>Directed by androidoreo8</strong>
+                <span>Hardware testing, direction, reviews, and releases. Design inspirations live in <a href="https://github.com/androidoreo8/Dazz-It-/blob/docs/stable-3.0.0/docs/INSPIRATIONS.md" rel="noopener noreferrer">docs/INSPIRATIONS.md</a>.</span>
+              </li>
+              <li>
+                <strong>Claude Opus 5.6</strong>
+                <span>In-app YouTube and add-on, reactive waves, Edge and Open Reel redraws, Mixtape, Book, Card Deck, rolling covers, My devices UI, online Widdit song sharing, reviews, and releases.</span>
+              </li>
+              <li>
+                <strong>GPT-6.3 Astra</strong>
+                <span>Dazz Draw, quarter-star ratings, Listening Pressing, Edge Deck full-screen, Rust DSP and scans, Dazzmosphere, Dazzhhh, secure My devices pairing, casting fixes, presets, challenges, online Dazz Off!, and Video mode.</span>
+              </li>
+              <li>
+                <strong>Claude Sonnet 5.6</strong>
+                <span>Cassette and CD full-screen views, softer machine lighting, Rust USB Direct lossless decoding, unified browse pages, cover-coloured bars, and YouTube account fixes.</span>
+              </li>
+              <li>
+                <strong>Gemini Helium</strong>
+                <span>Interruptible animations, privacy and safety hardening, shorter labels, AI filter placement, unified settings cards, online Widdit sync and matching, music-server playback, and server tests.</span>
+              </li>
+              <li>
+                <strong>DeepSeek V4.1 Flash Free and Codex</strong>
+                <span>Deck, popup, and streaming reviews with fixes, plus earlier v2.0.1 and v2.0.2 USB DAC, fidelity, lyric, pairing, and diagnostic work.</span>
+              </li>
+            </ul>
+          </details>
+        </div>
+      </section>
+
+      <!-- 6e. Final download call -->
+      <section class="closing-cta" aria-labelledby="cta-title">
+        <div class="wave-layer wave-layer-soft" aria-hidden="true">
+          <canvas class="wave-canvas" data-wave="soft"></canvas>
+        </div>
+        <div class="container-narrow">
+          <h2 class="section-heading" id="cta-title">Ready to listen honestly?</h2>
+          <p class="section-lead">Download the APK for your phone, tablet, or compact music player. Android 8 or newer.</p>
+          <div class="hero-actions">
+            <a class="btn-primary" href="download.html">Download Dazz It!</a>
+            <a class="btn-secondary" href="https://github.com/androidoreo8/Dazz-It-" rel="noopener noreferrer">Source on GitHub</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <div class="footer-brand">
+            <a class="brand" href="./">
+              <picture>
+                <source srcset="assets/img/icon-192.webp" type="image/webp">
+                <img class="brand-icon" src="assets/img/icon-192.png" alt="" width="26" height="26">
+              </picture>
+              <span>Dazz It!</span>
+            </a>
+            <p>Maintained by androidoreo8. Source-available under PolyForm Noncommercial License 1.0.0, not OSI-approved open source.</p>
+          </div>
+          <nav class="footer-links" aria-label="Footer navigation">
+            <a href="download.html">Download</a>
+            <a href="privacy.html">Privacy</a>
+            <a href="terms.html">Terms</a>
+            <a href="https://github.com/androidoreo8/Dazz-It-/releases" rel="noopener noreferrer">Releases</a>
+            <a href="https://github.com/androidoreo8/Dazz-It-/issues" rel="noopener noreferrer">Report an issue</a>
+          </nav>
+        </div>
+        <p class="footer-note">Earlier releases through v1.0.17-nightly.3 remain under the MIT License for copies obtained under MIT. The optional YouTube add-on is a separate app licensed under GPL-3.0.</p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Lightbox modal for real screenshots -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" aria-hidden="true">
+    <div class="lightbox-backdrop"></div>
+    <button class="lightbox-btn lightbox-close" id="lightbox-close" type="button" aria-label="Close full view">Close</button>
+    <div class="lightbox-stage" id="lightbox-stage">
+      <img class="lightbox-image" id="lightbox-image" src="assets/img/deck.png" alt="">
     </div>
-  </footer>
+    <div class="lightbox-toolbar">
+      <button class="lightbox-btn" id="lightbox-prev" type="button" aria-label="Previous screenshot">Prev</button>
+      <div class="lightbox-caption">
+        <strong id="lightbox-title"></strong>
+        <span id="lightbox-device"></span>
+      </div>
+      <button class="lightbox-btn" id="lightbox-next" type="button" aria-label="Next screenshot">Next</button>
+    </div>
+  </div>
 </body>
 </html>
