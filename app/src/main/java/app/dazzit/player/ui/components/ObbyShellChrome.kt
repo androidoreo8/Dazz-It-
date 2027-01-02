@@ -40,10 +40,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import app.dazzit.player.dap.dapButton
 import app.dazzit.player.dap.dapFocusBoundary
 import app.dazzit.player.dap.dapScroll
@@ -607,14 +611,19 @@ fun ObbyFloatingMiniplayer(
                 }
                 .testTag("obby_floating_miniplayer"),
         ) {
+            // Beside four library buttons there is only room for play.
+            var width by remember { mutableIntStateOf(0) }
+            val tight = width > 0 && width < with(LocalDensity.current) { 128.dp.roundToPx() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { width = it.width }
                     .defaultMinSize(minHeight = resolvedPillHeight)
                     .padding(horizontal = 8.dp, vertical = rowVPad),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
-                if (mpCfg.showArtwork) {
+                if (mpCfg.showArtwork && !tight) {
                     StitchTrackArtwork(
                         uri = track?.uri,
                         contentDescription = track?.let { "${it.title} artwork" } ?: "Track artwork",
@@ -627,7 +636,7 @@ fun ObbyFloatingMiniplayer(
                     )
                     Spacer(modifier = Modifier.width(if (adaptive.isLandscape) HigSpacing.half else 12.dp))
                 }
-                Column(
+                if (!tight) Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(if (adaptive.isShortWindow) 0.dp else 1.dp),
                 ) {
@@ -661,7 +670,7 @@ fun ObbyFloatingMiniplayer(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                if (!tight) Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .size(HigSpacing.minTouch)

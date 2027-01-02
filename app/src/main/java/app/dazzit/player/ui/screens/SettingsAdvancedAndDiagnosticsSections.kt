@@ -134,15 +134,14 @@ internal fun LazyListScope.settingsAdvancedSection(
                     }
                 }
                 SettingsGroup("App UI Shell") {
-                    AppUiShell.entries.forEach { shell ->
+                    AppUiShell.entries.filter { it.isAvailable }.forEach { shell ->
                         val isSelected = settings.appUiShell == shell
                         SelectableOptionCard(
                             icon = Icons.Outlined.Apps,
                             title = shell.title,
                             subtitle = shell.subtitle,
-                            badge = if (isSelected) "Active" else if (shell.isAvailable) "Select" else "Ready",
+                            badge = if (isSelected) "Active" else "Select",
                             selected = isSelected,
-                            enabled = shell.isAvailable,
                             tag = "app_ui_shell_${shell.name.lowercase()}",
                             onClick = { onSelectAppUiShell(shell) },
                         )

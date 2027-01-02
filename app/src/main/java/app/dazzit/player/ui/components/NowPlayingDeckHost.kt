@@ -53,6 +53,10 @@ fun NowPlayingDeckHost(
 
     // Emptying the queue waits for the unlock.
     val clearUpNext: () -> Unit = app.dazzit.player.ui.hig.LocalUnlockFirst.current ?: vm::clearUpNext
+    val songLength = uiState.activeTrack?.durationMs ?: 0L
+    val songClock = androidx.compose.runtime.remember(vm, songLength) {
+        app.dazzit.player.hardware.SongClock(songLength) { vm.uiState.value.positionMs }
+    }
     val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD &&
         app.dazzit.player.ui.hig.LocalUnlockFirst.current == null
     androidx.compose.runtime.CompositionLocalProvider(
@@ -65,6 +69,7 @@ fun NowPlayingDeckHost(
         LocalArtworkVideo provides PlayingArtworkVideo(
             uiState.artworkVideo?.takeIf { it.trackId == uiState.activeTrack?.id && uiState.settings.trackArtworkVideoEnabled },
             uiState.isPlaying && !uiState.showLyrics,
+            songClock,
         ),
     ) {
     ArtworkFullscreenHost(

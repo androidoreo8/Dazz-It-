@@ -56,6 +56,39 @@ internal class ArtworkPlayback(private val trackId: String) {
     }
 }
 
+/** Where the song is, so a full-length music video can follow it. */
+class SongClock(val durationMs: Long, val position: () -> Long)
+
+/** A full video runs as long as its song. Short loops and cuts with an intro play on their own. */
+internal fun followsSong(videoMs: Long, songMs: Long): Boolean =
+    videoMs > 45_000L && kotlin.math.abs(videoMs - songMs) <= 3_000L
+
+/** Decides when the video has to jump to stay with the song, and learns how long a jump takes to load. */
+internal class VideoFollow {
+    private var lastSong = -1L
+    private var lastNow = 0L
+    private var tries = 0
+    private var quietUntil = 0L
+    private var lead = 0L
+
+    fun target(now: Long, song: Long, video: Long): Long? {
+        val jumped = lastSong < 0 || kotlin.math.abs(song - lastSong - (now - lastNow)) > 1_500L
+        lastSong = song
+        lastNow = now
+        if (jumped) {
+            tries = 0
+            quietUntil = 0
+        }
+        val behind = song - video
+        // After three tries it drifts on its own, so a slow connection never stutters forever.
+        if (now < quietUntil || kotlin.math.abs(behind) <= 1_000L || tries >= 3) return null
+        if (tries > 0) lead = (lead + behind).coerceIn(0L, 4_000L)
+        tries++
+        quietUntil = now + 4_000L
+        return song + lead
+    }
+}
+
 internal data class ArtworkScale(val x: Float, val y: Float)
 
 // TextureView starts stretched to the host. Undo that stretch about the center.
