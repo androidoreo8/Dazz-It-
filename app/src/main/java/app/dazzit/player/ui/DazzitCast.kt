@@ -5,6 +5,7 @@ import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.integrations.widdit.WidditRoom
 import app.dazzit.player.integrations.widdit.isDeviceUri
+import app.dazzit.player.stream.cast.CastPreview
 import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.stream.server.resolveServer
 import kotlinx.coroutines.flow.update
@@ -84,7 +85,7 @@ internal fun DazzitViewModel.castTrack(track: LibraryTrack, history: Boolean, sw
     val before = _uiState.value
     val previous = before.activeTrack
     if (previous != null && previous.id != track.id) {
-        if (history) recordPlayHistoryTrack(previous)
+        if (history && cast.heardCurrent) recordPlayHistoryTrack(previous)
         maybeRememberCassetteSimulationPosition(previous, before.positionMs, before.durationMs)
     }
     val autoPlay = deckLoad?.resume != false
@@ -173,6 +174,29 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
         persistPlaybackCheckpoint(force = changed)
         if (changed) discordClient.onPlaybackChanged(track, playing = playing, posMs = positionMs, durMs = durationMs)
         syncMediaSession(force = changed)
+    }
+
+    override fun castPreview(): CastPreview<LibraryTrack>? {
+        val before = _uiState.value
+        val current = before.activeTrack ?: return null
+        if (before.localOnly || before.stopAfterTrackId == current.id || before.sleepTimerRemainingMinutes != null) return null
+        val revision = playbackQueue.editRevision
+        val transport = transportRevision
+        val next = transitionPreview.peek(before, current.id, smartMemory) ?: return null
+        return CastPreview(next) {
+            val state = _uiState.value
+            !state.localOnly && state.activeTrack?.id == current.id && state.sleepTimerRemainingMinutes == null &&
+                transportRevision == transport &&
+                state.stopAfterTrackId == before.stopAfterTrackId && state.playbackMode == before.playbackMode &&
+                playbackQueue.editRevision == revision && state.queue === before.queue &&
+                state.upNextQueue === before.upNextQueue && state.playOrder === before.playOrder &&
+                state.smartDjUpcoming === before.smartDjUpcoming && state.smartDjActive == before.smartDjActive &&
+                state.streaming.mixed == before.streaming.mixed &&
+                state.settings.queueAutoContinueEnabled == before.settings.queueAutoContinueEnabled &&
+                state.settings.streamQualityWifi == before.settings.streamQualityWifi &&
+                state.settings.subsonicServersJson == before.settings.subsonicServersJson &&
+                state.settings.jellyfinServersJson == before.settings.jellyfinServersJson
+        }
     }
 
     override fun castTrackEnded() = onTrackFinished()

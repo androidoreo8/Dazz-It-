@@ -1,5 +1,11 @@
 # Status
 
+## Cast fixes for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Connecting restarts Google Cast discovery for up to ten seconds. Matching TV addresses show Google Cast first and reveal DLNA on connection failure. Paused songs show a Play hint. Only Mirror screen opens Android mirroring.
+- Both routes prepare the phone's next choice in the last 25 seconds and replace the song directly. DLNA retries with Stop on refusal. Volume keys and sliders show the latest request immediately and then check the speaker.
+- 13 standalone offline JVM tests passed with fakes. Checked the Cast controller against cached Android and Cast SDK APIs with stand-ins for track and source classes. Full build, R8 and live TV checks are pending, including song transitions, late connection, receiver volume and play counts.
+
 ## Widdit fix for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Offline guests and the host monitor now start and refill at 400 ms of audio, up from 50 ms. Both sides need the update for matching timing. A beta.2 peer can still join but may play about 350 ms ahead of the updated side. DACIt Stream settings and the wire format are unchanged.

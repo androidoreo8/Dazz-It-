@@ -90,6 +90,7 @@ import app.dazzit.player.hardware.CastRouteInfo
 import app.dazzit.player.hardware.DapDirectOutput
 import app.dazzit.player.hardware.OutputEndpointKind
 import app.dazzit.player.hardware.WiredRouteMatchState
+import app.dazzit.player.stream.cast.MIRROR_SCREEN_LABEL
 import app.dazzit.player.hardware.WiredRouteTruth
 import app.dazzit.player.integrations.widdit.WidditJoinRequest
 import app.dazzit.player.integrations.widdit.WidditProtocol
@@ -341,9 +342,8 @@ fun OutputCastWidditSheet(
                             feedbackBanner = if (ok) {
                                 "Casting audio to ${route.name}"
                             } else {
-                                "Opening system Cast settings for ${route.name}"
+                                "Couldn't connect to ${route.name}"
                             }
-                            if (!ok) controller.openSystemCastSettings()
                             refreshNonce++
                         },
                         onDisconnectCast = {
@@ -750,7 +750,7 @@ private fun CastRoutesSection(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Looking for speakers and TVs on Wi-Fi. If yours is missing, open Cast settings.",
+                    text = "Looking for speakers and TVs on Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp),
@@ -813,11 +813,11 @@ private fun CastRoutesSection(
             onClick = onOpenSystemCast,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("cast_open_system_settings_button"),
+                .testTag("cast_mirror_screen_button"),
         ) {
             Icon(Icons.Filled.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Open Cast settings")
+            Text(MIRROR_SCREEN_LABEL)
         }
     }
 }
