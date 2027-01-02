@@ -8,6 +8,7 @@ import app.dazzit.player.core.alignLinesToTimestamps
 import app.dazzit.player.hardware.AudioTagWriter
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
+import app.dazzit.player.hardware.RejectedLyrics
 import app.dazzit.player.hardware.TrackLyrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -195,6 +196,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
                     )
                     if (!lrc.isNullOrBlank()) {
                         LyricsResolver.parseLyricsText(lrc, "Auto-Lyrics")
+                            ?.takeIf(RejectedLyrics.load(getApplication(), track)::accepts)
                     } else null
                 } else null
             }
@@ -228,7 +230,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
             // The lines are already on screen. Better timing arrives behind them and swaps in quietly:
             // first any timing for plain text, then word timing. A file you chose yourself stays.
             var shown = resolved
-            if (onlineEnabled && overrideUri == null && !keepOwn) while (shown != null) {
+            if (onlineEnabled && resolved?.customFile != true && !(keepOwn && resolved?.online == false)) while (shown != null) {
                 val current: TrackLyrics = shown
                 val timed = LyricsResolver.findBetterTimed(
                     context = getApplication(),
