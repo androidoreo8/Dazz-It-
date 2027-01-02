@@ -37,10 +37,6 @@ internal fun DazzitViewModel.loadLrcFileForActiveTrackImpl(lrcUri: Uri) {
 internal fun DazzitViewModel.refreshLyricsForActiveTrackImpl() {
     val state = _uiState.value
     when {
-        state.localOnly -> {
-            _uiState.update { it.copy(statusEvent = statusMessage("Switch off Local mode to search lyrics online")) }
-            return
-        }
         !state.settings.onlineLyricsEnabled -> {
             _uiState.update { it.copy(statusEvent = statusMessage("Turn on Online lyrics in Settings to search")) }
             return
@@ -55,6 +51,7 @@ internal fun DazzitViewModel.refreshLyricsForActiveTrackImpl() {
         track = track,
         forceOnlineOnly = true,
         promptOnFailure = true,
+        allowOnlineInLocalMode = true,
     )
 }
 
@@ -161,10 +158,6 @@ private fun DazzitViewModel.writeLyrics(track: LibraryTrack, source: TrackLyrics
 internal fun DazzitViewModel.searchLyricsWithMetadataImpl(title: String, artist: String, album: String) {
     val state = _uiState.value
     when {
-        state.localOnly -> {
-            _uiState.update { it.copy(statusEvent = statusMessage("Switch off Local mode to search lyrics online")) }
-            return
-        }
         !state.settings.onlineLyricsEnabled -> {
             _uiState.update { it.copy(statusEvent = statusMessage("Turn on Online lyrics in Settings to search")) }
             return
@@ -175,9 +168,9 @@ internal fun DazzitViewModel.searchLyricsWithMetadataImpl(title: String, artist:
         }
     }
     val track = state.activeTrack ?: return
-    val providers = _uiState.value.settings.lyricsProviders
+    val providers = state.settings.lyricsProviders
     lyricsJob?.cancel()
-    lyricsJob = onlineScope.launch {
+    lyricsJob = viewModelScope.launchVisible {
         _uiState.update { it.copy(isLoadingLyrics = true) }
         val resolved = LyricsResolver.searchOnlineWithMetadata(
             context = getApplication(),
@@ -231,12 +224,13 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
     forceOnlineOnly: Boolean = false,
     promptOnFailure: Boolean = false,
     alternatives: List<TrackLyrics> = emptyList(),
+    allowOnlineInLocalMode: Boolean = false,
 ) {
     lyricsJob?.cancel()
     val settings = _uiState.value.settings
     val overrideUri = customLrcUris[track.id]
         ?: settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
-    val onlineEnabled = !_uiState.value.localOnly && settings.onlineLyricsEnabled
+    val onlineEnabled = (allowOnlineInLocalMode || !_uiState.value.localOnly) && settings.onlineLyricsEnabled
     val providers = settings.lyricsProviders
     // Refreshing asks for online lyrics again, so it also ends an earlier "Keep mine".
     if (forceOnlineOnly) OwnLyrics.keep(getApplication(), track.id, false)
@@ -318,7 +312,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
                     force = forceOnlineOnly,
                 )
                 if (timed != null) _uiState.update { st ->
-                    if (!st.localOnly && sameSong(st.activeTrack, track) && (st.activeLyrics?.originalTiming ?: st.activeLyrics) === current) {
+                    if ((allowOnlineInLocalMode || !st.localOnly) && sameSong(st.activeTrack, track) && (st.activeLyrics?.originalTiming ?: st.activeLyrics) === current) {
                         st.copy(activeLyrics = timed)
                     } else st
                 }
