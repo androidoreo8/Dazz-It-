@@ -1,9 +1,11 @@
 package app.dazzit.player
 
 import ai.onnxruntime.OrtException
+import app.dazzit.player.core.OnnxPackException
 import app.dazzit.player.core.OnnxRuntimePack
 import app.dazzit.player.core.stems.*
 import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.*
 import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.ui.screens.SettingsSearchEngine
@@ -119,6 +121,85 @@ class StemMixerTest {
             assertFalse(graph.matches(target))
         } finally {
             target.delete()
+        }
+    }
+
+    @Test fun cancelledCorruptAndLowSpaceConversionsKeepTheOriginalUntilRetry() = runBlocking {
+        val home = Files.createTempDirectory("stem-install").toFile()
+        try {
+            val pack = StemInstall(File(home, "installed"))
+            suspend fun model(bytes: ByteArray) = StemModel(stemNames.map {
+                StemGraph(it, bytes.size.toLong(), digest(bytes.inputStream()))
+            })
+            val half = byteArrayOf(0, 60)
+            val full = byteArrayOf(0, 0, -128, 63)
+            val old = model(half)
+            val next = model(full)
+            pack.publish { stage ->
+                old.graphs.forEach { it.file(stage).writeBytes(half) }
+                old
+            }
+            var conversions = 0
+            suspend fun upgrade(free: Long = next.size, data: ByteArray = full, afterWrite: () -> Unit = {}) {
+                pack.publish { stage ->
+                    old.verify(pack.root)
+                    convertBasic(pack.root, stage, convert = { input, output ->
+                        assertArrayEquals(half, input.readBytes())
+                        output.writeBytes(data)
+                        conversions++
+                        afterWrite()
+                        true
+                    }, inspect = { it.nameWithoutExtension }, output = next, free = free)
+                }
+            }
+            fun intact() {
+                assertEquals(old, pack.installed())
+                assertEquals(listOf("installed"), home.list()?.toList())
+            }
+            val low = runCatching { upgrade(free = next.size - 1) }.exceptionOrNull()
+            assertTrue(low is OnnxPackException)
+            assertEquals(0, conversions)
+            intact()
+            val cancelled = launch { upgrade { cancel() } }
+            cancelled.join()
+            assertTrue(cancelled.isCancelled)
+            assertEquals(1, conversions)
+            intact()
+            assertTrue(runCatching { upgrade(data = ByteArray(full.size)) }.isFailure)
+            intact()
+            // A kill after moving the old directory must be recoverable without a download.
+            assertTrue(pack.root.renameTo(File(home, "previous")))
+            File(home, "import").mkdirs()
+            pack.recover()
+            intact()
+            upgrade()
+            assertEquals(next, pack.installed())
+            next.verify(pack.root)
+            assertEquals(listOf("installed"), home.list()?.toList())
+        } finally {
+            home.deleteRecursively()
+        }
+    }
+
+    @Test fun damagedLegacyBasicIsNeverConvertedAndOnlyBadFilesNeedReplacing() = runBlocking {
+        val home = Files.createTempDirectory("stem-legacy").toFile()
+        try {
+            val pack = StemInstall(File(home, "installed"))
+            pack.publish { stage ->
+                basicDownload.graphs.forEach { graph ->
+                    java.io.RandomAccessFile(graph.file(stage), "rw").use { it.setLength(graph.size) }
+                }
+                basicDownload
+            }
+            assertTrue(pack.cachedBasic())
+            val failure = runCatching { pack.verifyBasic(pack.root) }.exceptionOrNull()
+            assertTrue(failure is OnnxPackException)
+            assertNull(pack.installed())
+            assertFalse(pack.cachedBasic())
+            assertFalse(basicDownload.graphs.first().file(pack.download).exists())
+            assertTrue(basicDownload.graphs.drop(1).all { it.file(pack.download).exists() })
+        } finally {
+            home.deleteRecursively()
         }
     }
 

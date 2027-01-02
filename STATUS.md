@@ -2,6 +2,7 @@
 
 ## Mixxit+ Basic and model import
 
+- 2027-01-02: Basic now verifies the download and converts one graph at a time to verified FP32. Existing Basic packs upgrade offline. Imports require FP32. Invalid output stops the split and logs a separate nonfinite stage. FP16 overflow is suspected. Y700 preparation and playback still need a device retest.
 - 2027-01-02: Basic installed on the Y700 but FLAC preparation failed before the first saved split. The cause is unconfirmed. Whole FLACs now use the open file's duration when available. ONNX uses fixed direct buffers and reports failures by stage, class and runtime code in Playback & Crash Log. All four Basic graphs ran with synthetic input on desktop Java ONNX Runtime 1.20.0. Retest preparation and playback on Android.
 - Added one Mixxit+ entry for eligible local songs. Basic downloads four verified ONNX graphs (78,856,560 bytes) at Best-Practice revision `486643021f18a4d057d282fff1d11b89a30e9887`. Deezer's MIT notice and conversion credits are in the app.
 - Import accepts one self-contained Spleeter graph with four named outputs (96 MiB maximum), or four stem-labeled graphs (48 MiB each). Both use private storage and share the vocal engine.
