@@ -251,6 +251,7 @@ internal object Mp4TagPatcher {
                 for (part in parts) {
                     // Replace only the default locale. Other languages may share the same item.
                     if (part.type == "data" && part.end - part.body >= 8 && readInt32Be(data, part.body + 4) == 0) {
+                        if (!edit.replaceLyrics) throw ExistingLyricsException()
                         if (found || readInt32Be(data, part.body) !in 1..2) unsafeTags("Can't safely replace these lyrics")
                         found = true
                         kept.write(replacement)

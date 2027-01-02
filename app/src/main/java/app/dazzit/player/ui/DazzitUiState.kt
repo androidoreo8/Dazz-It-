@@ -94,7 +94,12 @@ class YouTubeOffer internal constructor(val videoId: String, val message: String
 // Identity is intentional. Even two consecutive posts of the same string are distinct events.
 // Ordinary state copies keep the event, including its optional action, intact.
 // A note is routine news nobody asked for, so it only shows when Playback Notes is on.
-class StatusEvent internal constructor(val text: String, val offer: YouTubeOffer? = null, val note: Boolean = false)
+class StatusEvent internal constructor(
+    val text: String,
+    val offer: YouTubeOffer? = null,
+    val note: Boolean = false,
+    internal val rejectedLyrics: LyricsRejection? = null,
+)
 
 internal fun statusMessage(text: String?): StatusEvent? = text?.let { StatusEvent(it) }
 
