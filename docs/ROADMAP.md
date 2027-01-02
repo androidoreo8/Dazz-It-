@@ -75,6 +75,8 @@ Approved or already started, in this order.
 10. Live view of how hard the sound tools work the device
 11. DSD1024 and DSD2048, only for DACs that accept them. Today the app stops at DSD512
 12. Android 7. The main Android audio path needs Android 8, so it needs an older output path and a real test device
+13. Jewel case, a new variant of the existing CD players with its own disc loading and unloading animation. Clean look, original artwork, no brand names
+14. Telegram streaming, last before the desktop and iOS versions. Only your own saved music, as an optional add-on. Privacy and limits come first
 
 ### Desktop, then iOS
 
@@ -86,8 +88,6 @@ Nobody has promised these. Each needs a yes from the owner.
 
 | Idea | Current advice |
 |---|---|
-| Telegram streaming | The owner is thinking about it. Best of this group. Only your own saved music, as an optional add-on. Privacy and limits come first |
-| Jewel case artwork | Cosmetic |
 | Wear OS companion | Large |
 
 ## Not planned
