@@ -3,6 +3,7 @@ package app.dazzit.player.ui.tv
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -10,11 +11,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.AlbumDetailRoute
 import app.dazzit.player.ArtistDetailRoute
+import app.dazzit.player.R
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.localOnly
@@ -140,17 +143,33 @@ private fun TvContent(
                     "" -> tvHomeRows(state, edit)
                     else -> tvSettingsRows(page, state, ui, vm, performance)
                 }
-                val options = rows?.takeIf { it.isNotEmpty() }
-                    ?: listOf(tvRow("Back", if (rows == null) "Loading" else "Nothing here yet") { state.pop() })
+                if (rows == null) {
+                    // A temporary loading row must not replace the saved selection on Back.
+                    val loading = remember { WheelPage(WheelKind.ROOT, page.title) }
+                    TvList(loading, listOf(tvRow("Back", "Loading") { state.pop() })) { TvHeading(page.title) }
+                    return@TvNavigation
+                }
+                val options = rows.ifEmpty {
+                    buildList {
+                        if (page.kind == WheelKind.CATEGORY && ui.queue.isEmpty()) add(state.link(TvScreen.SOURCES))
+                        add(tvRow("Back", "Nothing here yet") { state.pop() })
+                    }
+                }
                 TvList(page, options) { row ->
                     val track = row.track ?: ui.activeTrack
-                    Column(Modifier.fillMaxWidth(.4f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvHeading(page.title)
+                    Column(Modifier.fillMaxWidth(.4f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterVertically)) {
+                        if (track == null && page === state.stack.first()) {
+                            Image(painterResource(R.drawable.tv_banner), page.title, Modifier.fillMaxWidth())
+                        } else TvHeading(page.title)
                         if (track != null) {
                             StitchTrackArtwork(track.uri, null, Modifier.size(248.dp),
                                 maxDimPx = if (LocalDeepPerformanceMode.current) 320 else 512,
                                 coverUrl = track.coverUrl)
                             TvHeading(track.title)
+                        } else if (row.icon != null) {
+                            androidx.compose.material3.Icon(row.icon, null, Modifier.size(96.dp),
+                                tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

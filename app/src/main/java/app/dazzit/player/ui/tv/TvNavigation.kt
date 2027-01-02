@@ -79,7 +79,8 @@ internal fun TvList(
         hold?.cancel()
         pressed = null
     }
-    LaunchedEffect(Unit) { requester.requestFocus() }
+    LaunchedEffect(page) { requester.requestFocus() }
+    LaunchedEffect(keys[index]) { if (pressed != keys[index]) cancelPress() }
     LaunchedEffect(index, rows.size, state) {
         // Also respond to a changed row height (new metadata) or a resized window.
         snapshotFlow {
