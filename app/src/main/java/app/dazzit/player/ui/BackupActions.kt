@@ -36,6 +36,7 @@ import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.data.mergeBackupPlaylists
+import app.dazzit.player.share.ListeningPreset
 import app.dazzit.player.sync.ProfilePlan
 import app.dazzit.player.ui.screens.PlayerControls
 import kotlinx.coroutines.CancellationException
@@ -215,10 +216,13 @@ class BackupActions internal constructor(
             EasyEqPrefs.ensureLoaded(context)
             SpeakerAutoEqEngine.ensureLoaded(context)
             val profiles = library.profiles.value.associate { it.name to PeqProfiles.toJson(it) }
+            val savedPresets = ListeningPreset.exportSavedPresets(
+                context.getSharedPreferences(ListeningPreset.PREFS_NAME, Context.MODE_PRIVATE).all,
+            )
             BackupEqualizerSnapshot(
                 current.eqEnabled, PeqProfiles.toJson(current.eqPreset), profiles,
                 library.bindings().filterValues { it in profiles }, settings.backupPreferences(eq = true),
-                EasyEqPrefs.state.value, SpeakerAutoEqEngine.state.value,
+                EasyEqPrefs.state.value, SpeakerAutoEqEngine.state.value, savedPresets,
             )
         } else null
         val theme = if (BackupSection.THEMES in selected) {
@@ -324,6 +328,12 @@ class BackupActions internal constructor(
                     val values = if (eq.enabled) eq.preferences + ("graphic_eq_enabled" to BackupPreference("boolean", "false"))
                         else eq.preferences
                     settings.restorePreferences(values, eq = true)
+                    val savedPresets = ListeningPreset.importSavedPresets(eq.listeningPresets)
+                    if (savedPresets.isNotEmpty()) {
+                        val edit = context.getSharedPreferences(ListeningPreset.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        for ((name, code) in savedPresets) edit.putString(name, code)
+                        check(edit.commit())
+                    }
                     withContext(Dispatchers.Main.immediate) { activate(eq.enabled, preset) }
                 }
                 BackupSection.THEMES -> {

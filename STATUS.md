@@ -24,6 +24,12 @@
 - Unified naming (`Dazz It!`, `Dazz Wazzit!`, `YouTube Music`, `Widdit Room`, `Sign out`, `Favorites`, `analyzing`).
 - Not built or tested on device here (no Gradle or Cargo run). CI compile check pending.
 
+## Presets for rooms and Dazz Me! menu, unreleased
+
+- 2027-01-02 Gemini Helium. Listening presets now save, apply, share and back up Dazzmosphere (speaker placement only) and Dazzhhh (switch and strength only) on headphones using `dazzit-music://share/v2/settings/...` query fields. Personal ear fit, noise readings and microphone sound never enter presets or shared codes. Old v1 presets and shared codes still load and leave both tools unchanged; unknown newer v2 query fields are ignored; older backups without `listeningPresets` keep existing saved presets.
+- Applying a preset never starts the microphone or asks for its permission by itself. Dazzhhh stays off unless the user opts in with headphones connected and microphone permission already granted. `rust-core/src/fidelity.rs` is untouched. Added unit tests in `ListeningPresetTest` and `BackupRoundTripTest` covering old format, round trip, unknown fields, missing permission, non-headphone output and backup sanitization.
+- Redesigned only the Dazz Me! menu (`Page.Menu` in `DazzMeHub`) with existing `ui/hig/` cards: two columns on wide screens, one column at 320 dp, existing icons, the stored Dazz Off! best result when available, 44 dp+ targets, reduced motion and deep performance honoured, same look across Daxx, Obby and Pixel shells. Source checks only; not built, CI and device checks pending.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.

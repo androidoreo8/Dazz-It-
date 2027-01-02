@@ -53,6 +53,8 @@ data class BackupEqualizerSnapshot(
     val preferences: Map<String, BackupPreference>,
     val easy: EasyEqState,
     val speaker: SpeakerEqProfileState,
+    // Optional for older backups. Saved listening presets (name -> share code).
+    val listeningPresets: Map<String, String> = emptyMap(),
 )
 
 @Serializable

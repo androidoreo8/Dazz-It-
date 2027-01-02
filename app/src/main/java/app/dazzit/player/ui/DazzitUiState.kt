@@ -268,12 +268,14 @@ data class DazzitUiState(
 
     val roomKey: String get() = headphoneKey ?: activeOutputDeviceType.name
 
+    fun isHeadphoneOutput(): Boolean =
+        activeOutputDeviceType == OutputDeviceType.HEADSET ||
+            activeOutputDeviceType == OutputDeviceType.BLUETOOTH ||
+            activeOutputDeviceType == OutputDeviceType.USB_DAC
+
     fun roomAvailable(track: LibraryTrack? = activeTrack): Boolean =
         rustFidelityActive && !casting && track?.codec?.isDsd() != true && track?.format?.bitDepth != 1 &&
-            (track?.format?.channels ?: 2) in 1..2 &&
-            (activeOutputDeviceType == OutputDeviceType.HEADSET ||
-                activeOutputDeviceType == OutputDeviceType.BLUETOOTH ||
-                activeOutputDeviceType == OutputDeviceType.USB_DAC)
+            (track?.format?.channels ?: 2) in 1..2 && isHeadphoneOutput()
 
     internal fun noiseRoute(): String? {
         if (!isPlaying || activeTrack == null || !roomAvailable() || settings.pureMode || eqAudition != null ||
