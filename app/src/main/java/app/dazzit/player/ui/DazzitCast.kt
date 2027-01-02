@@ -14,6 +14,7 @@ import app.dazzit.player.stream.foldMatchText
 import app.dazzit.player.stream.isCatalogOnlyTrackId
 import app.dazzit.player.stream.matchTitleKey
 import app.dazzit.player.stream.rankedMatches
+import app.dazzit.player.stream.songSearch
 import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.stream.server.resolveServer
 import kotlinx.coroutines.CancellationException
@@ -267,7 +268,15 @@ internal fun DazzitViewModel.startWidditLocalMatch(room: WidditRoom, key: Widdit
             withContext(Dispatchers.IO) {
                 if (_uiState.value.localOnly) null
                 else {
-                    val found = pickWidditOnlineMatch(source, findMatches(source, attempt = attempt))
+                    val songsOnly = try {
+                        songSearch(source.title, source.artist, attempt)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val found = pickWidditOnlineMatch(source, songsOnly)
+                        ?: pickWidditOnlineMatch(source, findMatches(source, attempt = attempt))
                     found?.let { localMatch(it) ?: it }
                 }
             }
