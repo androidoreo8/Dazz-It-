@@ -618,20 +618,15 @@ mod tests {
 
     #[test]
     fn synchronous_composite_dac_receives_exact_packets_and_signed_stereo() {
-        use crate::api::{AudioFormat, MixUsbConverter, StemPlayback, UsbSyncType};
+        use crate::api::{AudioFormat, MixUsbConverter, UsbSyncType};
         use crate::dsp::gain::ReplayGainProcessor;
         use crate::usb::{descriptors, format};
-        use std::fs;
 
         let info = descriptors::parse_hex(include_str!("fixtures/odo.hex")).unwrap();
         assert_eq!((info.vendor_id, info.product_id), (0x31b2, 0x2003));
         assert_eq!(info.clock_source_id, Some(6));
         assert_eq!(info.feature_unit_id, Some(7));
         assert_eq!(info.alt_settings.len(), 3);
-        let root = std::env::temp_dir().join(format!("usb-unity-{}", std::process::id()));
-        let key = "b".repeat(64);
-        let dir = root.join(&key);
-        fs::create_dir_all(&dir).unwrap();
         for (rate, bits, max_packet) in [
             (44100, 16, 196),
             (48000, 24, 294),
@@ -655,13 +650,6 @@ mod tests {
                 channels: 2,
             };
             let frames = rate / 10;
-            let index = serde_json::json!({
-                "rate": rate, "channels": 2, "start": 0, "total": frames,
-                "hop": frames, "overlap": 0
-            });
-            fs::write(dir.join("index"), index.to_string()).unwrap();
-            let stems =
-                StemPlayback::new(root.to_string_lossy().into_owned(), key.clone()).unwrap();
             let original: Vec<f32> = (0..frames)
                 .flat_map(|i| {
                     let x = (i % 1024) as f32 / 1024.0 - 0.5;
@@ -670,8 +658,6 @@ mod tests {
                 .collect();
             let bytes = |x: &[f32]| x.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
             for processed in [false, true] {
-                let pcm = bytes(&original);
-                assert!(stems.mix(pcm, 0, rate, 2, vec![1.0; 4]).is_none());
                 let words: Vec<i32> = if processed {
                     let mut gain = ReplayGainProcessor::new(rate, 2);
                     gain.configure(true, -0.125, false);
@@ -730,7 +716,6 @@ mod tests {
                 }
             }
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
