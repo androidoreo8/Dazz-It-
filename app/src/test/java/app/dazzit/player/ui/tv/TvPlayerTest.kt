@@ -8,9 +8,13 @@ import android.view.KeyEvent
 import android.view.View.MeasureSpec
 import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
@@ -210,7 +214,19 @@ class TvPlayerTest {
         val option = tvPlayerOptions.first()
         val state = sampleState(activity, option)
 
+        var effectRan = false
+        var frameRan = false
+        var winFocused = false
+        var inputModeValue = "unknown"
         view.setContent {
+            val win = LocalWindowInfo.current
+            val im = LocalInputModeManager.current
+            winFocused = win.isWindowFocused
+            inputModeValue = im.inputMode.toString()
+            LaunchedEffect(Unit) {
+                effectRan = true
+                withFrameNanos { frameRan = true }
+            }
             DazzitTheme(darkTheme = true, motionConfig = DazzitMotionConfig(enabled = false)) {
                 CompositionLocalProvider(LocalDeepPerformanceMode provides true) {
                     TvSafeArea {
@@ -236,7 +252,15 @@ class TvPlayerTest {
         }
 
         val initial = layout(view, w, h)
-        assertTrue("Initial focus missing: ${diag(activity, view, initial)}", initial.any { it.tag() == "tv_player_surface" && it.focused() })
+        if (initial.none { it.tag() == "tv_player_surface" && it.focused() }) {
+            val child = view.getChildAt(0)
+            val attached = "viewAtt=${view.isAttachedToWindow} childAtt=${child?.isAttachedToWindow} " +
+                "vis=${view.visibility}/${child?.visibility} tok=${view.windowToken != null} " +
+                "parent=${view.parent?.javaClass?.simpleName}"
+            val eff = "effectRan=$effectRan frameRan=$frameRan winInfo=$winFocused inputMode=$inputModeValue"
+            val req = "childReq=${child?.requestFocus()} afterChildFocus=${child?.hasFocus()} afterViewFocus=${view.hasFocus()}"
+            fail("Initial focus missing: $eff $attached $req ${diag(activity, view, initial)}")
+        }
         assertTrue("Initial strip missing: ${diag(activity, view, initial)}", initial.any { it.tag() == "tv_player_strip" })
 
         // Short OK plays/pauses; Hold OK opens song menu; Left/Right seek.
