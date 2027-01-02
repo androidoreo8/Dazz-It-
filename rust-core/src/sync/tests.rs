@@ -309,7 +309,10 @@ fn reordering_a_missing_song_retains_its_original_tags() {
     let mut now = base.clone();
     now["playlists"][0]["songs"] = json!([1, 0, 0]);
     let (next, _) = capture(&profile, A, Some(&base), &now, &links);
-    assert_eq!(rows(&read(&next, json!([])), list), ["Tide", "Wave", "Wave"]);
+    assert_eq!(
+        rows(&read(&next, json!([])), list),
+        ["Tide", "Wave", "Wave"]
+    );
 }
 
 #[test]
