@@ -165,6 +165,24 @@ class BackupRepositoryRoundTripTest {
         SpeedDial.clearQuickAdd(app)
     }
 
+    @Test fun artworkVideoRestoresLegacyClipsAndKeepsOffSeparateFromTheNewChoice() = runBlocking {
+        val repo = SettingsRepository(RuntimeEnvironment.getApplication())
+        val legacy = "track_artwork_video_enabled"
+        repo.setArtworkVideo(true, true)
+        val saved = repo.backupPreferences(false)
+        assertEquals(BackupPreference("boolean", "true"), saved[legacy])
+        assertEquals(BackupPreference("boolean", "true"), saved["prefer_music_video"])
+        repo.restorePreferences(mapOf(legacy to BackupPreference("boolean", "true")), false)
+        assertTrue(repo.settingsFlow.first().trackArtworkVideoEnabled)
+        assertFalse(repo.settingsFlow.first().preferMusicVideo)
+        repo.restorePreferences(saved, false)
+        assertTrue(repo.settingsFlow.first().preferMusicVideo)
+        repo.restorePreferences(mapOf(legacy to BackupPreference("boolean", "false")), false)
+        assertFalse(repo.settingsFlow.first().trackArtworkVideoEnabled)
+        assertFalse(repo.settingsFlow.first().preferMusicVideo)
+        assertFalse("prefer_music_video" in repo.backupPreferences(true))
+    }
+
     @Test fun privateLinkNeverReachesThePendingFile() {
         val store = ProfileStore(RuntimeEnvironment.getApplication())
         val unsafe = CustomPlaylist("p", "List", listOf("https://example.invalid/song?sig=private"))

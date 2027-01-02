@@ -269,7 +269,7 @@ internal fun renderSettingsScreen(
         onPickCustomUiSound = onPickCustomUiSound,
         onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
         onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
-        onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
+        onSetArtworkVideo = vm::setArtworkVideo,
         onSetArtworkVideoNetworks = vm::setArtworkVideoNetworks,
         onSetPlayAlongsideOtherApps = vm::setPlayAlongsideOtherApps,
         onSetStreamQualityWifi = vm::setStreamQualityWifi,

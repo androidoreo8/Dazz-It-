@@ -265,7 +265,7 @@ fun SettingsScreen(
     onPickCustomUiSound: () -> Unit = {},
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
-    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit = {},
+    onSetArtworkVideo: (Boolean, Boolean) -> Unit = { _, _ -> },
     onSetArtworkVideoNetworks: (Boolean, Boolean) -> Unit = { _, _ -> },
     onSetPlayAlongsideOtherApps: (Boolean) -> Unit = {},
     onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit = {},
@@ -812,7 +812,7 @@ fun SettingsScreen(
                                                     )
                                                 }
                                                 app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard {
-                                                    ArtworkVideoSettings(settings, onSetTrackArtworkVideoEnabled, onSetArtworkVideoNetworks)
+                                                    ArtworkVideoSettings(settings, onSetArtworkVideo, onSetArtworkVideoNetworks)
                                                     SettingsSwitchRow(
                                                         icon = Icons.Outlined.Waves,
                                                         title = "Background Waves",

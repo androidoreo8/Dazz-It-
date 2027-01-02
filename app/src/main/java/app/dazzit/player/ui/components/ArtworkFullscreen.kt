@@ -16,6 +16,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.outlined.MusicVideo
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.data.UserSettings
+import app.dazzit.player.ui.hig.HigListSection
+import app.dazzit.player.ui.hig.HigMenuItem
+import app.dazzit.player.ui.hig.HigSheet
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +102,33 @@ private fun ArtworkButton(icon: ImageVector, name: String, tag: String, modifier
         modifier = modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.54f)).testTag(tag),
     ) {
         Icon(icon, name, Modifier.size(22.dp), tint = Color.White)
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ArtworkVideoPicker(settings: UserSettings, vm: DazzitViewModel, dismiss: () -> Unit) {
+    val mode = when {
+        !settings.trackArtworkVideoEnabled -> 0
+        settings.preferMusicVideo -> 2
+        else -> 1
+    }
+    HigSheet(onDismissRequest = dismiss, modifier = Modifier.testTag("artwork_video_picker")) {
+        val scroll = rememberScrollState()
+        HigListSection("Video", modifier = Modifier.dapScroll(scroll).verticalScroll(scroll).padding(vertical = HigSpacing.x2)) {
+            listOf("Off", "Short clip", "Music video").forEachIndexed { index, label ->
+                HigMenuItem(
+                    title = label,
+                    checked = mode == index,
+                    showDivider = index < 2,
+                    modifier = Modifier.semantics { selected = mode == index },
+                    onClick = {
+                        if (mode != index) vm.setArtworkVideo(index != 0, index == 2 || index == 0 && settings.preferMusicVideo)
+                        dismiss()
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -248,6 +286,8 @@ internal fun ArtworkFullscreenHost(
                             latestDrag?.invoke(dy)
                         }
                     }))
+                var videoPicker by remember { mutableStateOf(false) }
+                if (videoPicker) ArtworkVideoPicker(settings, vm) { videoPicker = false }
                 // Within reach of a thumb, like the button that opened this.
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(bottom = 12.dp)) {
                     AnimatedVisibility(show, enter = enter, exit = exit) {
@@ -255,6 +295,7 @@ internal fun ArtworkFullscreenHost(
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             ArtworkButton(Icons.Rounded.FullscreenExit, "Exit fullscreen", "artwork_exit",
                                 Modifier.focusRequester(exitFocus).then(rememberRotateSwipe().modifier)) { close() }
+                            ArtworkButton(Icons.Outlined.MusicVideo, "Video mode", "artwork_video_mode") { videoPicker = true }
                             ArtworkButton(Icons.Rounded.KeyboardArrowDown, "Minimize player", "artwork_minimize", click = minimize)
                         }
                     }

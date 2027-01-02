@@ -1984,9 +1984,11 @@ class DazzitViewModel internal constructor(
     fun setAppUiShell(shell: app.dazzit.player.ui.components.AppUiShell) = appearance.setAppUiShell(shell)
     fun setLibrarySortBy(sortBy: app.dazzit.player.data.LibrarySortBy) = appearance.setLibrarySortBy(sortBy)
 
-    fun setTrackArtworkVideoEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(settings = it.settings.copy(trackArtworkVideoEnabled = enabled)) }
-        viewModelScope.launch { settingsRepo.setTrackArtworkVideoEnabled(enabled) }
+    fun setArtworkVideo(enabled: Boolean, preferMusicVideo: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(
+            trackArtworkVideoEnabled = enabled, preferMusicVideo = preferMusicVideo,
+        )) }
+        viewModelScope.launch { settingsRepo.setArtworkVideo(enabled, preferMusicVideo) }
         resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
     }
 
