@@ -2,6 +2,12 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Lock screen player follow-up, unreleased
+
+- Both windows share player settings, shell, cover tint, glass, song clock, status bar and DAP focus. The locked window keeps its unlock guard through dismissal. Fullscreen artwork and video playback can run while locked. Files, library tools, Draw and private menus require unlock.
+- Layout presets now store mode and order, with fallback for older presets. The shared editor loads before the first deck frame and applies module order. Added provider, placement, preset and repeated lock lifecycle tests for quick CI. Fullscreen state survives screen-off, and volume keys can reach USB or cast before the deck draws.
+- Device checks pending for each player in portrait and landscape, reduced motion, Deep Performance, screen cycles, rotation, pause and track changes, process recreation, keyguard, DAP keys, USB and cast volume. Launch remains limited to locking during foreground playback.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.

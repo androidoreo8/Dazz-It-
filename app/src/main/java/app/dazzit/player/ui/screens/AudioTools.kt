@@ -176,6 +176,8 @@ internal fun playerToolHandler(
     state: app.dazzit.player.ui.DazzitUiState,
     actions: PlayerExtraActions,
 ): (String) -> Unit {
+    val unlock = app.dazzit.player.ui.hig.LocalUnlockFirst.current
+    if (unlock != null) return { unlock() }
     val vm = LocalAudioTools.current
     var sheet by remember { mutableStateOf<String?>(null) }
     val dismiss = { sheet = null }

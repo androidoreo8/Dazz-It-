@@ -64,7 +64,6 @@ import app.dazzit.player.dap.usingDapKeys
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
-import app.dazzit.player.ui.hig.LocalUnlockFirst
 import app.dazzit.player.ui.screens.LocalImmersiveStage
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.rememberArtworkPalette
@@ -159,7 +158,7 @@ internal fun ArtworkFullscreenHost(
     ReleaseRotationWithPlayer()
     val style = state.settings.playerUiStyle
     val rhythm = style == PlayerUiStyle.DAZU_OSU || style == PlayerUiStyle.DAZHU_GD
-    val eligible = state.activeTrack != null && !AbCompareSessionBus.maskSpoilers && LocalUnlockFirst.current == null
+    val eligible = state.activeTrack != null && !AbCompareSessionBus.maskSpoilers
     var expanded by rememberSaveable(style.name) { mutableStateOf(false) }
     val open = expanded && eligible
     val showVideo = eligible && state.settings.trackArtworkVideoEnabled && (open || !state.showLyrics) &&

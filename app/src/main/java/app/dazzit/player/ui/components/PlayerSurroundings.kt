@@ -5,6 +5,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.ui.hig.LocalCoverTint
+import app.dazzit.player.ui.hig.LocalPopupHost
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +39,14 @@ internal fun ProvidePlayerSurroundings(
 ) {
     val settings = uiState.settings
     CompositionLocalProvider(
+        LocalPopupHost provides LocalView.current,
+        LocalSongPosition provides vm.songPosition.collectAsStateWithLifecycle(uiState.positionMs),
+        LocalCoverTint provides rememberCoverTint(
+            uri = uiState.activeTrack?.uri,
+            coverUrl = uiState.activeTrack?.coverUrl,
+            trackId = uiState.activeTrack?.id,
+            enabled = settings.coverColoursEnabled && !settings.deepPerformanceMode,
+        ),
         LocalLyricTranslation provides rememberLyricTranslation(
             uiState.activeLyrics,
             settings.translateLyrics && (uiState.showLyrics || settings.showBottomLyricsCaption),
