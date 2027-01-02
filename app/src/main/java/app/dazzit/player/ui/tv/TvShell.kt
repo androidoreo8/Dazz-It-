@@ -107,8 +107,7 @@ private fun TvContent(
         customAccent = settings.customAccent,
         motionConfig = DazzitMotionConfig(settings.animationsEnabled, settings.animationSpeed),
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            Box(Modifier.padding(horizontal = maxWidth * .05f, vertical = maxHeight * .05f)) {
+        TvSafeArea {
                 val input = field
                 if (input != null) TvKeyboard(input) { edit(null) }
                 else if (ui.nativePrompt) {
@@ -137,18 +136,7 @@ private fun TvContent(
                         }
                         TvScreen.RECAP.name -> recapRows(ui, state)
                         TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
-                        "" -> listOf(
-                            state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY),
-                            tvRow("Search") {
-                                state.push(WheelPage(WheelKind.SEARCH, "Search"))
-                                edit(WheelText(state.searchQuery, set = { state.searchQuery = it }))
-                            },
-                            state.link(TvScreen.RECAP), state.link(TvScreen.RECENT),
-                            tvRow("Playlists") {
-                                state.push(WheelPage(WheelKind.CATEGORY, "Playlists", LibraryCategory.PLAYLISTS))
-                            },
-                            state.link(TvScreen.SETTINGS),
-                        )
+                        "" -> tvHomeRows(state, edit)
                         else -> tvSettingsRows(page, state, ui, vm, performance)
                     }
                     val options = rows?.takeIf { it.isNotEmpty() }
@@ -166,10 +154,29 @@ private fun TvContent(
                         }
                     }
                 }
-            }
         }
     }
 }
+
+@Composable
+internal fun TvSafeArea(content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.padding(horizontal = maxWidth * .05f, vertical = maxHeight * .05f)) { content() }
+    }
+}
+
+internal fun tvHomeRows(state: WheelShellState, edit: (WheelText) -> Unit) = listOf(
+    state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY),
+    tvRow("Search") {
+        state.push(WheelPage(WheelKind.SEARCH, "Search"))
+        edit(WheelText(state.searchQuery, set = { state.searchQuery = it }))
+    },
+    state.link(TvScreen.RECAP), state.link(TvScreen.RECENT),
+    tvRow("Playlists") {
+        state.push(WheelPage(WheelKind.CATEGORY, "Playlists", LibraryCategory.PLAYLISTS))
+    },
+    state.link(TvScreen.SETTINGS),
+)
 
 private fun recapRows(ui: DazzitUiState, state: WheelShellState) = with(ui.dazzWazzItSummary) {
     buildList {
