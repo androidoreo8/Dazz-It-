@@ -7,6 +7,8 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import app.dazzit.player.stream.Bpa1Sender
 import app.dazzit.player.stream.Bpa1UsbHost
 import java.io.*
@@ -104,6 +106,51 @@ internal object DacItPlatform {
         }
         result
     }
+}
+
+private val LAN_INTERFACE_PREFIXES = listOf(
+    "wlan", "ap", "swlan", "softap", "p2p", "eth", "en", "rndis", "usb", "ncm", "bt-pan",
+)
+
+internal fun isLocalLanInterface(name: String): Boolean =
+    LAN_INTERFACE_PREFIXES.any { name.startsWith(it, ignoreCase = true) }
+
+internal fun selectListenAddress(
+    primary: Inet4Address?,
+    lanAddresses: Iterable<Pair<String, Inet4Address>>,
+): Inet4Address? {
+    if (primary == null || !primary.isSiteLocalAddress) return null
+    val hasOtherLan = lanAddresses.any { (name, addr) ->
+        isLocalLanInterface(name) && addr.isSiteLocalAddress && addr != primary
+    }
+    return if (hasOtherLan) null else primary
+}
+
+internal fun listenBindAddress(context: Context?): Inet4Address? {
+    val ctx = context ?: return null
+    return runCatching {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return@runCatching null
+        @Suppress("DEPRECATION")
+        val networks = listOfNotNull(cm.activeNetwork) + cm.allNetworks
+        val primary = networks.distinct().firstNotNullOfOrNull { network ->
+            val caps = cm.getNetworkCapabilities(network) ?: return@firstNotNullOfOrNull null
+            val local = !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            if (!local) return@firstNotNullOfOrNull null
+            cm.getLinkProperties(network)?.linkAddresses
+                ?.map { it.address }
+                ?.filterIsInstance<Inet4Address>()
+                ?.firstOrNull { it.isSiteLocalAddress }
+        } ?: return@runCatching null
+        val lanAddresses = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { ni ->
+                val name = ni.name ?: return@flatMap emptyList()
+                ni.inetAddresses.toList().filterIsInstance<Inet4Address>().map { name to it }
+            }
+        selectListenAddress(primary, lanAddresses)
+    }.getOrNull()
 }
 
 // DACIt v6 AccStream (owner-provided). AOA can discard the unread part of

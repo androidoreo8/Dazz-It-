@@ -394,8 +394,10 @@ internal class DacItReceiver(
 
     fun quick(name: String) {
         val tickets = JoinTickets()
-        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
-        val discovery = own(DatagramSocket(DISCO_PORT))
+        val bindAddr = listenBindAddress(context)
+        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(bindAddr, PORT)) }
+        // Discovery stays on wildcard so limited UDP broadcasts still arrive on Linux/Android.
+        val discovery = own(DatagramSocket(null)).apply { reuseAddress = true; bind(InetSocketAddress(DISCO_PORT)) }
         val label = (RESPONSE + name.take(42)).toByteArray()
         thread(isDaemon = true, name = "DazzItDiscovery") {
             runCatching {
@@ -451,7 +453,8 @@ internal class DacItReceiver(
             pcGate = gate
         }
         try {
-            val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(CMD_PORT)) }
+            val bindAddr = listenBindAddress(context)
+            val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(bindAddr, CMD_PORT)) }
             thread(isDaemon = true, name = "DACItControl") {
                 runCatching {
                     while (!closed && !control.isClosed) {
@@ -507,7 +510,8 @@ internal class DacItReceiver(
                     }
                 }
             }
-            val discovery = own(DatagramSocket(DISCO_PORT))
+            // Discovery stays on wildcard so limited UDP broadcasts still arrive on Linux/Android.
+            val discovery = own(DatagramSocket(null)).apply { reuseAddress = true; bind(InetSocketAddress(DISCO_PORT)) }
             thread(isDaemon = true, name = "DACItDiscovery") {
                 runCatching {
                     while (!closed) {
@@ -522,8 +526,8 @@ internal class DacItReceiver(
                 }
             }
             status(if (pc) "Ready for PC" else "Waiting for $address")
-            if (udp) return receiveUdp(requireNotNull(trusted))
-            val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
+            if (udp) return receiveUdp(requireNotNull(trusted), bindAddr)
+            val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(bindAddr, PORT)) }
             serve(server, gate) { socket ->
                 try {
                     audioReply = socket.getOutputStream()
@@ -573,8 +577,11 @@ internal class DacItReceiver(
         }
     }
 
-    private fun receiveUdp(trusted: InetAddress) {
-        val socket = own(DatagramSocket(PORT))
+    private fun receiveUdp(trusted: InetAddress, bindAddr: InetAddress?) {
+        val socket = own(DatagramSocket(null)).apply {
+            reuseAddress = true
+            bind(InetSocketAddress(bindAddr, PORT))
+        }
         socket.soTimeout = 40
         socket.receiveBufferSize = 512 * 1024
         var stream: Int? = null
