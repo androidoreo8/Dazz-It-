@@ -31,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
@@ -50,8 +49,10 @@ import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigListRow
 import androidx.compose.material.icons.outlined.Subtitles
+import app.dazzit.player.ui.screens.SettingsControlShape
 import app.dazzit.player.ui.screens.SettingsGroup
 import app.dazzit.player.ui.screens.SettingsSwitchRow
+import app.dazzit.player.ui.screens.settingsRowSurface
 import java.util.Locale
 
 /**
@@ -267,10 +268,10 @@ private fun SmartLyricModelRow(
     onImportLocal: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsRowSurface(nested = true, shape = SettingsControlShape),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(

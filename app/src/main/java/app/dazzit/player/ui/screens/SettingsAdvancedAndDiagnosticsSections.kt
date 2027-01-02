@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -151,8 +150,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .settingsRowSurface()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -486,43 +484,38 @@ internal fun LazyListScope.settingsAdvancedSection(
                     app.dazzit.player.hardware.PlaybackDiagnosticsLog.readAll(diagContext)
                 }
                 val clipboardManager = LocalClipboardManager.current
-                Surface(
-                    shape = ContinuousRoundedShape(HigRadius.group),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .settingsRowSurface()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Playback & Crash Log",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = {
-                                    clipboardManager.setText(AnnotatedString(playbackDiagText))
-                                    onShowTransientStatus("Playback log copied")
-                                }) { Text("Copy") }
-                                TextButton(onClick = {
-                                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
-                                    playbackDiagRefresh += 1
-                                }) { Text("Clear") }
-                            }
-                        }
                         Text(
-                            text = playbackDiagText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Playback & Crash Log",
+                            style = MaterialTheme.typography.titleSmall,
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                clipboardManager.setText(AnnotatedString(playbackDiagText))
+                                onShowTransientStatus("Playback log copied")
+                            }) { Text("Copy") }
+                            TextButton(onClick = {
+                                app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
+                                playbackDiagRefresh += 1
+                            }) { Text("Clear") }
+                        }
                     }
+                    Text(
+                        text = playbackDiagText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (telemetry.locations.isNotEmpty()) {
                     SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
