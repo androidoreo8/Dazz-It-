@@ -520,10 +520,12 @@ class DazuDazhuAudiophileAndJpLyricsTest {
         )
         assertTrue("Missing/Unknown artist must flag needsTagFix", missingOutcome.needsTagFix)
 
-        // Rule 7: Provider order defaults to LRCLIB first, then NetEase, then the rest
+        // Rule 7: Provider order checks word-synced sources before line-only fallbacks
         val order = LyricsProvidersConfig().normalized().providerOrder
-        assertEquals("lrclib", order[0])
-        assertEquals("netease", order[1])
+        assertEquals(
+            listOf("netease", "karalyr", "kugou", "qq_music", "lrclib", "lyrics_ovh"),
+            order,
+        )
 
         // Rule 8: "Why these lyrics?" explanation summary contains provider, title, artist, album, duration, score
         val explanation = LyricsMatchExplanation(

@@ -335,7 +335,7 @@ internal fun LyricDisplayButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Outlined.Translate, "Lyrics language and style", Modifier.size(20.dp),
+                Icons.Outlined.Translate, "Lyrics language", Modifier.size(20.dp),
                 tint = if (active) colors.primary else colors.onSurface,
             )
         }
@@ -411,11 +411,6 @@ internal fun LyricDisplayButton(
                         style = HigType.caption1,
                         color = colors.onSurfaceVariant,
                     )
-                }
-                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(higHairline()).background(colors.outlineVariant.copy(alpha = 0.4f)))
-                Text("Style", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = HigType.caption1, color = colors.onSurfaceVariant)
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle, active = !settings.lyricsAnimationStyle.ownsLayout)
                 }
             }
         }
