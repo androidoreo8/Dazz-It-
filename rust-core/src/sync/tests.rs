@@ -402,3 +402,18 @@ fn selective_backup_restored_twice_and_rejoined_preserves_writer_counts() {
     assert_eq!(visible["playlists"], json!({}));
     assert_eq!(visible["pins"], json!({}));
 }
+
+#[test]
+fn undo_keeps_later_local_plays_with_their_original_identity() {
+    let start = facts();
+    let (first, links) = capture(EMPTY, A, None, &start, &Links::new());
+    let mut remote = start.clone();
+    remote["plays"] = json!(7);
+    let (joined, _) = capture(&first, B, Some(&start), &remote, &links);
+    let mut played = remote.clone();
+    played["plays"] = json!(8);
+    let (latest, _) = capture(&joined, A, Some(&remote), &played, &links);
+    let undone = super::undo(&first, &latest, A).unwrap();
+    assert_eq!(read(&undone, json!([]))["totals"]["plays"], 3);
+    assert_eq!(merge(&undone, &latest).unwrap(), latest);
+}

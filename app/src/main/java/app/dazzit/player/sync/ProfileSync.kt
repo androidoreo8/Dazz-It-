@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.syncCollapse
 import uniffi.dazzit_core.syncHistory
 import uniffi.dazzit_core.syncMerge
+import uniffi.dazzit_core.syncUndo
 import uniffi.dazzit_core.syncUpdate
 import uniffi.dazzit_core.syncView
 
@@ -207,9 +208,11 @@ internal class ProfileSync(
     suspend fun undo() = run {
         val saved = capture()
         val undo = saved.undo ?: return@run
+        val previous = syncUndo(undo.profile, saved.profile, saved.writer)
+            ?: throw SyncProblem("This library is too large to undo.")
         withContext(NonCancellable) {
             save(saved.copy(
-                writer = newWriter(), profile = undo.profile, links = undo.links, undo = null,
+                writer = newWriter(), profile = previous, links = undo.links, undo = null,
                 pending = undo.plan.copy(history = ListeningStatsData()),
                 subtract = undo.plan.history,
             ))

@@ -4086,6 +4086,12 @@ pub fn sync_history(profile: String) -> Option<String> {
     crate::sync::history(&profile)
 }
 
+/// Undo an import without losing plays recorded locally since then.
+#[uniffi::export]
+pub fn sync_undo(previous: String, current: String, writer: String) -> Option<String> {
+    crate::sync::undo(&previous, &current, &writer)
+}
+
 /// The journal with this phone's latest edits, and its playlist links.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SyncUpdate {
