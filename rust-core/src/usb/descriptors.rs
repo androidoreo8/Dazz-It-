@@ -91,6 +91,10 @@ impl Pending {
 }
 
 pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
+    parse_with_unit(raw).map(|(info, _)| info)
+}
+
+pub(super) fn parse_with_unit(raw: &[u8]) -> Result<(UsbDacInfo, Option<&[u8]>), PlayerError> {
     if raw.len() < 18 || raw[0] != 18 || raw[1] != DT_DEVICE {
         return Err(err("missing USB device descriptor"));
     }
@@ -119,6 +123,8 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
     let mut links = Vec::new();
     let mut terminals = [0u8; 256];
     let mut clocks = [None; 256];
+    let mut units = Vec::new();
+    let mut outputs = Vec::new();
     let mut pos = 18usize;
 
     while pos < raw.len() {
@@ -178,26 +184,8 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
                                 return Err(err("duplicate USB clock source"));
                             }
                         }
-                        AC_FEATURE_UNIT if len >= 10 && info.feature_unit_id.is_none() => {
-                            {
-                                info.feature_unit_id = Some(d[3]);
-                                // bmaControls: one 4-byte entry per channel, starting with
-                                // the master (index 0) at offset 5; a trailing iFeature byte.
-                                let entries = (len - 6) / 4;
-                                for n in 0..entries {
-                                    if let Some(c) = u32le(d, 5 + n * 4) {
-                                        // bits 1:0 mute, bits 3:2 volume; 0b11 = read/write
-                                        if (c >> 2) & 0b11 == 0b11 {
-                                            info.volume_channels.push(n as u8);
-                                        }
-                                        if n == 0 && c & 0b11 == 0b11 {
-                                            info.has_hardware_mute = true;
-                                        }
-                                    }
-                                }
-                                info.has_hardware_volume = !info.volume_channels.is_empty();
-                            }
-                        }
+                        3 if len >= 12 && d[5] != 1 => outputs.push((d[7], d[8])),
+                        AC_FEATURE_UNIT if len >= 10 => units.push(d),
                         _ => {}
                     }
                 } else if cur.subclass == SUBCLASS_STREAMING && cur.protocol == PROTOCOL_UAC2 {
@@ -269,7 +257,30 @@ pub fn parse(raw: &[u8]) -> Result<UsbDacInfo, PlayerError> {
         info.clock_source_id = Some(clock);
         info.clock_rate_writable = writable;
     }
-    Ok(info)
+    // Only a unique, direct USB Input -> Feature Unit -> physical Output
+    // chain permits level writes. Capture controls can have the same shape.
+    let mut candidates = units.iter().copied().filter(|u| {
+        u[3] != 0
+            && info.clock_source_id.is_some()
+            && links.iter().all(|&link| link == u[4])
+            && outputs.contains(&(u[3], clock))
+    });
+    let unit = candidates.next().filter(|u| {
+        candidates.next().is_none() && units.iter().filter(|v| v[3] == u[3]).count() == 1
+    });
+    if let Some(d) = unit {
+        info.feature_unit_id = Some(d[3]);
+        for (n, c) in d[5..].as_chunks::<4>().0.iter().enumerate() {
+            if c[0] & 12 == 12 {
+                info.volume_channels.push(n as u8);
+            }
+            if n == 0 && c[0] & 3 == 3 {
+                info.has_hardware_mute = true;
+            }
+        }
+        info.has_hardware_volume = !info.volume_channels.is_empty();
+    }
+    Ok((info, unit))
 }
 
 /// Parse a hex dump (as printed by the Dazzit probe screen).

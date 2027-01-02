@@ -623,8 +623,10 @@ mod tests {
         use crate::usb::{descriptors, format};
         use std::fs;
 
-        let info = descriptors::parse_hex(include_str!("fixtures/sync_composite.hex")).unwrap();
-        assert_eq!(info.clock_source_id, Some(7));
+        let info = descriptors::parse_hex(include_str!("fixtures/odo.hex")).unwrap();
+        assert_eq!((info.vendor_id, info.product_id), (0x31b2, 0x2003));
+        assert_eq!(info.clock_source_id, Some(6));
+        assert_eq!(info.feature_unit_id, Some(7));
         assert_eq!(info.alt_settings.len(), 3);
         let root = std::env::temp_dir().join(format!("usb-unity-{}", std::process::id()));
         let key = "b".repeat(64);
@@ -682,8 +684,11 @@ mod tests {
                     let converter = MixUsbConverter::new(input, output);
                     let data = converter.convert(bytes(&samples), false);
                     assert!(converter.convert(vec![], true).is_empty());
-                    data.chunks_exact(4)
-                        .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+                    data.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .copied()
+                        .map(i32::from_le_bytes)
                         .collect()
                 } else {
                     original.iter().map(|x| (x * 2147483648.0) as i32).collect()

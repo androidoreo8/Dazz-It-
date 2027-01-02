@@ -43,9 +43,9 @@ class UsbMixRouteTest {
             sync = UsbSyncType.SYNCHRONOUS, maxPacketSize = 294,
         )
         assertEquals(
-            "USB PCM requested=192000 readback=384000 clock=7 interface=2 alt=2 slot=3 " +
+            "USB PCM requested=192000 readback=384000 clock=6 interface=2 alt=2 slot=3 " +
                 "sync=SYNCHRONOUS maxPacket=294 ready=false",
-            usbClockReport(192000, 384000, 7, alt, false),
+            usbClockReport(192000, 384000, 6, alt, false),
         )
     }
 
