@@ -99,9 +99,11 @@ class StatusPillLayoutTest {
     private val SemanticsNode.text get() = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
 
     private fun nodes(view: ComposeView, width: Int): List<SemanticsNode> {
-        repeat(2) {
+        // A swap needs a few frames: recompose, then measure and place the new occupant.
+        repeat(8) {
             Snapshot.sendApplyNotifications()
             ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
+            view.requestLayout()
             view.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(512, MeasureSpec.EXACTLY),
