@@ -152,7 +152,9 @@ fn scan(input: &mut Input, end: u64, kind: Message, edits: &mut Vec<Edit>) -> io
                 return Err(BAD.into());
             }
             let bytes = encode(len * 2);
-            growth += (len + bytes.len() as u64).checked_sub(data - start).ok_or(BAD)?;
+            growth += (len + bytes.len() as u64)
+                .checked_sub(data - start)
+                .ok_or(BAD)?;
             edits.push(Edit {
                 start,
                 end: data,

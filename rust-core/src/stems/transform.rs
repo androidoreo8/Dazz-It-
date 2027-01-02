@@ -55,6 +55,7 @@ fn check_estimates(values: &[f32], stride: usize, stems: &[&str], magnitude: boo
     if values.len() != stride * stems.len() {
         return Err(commit_error("length", "all", values.len() * 4));
     }
+    let mut range_error = None;
     for (name, part) in stems.iter().zip(values.chunks_exact(stride)) {
         if part
             .iter()
@@ -65,10 +66,10 @@ fn check_estimates(values: &[f32], stride: usize, stems: &[&str], magnitude: boo
                 return Err(commit_error("nonfinite", name, count));
             }
             let count = part.iter().filter(|&v| !(0.0..=1e10).contains(v)).count();
-            return Err(commit_error("range", name, count));
+            range_error = Some(commit_error("range", name, count));
         }
     }
-    Ok(())
+    range_error.map_or(Ok(()), Err)
 }
 
 impl Analysis {
@@ -131,7 +132,7 @@ impl Analysis {
 
 #[test]
 fn rejects_overflow_without_silencing_the_stem() {
-    let values = [1.0, 2.0, 3.0, 4.0, f32::INFINITY, f32::NAN, 0.0, 1.0];
+    let values = [-1.0, 2.0, 3.0, 4.0, f32::INFINITY, f32::NAN, 0.0, 1.0];
     let stems = ["vocals", "drums", "bass", "other"];
     let error = check_estimates(&values, 2, &stems, true).unwrap_err();
     assert_eq!(
