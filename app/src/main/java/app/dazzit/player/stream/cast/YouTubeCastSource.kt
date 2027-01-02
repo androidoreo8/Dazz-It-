@@ -66,6 +66,7 @@ internal fun prepareYouTubeCast(
     return CastItem(source, null, CastMetadata(
         // The speaker shows the same names as for songs on this phone.
         track.title, track.artist, track.album, source.mime, source.length, track.durationMs,
+        artUrl = CastSources.publicYouTubeCoverUrl(track.coverUrl),
     ))
 }
 

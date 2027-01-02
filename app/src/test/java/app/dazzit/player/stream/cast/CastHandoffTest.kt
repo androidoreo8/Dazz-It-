@@ -181,4 +181,18 @@ class CastHandoffTest {
         assertEquals(1, attempts)
         taken.signal.cancel()
     }
+
+    @Test fun preloadedNextSongKeepsItsOwnCover() = runBlocking {
+        val preload = CastPreload<String, CastItem>()
+        val nextCover = CastCover(byteArrayOf(1, 2, 3), 720, 720)
+        val nextArt = "https://lh3.googleusercontent.com/next=w1200-h1200-l90-rj"
+        val nextItem = CastItem(null, null, CastMetadata("Next", "", "", "audio/flac", 10, 5_000, artUrl = nextArt), nextCover)
+        preload.update(5_000, { CastPreview("next") { true } }) { CastPreparation(this) { nextItem } }
+        lateinit var taken: CastPreparation<CastItem>
+        preload.finish { taken = checkNotNull(preload.begin("next")) }
+        val item = checkNotNull(taken.await())
+        assertSame(nextCover, item.cover)
+        assertEquals(nextArt, item.metadata.artUrl)
+        taken.signal.cancel()
+    }
 }

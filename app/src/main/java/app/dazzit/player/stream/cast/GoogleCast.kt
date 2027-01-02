@@ -1,6 +1,7 @@
 package app.dazzit.player.stream.cast
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.Keep
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
@@ -22,6 +23,7 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.PendingResult
+import com.google.android.gms.common.images.WebImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -203,6 +205,15 @@ internal class GoogleCastLink(
             putString(MediaMetadata.KEY_TITLE, metadata.title)
             putString(MediaMetadata.KEY_ARTIST, metadata.artist)
             putString(MediaMetadata.KEY_ALBUM_TITLE, metadata.album)
+            metadata.artUrl?.takeIf { isWebImageUrl(it) }?.let { art ->
+                val imageUri = Uri.parse(art)
+                val image = if (metadata.artWidth > 0 && metadata.artHeight > 0) {
+                    WebImage(imageUri, metadata.artWidth, metadata.artHeight)
+                } else {
+                    WebImage(imageUri)
+                }
+                addImage(image)
+            }
         }
         val info = MediaInfo.Builder(url)
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)

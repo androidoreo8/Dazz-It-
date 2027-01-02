@@ -273,10 +273,18 @@ internal class CastController(
                     silence(current)
                     return@launch giveUp(current, CastSources.NOT_CASTABLE)
                 }
-                val url = item.directUrl ?: withContext(commands) {
-                    server(current, signal).publish(requireNotNull(item.source))
+                val published = item.directUrl?.let { PublishedMedia(it, null) } ?: withContext(commands) {
+                    server(current, signal).publish(requireNotNull(item.source), item.cover)
                 }
                 if (host.localOnly) return@launch stop(LOCAL_MODE)
+                val url = published.audioUrl
+                val metadata = published.coverUrl?.let { coverUrl ->
+                    item.metadata.copy(
+                        artUrl = coverUrl,
+                        artWidth = item.cover?.width ?: 0,
+                        artHeight = item.cover?.height ?: 0,
+                    )
+                } ?: item.metadata
                 val previous = current.url
                 current.serving?.cancel()
                 current.serving = signal
@@ -284,7 +292,7 @@ internal class CastController(
                 val google = current.google
                 val start = current.positionMs
                 if (google != null) {
-                    if (!google.load(url, item.metadata, start)) {
+                    if (!google.load(url, metadata, start)) {
                         previous?.let { runCatching { google.stopMedia(it) } }
                         silence(current)
                         return@launch giveUp(current, "${current.renderer.name} can't play this track")
@@ -292,7 +300,7 @@ internal class CastController(
                     current.loaded = true
                     current.quietUntil = 0L
                 } else {
-                    val cannotSeek = withContext(commands) { send(current, url, item, start, signal) }
+                    val cannotSeek = withContext(commands) { send(current, url, metadata, start, signal) }
                     current.loaded = true
                     current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
                     if (cannotSeek && current.positionMs == start) {
@@ -470,13 +478,13 @@ internal class CastController(
     }
 
     /** Runs on the command lane. Returns true when the renderer would not seek. */
-    private suspend fun send(current: Session, url: String, item: CastItem, positionMs: Long, signal: Job): Boolean {
+    private suspend fun send(current: Session, url: String, metadata: CastMetadata, positionMs: Long, signal: Job): Boolean {
         val operation = currentCoroutineContext()
         fun checkActive() {
             operation.ensureActive()
             if (current.closed || !signal.isActive) throw CancellationException()
         }
-        current.control.replaceUri(url, item.metadata, ::checkActive)
+        current.control.replaceUri(url, metadata, ::checkActive)
         checkActive()
         try {
             current.control.play()
