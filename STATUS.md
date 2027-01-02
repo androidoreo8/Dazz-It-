@@ -6,6 +6,7 @@
 - Playback service starts now post a notification even when Stop arrives before startup.
 - Pause for Other Media respects the setting while calls and USB focus release still interrupt playback.
 - Folder rescans check missing MediaStore IDs and remember folder imports separately from whole-storage songs.
+- Review fixes: music-server advances buffer before playing or counting, blocked idle starts post no leftover notification, paused commands do not request `START_STICKY`, and empty `null`-intent restarts stop cleanly.
 
 ## Privacy and safety fixes for 2.5.0, unreleased
 

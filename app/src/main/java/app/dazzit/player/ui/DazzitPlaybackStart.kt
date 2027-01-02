@@ -70,7 +70,10 @@ internal fun DazzitViewModel.startPreparedTrack(
 ) {
     if (outgoing.get() != null) return
     fun unavailable(message: String) {
-        if (!recoverSharedTrack(selectionId)) setTransientStatus(message)
+        if (!recoverSharedTrack(selectionId)) {
+            if (bufferingAdvance) markQueueStopped()
+            setTransientStatus(message)
+        }
     }
     val serverSource = ServerLinks.parse(track.id)?.let { ref ->
         val server = _uiState.value.settings.resolveServer(ref)

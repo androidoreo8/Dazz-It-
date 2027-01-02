@@ -356,10 +356,13 @@ class PlaybackService : Service() {
                 // A delivered intent can outlive the process that requested it.
                 if (intent?.action == ACTION_SYNC) acknowledgeStart(snapshot)
                 applySnapshot(snapshot)
+                if (intent == null && (snapshot.track == null || (!snapshot.needsForeground && !snapshot.isPaused))) {
+                    stopPlaybackForeground()
+                }
             }
         }
         val snap = PlaybackSessionBridge.currentSnapshot()
-        return if (snap.needsForeground || (snap.track != null && snap.isPaused)) {
+        return if (snap.needsForeground) {
             START_STICKY
         } else {
             START_NOT_STICKY
@@ -422,7 +425,7 @@ class PlaybackService : Service() {
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
             clearArtwork()
             publication.reset()
-            if (isForegroundStarted) stopPlaybackForeground()
+            if (isForegroundStarted || idleStartAttempted) stopPlaybackForeground()
             return
         }
 
@@ -577,20 +580,30 @@ class PlaybackService : Service() {
     }
 
     private var startAcknowledged = false
+    private var idleStartAttempted = false
 
     internal fun acknowledgeStart(snapshot: MediaSessionSnapshot) {
         // Active playback promotes itself with the real media notification in applySnapshot.
         if (startAcknowledged || snapshot.needsForeground) return
+        idleStartAttempted = true
         val notification = android.app.Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(getString(R.string.app_name))
             .setCategory(android.app.Notification.CATEGORY_TRANSPORT)
             .setOnlyAlertOnce(true)
             .build()
-        tryStartForeground(notification, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
+        tryStartForeground(
+            notification,
+            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
+            notifyOnFailure = false,
+        )
     }
 
-    private fun tryStartForeground(notification: android.app.Notification, fgsType: Int) {
+    private fun tryStartForeground(
+        notification: android.app.Notification,
+        fgsType: Int,
+        notifyOnFailure: Boolean = true,
+    ) {
         try {
             if (Build.VERSION.SDK_INT >= 29 && fgsType != 0) {
                 startForeground(NOTIFICATION_ID, notification, fgsType)
@@ -603,7 +616,7 @@ class PlaybackService : Service() {
             isForegroundStarted = false
             android.util.Log.w("DazzItPlayback", "startForeground blocked by OS", error)
             PlaybackDiagnosticsLog.record("startForeground_blocked", "${error.javaClass.simpleName}: ${error.message.orEmpty()}")
-            runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
+            if (notifyOnFailure) runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
         }
     }
 
@@ -615,6 +628,7 @@ class PlaybackService : Service() {
     }
 
     fun stopPlaybackForeground() {
+        idleStartAttempted = false
         releasePlaybackWakeLock()
         clearArtwork()
         publication.reset()

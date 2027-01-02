@@ -60,6 +60,29 @@ class BackgroundPlaybackTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun idleNullIntentRestartStopsItselfWithoutStayingSticky() {
+        PlaybackSessionBridge.stopService(context)
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        try {
+            val service = controller.get()
+            val result = service.onStartCommand(null, 0, 1)
+            assertEquals(Service.START_NOT_STICKY, result)
+            assertTrue(shadowOf(service as Service).isStoppedBySelf)
+        } finally { controller.destroy() }
+    }
+
+    @Test fun pausedSnapshotDoesNotRequestStickyRestart() {
+        PlaybackSessionBridge.updateSnapshot(context, active.copy(isPlaying = false, isPaused = true))
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        try {
+            val service = controller.get()
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(Intent(PlaybackService.ACTION_SYNC), 0, 1))
+        } finally {
+            PlaybackSessionBridge.stopService(context)
+            controller.destroy()
+        }
+    }
+
     @Test fun connectedRouteStillPromotesWhenTheTrackIsHidden() {
         PlaybackSessionBridge.updateSnapshot(context, active.copy(track = null, route = "Sending"))
         val controller = Robolectric.buildService(PlaybackService::class.java).create()
