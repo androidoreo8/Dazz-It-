@@ -353,7 +353,7 @@ private fun CanvasVideo(
                         continue
                     }
                     if (tv.isAvailable && tv.width > 0 && tv.height > 0) {
-                        val copied = runCatching { tv.getBitmap(bitmap) != null }.getOrDefault(false)
+                        val copied = runCatching { tv.getBitmap(bitmap) }.getOrNull() != null
                         if (copied) {
                             bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
                             val sample = withContext(Dispatchers.Default) {
