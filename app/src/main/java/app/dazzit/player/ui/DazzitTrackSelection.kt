@@ -169,11 +169,11 @@ internal fun DazzitViewModel.choose(
     if (ServerLinks.isServerTrack(track.id)) {
         val ref = ServerLinks.parse(track.id)
         if (ref == null || state.settings.resolveServer(ref) == null) {
-            recoverSharedTrack(selection)
+            if (!recoverSharedTrack(selection) && bufferingAdvance) markQueueStopped()
             return setTransientStatus("Reconnect your music server in Settings")
         }
         if (track.codec.isDsd()) {
-            recoverSharedTrack(selection)
+            if (!recoverSharedTrack(selection) && bufferingAdvance) markQueueStopped()
             return setTransientStatus("Open DSD files from local storage")
         }
         // The player sees a stable identifier. Only ServerBytes opens authenticated requests.

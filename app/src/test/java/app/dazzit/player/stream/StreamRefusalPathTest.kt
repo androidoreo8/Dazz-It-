@@ -468,6 +468,19 @@ class StreamRefusalPathTest {
         assertEquals(listOf(catalog), vm.uiState.value.upNextQueue)
     }
 
+    @Test fun unconfiguredServerAdvanceStopsCleanlyWithoutPlaying() {
+        val vm = player(Replies { 500 to "" })
+        val memory = vm.smartMemory
+        val server = track.copy(id = "subsonic:missing:song1", videoId = null, uri = null)
+        vm._uiState.update { it.copy(isPlaying = true, upNextQueue = listOf(server), smartDjUpcoming = listOf(server)) }
+        vm.onTrackFinished()
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(PlaybackState.Stopped, vm.uiState.value.playbackState)
+        assertFalse(PlaybackSessionBridge.currentSnapshot().needsForeground)
+        assertSame(memory, vm.smartMemory)
+        assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("music server"))
+    }
+
     @Test fun passingTroubleInAPreloadStillGetsANormalTry() {
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)

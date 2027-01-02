@@ -1909,6 +1909,7 @@ class DazzitViewModel internal constructor(
     private fun bufferOnlineAdvance(next: LibraryTrack) {
         if (_uiState.value.localOnly || castActive || outgoing.get() != null) return
         if (effectiveVideoId(next) != null || next.id.startsWith("byos:") ||
+            app.dazzit.player.stream.server.ServerLinks.isServerTrack(next.id) ||
             (next.uri == null && app.dazzit.player.stream.isCatalogOnlyTrackId(next.id))
         ) finishQueueTrack(PlaybackState.Buffering)
     }
