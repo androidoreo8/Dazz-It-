@@ -91,10 +91,20 @@ internal class ProfileSync(
 
     suspend fun outgoing(): String = run { capture().profile }
 
-    suspend fun review(candidate: String): ProfileReview = run { join(candidate).change.review }
+    class Review(val summary: ProfileReview, val changes: ProfilePlan)
 
-    suspend fun accept(candidate: String, device: String) = run {
+    // Creation times for newly received playlists are assigned locally at apply time.
+    private fun Joined.review() = Review(change.review, change.plan.copy(
+        putPlaylists = change.plan.putPlaylists.map { it.copy(createdAtMs = 0L) },
+    ))
+
+    suspend fun review(candidate: String): Review = run { join(candidate).review() }
+
+    suspend fun accept(candidate: String, device: String, approved: Review): Review? = run {
         val joined = join(candidate)
+        check(device in joined.before.devices)
+        val fresh = joined.review()
+        if (approved.changes != fresh.changes || approved.summary != fresh.summary) return@run fresh
         val old = joined.before
         // Once writing starts it finishes, even when the sheet is closed.
         withContext(NonCancellable) {
@@ -108,8 +118,8 @@ internal class ProfileSync(
                 pending = joined.change.plan,
             ))
             current()
-            Unit
         }
+        null
     }
 
     suspend fun undo() = run {

@@ -33,6 +33,7 @@ import app.dazzit.player.share.OfferQr
 import app.dazzit.player.share.ScanOffer
 import app.dazzit.player.sync.ProfileDevice
 import app.dazzit.player.sync.ProfileReview
+import app.dazzit.player.sync.ProfileSync
 import app.dazzit.player.sync.ProfileWifi
 import app.dazzit.player.sync.SyncProblem
 import app.dazzit.player.sync.device
@@ -63,7 +64,7 @@ private sealed interface SyncStep {
     data class Show(val code: String?) : SyncStep
     data class Compare(val code: String, val answer: CompletableDeferred<Boolean>) : SyncStep
     data class Busy(val text: String) : SyncStep
-    data class Review(val id: String, val candidate: String, val review: ProfileReview) : SyncStep
+    data class Review(val id: String, val candidate: String, val review: ProfileSync.Review) : SyncStep
 }
 
 /** One profile across the listener's own devices. Shared by every shell. */
@@ -237,20 +238,25 @@ private fun Devices(vm: DazzitViewModel, lifecycle: Lifecycle) {
         }
         is SyncStep.Review -> {
             val first = devices[now.id]?.lastSyncMs == 0L
-            ReviewLines(now.review, first)
+            ReviewLines(now.review.summary, first)
             HigButton(
-                if (now.review.empty) "Done" else "Apply",
+                if (now.review.summary.empty) "Done" else "Apply",
                 {
                     work {
                         step = SyncStep.Busy("Applying…")
-                        sync.accept(now.candidate, now.id)
-                        message = if (now.review.empty) "" else "Synced"
+                        val refreshed = sync.accept(now.candidate, now.id, now.review)
+                        if (refreshed != null) {
+                            message = "Changes updated. Review again."
+                            step = now.copy(review = refreshed)
+                            return@work
+                        }
+                        message = if (now.review.summary.empty) "" else "Synced"
                         step = SyncStep.Devices
                     }
                 },
                 Modifier.fillMaxWidth().testTag("my_devices_apply"),
             )
-            if (!now.review.empty) {
+            if (!now.review.summary.empty) {
                 HigButton("Cancel", ::back, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray)
             }
         }
