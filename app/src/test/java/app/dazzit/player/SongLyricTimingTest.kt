@@ -23,6 +23,15 @@ class SongLyricTimingTest {
     )
     private val shift = SongTiming(0, listOf(estimate), 400, 0, false, false)
 
+    @Test fun actionsUseTheSelectedMatchAndKeepTheReplacementOffer() {
+        val selected = local.copy(online = true, sourceLabel = "Provider")
+        val input = local.copy(online = true, insteadOf = local, alternatives = listOf(selected))
+        val shown = applySongTiming(input, selected, shift)
+        assertEquals(input, shown.originalTiming)
+        assertEquals(selected.copy(insteadOf = local), shown.displayedSource)
+        assertTrue(LyricsResolver.savedLrc(shown, 300).contains("[by:Provider]"))
+    }
+
     @Test fun keyIncludesRecordingSourceTextAndTiming() {
         fun key(id: String, l: TrackLyrics) = lyricTimingKey(id, listOf(l))
         val base = key("one", local)

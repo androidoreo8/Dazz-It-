@@ -2,6 +2,10 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Lyrics tools, unreleased
+
+- Save lyrics keeps the source, timing and sync offset. Replacing your lyrics still needs confirmation. Reject lyrics skips that match for this song, tries another and offers Undo without deleting files or tags. Device checks pending.
+
 ## Lock screen player follow-up, unreleased
 
 - Both windows share player settings, shell, cover tint, glass, song clock, status bar and DAP focus. The locked window keeps its unlock guard through dismissal. Fullscreen artwork and video playback can run while locked. Files, library tools, Draw and private menus require unlock.

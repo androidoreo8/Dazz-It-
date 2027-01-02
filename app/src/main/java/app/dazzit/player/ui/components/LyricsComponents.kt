@@ -477,11 +477,11 @@ fun CanvasLyricsStage(
     // follow timer and animated list scroll then resume from the live position.
     // Keep the original offered for saving with the visible lines, including during a fling.
     val incoming = remember(lyrics, lineByLine) {
-        (if (lineByLine) lyrics?.lineTimed() else lyrics) to (lyrics?.originalTiming ?: lyrics)
+        (if (lineByLine) lyrics?.lineTimed() else lyrics) to lyrics?.displayedSource
     }
-    var displayed by remember(track?.id) { mutableStateOf(incoming) }
+    var displayed by remember(track?.id, track?.uri) { mutableStateOf(incoming) }
     LaunchedEffect(incoming, lyricsListState) {
-        snapshotFlow { lyricsListState.isScrollInProgress }.first { !it }
+        if (incoming.first != null) snapshotFlow { lyricsListState.isScrollInProgress }.first { !it }
         displayed = incoming
     }
     val lyrics = displayed.first
@@ -654,7 +654,7 @@ fun CanvasLyricsStage(
         animationSpec = motion.springSpec(0.84f, 340f),
         label = "immersiveLyricsScale",
     )
-    var lyricsPanel by remember(track?.id) { mutableStateOf<LyricsPanel?>(null) }
+    var lyricsPanel by remember(track?.id, track?.uri) { mutableStateOf<LyricsPanel?>(null) }
     // Keep the anchor mounted while a tool is open. A manual read can also
     // reveal Return in the regular window, never in a chromeless lyric overlay.
     val readingManually = onCloseLyrics != null && !autoScrollFollowing && !autoScrollLockedOff &&

@@ -90,6 +90,28 @@ class LyricsToolsTest {
         assertEquals(1305L, ordinary.lines.single().timeMs)
     }
 
+    @Test fun rejectingEmbeddedWordsRevealsPlainTagWithoutEditingTheSong() = runBlocking {
+        val flac = "fLaC".toByteArray() + byteArrayOf(-128, 0, 0, 34) + ByteArray(34) + byteArrayOf(-1, -8, 1, 2)
+        val plain = AudioTagWriter.patchBytes(flac, TagEdit(lyrics = "My plain lyrics"))!!
+        val both = AudioTagWriter.patchBytes(plain, TagEdit(lyrics = words))!!
+        val file = File(context.cacheDir, "both.flac").apply { writeBytes(both) }
+        val track = song.copy(uri = Uri.fromFile(file))
+        suspend fun resolve() = LyricsResolver.resolveForTrack(context, track, onlineEnabled = false)
+        val timed = resolve()!!
+        assertTrue(timed.isWordSynced)
+        RejectedLyrics.set(context, track, timed, true)
+        assertEquals("My plain lyrics", resolve()!!.lines.single().text)
+        RejectedLyrics.set(context, track, timed, false)
+        assertEquals(timed, resolve())
+        assertArrayEquals(both, file.readBytes())
+    }
+
+    @Test fun saveKeepsUntimedPrefixesAndWordEndTags() {
+        val original = LyricsResolver.parseLyricsText("[00:01]Hey <00:02>one<00:03><00:04>two<00:05>", "Provider")!!
+        val saved = LyricsResolver.parseLyricsText(LyricsResolver.savedLrc(original, 0), "LRC")!!
+        assertEquals(original.lines, saved.lines)
+    }
+
     @Test fun rejectionSurvivesReloadAndOnlyHidesTheExactMatchOnThatSong() {
         RejectedLyrics.set(context, song, online, true)
         val loaded = RejectedLyrics.load(context, song)
@@ -100,6 +122,17 @@ class LyricsToolsTest {
         assertTrue(RejectedLyrics.load(context, song.copy(uri = Uri.parse("file:///b"))).accepts(online))
         RejectedLyrics.set(context, song, online, false)
         assertTrue(RejectedLyrics.load(context, song).accepts(online))
+    }
+
+    @Test fun rejectSkipsMirrorsAndTriesKnownMatchesInTimingOrder() = runBlocking {
+        val line = LyricsResolver.parseLyricsText("[00:02]Line", "Second")!!.copy(online = true)
+        val word = LyricsResolver.parseLyricsText(words.replace("two", "three"), "Third")!!.copy(online = true)
+        val alternatives = listOf(online.copy(sourceLabel = "Mirror"), line, word)
+        RejectedLyrics.set(context, song, online, true)
+        val next = LyricsResolver.resolveForTrack(context, song, alternatives = alternatives)!!
+        assertEquals(word.copy(alternatives = listOf(line)), next)
+        RejectedLyrics.set(context, song, word, true)
+        assertEquals(line, LyricsResolver.resolveForTrack(context, song, alternatives = next.alternatives))
     }
 
     @Test fun skipRejectedOverrideAndSiblingThenUndoWithoutChangingFiles() = runBlocking {

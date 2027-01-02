@@ -58,7 +58,7 @@ internal object OwnLyrics {
 
 internal fun DazzitUiState.matchesLyrics(track: LibraryTrack, source: TrackLyrics): Boolean =
     activeTrack?.id == track.id && activeTrack.uri == track.uri &&
-        (activeLyrics?.originalTiming ?: activeLyrics) == source
+        activeLyrics?.displayedSource == source
 
 internal fun DazzitUiState.matchesLyricsOffer(track: LibraryTrack, source: TrackLyrics): Boolean =
     source.insteadOf != null && matchesLyrics(track, source)
@@ -75,7 +75,7 @@ internal fun DazzitViewModel.rejectLyrics(track: LibraryTrack, source: TrackLyri
     }
     if (_uiState.value.statusEvent !== event) return
     RejectedLyrics.set(getApplication(), track, source, true)
-    if (sameSong(_uiState.value.activeTrack, track)) resolveLyricsForTrack(track)
+    if (sameSong(_uiState.value.activeTrack, track)) resolveLyricsForTrack(track, alternatives = source.alternatives)
 }
 
 internal fun DazzitViewModel.undoLyricsRejection(event: StatusEvent) {
@@ -202,6 +202,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
     track: LibraryTrack,
     forceOnlineOnly: Boolean = false,
     promptOnFailure: Boolean = false,
+    alternatives: List<TrackLyrics> = emptyList(),
 ) {
     lyricsJob?.cancel()
     val settings = _uiState.value.settings
@@ -228,6 +229,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
             providers = providers,
             forceOnlineOnly = forceOnlineOnly,
             keepOwn = keepOwn,
+            alternatives = alternatives,
         )
         if (sameSong(_uiState.value.activeTrack, track)) {
             val baseResolved = resolved ?: stLyricsFallback(forceOnlineOnly) ?: run {
