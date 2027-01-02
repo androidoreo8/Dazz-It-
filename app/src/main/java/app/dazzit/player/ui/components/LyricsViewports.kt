@@ -904,7 +904,6 @@ internal fun MinimalSingleLineViewport(
 
 
 @Composable
-@Composable
 internal fun LyricsEmptyState(
     track: LibraryTrack?,
     onRefreshLyrics: () -> Unit,

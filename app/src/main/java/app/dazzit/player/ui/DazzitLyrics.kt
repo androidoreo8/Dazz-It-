@@ -35,8 +35,22 @@ internal fun DazzitViewModel.loadLrcFileForActiveTrackImpl(lrcUri: Uri) {
 }
 
 internal fun DazzitViewModel.refreshLyricsForActiveTrackImpl() {
-    if (_uiState.value.localOnly) return
-    val track = _uiState.value.activeTrack ?: return
+    val state = _uiState.value
+    when {
+        state.localOnly -> {
+            _uiState.update { it.copy(statusEvent = statusMessage("Switch off Local mode to search lyrics online")) }
+            return
+        }
+        !state.settings.onlineLyricsEnabled -> {
+            _uiState.update { it.copy(statusEvent = statusMessage("Turn on Online lyrics in Settings to search")) }
+            return
+        }
+        !state.settings.lyricsProviders.anyEnabled() -> {
+            _uiState.update { it.copy(statusEvent = statusMessage("Enable a lyrics provider in Settings to search")) }
+            return
+        }
+    }
+    val track = state.activeTrack ?: return
     resolveLyricsForTrack(
         track = track,
         forceOnlineOnly = true,
@@ -145,8 +159,22 @@ private fun DazzitViewModel.writeLyrics(track: LibraryTrack, source: TrackLyrics
 }
 
 internal fun DazzitViewModel.searchLyricsWithMetadataImpl(title: String, artist: String, album: String) {
-    if (_uiState.value.localOnly) return
-    val track = _uiState.value.activeTrack ?: return
+    val state = _uiState.value
+    when {
+        state.localOnly -> {
+            _uiState.update { it.copy(statusEvent = statusMessage("Switch off Local mode to search lyrics online")) }
+            return
+        }
+        !state.settings.onlineLyricsEnabled -> {
+            _uiState.update { it.copy(statusEvent = statusMessage("Turn on Online lyrics in Settings to search")) }
+            return
+        }
+        !state.settings.lyricsProviders.anyEnabled() -> {
+            _uiState.update { it.copy(statusEvent = statusMessage("Enable a lyrics provider in Settings to search")) }
+            return
+        }
+    }
+    val track = state.activeTrack ?: return
     val providers = _uiState.value.settings.lyricsProviders
     lyricsJob?.cancel()
     lyricsJob = onlineScope.launch {

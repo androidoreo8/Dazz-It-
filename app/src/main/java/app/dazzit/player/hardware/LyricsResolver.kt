@@ -1850,9 +1850,11 @@ object LyricsResolver {
             if (conn.responseCode in 200..299) {
                 conn.inputStream.use { it.readBytesBounded(512 * 1024).toString(Charsets.UTF_8) }
             } else {
+                android.util.Log.w("DazzItLyrics", "HTTP ${conn.responseCode} from ${urlStr.substringBefore('?')}")
                 null
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("DazzItLyrics", "Fetch failed for ${urlStr.substringBefore('?')}: ${e.javaClass.simpleName}: ${e.message}")
             null
         } finally {
             conn?.disconnect()
