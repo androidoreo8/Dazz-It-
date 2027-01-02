@@ -42,7 +42,7 @@ export function markup(kit) {
         ${tabs('group',['Music','Albums','Artists'])}
       </div>
       <div data-page="draw">
-        <header><h2>Dazz Draw</h2>${k('dismiss','Close Draw')}</header>
+        <header><h2>Dazz Draw</h2>${b('dismiss','Close Draw','close')}</header>
         <div class="dd-drawbody">
           <button type="button" class="dd-fan" data-drag="sleeve" data-act="release" aria-label="Pull down or tap to release">
             ${[4,3,2,1].map(art).join('')}<i></i>${art(0)}
@@ -89,7 +89,7 @@ export function markup(kit) {
           <div class="dd-carousel" data-drag="dock">${actions.map(label=>b(label.toLowerCase(),label,null,'<span>'+icon(label.toLowerCase())+label+'</span>')).join('')}</div>
           ${k('more','More actions')}</div>
         <div class="dd-seek" data-drag="seek" ${slider('Track position')}>
-          <div class="dd-waveform"><div></div><div></div></div><i></i>
+          <div class="dd-waveform"><div><span></span></div><div><span></span></div></div><i></i>
           <small data-time></small><small data-duration></small>
         </div>
         <div class="dd-controls">${k('collapse','Minimize player')}${k('home','Home')}${k('queue','Queue')}${k('shuffle','Shuffle')}<div class="dd-transport">${playKey()}</div></div>

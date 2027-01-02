@@ -31,7 +31,7 @@
 .dd-host [data-drag] { touch-action:pan-y; cursor:grab }
 .dd-host [data-drag]:active { cursor:grabbing }
 .dd-host :is([data-drag=sheet],[data-drag=lyrics],[data-drag=dial],[data-drag=arm]) { touch-action:none }
-.dd-frame { position:absolute; left:50%; top:50%; transform-origin:center; overflow:clip; background:linear-gradient(156deg,#080d13 4%,var(--tint) 91%) }
+.dd-frame { contain:layout paint; position:absolute; left:50%; top:50%; transform-origin:center; overflow:clip; background:linear-gradient(156deg,#080d13 4%,var(--tint) 91%) }
 .dd-main,.dd-sheet,.dd-main [data-page],.dd-frame canvas,.dd-backdrop,.dd-bleed { position:absolute; inset:0 }
 .dd-frame canvas { pointer-events:none; width:100%; height:100% }
 .dd-backdrop { opacity:0; background:color-mix(in srgb,var(--dd-b) 23%,#18191c) }
@@ -72,8 +72,11 @@
 .dd-focused::after { content:""; position:absolute; bottom:2px; height:3px; width:38px; border-radius:2px; background:var(--dd-a) }
 .dd-seek,.dd-thin { position:relative; font:400 13px var(--mono); color:#c2c6ce }
 .dd-waveform { position:absolute; inset:5% 0 32%; overflow:clip; mask-image:linear-gradient(90deg,transparent,#000 15% 85%,transparent) }
-.dd-waveform > div { position:absolute; left:50%; display:flex; justify-content:space-around; align-items:center; height:100%; width:110%; color:var(--dd-a) }
-.dd-waveform > div + div { color:#272e39 }
+.dd-waveform > div { position:absolute; width:50%; height:100%; overflow:clip; color:var(--dd-a) }
+.dd-waveform > div + div { left:50%; color:#272e39 }
+.dd-waveform span { position:absolute; left:100%; display:flex; justify-content:space-around; align-items:center; height:100%; width:220%; will-change:transform }
+.dd-waveform > div + div span { left:0 }
+.dd-running .dd-mech:not([inert]) :is(.dd-flange,.dd-tape,.dd-disc,.dd-grooves,.dd-arm) { will-change:transform }
 .dd-waveform i { flex:0 0 .75%; background:currentColor; border-radius:4px }
 .dd-seek > i { position:absolute; top:5%; height:63%; left:calc(50% - 2px); width:4px; border-radius:3px; background:var(--dd-a) }
 .dd-seek small { position:absolute; bottom:4%; font-size:13px; font-style:italic; color:var(--dd-a) }
@@ -199,7 +202,7 @@
 .dd-fan img:nth-child(2) { transform:translate(-34%,-19%) rotate(-19deg) scale(.9) }
 .dd-fan img:nth-child(3) { transform:translate(19%,-13%) rotate(10deg) scale(.9) }
 .dd-fan img:nth-child(4) { transform:translate(-19%,-13%) rotate(-10deg) scale(.9) }
-.dd-fan i { border-radius:50%; background:radial-gradient(var(--dd-a) 23%,transparent 24%),repeating-radial-gradient(#fff1 0 1px,transparent 1px 3px),repeating-conic-gradient(#0c0c10,#373841 50deg,#0c0c10 72deg 180deg); transform:translateY(17%) }
+.dd-fan i { width:100%; height:100%; border-radius:50%; background:radial-gradient(var(--dd-a) 23%,transparent 24%),repeating-radial-gradient(#fff1 0 1px,transparent 1px 3px),repeating-conic-gradient(#0c0c10,#373841 50deg,#0c0c10 72deg 180deg); transform:translateY(17%) }
 .dd-fan img:last-child { transform:translateY(-4.5%) rotate(-3deg) }
 .dd-ready img:not(:last-child) { opacity:.66; scale:.85 }
 .dd-ready img:last-child { transform:translateY(calc(-17.5% - .12 * var(--pull,0px))) }

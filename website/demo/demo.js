@@ -202,7 +202,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   const frame=$('.dd-frame'), sheet=$('.dd-sheet'), transport=$('.dd-transport')
   const main=$('.dd-main'), stage=$('.dd-stage'), lines=$('.dd-lines')
   const canvas=$('canvas'), ctx=canvas.getContext('2d')
-  const strips=all('.dd-waveform > div'), tapeLines=all('.dd-reels path')
+  const strips=all('.dd-waveform span'), tapeLines=all('.dd-reels path')
   const records=all('.dd-grooves'), arms=all('.dd-arm'), disc=$('.dd-disc'), tray=$('.dd-tray')
   const machines=all('.dd-mech'), cards=all('.dd-stack button')
   const packs=all('.dd-tape'), flanges=all('.dd-flange')
@@ -267,8 +267,9 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     frame.style.transform=`translate(-50%,${wheel?'0':'-50%'}) scale(${scale})`
     root.style.setProperty('--dd-hit',Math.max(44,44/scale)+'px')
     root.classList.toggle('dd-short',height<790)
-    canvas.width=width*2
-    canvas.height=Math.round(height*2)
+    const density=Math.min(2,Math.max(1,devicePixelRatio*scale))
+    canvas.width=Math.round(width*density)
+    canvas.height=Math.round(height*density)
     lastWave=-1
     moveSheet()
     wake()
@@ -428,14 +429,14 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     }).join('')
     lineButtons=all('.dd-lines button')
     lineWords=lineButtons.map(b=>Array.from(b.children))
-    const wave=$('.dd-waveform > div')
+    const wave=strips[0]
     // NowPlayingComponents.CenteredPlayheadSeekbar
     wave.innerHTML='<i></i>'.repeat(72)
     Array.from(wave.children).forEach((bar,i)=>{
       const a=Math.sin((i+1)*.42+index*.3), b=Math.cos((i+3)*.87)
       bar.style.height=(72*(.28+.68*Math.abs(a*.65+b*.35)))+'%'
     })
-    wave.nextElementSibling.replaceChildren(...Array.from(wave.children, bar=>bar.cloneNode()))
+    strips[1].replaceChildren(...Array.from(wave.children, bar=>bar.cloneNode()))
     $('[data-duration]').textContent=time(song.duration)
     likes()
     theme()
@@ -459,8 +460,13 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     const start=clamp(lastLine-1,0,13)
     lineButtons.forEach((b,i)=>b.hidden=i<start||i>start+2)
   }
+  let drawnProgress=-1
   function sync() {
-    const p=fraction(), line=Math.floor(p*16), words=lineWords[line]
+    const p=fraction()
+    if (!pickup.held) pickup.target=playing ? 1+p : 0
+    if (drawnProgress===p && lastWord>=0) return
+    drawnProgress=p
+    const line=Math.floor(p*16), words=lineWords[line]
     const n=Math.floor((p*16-line)*words.length)
     if (line!==lastLine || n!==lastWord) {
       if (line!==lastLine) {
@@ -486,11 +492,9 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       }
     }
     const offset=`translateX(${-p*100}%)`
-    strips[1].style.clipPath=`inset(0 0 0 ${p*100}%)`
     for (const strip of strips) strip.style.transform=offset
     ring.style.setProperty('--progress',p*360+'deg')
     thin.style.setProperty('--progress',p*100+'%')
-    if (!pickup.held) pickup.target=playing ? 1+p : 0
   }
   // FidelityComponents.XmbRibbonMath. Sample each crest and signed depth once.
   const ribbons=[
@@ -499,9 +503,9 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     [.56,.65,.35,1.5,.070,1.10,.25,.2,.034,.60,.20,4,.170,.26]
   ]
   function drawWaves() {
-    const w=canvas.width/2,h=canvas.height/2,span=(w+h)/2.4
+    const w=wheel?480:390,h=height,span=(w+h)/2.4
     const tint=full(screen)?'#fff':accent()
-    ctx.setTransform(2,0,0,2,0,0)
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0)
     ctx.clearRect(0,0,w,h)
     ctx.strokeStyle=ctx.fillStyle=tint
     for(const [mid,f,s,t,a,rf,rs,rt,ra,tf,ts,tt,depth,opacity] of ribbons) {
@@ -528,6 +532,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     ctx.globalAlpha=1
   }
   function moveCards() {
+    pile.rendered=pile.x
     const front=clamp(Math.round(pile.x),0,5)
     if (front!==cardIndex) {
       cardIndex=front
@@ -586,12 +591,19 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       free*=Math.exp(-dt*2.2)
       if (Math.abs(free)<.1) free=0
     }
-    const angle=pickup.x<1 ? -8.48-pickup.x*10.06 : -18.54-(pickup.x-1)*24.79
-    arms[0].style.transform=`rotate(${angle}deg)`
-    arms[1].style.transform=`rotate(${pickup.x<1?-96-13*pickup.x:-109-(pickup.x-1)*25}deg)`
-    for(const record of records) record.style.transform=`rotate(${spin+wobble.x}deg)`
-    disc.style.transform=`rotate(${slide.x>.1?0:spin}deg)`
-    tray.style.transform=`translateY(${slide.x*74}px)`
+    if (deck==='vinyl' || deck==='edge') {
+      const index=+(deck==='edge')
+      const angle=index ? (pickup.x<1?-96-13*pickup.x:-109-(pickup.x-1)*25)
+        : (pickup.x<1?-8.48-pickup.x*10.06:-18.54-(pickup.x-1)*24.79)
+      arms[index].style.transform=`rotate(${angle}deg)`
+      records[index].style.transform=`rotate(${spin+wobble.x}deg)`
+    }
+    if (deck==='cd') {
+      disc.style.transform=`rotate(${slide.x>.1?0:spin}deg)`
+      tray.style.transform=`translateY(${slide.x*74}px)`
+    }
+    const packIndex={cassette:0,portable:2,reel:4}[deck]
+    if (packIndex===undefined) return
     if (deck==='reel') {
       const path=tapePath(p)
       for (const line of tapeLines) line.setAttribute('d',path)
@@ -599,12 +611,11 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     for(let i=0;i<2;i++){
       const r=Math.sqrt(.09+.756*(i?p:1-p))
       if (!reduced.matches) spool[i]=mod(spool[i]+motor*106*dt/r,360)
-      for(const j of [i,i+2,i+4]) {
-        packs[j].style.transform=`scale(${r})`
-        flanges[j].style.transform=`rotate(${spool[i]}deg)`
-      }
+      const j=packIndex+i
+      packs[j].style.transform=`scale(${r})`
+      flanges[j].style.transform=`rotate(${spool[i]}deg)`
     }
-    vu.style.setProperty('--level',!playing?'0%':(60+24*Math.sin(phase*6))+'%')
+    if (deck==='cassette') vu.style.setProperty('--level',!playing?'0%':(60+24*Math.sin(phase*6))+'%')
   }
   function tick(now) {
     raf=0
@@ -621,16 +632,19 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     moveSheet()
     machines.forEach((m,i)=>{
       if (m.parentElement!==stage) {
+        fades[i].rendered=null
         m.removeAttribute('style')
         return
       }
       const f=fades[i].x
+      if (fades[i].rendered===f) return
+      fades[i].rendered=f
       m.style.opacity=clamp(f)
       m.style.transform='scale('+(.92+.08*f)+') translateY('+(1-f)*16+'px)'
       m.style.visibility=f<=0?'hidden':'visible'
     })
     if (full(screen) || panel.x>.01 || traySwap || opened==='studio') mechanics(dt)
-    if (base==='library' && !list) moveCards()
+    if (base==='library' && !list && pile.rendered!==pile.x) moveCards()
     if (screen==='draw') {
       fan.style.setProperty('--pull',sleeve.x+'px')
       fan.style.setProperty('--turn',sleeve.x*.32+'deg')
@@ -646,7 +660,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     canvas.hidden=!showWaves
     const flowing=showWaves && !reduced.matches
     if (!reduced.matches) phase+=dt*speed*(playing?2.25:.44)
-    if (showWaves && (lastWave<0 || flowing && now-lastWave>=(playing?30:65))) {
+    if (showWaves && (lastWave<0 || flowing && now-lastWave>=(playing?15:50))) {
       drawWaves()
       lastWave=now
     }

@@ -86,6 +86,7 @@
     var rafId = 0;
     var inView = true;
     var lastTime = performance.now();
+    var lastPaint = 0;
     var phase = mode === "soft" ? 2.1 : 0;
 
     var ribbons = [
@@ -157,7 +158,11 @@
       var dt = Math.min(0.08, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       stepColors(dt);
-      draw(now);
+      // These slow background ribbons share the frame budget with the decks.
+      if (now - lastPaint >= 32) {
+        draw(now);
+        lastPaint = now;
+      }
       rafId = requestAnimationFrame(tick);
     }
 
