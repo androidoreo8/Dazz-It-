@@ -179,6 +179,10 @@ internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
                 album = meta.album, durationMs = meta.durationMs.coerceAtLeast(0L)),
                 durationMs = meta.durationMs.coerceAtLeast(0L))
         }
+    }, onApprovalChanged = { request ->
+        synchronized(pcApproval) {
+            if (dacItRx.get() === rx) pcApproval.value = request
+        }
     })
     rx.context = getApplication<Application>()
     rx.options = options
@@ -278,6 +282,7 @@ internal fun DazzitViewModel.stopDacIt(lost: Boolean = false) {
     val rx = dacItRx.getAndSet(null) ?: return
     if (!lost) reconnect.cancel()
     rx.close()
+    synchronized(pcApproval) { pcApproval.value = null }
     pcmReceiverOutput.resetVolume()
     if (_uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverListener.onStop()
     if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) setWidditPlayback(WidditPlayback.SOLO)

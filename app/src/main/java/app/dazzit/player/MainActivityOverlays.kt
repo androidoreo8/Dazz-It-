@@ -218,7 +218,10 @@ internal fun BoxScope.MainActivityOverlays(
         },
     )
     val requests = vm.roster.requests.collectAsState()
-    requests.value.firstOrNull()?.let { guest ->
+    val pcRequest = vm.pcApproval.collectAsState()
+    val guest = requests.value.firstOrNull()
+    val peer = pcRequest.value
+    if (guest != null) {
         HigSimpleAlertDialog(
             title = "Join Widdit?",
             message = guest.name,
@@ -226,6 +229,15 @@ internal fun BoxScope.MainActivityOverlays(
             dismissLabel = "Noddit",
             onConfirm = { vm.roster.decide(guest.id, true) },
             onDismissRequest = { vm.roster.decide(guest.id, false) },
+        )
+    } else if (peer != null) {
+        HigSimpleAlertDialog(
+            title = "Allow computer?",
+            message = "${peer.name}\n${peer.address}",
+            confirmLabel = "Allow",
+            dismissLabel = "Deny",
+            onConfirm = { vm.decidePcApproval(peer.id, true) },
+            onDismissRequest = { vm.decidePcApproval(peer.id, false) },
         )
     }
     if (showOutputHubSheet) {

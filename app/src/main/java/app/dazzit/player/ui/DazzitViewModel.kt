@@ -2427,6 +2427,12 @@ class DazzitViewModel internal constructor(
 
     internal val roster = RoomRoster()
 
+    internal val pcApproval = kotlinx.coroutines.flow.MutableStateFlow<app.dazzit.player.stream.dacit.PcApprovalRequest?>(null)
+
+    internal fun decidePcApproval(id: Long, allow: Boolean) {
+        dacItRx.get()?.decidePcApproval(id, allow)
+    }
+
     internal fun kickGuest(id: Long) { dacItTx?.hub?.kick(id) }
 
     internal fun guestMute(muted: Boolean) = guestMuteImpl(muted)
