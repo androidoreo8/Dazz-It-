@@ -78,10 +78,18 @@ internal fun PopupGlass(
     modifier: Modifier,
     shape: Shape,
     lightVelocity: () -> Offset = { Offset.Zero },
+    menu: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!popupCustomSurfaceActive()) {
-        Box(modifier.higMaterial(HigMaterial.Thick, shape)) {
+        Box(
+            modifier.higMaterial(
+                material = HigMaterial.Thick,
+                shape = shape,
+                minTranslucentAlpha = if (menu) MIN_MENU_TINT_ALPHA else 0.55f,
+                enforceMinAlpha = menu,
+            ),
+        ) {
             CompositionLocalProvider(LocalInPopupGlass provides false) { content() }
         }
         return
@@ -110,7 +118,11 @@ internal fun PopupGlass(
     val lens = if (optics && finish == SurfaceFinish.LIQUID && Build.VERSION.SDK_INT >= 33) {
         remember { createLiquidLensShader() }
     } else null
-    val tint = popupTintForFinish(finish, dark, policy.cardTransparency, finishColors)
+    val tint = if (menu) {
+        menuTintForFinish(finish, dark, policy.cardTransparency, finishColors)
+    } else {
+        popupTintForFinish(finish, dark, policy.cardTransparency, finishColors)
+    }
     val style = LiquidGlassStyle.Overlay
     val rim = when (finish) {
         SurfaceFinish.LIQUID -> Modifier.border(1.dp, liquidRimBrush(dark), shape)
@@ -215,6 +227,20 @@ private fun popupCover(dark: Boolean, transparency: Float): Float {
     val solid = 1f - transparency.coerceIn(0f, MAX_CARD_TRANSPARENCY) / MAX_CARD_TRANSPARENCY
     val least = if (dark) 0.22f else 0.30f
     return least + (1f - least) * solid * solid * solid * solid
+}
+
+internal const val MIN_MENU_TINT_ALPHA = 0.86f
+
+/** Keeps popover menus readable over bright artwork across all shells and finishes. */
+internal fun menuTintForFinish(
+    finish: SurfaceFinish,
+    dark: Boolean,
+    transparency: Float,
+    colors: FinishColors,
+): Color {
+    val base = popupTintForFinish(finish, dark, transparency, colors)
+    return if (finish.isSolid || finish.isOpaquePhysical) base
+    else base.copy(alpha = base.alpha.coerceAtLeast(MIN_MENU_TINT_ALPHA))
 }
 
 internal fun popupTintForFinish(

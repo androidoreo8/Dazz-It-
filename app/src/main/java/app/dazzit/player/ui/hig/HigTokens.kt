@@ -237,10 +237,12 @@ internal fun resolveHigSurfaceColor(
     isDark: Boolean,
     policy: HigSurfacePolicy,
     minTranslucentAlpha: Float = 0.55f,
+    enforceMinAlpha: Boolean = false,
 ): Color {
     if (policy.solidSurface) return material.tintColor(isDark, 1f).copy(alpha = 1f)
     val base = material.tintColor(isDark, 0.7f)
-    return base.copy(alpha = cardOpacity(base.alpha.coerceAtLeast(minTranslucentAlpha), policy.cardTransparency))
+    val alpha = cardOpacity(base.alpha.coerceAtLeast(minTranslucentAlpha), policy.cardTransparency)
+    return base.copy(alpha = if (enforceMinAlpha) alpha.coerceAtLeast(minTranslucentAlpha) else alpha)
 }
 
 /**
@@ -255,6 +257,8 @@ fun Modifier.higMaterial(
     shape: Shape,
     hazeState: HazeState? = null,
     blurProgress: Float = 1f,
+    minTranslucentAlpha: Float = 0.55f,
+    enforceMinAlpha: Boolean = false,
 ): Modifier = composed {
     val colors = rememberHigColors()
     val hairline = higHairline()
@@ -277,7 +281,7 @@ fun Modifier.higMaterial(
         val step = quantizeBlurStep(progress, 8)
         val stepFraction = step / 8f
         val base = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-        val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy)
+        val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy, minTranslucentAlpha, enforceMinAlpha)
         val animatedTint = if (progress >= 0.999f) targetTint else targetTint.copy(alpha = targetTint.alpha * focusCurve(progress))
         val targetRadius = material.blurRadius * stepFraction
         val scale = dockBlurScale()
@@ -293,7 +297,7 @@ fun Modifier.higMaterial(
             .border(width = hairline, color = borderColor, shape = shape)
             .litByVideo(shape)
     } else {
-        val fallbackColor = resolveHigSurfaceColor(material, colors.isDark, policy)
+        val fallbackColor = resolveHigSurfaceColor(material, colors.isDark, policy, minTranslucentAlpha, enforceMinAlpha)
         val resolvedColor = if (policy.solidSurface || progress >= 0.999f) {
             fallbackColor
         } else {
