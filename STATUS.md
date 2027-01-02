@@ -1,6 +1,6 @@
 # Status
 
-## Stable 2.5.0
+## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
 - Device checks on that build, Lenovo Y700 and Samsung A04: local and online playback, online songs changing in the background (two of three runs passed), online Widdit join, leave and own-song restore, matching settings cards.
