@@ -33,7 +33,7 @@ A new site with a touchable copy of the app inside the page. The page is built a
 
 ## 3. Android TV
 
-The first version is built for remote control use. It needs a test on the TV, then goes out as a beta before any stable release.
+The first version is built for remote control use. It needs a test on the TV, then goes out as a beta before any stable release. Mixxit+ joins the TV version if it fits in the TV's memory. If splitting songs there is too slow, a phone or tablet could split them for it.
 
 ## 4. Hardware proof
 
@@ -52,6 +52,10 @@ Finish the checks that need real equipment. No new features.
 Approved or already started, in this order.
 
 1. Lyrics timed word by word on the device, then the optional Stem maps mode in dazu!
+   - Builds on Mixxit+, so that must be solid first. It only needs the vocals, not all four parts.
+   - Phones and tablets come first. Each song is timed once.
+   - Share the finished timings with the TV through device sync, so the TV does not have to split songs.
+   - The TV times songs itself only if a real test shows it can cope.
 2. Sending song files between your own devices, including over USB
 3. Dazz Draw pulls from a friend's device, only when both agree
 4. Converting PCM to DSD while playing. The setting and the core exist, but the output is not connected
