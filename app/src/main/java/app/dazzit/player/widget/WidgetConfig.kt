@@ -18,7 +18,7 @@ enum class WidgetKind(val title: String, val note: String) {
     PLAYER("Now Playing", "Song, artwork and controls"),
     LIBRARY("Library", "Covers that play or open"),
     CONTROLS("Controls", "Any buttons, any order"),
-    STATS("Dazz Wazz It", "Your listening"),
+    STATS("Dazz Wazzit!", "Your listening"),
     HOME("Home", "Song and quick jumps"),
     TRIP("Rive", "Song, time left and Rive"),
 }
@@ -94,7 +94,7 @@ enum class WidgetButton(val id: String, val title: String) {
     SMART_DJ("smart_dj", "Smart DJ"),
     OUTPUT("output", "Output"),
     LIBRARY("library", "Library"),
-    RECAP("recap", "Dazz Wazz It"),
+    RECAP("recap", "Dazz Wazzit!"),
     RIVE("rive", "Rive playlists"),
     ;
 

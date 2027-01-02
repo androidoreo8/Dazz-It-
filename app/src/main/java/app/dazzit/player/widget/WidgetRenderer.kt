@@ -187,7 +187,7 @@ private class FacePainter(
         listOf(state.title, state.artist, "Open Dazz It!").filter { it.isNotBlank() }.joinToString(". ")
 
     private fun spokenStats(stats: WidgetStatsState): String =
-        "Today ${formatWrappedDuration(stats.todayMs)}. Streak ${days(stats.streak)}. Open Dazz Wazz It"
+        "Today ${formatWrappedDuration(stats.todayMs)}. Streak ${days(stats.streak)}. Open Dazz Wazzit!"
 
     private fun extraLines(): List<String> = buildList {
         if (config.showArtist && state.artist.isNotBlank()) add(state.artist)
