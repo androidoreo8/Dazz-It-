@@ -123,7 +123,7 @@ def settings_home():
         if d.app_current().get("package") != APP:
             start()
     tap("Settings", need=False)
-    tap("Player UI", need=False)  # Settings reopens on the tab used last.
+    tap("Player", need=False)  # Settings reopens on the tab used last.
 
 
 def first_run():
@@ -216,7 +216,7 @@ def lyrics():
 
 def settings():
     settings_home()
-    for tab in ("Player UI", "Library Interface", "Widgets UI", "Audio", "DSP", "Appearance", "Storage", "About"):
+    for tab in ("Player", "Library", "Widgets", "Audio", "DSP", "Appearance", "Storage", "About"):
         if tap(tab, wait=3, need=False):
             shot(f"settings {tab}")
 

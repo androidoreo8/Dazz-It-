@@ -6,6 +6,12 @@
 - Performance mode defaults on for weak, low-RAM and 32-bit-only TVs. TV declines native DSD prompts. No changes to playback engines, fidelity or phone layouts. See [Android TV](docs/ANDROID-TV.md) for limits and checks.
 - Added 960 by 540 dp Robolectric remote, focus, Back, text and phone routing coverage plus an ARMv7-only updater case. Verified source manifest, banner dimensions, Kotlin syntax and whitespace only. **Not built, tests not run, no device or TV validation.** CI must check compilation, merged manifest and tests. Real TV checks include remote focus, provider pages, keyboard, storage, pairing, rooms, video, ambient mode, background playback and ARMv7 installation and update.
 
+## Privacy and safety fixes for 2.5.0, unreleased
+
+- 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).
+- All 29 leaderboard worker Node tests passed. Focused Kotlin unit tests added; Android/Rust builds, tests, R8 and device checks not run.
+- 2027-01-02: Moved "Filter AI music" and "Reset AI filter allowlist" from Advanced to Library settings, renamed Player UI/Library Interface/Widgets UI page titles to Player/Library/Widgets (keeping old names in search keywords), removed the duplicate Player group heading; not built.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.

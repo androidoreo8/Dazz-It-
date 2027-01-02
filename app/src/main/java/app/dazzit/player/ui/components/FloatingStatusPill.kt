@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -93,6 +94,7 @@ internal fun TopStatusPill(
 }
 
 /** Sheet notices can wrap. Only the top notification expands to a separate action row. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun FloatingStatusPill(
     text: String,
@@ -153,10 +155,11 @@ internal fun FloatingStatusPill(
                 if (!expanded) trailing?.invoke()
             }
             if (expanded && expandedActions != null) {
-                Row(
+                // Three buttons wrap on a 320 dp screen instead of squeezing the last one.
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) { expandedActions() }
             }
         }

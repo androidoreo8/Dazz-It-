@@ -529,10 +529,11 @@ class MainActivity : ComponentActivity() {
         if (previousHandler?.javaClass?.name?.startsWith("app.dazzit.player") != true) {
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
                 runCatching {
-                    val stack = android.util.Log.getStackTraceString(throwable).take(1200)
+                    val rawCrash = "${throwable.javaClass.simpleName}: ${throwable.message.orEmpty()}\n" +
+                        android.util.Log.getStackTraceString(throwable)
                     app.dazzit.player.hardware.PlaybackDiagnosticsLog.record(
                         "CRASH(${thread.name})",
-                        "${throwable.javaClass.simpleName}: ${throwable.message.orEmpty()}\n$stack",
+                        app.dazzit.player.hardware.PlaybackDiagnosticsLog.redactCrashText(rawCrash).take(1200),
                     )
                 }
                 previousHandler?.uncaughtException(thread, throwable)
