@@ -70,7 +70,7 @@ object AudioTagWriter {
                         writtenSidecarUri = Uri.fromFile(lrcFile).toString(),
                         message = "Saved ${lrcFile.name}",
                     )
-                } catch (_: java.nio.file.FileAlreadyExistsException) {
+                } catch (_: ExistingLyricsException) {
                     lyricsConflict
                 } catch (e: Exception) {
                     writeLrcAppFallback(context, baseName, trackId, lrcBytes, replaceExisting)
@@ -139,8 +139,13 @@ object AudioTagWriter {
     }
 
     private fun writeSidecar(file: File, bytes: ByteArray, replaceExisting: Boolean) {
-        if (replaceExisting) writeLocalBytes(file, bytes)
-        else bytes.inputStream().use { Files.copy(it, file.toPath()) }
+        if (replaceExisting) return writeLocalBytes(file, bytes)
+        // Create exclusively, even if another writer got here after the menu opened.
+        try {
+            bytes.inputStream().use { Files.copy(it, file.toPath()) }
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            throw ExistingLyricsException()
+        }
     }
 
     private fun writeLrcAppFallback(
@@ -160,7 +165,7 @@ object AudioTagWriter {
                 writtenSidecarUri = Uri.fromFile(outFile).toString(),
                 message = "Saved ${outFile.name} in app Lyrics folder",
             )
-        } catch (_: java.nio.file.FileAlreadyExistsException) {
+        } catch (_: ExistingLyricsException) {
             lyricsConflict
         } catch (e: Exception) {
             TagWriteResult(succeeded = false, message = e.message ?: "Failed saving LRC")

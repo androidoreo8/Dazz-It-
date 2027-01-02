@@ -27,9 +27,10 @@ class TagEdit(
         ).all { it == null }
 }
 
-/** The file can't be edited safely. Nothing has been written to it when this is thrown. */
+/** Only a no-replacement lyrics save can raise this, before the original is touched. */
 internal class ExistingLyricsException : IOException()
 
+/** The file can't be edited safely. Nothing has been written to it when this is thrown. */
 internal class TagFormatException(message: String) : IOException(message)
 
 internal fun unsafeTags(message: String): Nothing = throw TagFormatException(message)

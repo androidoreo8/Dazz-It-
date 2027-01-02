@@ -117,7 +117,9 @@ private fun DazzitViewModel.writeLyrics(track: LibraryTrack, source: TrackLyrics
         val text = withContext(Dispatchers.Default) { LyricsResolver.savedLrc(source, offset) }
         if (!_uiState.value.matchesLyrics(track, source)) return@launch
         val result = if (embed && uri != null) {
-            AudioTagWriter.writeTags(getApplication(), uri, TagEdit(lyrics = text, replaceLyrics = replace))
+            AudioTagWriter.writeTags(getApplication(), uri, TagEdit(lyrics = text, replaceLyrics = replace)) {
+                _uiState.value.matchesLyrics(track, source)
+            }
         } else {
             AudioTagWriter.writeLrcSidecar(getApplication(), uri, text, track.id, replaceExisting = replace)
         }
