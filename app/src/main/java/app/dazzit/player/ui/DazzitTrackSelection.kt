@@ -299,7 +299,7 @@ internal fun DazzitViewModel.choose(
             play(matched.copy(id = track.id), reader.takeIf { matched.videoId != null }) {
                 matched.videoId == null || !stalePreparation(reader)
             }
-            if (track.id.startsWith("spotify:")) resolveSpotifyCanvasForTrack(matched, explicitSpotifyTrackId = spotifyTrackId)
+            if (track.id.startsWith("spotify:")) resolveSpotifyCanvasForTrack(matched.copy(id = track.id), explicitSpotifyTrackId = spotifyTrackId)
         }
         return
     }
