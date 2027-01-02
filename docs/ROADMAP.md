@@ -61,7 +61,6 @@ Nobody has promised these. Each needs a yes from the owner.
 | Idea | Current advice |
 |---|---|
 | Telegram streaming | Best of this group. Only your own saved music, as an optional add-on. Privacy and limits come first |
-| Likes sent to Spotify | The way the app signs in to Spotify today has no official permission for this. It would need a separate Spotify sign-in |
 | DSD1024 and DSD2048 | Only for DACs that accept them. Today the app stops at DSD512 |
 | Shuffle only rated songs | Small. Undecided |
 | Full credits and guest artist pages | Small to medium |
@@ -73,7 +72,7 @@ Nobody has promised these. Each needs a yes from the owner.
 
 ## Not planned
 
-Song recognition by sound, other app languages for now, a side-by-side nightly app, AirPlay, 2.1 speaker routing, paid Draw pulls and system audio capture.
+Song recognition by sound, other app languages for now, a side-by-side nightly app, AirPlay, 2.1 speaker routing, paid Draw pulls, system audio capture, and sending likes to Spotify, which limits small apps to a handful of named users.
 
 ## Old codes
 
