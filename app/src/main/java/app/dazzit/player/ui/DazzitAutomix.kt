@@ -115,7 +115,9 @@ internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTra
 
 internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.AutomixBridge = object : app.dazzit.player.hardware.AutomixBridge {
     override fun isEnabled(): Boolean =
-        _uiState.value.widditPlayback.canPreload && app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+        app.dazzit.player.core.dsp.PureModeGate.allowsProcessing &&
+            _uiState.value.widditPlayback.canPreload &&
+            app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
 
     override fun onMixActive(active: Boolean) {
         corePlayer.setAutomixActive(active)
@@ -127,11 +129,13 @@ internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.A
     override fun strictNativeRelock(): Boolean = app.dazzit.player.data.DixxitMixStore.strictNativeFlow.value
 
     override fun readyStem(trackId: String) =
-        readyOutro?.takeIf { it.first == trackId && app.dazzit.player.data.VocalStemPackStore.state.value.enabled }?.second
+        if (!app.dazzit.player.core.dsp.PureModeGate.allowsProcessing) null
+        else readyOutro?.takeIf { it.first == trackId && app.dazzit.player.data.VocalStemPackStore.state.value.enabled }?.second
 
     override fun onStylePlayed(preset: app.dazzit.player.data.DixxitPreset) = mixStyles.played(preset)
 
     override fun introCueMs(fromId: String, trackId: String): Long? {
+        if (!app.dazzit.player.core.dsp.PureModeGate.allowsProcessing) return null
         if (dixxitStore.getMix(fromId, trackId)?.preset == app.dazzit.player.data.DixxitPreset.CUSTOM) return 0L
         val state = _uiState.value
         val track = state.widditNext?.track?.takeIf { it.id == trackId } ?: state.queue.firstOrNull { it.id == trackId }

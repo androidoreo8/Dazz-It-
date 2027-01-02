@@ -18,6 +18,7 @@ import app.dazzit.player.core.dsp.ImpulseLibrary
 import app.dazzit.player.core.dsp.Iso226LoudnessSettings
 import app.dazzit.player.core.dsp.LookaheadLimiterSettings
 import app.dazzit.player.core.dsp.PcmEffects
+import app.dazzit.player.core.dsp.PureModeGate
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.ReplayGainEngine
 import app.dazzit.player.core.dsp.ReplayGainMode
@@ -84,6 +85,7 @@ internal class PlaybackDsp(
 ) {
     fun apply(state: DazzitUiState, saved: UserSettings, track: LibraryTrack?) {
         // A listening test compares two EQs, so nothing else may change the sound.
+        PureModeGate.setActive(saved.pureMode && state.eqAudition == null)
         val pure = saved.pureMode || state.eqAudition != null
         val settings = if (pure) saved.withoutEffects() else saved
         val st = when {

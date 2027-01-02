@@ -73,6 +73,7 @@ internal data class RustDspSnapshot(
             r2rDac: R2rDacSettings,
             gain: ReplayGainProcessor.Target,
         ): RustDspSnapshot {
+            if (!app.dazzit.player.core.dsp.PureModeGate.allowsProcessing) return RustDspSnapshot()
             val iso = PcmEffects.globalIso226Loudness
             val limiter = PcmEffects.globalLookaheadLimiter
             return RustDspSnapshot(

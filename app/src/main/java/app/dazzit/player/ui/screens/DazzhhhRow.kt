@@ -111,17 +111,24 @@ private fun NoisePanel(vm: DazzitViewModel, state: DazzitUiState, status: NoiseS
         requestedRoute = null
     }
     Text("Dynamic Noise Compensation", style = HigType.footnote, color = MaterialTheme.colorScheme.primary)
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     HigToggleRow(
         "Lift quiet parts", saved.enabled,
         { enable ->
-            denied = false
-            if (enable && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestedRoute = route
-                permission.launch(Manifest.permission.RECORD_AUDIO)
-            } else vm.saveNoise(route, saved.copy(enabled = enable))
+            if (promptOff != null) {
+                promptOff()
+            } else {
+                denied = false
+                if (enable && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestedRoute = route
+                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                } else vm.saveNoise(route, saved.copy(enabled = enable))
+            }
         },
-        modifier = Modifier.testTag("dazzhhh_toggle"),
-        enabled = saved.enabled || state.roomAvailable(),
+        modifier = Modifier.pureModeDim(pure).testTag("dazzhhh_toggle"),
+        subtitle = if (pure) PAUSED_BY_PURE_MODE else null,
+        enabled = saved.enabled || state.roomAvailable() || pure,
         showDivider = false,
     )
     Text(
@@ -135,7 +142,7 @@ private fun NoisePanel(vm: DazzitViewModel, state: DazzitUiState, status: NoiseS
         state.activeTrack?.codec?.isDsd() == true -> "Paused for DSD."
         !state.roomAvailable() -> "Connect headphones and choose stereo or mono music."
         !saved.enabled -> null
-        state.settings.pureMode -> "Paused by Pure Mode."
+        pure -> PAUSED_BY_PURE_MODE
         state.eqAudition != null -> "Paused during the listening test."
         !state.isPlaying -> "Play music to start listening."
         else -> status.message

@@ -63,8 +63,9 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         combine(
             app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
             app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow,
+            app.dazzit.player.core.dsp.PureModeGate.activeFlow,
             _uiState.map { if (it.widditPlayback.privateDecks) it.activeTrack?.id else null }.distinctUntilChanged(),
-        ) { live, smart, id -> id.takeIf { live && smart } }
+        ) { live, smart, pure, id -> id.takeIf { live && smart && !pure } }
             .distinctUntilChanged().collectLatest { id ->
                 if (id != null && _uiState.value.activeTrack?.id == id) matchUpcomingTracks(automatic = true)
             }
@@ -77,13 +78,14 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         combine(
             app.dazzit.player.data.DixxitMixStore.autoEnabledFlow,
             _uiState.map { it.widditPlayback.canPreload }.distinctUntilChanged(),
-        ) { enabled, allowed -> enabled && allowed }.distinctUntilChanged().collect { enabled ->
+            app.dazzit.player.core.dsp.PureModeGate.activeFlow,
+        ) { enabled, allowed, pure -> enabled && allowed && !pure }.distinctUntilChanged().collect { enabled ->
             _uiState.update { st ->
                 st.copy(
-                    automixStatus = if (enabled) {
-                        st.automixStatus.copy(enabled = true)
-                    } else {
-                        app.dazzit.player.core.AutomixStatus(enabled = false)
+                    automixStatus = when {
+                        enabled -> st.automixStatus.copy(enabled = true)
+                        st.automixStatus.inMix -> st.automixStatus
+                        else -> app.dazzit.player.core.AutomixStatus(enabled = false)
                     }
                 )
             }

@@ -1803,7 +1803,9 @@ class DazzitViewModel internal constructor(
         val before = _uiState.value
         if (before.upNextQueue.size <= 1 || automatic && before.automixStatus.inMix) return
         val ordered = withContext(Dispatchers.Default) { harmonyOrder(before.upNextQueue, before.activeTrack) }
-        if (automatic && (!_uiState.value.widditPlayback.privateDecks || !app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.value ||
+        if (automatic && (!app.dazzit.player.core.dsp.PureModeGate.allowsProcessing ||
+                !_uiState.value.widditPlayback.privateDecks ||
+                !app.dazzit.player.data.DixxitMixStore.autoEnabledFlow.value ||
                 !app.dazzit.player.data.DixxitMixStore.autoSmartQueueFlow.value)) return
         _uiState.update { it.applyHarmonyOrder(before, ordered, automatic) }
         if (_uiState.value.upNextQueue === ordered && ordered.first().id != before.upNextQueue.first().id) {

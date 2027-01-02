@@ -62,6 +62,9 @@ import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.screens.DazzUSoundProfileScreen
+import app.dazzit.player.ui.screens.PAUSED_BY_PURE_MODE
+import app.dazzit.player.ui.screens.pureModeDim
+import app.dazzit.player.ui.screens.rememberPureModeOffPrompt
 
 private data class EasyEqDoc(val title: String, val body: String)
 
@@ -83,6 +86,8 @@ fun EasyEqTab(
     var activeDoc by remember { mutableStateOf<EasyEqDoc?>(null) }
     var showDazzu by remember { mutableStateOf(false) }
     val vm = app.dazzit.player.ui.screens.LocalAudioTools.current
+    val promptPureOff = rememberPureModeOffPrompt()
+    val purePaused = promptPureOff != null
 
     fun showInfo(title: String, body: String) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -192,12 +197,17 @@ fun EasyEqTab(
             HigToggleRow(
                 title = if (profile.activeCopy == null) "Moods & dynamics" else "Dynamics",
                 subtitle = when {
+                    purePaused -> PAUSED_BY_PURE_MODE
                     profile.activeCopy != null -> "Select a mood to return to the dial."
                     profile.enabled -> "Tuned with ${profile.presetName.replace('_', ' ')}"
                     else -> "Bypassed for ${state.activeRoute.label}"
                 },
                 checked = profile.enabled,
-                onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = en) } },
+                onCheckedChange = { en ->
+                    if (promptPureOff != null) promptPureOff()
+                    else EasyEqPrefs.updateActiveProfile(context) { it.copy(enabled = en) }
+                },
+                modifier = Modifier.pureModeDim(purePaused),
             )
             Row(
                 modifier = Modifier
@@ -254,10 +264,14 @@ fun EasyEqTab(
             ) {
                 HigToggleRow(
                     title = "Output Limiter",
-                    subtitle = "Helps tame peaks when moods are enabled",
+                    subtitle = if (purePaused) PAUSED_BY_PURE_MODE
+                    else "Helps tame peaks when moods are enabled",
                     checked = profile.outputLimiter,
-                    onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(outputLimiter = en) } },
-                    modifier = Modifier.weight(1f).dapTarget { action ->
+                    onCheckedChange = { en ->
+                        if (promptPureOff != null) promptPureOff()
+                        else EasyEqPrefs.updateActiveProfile(context) { it.copy(outputLimiter = en) }
+                    },
+                    modifier = Modifier.weight(1f).pureModeDim(purePaused).dapTarget { action ->
                         if (action == DapAction.RADIAL_MENU) {
                             showInfo(
                                 "Output Limiter",
@@ -373,7 +387,8 @@ fun EasyEqTab(
                                 )
                                 .higPressable(
                                     onClick = {
-                                        EasyEqPrefs.updateActiveProfile(context) { it.copy(compressorMode = mode) }
+                                        if (promptPureOff != null) promptPureOff()
+                                        else EasyEqPrefs.updateActiveProfile(context) { it.copy(compressorMode = mode) }
                                     },
                                 )
                                 .padding(vertical = 7.dp),

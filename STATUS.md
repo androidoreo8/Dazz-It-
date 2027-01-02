@@ -1016,6 +1016,8 @@ Built by: Claude Opus 5.6 (coordination, playback, memory and storage work, F20 
 
 ## v1.0.17-nightly.1 (151) — release candidate
 
+Pure Mode master switch: `PureModeGate` now gates every sample-altering path (EQ, ReplayGain, loudness matching, Crossfeed, Dazzmosphere, Dazzhhh, correction file, speed and pitch, 432 Hz, tube, R2R, dither, ISO 226, limiter, balance, compressor, skip silence, MixxIt! automatic/custom blends, and Mixxit+ stems). Gapless, volume, Direct USB and output choices stay untouched. Saved settings are never overwritten and return when Pure Mode turns off. An active blend finishes cleanly before staying pure. Dimmed affected switches show "Paused by Pure Mode" and offer to turn Pure Mode off on tap; the "MixxIt! ..., waiting for next" line hides while Pure Mode is on. `rust-core/src/fidelity.rs` is unchanged. Unverified on hardware devices, emulators, and ARMv7.
+
 New sound tools: Pure Mode, Crossfeed, correction files (WAV) and a rebuilt DazzU blind test with equal loudness and repeat checks. Results from the old DazzU should not be trusted.
 
 New library tools: Library health, "Which version is this?", album and playlist download folders with an `.m3u8` file, Prefer CD Quality, Source status and a start page for any library place.

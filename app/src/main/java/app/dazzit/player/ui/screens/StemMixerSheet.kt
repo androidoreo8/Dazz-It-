@@ -36,8 +36,15 @@ internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
         state.receiverSnapshot.listening || track.durationMs <= 0 || track.format.channels !in 1..2) return
 
     val song = StemSong(track.id, uri, track.cueStartMs, track.cueEndMs, track.durationMs)
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     var open by remember(song) { mutableStateOf(false) }
-    HigNavigationRow("Mixxit+", { open = true }, subtitle = "Stem Mixer")
+    HigNavigationRow(
+        "Mixxit+",
+        { if (promptOff != null) promptOff() else open = true },
+        modifier = Modifier.pureModeDim(pure),
+        subtitle = if (pure) PAUSED_BY_PURE_MODE else "Stem Mixer",
+    )
     if (!open) return
     HigSheet(onDismissRequest = { open = false }) {
         val scroll = rememberScrollState()

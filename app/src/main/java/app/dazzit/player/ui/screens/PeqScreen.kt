@@ -503,23 +503,26 @@ fun PeqScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
+                            val peqPromptOff = rememberPureModeOffPrompt()
+                            val peqPure = peqPromptOff != null
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = when {
+                                        peqPure -> PAUSED_BY_PURE_MODE
                                         peqActive && dualEnabled -> "L ${uiState.eqPreset.bands.size}, R ${uiState.eqPreset.rightBands.size} bands"
                                         peqActive -> "${uiState.eqPreset.bands.size} of ${PeqEngine.MAX_BANDS} bands"
                                         otherDspSummary.isNotBlank() -> "PEQ off, other effects on: $otherDspSummary"
                                         else -> "Off"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (peqActive || otherDspSummary.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (!peqPure && (peqActive || otherDspSummary.isNotBlank())) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             app.dazzit.player.ui.hig.HigSwitch(
                                 checked = uiState.eqEnabled,
-                                onCheckedChange = onToggleEq,
-                                modifier = Modifier.testTag("eq_enable_switch"),
+                                onCheckedChange = { if (peqPromptOff != null) peqPromptOff() else onToggleEq(it) },
+                                modifier = Modifier.pureModeDim(peqPure).testTag("eq_enable_switch"),
                             )
                         }
                     }
@@ -660,8 +663,11 @@ fun PeqScreen(
 
                 if (activeTab == DspSectionTab.TONE_DITHER) {
                     item {
+                        val balPromptOff = rememberPureModeOffPrompt()
+                        val balPure = balPromptOff != null
                         val bal = uiState.settings.channelBalance.coerceIn(-1f, 1f)
                         val balLabel = when {
+                            balPure -> PAUSED_BY_PURE_MODE
                             kotlin.math.abs(bal) <= 0.005f -> "Center"
                             bal < 0f -> "L ${(kotlin.math.abs(bal) * 100).toInt()}%"
                             else -> "R ${(bal * 100).toInt()}%"
@@ -669,7 +675,7 @@ fun PeqScreen(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).pureModeDim(balPure),
                         ) {
                             val balCenter = rememberSliderDetent(0f, 0.06f)
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -681,7 +687,7 @@ fun PeqScreen(
                                     Text("Balance", style = MaterialTheme.typography.titleSmall)
                                     if (kotlin.math.abs(bal) > 0.005f) {
                                         TextButton(
-                                            onClick = { onChannelBalanceChange(0f) },
+                                            onClick = { if (balPromptOff != null) balPromptOff() else onChannelBalanceChange(0f) },
                                             modifier = Modifier.testTag("eq_lr_balance_reset"),
                                         ) { Text("Center") }
                                     }
@@ -694,8 +700,12 @@ fun PeqScreen(
                                     HigSlider(
                                         value = bal,
                                         onValueChange = { raw ->
-                                            val snapped = (balCenter.snap(raw) * 100f).roundToInt() / 100f
-                                            onChannelBalanceChange(snapped.coerceIn(-1f, 1f))
+                                            if (balPromptOff != null) {
+                                                balPromptOff()
+                                            } else {
+                                                val snapped = (balCenter.snap(raw) * 100f).roundToInt() / 100f
+                                                onChannelBalanceChange(snapped.coerceIn(-1f, 1f))
+                                            }
                                         },
                                         onValueChangeFinished = balCenter::release,
                                         valueRange = -1f..1f,

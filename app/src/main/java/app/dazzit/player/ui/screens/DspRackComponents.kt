@@ -71,6 +71,8 @@ fun GraphicEqDeckCard(
     otherDspActiveSummary: String = "",
 ) {
     val motion = LocalDazzitMotion.current
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -87,12 +89,13 @@ fun GraphicEqDeckCard(
                 Text("${bandsDb.size}-Band Graphic EQ", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = when {
+                        pure -> PAUSED_BY_PURE_MODE
                         enabled -> "${bandsDb.size}-band active"
                         otherDspActiveSummary.isNotBlank() -> "GEQ off, other effects on: $otherDspActiveSummary"
                         else -> "Bypassed"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (enabled || otherDspActiveSummary.isNotBlank()) {
+                    color = if (!pure && (enabled || otherDspActiveSummary.isNotBlank())) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -107,8 +110,8 @@ fun GraphicEqDeckCard(
             }
             app.dazzit.player.ui.hig.HigSwitch(
                 checked = enabled,
-                onCheckedChange = onToggle,
-                modifier = Modifier.testTag("geq_enable_switch"),
+                onCheckedChange = { if (promptOff != null) promptOff() else onToggle(it) },
+                modifier = Modifier.pureModeDim(pure).testTag("geq_enable_switch"),
             )
         }
 
@@ -273,6 +276,8 @@ fun ToneAndDitherCard(
     onUpdateR2rDac: (R2rDacSettings) -> Unit = {},
     eqActiveInChain: Boolean? = null,
 ) {
+    val tonePromptOff = rememberPureModeOffPrompt()
+    val tonePure = tonePromptOff != null
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -293,15 +298,15 @@ fun ToneAndDitherCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Bass and Treble", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "100 Hz and 10 kHz",
+                        text = if (tonePure) PAUSED_BY_PURE_MODE else "100 Hz and 10 kHz",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 app.dazzit.player.ui.hig.HigSwitch(
                     checked = toneEnabled,
-                    onCheckedChange = onToggleTone,
-                    modifier = Modifier.testTag("tone_enable_switch"),
+                    onCheckedChange = { if (tonePromptOff != null) tonePromptOff() else onToggleTone(it) },
+                    modifier = Modifier.pureModeDim(tonePure).testTag("tone_enable_switch"),
                 )
             }
 
@@ -398,6 +403,8 @@ fun DitherCustomizableCard(
     onUpdate: (DitherSettings) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -414,10 +421,10 @@ fun DitherCustomizableCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Output Dither", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (settings.enabled) {
-                        "${settings.shape.title}, ${settings.bitDepth.title}"
-                    } else {
-                        "Off (Bit-Perfect safe)"
+                    text = when {
+                        pure -> PAUSED_BY_PURE_MODE
+                        settings.enabled -> "${settings.shape.title}, ${settings.bitDepth.title}"
+                        else -> "Off (Bit-Perfect safe)"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -425,8 +432,8 @@ fun DitherCustomizableCard(
             }
             app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
-                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
-                modifier = Modifier.testTag("dither_enable_switch"),
+                onCheckedChange = { if (promptOff != null) promptOff() else onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.pureModeDim(pure).testTag("dither_enable_switch"),
             )
         }
 
@@ -526,6 +533,8 @@ fun TubeAmpSimulatorCard(
     eqActiveInChain: Boolean? = null,
 ) {
     val motion = LocalDazzitMotion.current
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -542,10 +551,10 @@ fun TubeAmpSimulatorCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Tube Amplifier Simulator", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (settings.isAudiblyChanging()) {
-                        "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
-                    } else {
-                        "Bypassed (Asymmetric harmonic & transformer voicing)"
+                    text = when {
+                        pure -> PAUSED_BY_PURE_MODE
+                        settings.isAudiblyChanging() -> "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
+                        else -> "Bypassed (Asymmetric harmonic & transformer voicing)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -553,8 +562,8 @@ fun TubeAmpSimulatorCard(
             }
             app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
-                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
-                modifier = Modifier.testTag("tube_amp_enable_switch"),
+                onCheckedChange = { if (promptOff != null) promptOff() else onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.pureModeDim(pure).testTag("tube_amp_enable_switch"),
             )
         }
         val eqRelationTube = when (eqActiveInChain) {
@@ -654,6 +663,8 @@ fun R2rDacSimulatorCard(
     eqActiveInChain: Boolean? = null,
 ) {
     val motion = LocalDazzitMotion.current
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -670,10 +681,10 @@ fun R2rDacSimulatorCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text("R2R DAC Simulator", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = if (settings.isAudiblyChanging()) {
-                        "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
-                    } else {
-                        "Bypassed (Discrete resistor-ladder voicing)"
+                    text = when {
+                        pure -> PAUSED_BY_PURE_MODE
+                        settings.isAudiblyChanging() -> "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
+                        else -> "Bypassed (Discrete resistor-ladder voicing)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -681,8 +692,8 @@ fun R2rDacSimulatorCard(
             }
             app.dazzit.player.ui.hig.HigSwitch(
                 checked = settings.enabled,
-                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
-                modifier = Modifier.testTag("r2r_dac_enable_switch"),
+                onCheckedChange = { if (promptOff != null) promptOff() else onUpdate(settings.copy(enabled = it)) },
+                modifier = Modifier.pureModeDim(pure).testTag("r2r_dac_enable_switch"),
             )
         }
         val eqRelationR2r = when (eqActiveInChain) {

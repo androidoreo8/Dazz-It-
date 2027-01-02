@@ -39,7 +39,12 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
     }
     HigListSection(header = "Sound Dial for ${state.activeRoute.label}") {
         Column(Modifier.fillMaxWidth().padding(if (short) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 6.dp)) {
-            if (bypass) Text("Bypassed during Pure Mode or listening tests.", style = HigType.footnote, color = colors.secondaryLabel)
+            if (bypass) Text(
+                if (app.dazzit.player.core.dsp.PureModeGate.active) "Paused by Pure Mode"
+                else "Paused during listening test",
+                style = HigType.footnote,
+                color = colors.secondaryLabel,
+            )
             if (active == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     SoundIntent.entries.forEach { intent ->

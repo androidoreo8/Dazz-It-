@@ -66,13 +66,15 @@ internal fun DazzmosphereRow() {
 @Composable
 private fun RoomPanel(vm: DazzitViewModel, state: DazzitUiState, saved: Dazzmosphere) {
     val route = state.roomKey
+    val promptOff = rememberPureModeOffPrompt()
+    val pure = promptOff != null
     val reason = when {
         !state.rustFidelityActive -> "Unavailable in this build."
         state.casting -> "Paused while casting."
         state.activeTrack?.codec?.isDsd() == true -> "Paused for DSD."
         (state.activeTrack?.format?.channels ?: 2) > 2 -> "Choose a mono or stereo track."
         !state.roomAvailable() -> "Connect headphones to set up your room."
-        state.settings.pureMode -> "Paused by Pure Mode."
+        pure -> PAUSED_BY_PURE_MODE
         state.eqAudition != null -> "Paused during the listening test."
         else -> null
     }
@@ -87,13 +89,17 @@ private fun RoomPanel(vm: DazzitViewModel, state: DazzitUiState, saved: Dazzmosp
     HigToggleRow(
         "Use for headphones", value.enabled,
         { enabled ->
-            excerpt = null
-            value = value.copy(enabled = enabled)
-            save()
+            if (promptOff != null) {
+                promptOff()
+            } else {
+                excerpt = null
+                value = value.copy(enabled = enabled)
+                save()
+            }
         },
-        modifier = Modifier.testTag("dazzmosphere_toggle"),
+        modifier = Modifier.pureModeDim(pure).testTag("dazzmosphere_toggle"),
         subtitle = reason ?: "Replaces crossfeed on this output.",
-        enabled = state.roomAvailable() || saved.enabled,
+        enabled = state.roomAvailable() || saved.enabled || pure,
         showDivider = false,
     )
     if (!value.enabled || reason != null) return
