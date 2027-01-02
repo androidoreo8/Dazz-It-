@@ -466,6 +466,9 @@ fun ObbyFloatingMiniplayer(
     val pillShape = CircleShape
     val deepPerf = LocalDeepPerformanceMode.current
     val allowFling = LocalDazzitMotion.current.enabled && !deepPerf
+    val cardSwipeMotion = app.dazzit.player.ui.screens.SwipeButtonMotion.rememberSwipeButtonMotion(
+        LocalDazzitMotion.current, deepPerf,
+    )
     val weakChip = remember(mpCtx) { app.dazzit.player.core.LowEndChipsetProfile.detect(mpCtx).disableHeavyBlur }
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassTransparency = app.dazzit.player.ui.hig.LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
@@ -558,57 +561,37 @@ fun ObbyFloatingMiniplayer(
                         CustomAccessibilityAction("Dismiss mini player") { latestDismiss(); true },
                     )
                 }
+                .then(cardSwipeMotion.plate())
                 .dapButton { latestOpen() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestOpen() })
                 }
-                .pointerInput(allowFling) {
+                .then(
                     // Keep deliberate distance-based swipes available even with motion off.
-                    val tracker = if (allowFling) VelocityTracker() else null
-                    var dx = 0f
-                    var dy = 0f
-                    val slopPx = 10.dp.toPx()
-                    val dismissDistPx = 28.dp.toPx()
-                    val swipeDistPx = 24.dp.toPx()
-                    val dismissVelPx = 500.dp.toPx()
-                    val swipeVelPx = 400.dp.toPx()
-                    detectDragGestures(
-                        onDragStart = {
-                            tracker?.resetTracking()
-                            dx = 0f
-                            dy = 0f
+                    cardSwipeMotion.input(
+                        mapped = { direction ->
+                            direction != app.dazzit.player.ui.screens.SwipeDirection.DOWN
                         },
-                        onDragCancel = {
-                            dx = 0f
-                            dy = 0f
-                        },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            tracker?.addPosition(change.uptimeMillis, change.position)
-                            dx += drag.x
-                            dy += drag.y
-                        },
-                        onDragEnd = {
-                            val vel = tracker?.calculateVelocity() ?: androidx.compose.ui.unit.Velocity.Zero
+                        onRelease = { dx, dy, rawVx, rawVy ->
+                            val vx = if (allowFling) rawVx else 0f
+                            val vy = if (allowFling) rawVy else 0f
                             when {
-                                abs(dy) > slopPx && abs(dy) > abs(dx) && (dy < -dismissDistPx || vel.y < -dismissVelPx) -> {
+                                abs(dy) > 10f && abs(dy) > abs(dx) && (dy < -28f || vy < -500f) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestDismiss()
                                 }
-                                abs(dx) > slopPx && (dx < -swipeDistPx || vel.x < -swipeVelPx) -> {
+                                abs(dx) > 10f && (dx < -24f || vx < -400f) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestNext()
                                 }
-                                abs(dx) > slopPx && (dx > swipeDistPx || vel.x > swipeVelPx) -> {
+                                abs(dx) > 10f && (dx > 24f || vx > 400f) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestPrev()
                                 }
                             }
-                            dx = 0f
-                            dy = 0f
                         },
-                    )
-                }
+                    ),
+                )
                 .testTag("obby_floating_miniplayer"),
         ) {
             // Beside four library buttons there is only room for play.
