@@ -55,10 +55,14 @@ class TvNavigationTest {
         repeat(8) {
             Snapshot.sendApplyNotifications()
             ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS)
+            // The outer host can keep exactly the same size when the keyed page changes.
+            // Measure the new lazy content even if Android would reuse the child measurement.
+            view.getChildAt(0).forceLayout()
             view.requestLayout()
             view.measure(MeasureSpec.makeMeasureSpec(960, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(540, MeasureSpec.EXACTLY))
             view.layout(0, 0, 960, 540)
+            (view.getChildAt(0) as ViewRootForTest).measureAndLayoutForTest()
         }
         val root = (view.getChildAt(0) as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode
         return buildList {
