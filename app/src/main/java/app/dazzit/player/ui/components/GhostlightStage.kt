@@ -119,6 +119,7 @@ internal fun GhostlightStage(
                 nextTimeMs = line.timeMs,
                 position = position,
                 isSynced = lyrics.isSynced,
+                showDots = showInterludeDots(lyrics.lines, prevIndex),
                 phraseStyle = phraseStyle,
                 scale = scale,
                 ink = ink,
@@ -154,6 +155,7 @@ internal fun GhostlightStage(
             nextTimeMs = nextTimeMs,
             position = position,
             isSynced = lyrics.isSynced,
+            showDots = showInterludeDots(lyrics.lines, index),
             phraseStyle = phraseStyle,
             scale = scale,
             ink = ink,
@@ -199,6 +201,7 @@ private fun GhostlightPhraseBlock(
     nextTimeMs: Long?,
     position: State<Long>,
     isSynced: Boolean,
+    showDots: Boolean,
     phraseStyle: TextStyle,
     scale: Float,
     ink: Color,
@@ -214,7 +217,7 @@ private fun GhostlightPhraseBlock(
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (line.text.trim() == "♪") {
+        if (showDots) {
             InterludeProgressDots(
                 startMs = line.timeMs,
                 endMs = nextTimeMs,
@@ -222,6 +225,12 @@ private fun GhostlightPhraseBlock(
                 ink = ink,
                 dotSize = (12f * scale).dp,
                 spacing = (10f * scale).dp,
+            )
+        } else if (line.text.trim() == "♪") {
+            Text(
+                text = "♪",
+                color = ink.copy(alpha = 0.45f),
+                style = phraseStyle,
             )
         } else {
             LyricWordText(

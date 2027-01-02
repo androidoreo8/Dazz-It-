@@ -629,7 +629,7 @@ private fun StyledLyricRow(
         ) {
             val isApple = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
                 windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
-            if (line.text.trim() == "♪" && isActive) {
+            if (line.text.trim() == "♪" && isActive && nextLineTimeMs != null) {
                 InterludeProgressDots(
                     startMs = line.timeMs,
                     endMs = nextLineTimeMs,
@@ -971,7 +971,7 @@ internal fun PhraseStage(
                         }.padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (prev.text.trim() == "♪") {
+                        if (prev.text.trim() == "♪" && line.timeMs != null) {
                             InterludeProgressDots(prev.timeMs, line.timeMs, position, ink, dotSize = (12f * scale).dp, spacing = (10f * scale).dp)
                         } else {
                             Text(prevLead, color = ink, style = androidx.compose.material3.LocalTextStyle.current.copy(
@@ -999,9 +999,11 @@ internal fun PhraseStage(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val seekLine = Modifier.clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }
-                    if (line.text.trim() == "♪") {
+                    if (showInterludeDots(lyrics.lines, index)) {
                         InterludeProgressDots(line.timeMs, next?.timeMs, position, ink, modifier = seekLine,
                             dotSize = (12f * scale).dp, spacing = (10f * scale).dp)
+                    } else if (line.text.trim() == "♪") {
+                        Text("♪", seekLine, color = ink.copy(alpha = 0.45f), fontSize = size.sp)
                     } else {
                         val type = androidx.compose.material3.LocalTextStyle.current.copy(
                             fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size * 1.45f).sp,
@@ -1026,8 +1028,10 @@ internal fun PhraseStage(
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(ink.copy(alpha = 0.09f)).clickable(enabled = next.timeMs != null) { next.timeMs?.let(seek) }.padding(16.dp)) {
                             Text("UP NEXT", color = ink.copy(alpha = 0.72f), style = HigType.caption1)
-                            if (next.text.trim() == "♪") {
+                            if (showInterludeDots(lyrics.lines, index + 1)) {
                                 InterludeProgressDots(next.timeMs, lyrics.lines.getOrNull(index + 2)?.timeMs, position, ink, dotSize = 8.dp, spacing = 6.dp)
+                            } else if (next.text.trim() == "♪") {
+                                Text("♪", color = ink.copy(alpha = 0.45f), fontSize = (size * 0.68f).sp)
                             } else {
                                 Text(lyricLines(next.text, if (romanize) readings[next.text] else null, swap).first,
                                     color = ink, fontSize = (size * 0.68f).sp, lineHeight = size.sp)

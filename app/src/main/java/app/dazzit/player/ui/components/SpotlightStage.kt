@@ -47,7 +47,7 @@ internal fun SpotlightStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (line.text.trim() == "♪") {
+                if (showInterludeDots(lyrics.lines, index)) {
                     InterludeProgressDots(
                         startMs = line.timeMs,
                         endMs = lyrics.lines.getOrNull(index + 1)?.timeMs,
@@ -56,6 +56,8 @@ internal fun SpotlightStage(
                         dotSize = (12f * scale).dp,
                         spacing = (10f * scale).dp,
                     )
+                } else if (line.text.trim() == "♪") {
+                    Text("♪", color = ink.copy(alpha = 0.45f), fontSize = (size * scale).sp)
                 } else {
                     LyricWordText(
                         line, lead, lyrics.lines.getOrNull(index + 1)?.timeMs, position,

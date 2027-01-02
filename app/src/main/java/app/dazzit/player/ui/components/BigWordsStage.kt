@@ -264,7 +264,7 @@ internal fun BigWordsStage(
                     }
                 }
             }
-            if (shownLine.text.trim() == "♪") {
+            if (shownLine.text.trim() == "♪" && nextTimeMs != null && !isTrailingInterlude(lyrics.lines, index)) {
                 InterludeProgressDots(
                     startMs = shownLine.timeMs,
                     endMs = nextTimeMs,
@@ -273,6 +273,8 @@ internal fun BigWordsStage(
                     dotSize = (12f * scale).dp,
                     spacing = (10f * scale).dp,
                 )
+            } else if (shownLine.text.trim() == "♪") {
+                Text("♪", color = ink.copy(alpha = 0.45f), fontSize = (34f * scale).sp)
             } else {
                 val phrase = phrases.getOrNull(current)
                 if (phrase != null) {

@@ -109,6 +109,13 @@ class LyricExperienceTest {
         check(clockTransitionProgress(1000L, null, 360L) == 1f)
         check(BuiltInLyricProviders.DEFAULT_ORDER.indexOf(BuiltInLyricProviders.NETEASE) <
             BuiltInLyricProviders.DEFAULT_ORDER.indexOf(BuiltInLyricProviders.LRCLIB))
+        val interludeLines = listOf(
+            LyricLine(0L, "♪"),
+            LyricLine(5000L, "First line"),
+            LyricLine(10000L, "♪"),
+        )
+        check(showInterludeDots(interludeLines, 0))
+        check(!showInterludeDots(interludeLines, 2) && isTrailingInterlude(interludeLines, 2))
     }
 
     @Test fun duetRequiresTwoExplicitLeads() {

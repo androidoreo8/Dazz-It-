@@ -19,6 +19,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
+/** True when a `♪` marker sits at the end of the song with no sung line after it. */
+internal fun isTrailingInterlude(lines: List<app.dazzit.player.hardware.LyricLine>, index: Int): Boolean {
+    if (index !in lines.indices) return true
+    for (i in (index + 1)..lines.lastIndex) {
+        val t = lines[i].text.trim()
+        if (t.isNotEmpty() && t != "♪") return false
+    }
+    return true
+}
+
+/** True when [line] is an instrumental break that should show the three-dot progress bar. */
+internal fun showInterludeDots(lines: List<app.dazzit.player.hardware.LyricLine>, index: Int): Boolean {
+    val t = lines.getOrNull(index)?.text?.trim() ?: return false
+    return t == "♪" && !isTrailingInterlude(lines, index)
+}
+
 /** Returns 0f..1f progress across an instrumental break. */
 internal fun interludeProgress(positionMs: Long, startMs: Long?, endMs: Long?): Float {
     val start = startMs ?: return 0f
