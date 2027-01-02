@@ -217,6 +217,7 @@ internal fun TvPlayerSurface(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("tv_player_surface")
             .then(
                 if (showFrameFocus && fullScreen) Modifier.border(2.dp, colors.accent.copy(alpha = 0.72f), frameShape)
                 else Modifier,
@@ -286,12 +287,11 @@ internal fun TvPlayerSurface(
                 }
                 true
             }
-            .focusable()
             .semantics {
                 selected = !controlsOpen
                 contentDescription = "${track.title} by ${track.artist}"
             }
-            .testTag("tv_player_surface"),
+            .focusable(),
     ) {
         // Real phone player deck sits above the compact strip so nothing overlaps the deck.
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -98,7 +98,7 @@ class TvPlayerTest {
     }
 
     private fun layout(view: ComposeView, widthPx: Int, heightPx: Int): List<SemanticsNode> {
-        repeat(6) {
+        repeat(8) {
             Snapshot.sendApplyNotifications()
             ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS)
             view.getChildAt(0).forceLayout()
@@ -118,6 +118,14 @@ class TvPlayerTest {
             }
             visit(root)
         }
+    }
+
+    private fun diag(nodes: List<SemanticsNode>): String {
+        val focused = nodes.filter { it.focused() }.map {
+            it.tag() ?: it.config.getOrNull(SemanticsProperties.ContentDescription) ?: it.config.getOrNull(SemanticsProperties.Text)
+        }
+        val tagged = nodes.filter { it.tag() != null }.map { "${it.tag()}(f=${it.focused()},s=${it.selected()})" }
+        return "focused=$focused tagged=$tagged"
     }
 
     private fun key(view: ComposeView, widthPx: Int, heightPx: Int, code: Int, hold: Boolean = false) {
@@ -193,8 +201,8 @@ class TvPlayerTest {
         }
 
         val initial = layout(view, w, h)
-        assertTrue(initial.any { it.tag() == "tv_player_surface" && it.focused() })
-        assertTrue(initial.any { it.tag() == "tv_player_strip" })
+        assertTrue("Initial focus missing: ${diag(initial)}", initial.any { it.tag() == "tv_player_surface" && it.focused() })
+        assertTrue("Initial strip missing: ${diag(initial)}", initial.any { it.tag() == "tv_player_strip" })
 
         // Short OK plays/pauses; Hold OK opens song menu; Left/Right seek.
         key(view, w, h, KeyEvent.KEYCODE_DPAD_CENTER)
@@ -306,11 +314,11 @@ class TvPlayerTest {
             for (option in tvPlayerOptions) {
                 active.value = sampleState(activity, option)
                 val nodes = layout(view, w, h)
-                assertTrue("${option.id} missing player focus at ${w}x${h}",
+                if (w == 960 && h == 540) saveShot(view, w, h, option.id)
+                assertTrue("${option.id} missing player focus at ${w}x${h}: ${diag(nodes)}",
                     nodes.any { it.tag() == "tv_player_surface" && it.focused() })
                 assertTrue("${option.id} fell back to plain list at ${w}x${h}",
                     nodes.none { it.tag() == "tv_list" })
-                if (w == 960 && h == 540) saveShot(view, w, h, option.id)
 
                 key(view, w, h, KeyEvent.KEYCODE_DPAD_DOWN)
                 val openNodes = layout(view, w, h)
