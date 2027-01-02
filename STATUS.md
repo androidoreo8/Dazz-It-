@@ -1,5 +1,12 @@
 # Status
 
+## Resume here
+
+- **Merged on `next/301`:** Pure Mode master switch, Surfans size and Play-first focus (plus dedicated Pause/Play keys), two-clock USB DAC fix (plus test rounding fix), lyrics Save and Reject, badge dots removed, and shared swipe button spring (with live `mapped` lookup fix).
+- **Not in `next/301`:** Mixxit+ (reverted in `896b2431`); its unfinished reference check is on `fix/mixxit-sound` and its fp32 fix is on `fix/mixxit-prepare-3`.
+- **Pending device checks:** Odo DAC listening test at 44.1/48/192 kHz, Pure Mode on a real DAC, Surfans sizes and wheel, lock screen player, likes, lyrics Save and Reject, casting (and swipe button touch feel).
+- **Release waits for the owner:** decide between 3.0.1 "Stable 2" or `v3.0.1-nightly.1`. Before the app ships: fresh leaderboard server backup, D1 migration `0001` once, then worker deploy.
+
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
 ## Swipe button spring, unreleased
