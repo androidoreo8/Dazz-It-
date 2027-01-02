@@ -1,6 +1,7 @@
 package app.dazzit.player.stream.cast
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -108,7 +109,26 @@ class CastProtocolTest {
         assertTrue("protocolInfo=\"http-get:*:audio/flac:DLNA.ORG_OP=01;DLNA.ORG_CI=0;" in didl)
         assertTrue("size=\"1234\" duration=\"1:02:03.045\"" in didl)
         assertTrue(">http://192.168.1.5:5000/token/track.flac</res>" in didl)
+        assertFalse("albumArtURI" in didl)
         assertEquals("A <Song>", UpnpProtocol.soapValue(didl, "title"))
+    }
+
+    @Test
+    fun didlEscapesAlbumArtUriAndOmitsNonWebUrls() {
+        val art = "http://192.168.1.5:5000/token/cover.jpg?a=1&b=<2>"
+        val withArt = UpnpProtocol.didlLite(
+            "http://192.168.1.5:5000/token/track.flac",
+            CastMetadata("Song", "Artist", "Album", "audio/flac", 1234, 60_000, artUrl = art),
+        )
+        assertTrue("<upnp:albumArtURI>http://192.168.1.5:5000/token/cover.jpg?a=1&amp;b=&lt;2&gt;</upnp:albumArtURI>" in withArt)
+        assertEquals(art, UpnpProtocol.soapValue(withArt, "albumArtURI"))
+        for (bad in listOf("", "file:///storage/cover.jpg", "content://media/external/audio/albumart/1")) {
+            val didl = UpnpProtocol.didlLite(
+                "http://192.168.1.5:5000/token/track.flac",
+                CastMetadata("Song", "Artist", "Album", "audio/flac", 1234, 60_000, artUrl = bad),
+            )
+            assertFalse(bad, "albumArtURI" in didl)
+        }
     }
 
     @Test

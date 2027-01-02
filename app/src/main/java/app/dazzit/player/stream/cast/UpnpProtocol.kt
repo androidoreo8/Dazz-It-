@@ -27,7 +27,13 @@ data class CastMetadata(
     val mime: String,
     val sizeBytes: Long,
     val durationMs: Long,
+    val artUrl: String? = null,
+    val artWidth: Int = 0,
+    val artHeight: Int = 0,
 )
+
+internal fun isWebImageUrl(url: String?): Boolean =
+    !url.isNullOrBlank() && (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true))
 
 /** Public UPnP AV 1.0 message formats: SSDP, device descriptions, SOAP and DIDL-Lite. */
 object UpnpProtocol {
@@ -142,6 +148,9 @@ object UpnpProtocol {
         append("<upnp:artist>").append(escapeXml(item.artist)).append("</upnp:artist>")
         append("<upnp:album>").append(escapeXml(item.album)).append("</upnp:album>")
         append("<upnp:class>object.item.audioItem.musicTrack</upnp:class>")
+        item.artUrl?.takeIf(::isWebImageUrl)?.let { art ->
+            append("<upnp:albumArtURI>").append(escapeXml(art)).append("</upnp:albumArtURI>")
+        }
         append("<res protocolInfo=\"http-get:*:").append(escapeXml(item.mime)).append(':')
         append(DLNA_FEATURES).append('"')
         if (item.sizeBytes > 0) append(" size=\"").append(item.sizeBytes).append('"')

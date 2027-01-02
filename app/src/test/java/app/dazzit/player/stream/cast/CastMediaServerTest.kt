@@ -2,6 +2,9 @@ package app.dazzit.player.stream.cast
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -141,5 +144,65 @@ class CastMediaServerTest {
         assertEquals(206, reply.status)
         assertEquals("bytes 6-9/10", reply.headers["content-range"])
         assertEquals("6789", reply.body.use { it.readBytes().toString(Charsets.UTF_8) })
+    }
+
+    @Test
+    fun servesCoverAtSeparateUnguessablePathWithCorsHeaders() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+        val published = server.publish(source, CastCover(jpeg, 720, 720))
+        val audio = URL(published.audioUrl)
+        val cover = URL(requireNotNull(published.coverUrl))
+        assertTrue(Regex("/[0-9a-f]{32}/cover\\.jpg").matches(cover.path))
+        assertNotEquals(audio.path.split('/')[1], cover.path.split('/')[1])
+
+        val reply = request(cover)
+        assertTrue(reply.startsWith("HTTP/1.1 200 OK\r\n"))
+        assertTrue("Content-Type: image/jpeg\r\n" in reply)
+        assertTrue("Content-Length: 4\r\n" in reply)
+        assertTrue("Cache-Control: no-store\r\n" in reply)
+        assertTrue("Access-Control-Allow-Origin: *\r\n" in reply)
+        assertTrue("Cross-Origin-Resource-Policy: cross-origin\r\n" in reply)
+        assertTrue("transferMode.dlna.org: Interactive\r\n" in reply)
+        assertFalse("contentFeatures.dlna.org:" in reply)
+        assertTrue(jpeg.contentEquals(body(reply).toByteArray(Charsets.ISO_8859_1)))
+
+        val part = request(cover, range = "bytes=1-2")
+        assertTrue(part.startsWith("HTTP/1.1 206 Partial Content\r\n"))
+        assertTrue(byteArrayOf(0xD8.toByte(), 0xFF.toByte()).contentEquals(body(part).toByteArray(Charsets.ISO_8859_1)))
+
+        val preflight = request(cover, "OPTIONS")
+        assertTrue(preflight.startsWith("HTTP/1.1 204 "))
+        assertTrue("Access-Control-Allow-Origin: *\r\n" in preflight)
+        assertTrue("Access-Control-Allow-Headers: Range\r\n" in preflight)
+
+        val head = request(cover, "HEAD")
+        assertTrue(head.startsWith("HTTP/1.1 200 OK\r\n"))
+        assertEquals("", body(head))
+        assertNull(server.publish(source, CastCover(ByteArray(0), 0, 0)).coverUrl)
+    }
+
+    @Test
+    fun hidesCoverFromOtherDevicesWrongPathsAndRetiresItWithTrack() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+        CastMediaServer(local, InetAddress.getByName("127.0.0.2")).use { other ->
+            val cover = URL(requireNotNull(other.publish(source, CastCover(jpeg, 720, 720)).coverUrl))
+            for (method in listOf("GET", "HEAD", "OPTIONS")) {
+                assertTrue(request(cover, method).startsWith("HTTP/1.1 404 "))
+            }
+        }
+        val first = server.publish(source, CastCover(jpeg, 720, 720))
+        val audioToken = URL(first.audioUrl).path.split('/')[1]
+        val coverUrl = URL(requireNotNull(first.coverUrl))
+        val coverToken = coverUrl.path.split('/')[1]
+        val wrong = listOf(
+            "/$audioToken/cover.jpg", "/$coverToken/track.flac", "${coverUrl.path}?x=1",
+            "/" + "0".repeat(32) + "/cover.jpg",
+        )
+        for (path in wrong) assertTrue(path, request(coverUrl, path = path).startsWith("HTTP/1.1 404 "))
+
+        val second = server.publish(source)
+        assertNull(second.coverUrl)
+        assertTrue(request(coverUrl).startsWith("HTTP/1.1 404 "))
+        assertTrue(request(URL(second.audioUrl)).startsWith("HTTP/1.1 200 "))
     }
 }
