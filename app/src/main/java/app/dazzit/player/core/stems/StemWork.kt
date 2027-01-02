@@ -24,6 +24,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import uniffi.dazzit_core.PlayerException
 import uniffi.dazzit_core.StemPreparation
 import uniffi.dazzit_core.StemRequest
 
@@ -55,11 +56,16 @@ internal data class StemProgress(
     val running: Boolean = true,
 )
 
-// Stage labels are internal constants and validated stem names. Never log exception
-// messages or stacks, which can include media addresses and private model paths.
+// Only accept the fixed Rust commit diagnostics. Arbitrary decoder messages
+// and stacks can include media addresses and private model paths.
+private val commitDetail = Regex("(nonfinite|length|state|range) stem=(all|vocals|drums|bass|other) count=[0-9]{1,10}")
+
 internal fun stemFailure(stage: String, error: Throwable): String = buildString {
     append("stage=$stage error=${error.javaClass.name}")
     if (error is OrtException) append(" code=${error.code.name}")
+    if (stage == "commit" && error is PlayerException.Decode && commitDetail.matches(error.msg)) {
+        append(" ${error.msg}")
+    }
 }
 
 internal class StemWork(

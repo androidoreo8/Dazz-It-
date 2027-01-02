@@ -2112,6 +2112,17 @@ pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
     crate::visual_scan::live(&samples, density)
 }
 
+/// Inspect an import (no destination) or expand a verified Basic graph to FP32.
+/// Returns true when the original graph used half precision.
+#[uniffi::export]
+pub fn prepare_stem_graph(
+    source: String,
+    destination: Option<String>,
+) -> Result<bool, PlayerError> {
+    crate::stems::precision::prepare(&source, destination.as_deref())
+        .map_err(|_| crate::stems::invalid())
+}
+
 /// Input facts and the approved model's fixed window dimensions.
 #[derive(Clone, uniffi::Record)]
 pub struct StemRequest {
@@ -2166,7 +2177,7 @@ impl StemPreparation {
     /// Spleeter estimates are little-endian f32 in vocals, drums, bass, other order.
     pub fn commit(&self, output: Vec<u8>) -> Result<(), PlayerError> {
         if !output.len().is_multiple_of(4) {
-            return Err(crate::stems::invalid());
+            return Err(crate::stems::commit_error("length", "all", output.len()));
         }
         self.job.lock().unwrap().commit(bytes_to_f32_le(&output))
     }

@@ -1,5 +1,5 @@
 //! A split is [channel, 1, frame, bin]. Keep phase here, outside ONNX.
-use super::{invalid, Result};
+use super::{commit_error, invalid, Result};
 use rustfft::{num_complex::Complex32, FftPlanner};
 
 pub(super) const FFT: usize = 4096;
@@ -51,21 +51,41 @@ pub(super) fn forward(pcm: Vec<f32>, n: usize) -> Result<(Analysis, Vec<f32>)> {
     Ok((Analysis::Spleeter(phase), input))
 }
 
+fn check_estimates(values: &[f32], stride: usize, stems: &[&str], magnitude: bool) -> Result<()> {
+    if values.len() != stride * stems.len() {
+        return Err(commit_error("length", "all", values.len() * 4));
+    }
+    for (name, part) in stems.iter().zip(values.chunks_exact(stride)) {
+        if part
+            .iter()
+            .any(|v| !v.is_finite() || magnitude && !(0.0..=1e10).contains(v))
+        {
+            let count = part.iter().filter(|v| !v.is_finite()).count();
+            if count != 0 {
+                return Err(commit_error("nonfinite", name, count));
+            }
+            let count = part.iter().filter(|&v| !(0.0..=1e10).contains(v)).count();
+            return Err(commit_error("range", name, count));
+        }
+    }
+    Ok(())
+}
+
 impl Analysis {
     pub(super) fn inverse(self, mut estimates: Vec<f32>) -> Result<Vec<Vec<f32>>> {
         let phase = match self {
             Self::Spleeter(phase) => phase,
             Self::Waveform(len) => {
-                if estimates.len() != len * 3 {
-                    return Err(invalid());
-                }
+                check_estimates(&estimates, len, &["vocals", "drums", "bass"], false)?;
                 return Ok(estimates.chunks_exact(len).map(<[_]>::to_vec).collect());
             }
         };
-        let valid = |&x: &f32| (0.0..=1e10).contains(&x);
-        if estimates.len() != STRIDE * 4 || !estimates.iter().all(valid) {
-            return Err(invalid());
-        }
+        check_estimates(
+            &estimates,
+            STRIDE,
+            &["vocals", "drums", "bass", "other"],
+            true,
+        )?;
         // Normalize in place. Other participates in every mask but playback derives
         // it from the original, preserving even resampling and quantization residuals.
         for i in 0..STRIDE {
@@ -107,6 +127,17 @@ impl Analysis {
         }
         Ok(result)
     }
+}
+
+#[test]
+fn rejects_overflow_without_silencing_the_stem() {
+    let values = [1.0, 2.0, 3.0, 4.0, f32::INFINITY, f32::NAN, 0.0, 1.0];
+    let stems = ["vocals", "drums", "bass", "other"];
+    let error = check_estimates(&values, 2, &stems, true).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "decode error: nonfinite stem=bass count=2"
+    );
 }
 
 #[test]

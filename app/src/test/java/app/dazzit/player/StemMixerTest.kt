@@ -9,6 +9,7 @@ import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.ui.screens.SettingsSearchEngine
 import org.junit.Assert.*
 import org.junit.Test
+import uniffi.dazzit_core.PlayerException
 
 class StemMixerTest {
     @Test fun failureIncludesOnlyStageClassAndOnnxCode() {
@@ -21,11 +22,16 @@ class StemMixerTest {
             "stage=descriptor error=java.lang.UnsatisfiedLinkError",
             stemFailure("descriptor", UnsatisfiedLinkError(secret)),
         )
+        val diagnostic = "nonfinite stem=bass count=42"
+        assertTrue(stemFailure("commit", PlayerException.Decode(diagnostic)).endsWith(" $diagnostic"))
+        assertFalse(stemFailure("commit", PlayerException.Decode("$diagnostic $secret")).contains("stem="))
     }
 
     @Test fun noSettingsUntilInstalled() {
         assertNull(StemPacks.state.value.model)
-        assertEquals(78_856_560L, basicStemModel.size)
+        assertEquals(78_856_560L, basicDownload.size)
+        assertEquals(157_446_392L, basicStemModel.size)
+        assertNotEquals(stemKey("song", 0, 0, basicDownload), stemKey("song", 0, 0, basicStemModel))
         assertFalse(SettingsSearchEngine.index.any { it.id == "stem_any_time" })
         assertTrue(isPortableSetting("stem_any_time"))
     }

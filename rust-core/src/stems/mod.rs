@@ -1,6 +1,7 @@
 //! Offline separation. Inference sees a single fixed window, never an entire song.
 mod cache;
 mod playback;
+pub(crate) mod precision;
 mod transform;
 
 use crate::api::{PlayerError, StemRequest};
@@ -14,6 +15,12 @@ type Result<T> = std::result::Result<T, PlayerError>;
 pub(crate) fn invalid() -> PlayerError {
     PlayerError::Decode {
         msg: "Incompatible song or stem data".into(),
+    }
+}
+
+pub(crate) fn commit_error(reason: &str, stem: &str, count: usize) -> PlayerError {
+    PlayerError::Decode {
+        msg: format!("{reason} stem={stem} count={count}"),
     }
 }
 
@@ -165,13 +172,13 @@ impl Preparation {
     }
 
     pub(crate) fn commit(&mut self, output: Vec<f32>) -> Result<()> {
-        if output.iter().any(|x| !x.is_finite()) {
-            return Err(invalid());
-        }
         let l = self.cache.layout;
         let r = &self.request;
         let window = (l.hop + l.overlap) as usize;
-        let analysis = self.pending.take().ok_or_else(invalid)?;
+        let analysis = self
+            .pending
+            .take()
+            .ok_or_else(|| commit_error("state", "all", 0))?;
         let parts = analysis.inverse(output)?;
         let mut joined = vec![0.0; window * 6];
         for (i, part) in parts.into_iter().enumerate() {

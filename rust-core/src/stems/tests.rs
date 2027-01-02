@@ -154,8 +154,11 @@ fn reject_wrong_song_and_tensor_lengths() {
     assert!(Preparation::open(source(), r).is_err());
     let mut job = Preparation::open(source(), dir.request()).unwrap();
     assert!(job.aligned().unwrap());
+    let state = job.commit(vec![]).unwrap_err();
+    assert_eq!(state.to_string(), "decode error: state stem=all count=0");
     job.input().unwrap();
-    assert!(job.commit(vec![0.0; 16]).is_err());
+    let length = job.commit(vec![0.0; 16]).unwrap_err();
+    assert_eq!(length.to_string(), "decode error: length stem=all count=64");
     assert_eq!(job.progress(), 0);
 }
 

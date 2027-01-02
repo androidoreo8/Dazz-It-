@@ -71,7 +71,7 @@ private fun ModelPicker(pack: StemPackState, local: Boolean) {
     }
     HigButton("Download Basic (79 MB)", { StemPacks.install(context) },
         Modifier.fillMaxWidth(), enabled = !local)
-    Text("Choose one Spleeter ONNX file or all four labeled files from a trusted source.", style = HigType.footnote)
+    Text("Choose one FP32 Spleeter ONNX file or all four labeled files from a trusted source.", style = HigType.footnote)
     HigButton("Import model", { picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(),
         style = HigButtonStyle.Tinted, enabled = !local || !engineMissing)
 }
