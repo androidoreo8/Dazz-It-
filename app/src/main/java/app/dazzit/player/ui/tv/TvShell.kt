@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 internal enum class TvScreen(val title: String) {
     LIBRARY("Library"), PLAYER("Now Playing"), SETTINGS("Settings"),
     RECAP("Dazz Wazzit!"), RECENT("Recently played"),
+    THEME("Theme"), SOURCES("Sources"), SOUND("Sound"), OUTPUT("Output"), UPDATES("Updates"),
+    MUSIC_LOGIN("Music sign-in"), PLAYLIST_LOGIN("Playlist sign-in"),
 }
 
 internal fun WheelShellState.open(screen: TvScreen) =
@@ -77,10 +79,17 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
             Box(Modifier.padding(horizontal = maxWidth * .05f, vertical = maxHeight * .05f)) {
                 val input = field
                 if (input != null) TvKeyboard(input) { field = null }
+                else if (ui.nativePrompt) {
+                    // Never accept native DSD implicitly on an unattended TV.
+                    LaunchedEffect(vm) { vm.confirmNative(false) }
+                }
                 else TvNavigation(state) { page ->
-                    if (page.kind == WheelKind.ROOT && page.arg == TvScreen.PLAYER.name) {
-                        TvPlayer(ui, vm, page, state)
-                        return@TvNavigation
+                    if (page.kind == WheelKind.ROOT) {
+                        when (page.arg) {
+                            TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, state)
+                            TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
+                                return@TvNavigation TvSignIn(page, state, vm)
+                        }
                     }
                     val rows = if (page.kind != WheelKind.ROOT) wheelRows(page, ui, vm, host)
                     else when (page.arg) {
@@ -92,10 +101,9 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             val name = if (category == LibraryCategory.SONGS) "Songs" else category.label
                             tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
                         }
-                        TvScreen.SETTINGS.name -> listOf(tvRow("Equalizer") { vm.toggleEqEnabled(!ui.eqEnabled) })
                         TvScreen.RECAP.name -> recapRows(ui, state)
                         TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
-                        else -> listOf(
+                        "" -> listOf(
                             state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY),
                             tvRow("Search") {
                                 state.push(WheelPage(WheelKind.SEARCH, "Search"))
@@ -107,6 +115,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             },
                             state.link(TvScreen.SETTINGS),
                         )
+                        else -> tvSettingsRows(page, state, ui, vm)
                     }
                     val options = rows?.takeIf { it.isNotEmpty() }
                         ?: listOf(tvRow("Back", if (rows == null) "Loading" else "Nothing here yet") { state.pop() })
