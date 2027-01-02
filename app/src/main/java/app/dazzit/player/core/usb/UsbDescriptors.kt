@@ -103,7 +103,8 @@ object UsbDescriptors {
         val links = mutableListOf<Int>()
         val terminals = IntArray(256)
         val clocks = mutableMapOf<Int, Boolean>()
-        var featureUnitId: Int? = null
+        val units = mutableListOf<Int>()
+        val outputs = mutableSetOf<Pair<Int, Int>>()
         val volumeChannels = mutableListOf<Int>()
         var hasHardwareMute = false
         val altSettings = mutableListOf<UsbAudioAltSetting>()
@@ -162,19 +163,10 @@ object UsbDescriptors {
                                 if (id in clocks) err("duplicate USB clock source")
                                 clocks[id] = (u8(raw, pos + 5) and 3) == 3
                             }
-                            subtype == AC_FEATURE_UNIT && len >= 10 && featureUnitId == null -> {
-                                featureUnitId = u8(raw, pos + 3)
-                                val entries = (len - 6) / 4
-                                for (n in 0 until entries) {
-                                    val c = u32le(raw, pos + 5 + n * 4) ?: continue
-                                    if (((c shr 2) and 0b11L) == 0b11L) {
-                                        volumeChannels.add(n)
-                                    }
-                                    if (n == 0 && (c and 0b11L) == 0b11L) {
-                                        hasHardwareMute = true
-                                    }
-                                }
+                            subtype == 3 && len >= 12 && u8(raw, pos + 5) != 1 -> {
+                                outputs.add(u8(raw, pos + 7) to u8(raw, pos + 8))
                             }
+                            subtype == AC_FEATURE_UNIT && len >= 10 -> units.add(pos)
                         }
                     } else if (cur.subclass == SUBCLASS_STREAMING && cur.protocol == PROTOCOL_UAC2) {
                         val p = pending
@@ -238,6 +230,18 @@ object UsbDescriptors {
         val clockSourceId = terminals[links.first()].takeIf { clock ->
             clock != 0 && clock in clocks && links.all { it != 0 && terminals[it] == clock }
         }
+        val unit = units.singleOrNull { at ->
+            val id = u8(raw, at + 3)
+            id != 0 && clockSourceId != null && links.all { it == u8(raw, at + 4) } &&
+                (id to clockSourceId) in outputs
+        }?.takeIf { at -> units.count { u8(raw, it + 3) == u8(raw, at + 3) } == 1 }
+        if (unit != null) {
+            for (n in 0 until (u8(raw, unit) - 6) / 4) {
+                val c = u8(raw, unit + 5 + n * 4)
+                if ((c and 12) == 12) volumeChannels.add(n)
+                if (n == 0 && (c and 3) == 3) hasHardwareMute = true
+            }
+        }
         return UsbDacInfo(
             vendorId = vendorId,
             productId = productId,
@@ -245,7 +249,7 @@ object UsbDescriptors {
             audioControlInterface = audioControlInterface,
             clockSourceId = clockSourceId,
             clockRateWritable = clockSourceId?.let { clocks[it] } == true,
-            featureUnitId = featureUnitId,
+            featureUnitId = unit?.let { u8(raw, it + 3) },
             hasHardwareVolume = volumeChannels.isNotEmpty(),
             volumeChannels = volumeChannels,
             hasHardwareMute = hasHardwareMute,

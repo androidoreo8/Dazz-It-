@@ -74,6 +74,20 @@ import kotlin.math.sin
 
 class DazzitCoreTests {
     @Test
+    fun odoUsesOnlyThePlaybackClockAndSpeakerControls() {
+        val path = "rust-core/src/usb/fixtures/odo.hex"
+        val file = listOf(java.io.File(path), java.io.File("../$path")).first { it.isFile }
+        val info = UsbDescriptors.parseHex(file.readText())
+        assertEquals(6, info.clockSourceId)
+        assertEquals(0x0600, Uac2Control.getCurrentRateRequest(info).index)
+        assertEquals(7, info.featureUnitId)
+        assertEquals(listOf(1, 2), info.volumeChannels)
+        assertTrue(info.hasHardwareMute)
+        assertEquals(listOf(196, 294, 392), info.altSettings.map { it.maxPacketSize })
+        assertTrue(info.altSettings.all { it.endpointAddress == 4 && it.feedbackEndpoint == null })
+    }
+
+    @Test
     fun probeFollowsPlaybackTerminalPastCaptureClock() {
         val raw = UAC2_SAMPLE_DESCRIPTOR_HEX.replace(
             "08240a01", "08240a0901010000 1124020801020009010000000000000000 08240a01",

@@ -5,7 +5,8 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-0
 ## Direct USB playback on composite DACs
 
 - 2027-01-02: The owner heard distortion on an Odo (31b2:2003) with ordinary and separated songs at 44.1 and 192 kHz. Direct USB now follows the speaker terminal's clock, checks its advertised range, selects idle before programming it and verifies it before and after selecting playback. An unconfirmed initial open falls back to Android. The probe and playback log record the clock and packet format.
-- Synchronous playback uses nominal timing. A partial underrun now fills its packet and only delivered source frames count. Tests use the reported interface and endpoint layout with synthetic clock IDs. The actual clock descriptors and cause on the Odo still need device confirmation.
+- The Odo's 393-byte descriptor dump shows that 3.0.0 targeted microphone clock 3. Speaker interface 2 links to terminal 5, clock 6, feature unit 7 and output 8. Playback previously declined hardware volume when it saw the microphone unit too. The probe and live volume path now use the speaker unit only.
+- Synchronous playback uses nominal timing. A partial underrun now fills its packet and only delivered source frames count. Tests cover both the Odo and the earlier single-clock DAC. Physical read-back, hardware volume and sound still need a retest.
 
 ## Stable 3.0.0 (planned as 2.5.0)
 
