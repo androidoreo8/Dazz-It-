@@ -91,7 +91,7 @@ internal class SwipeButtonMotion(
         val latestFinish by rememberUpdatedState(onFinish)
         val owner = this
         return Modifier.pointerInput(owner) {
-            val gesture = SwipeButtonGesture(motion.enabled, latestMapped)
+            val gesture = SwipeButtonGesture(motion.enabled) { latestMapped(it) }
             val tracker = VelocityTracker()
             coroutineScope {
                 var returning: Job? = null
