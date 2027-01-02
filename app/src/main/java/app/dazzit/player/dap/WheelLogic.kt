@@ -9,6 +9,20 @@ internal const val WHEEL_IS_DPAD = "wheel_is_dpad"
 
 internal enum class WheelLayout(val label: String) { AUTO("Auto"), ON("On"), OFF("Off") }
 
+internal enum class PlayerStartFocus { PLAY, FALLBACK, NONE }
+
+/** Only wheel/key navigation requests focus on open; Play wins before any fallback control. */
+internal fun requestInitialPlayerFocus(
+    usingKeys: Boolean,
+    requestPlay: () -> Boolean,
+    requestFallback: () -> Boolean,
+): PlayerStartFocus = when {
+    !usingKeys -> PlayerStartFocus.NONE
+    requestPlay() -> PlayerStartFocus.PLAY
+    requestFallback() -> PlayerStartFocus.FALLBACK
+    else -> PlayerStartFocus.NONE
+}
+
 /** Auto is for a small portrait player with wheel keys switched on. */
 internal fun wheelLayoutOn(choice: String?, keys: Boolean, widthDp: Int, heightDp: Int): Boolean =
     when (choice) {

@@ -84,7 +84,8 @@ internal class TransportLayout(
     val spacing = when {
         split && available >= 320.dp -> 16.dp
         available >= 280.dp -> 12.dp
-        else -> 8.dp
+        available >= 180.dp -> 8.dp
+        else -> 4.dp
     }
     val button = if (split) ((available - spacing * count - 12.dp) / (count + 1)).value.toInt().dp
         .coerceIn(44.dp, 60.dp) else normal

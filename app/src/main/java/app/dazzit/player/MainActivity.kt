@@ -265,8 +265,10 @@ class MainActivity : PlayerActivity() {
         }
         // Session-only lock. Only the focused app's mapped keys participate.
         if (dapPocketLocked.value && dapControls.enabled() && event.hasNoModifiers()) {
-            val key = app.dazzit.player.dap.buttonFor(event.keyCode) ?: return false
-            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled &&
+            val dedicated = app.dazzit.player.dap.dedicatedMediaKey(event.keyCode)
+            val key = app.dazzit.player.dap.buttonFor(event.keyCode)
+            if (dedicated == null && key == null) return false
+            if (key != null && event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled &&
                 app.dazzit.player.dap.unlockPocket(key, event.eventTime - event.downTime)
             ) {
                 dapPocketLocked.value = false
@@ -274,6 +276,13 @@ class MainActivity : PlayerActivity() {
             }
             return true
         }
+        // Dedicated Play/Pause keys stay strictly one-way (never select rows or toggle the other way).
+        if (app.dazzit.player.dap.routeDedicatedMediaKey(
+                event = event,
+                onPlayOnly = { player.sessionTransport.onPlayFromSession() },
+                onPauseOnly = { player.sessionTransport.onPauseFromSession() },
+            )
+        ) return true
         val modal = surface !== mainDapWindow || surface.menu
         if (dapControls.dispatch(event, modal, { key ->
                 dapKeys.value = true
@@ -1165,9 +1174,12 @@ class MainActivity : PlayerActivity() {
                         )
                     }
 
+                    val deckFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                     val dazzDraw = androidx.lifecycle.viewmodel.compose.viewModel<app.dazzit.player.ui.screens.DazzDraw>()
                     CompositionLocalProvider(
                         LocalWheelHost provides wheelHost,
+                        app.dazzit.player.ui.screens.LocalPlayFocusRequester provides playFocus,
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
                         app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
@@ -1191,7 +1203,6 @@ class MainActivity : PlayerActivity() {
                         ),
                     ) {
                     app.dazzit.player.ui.screens.DazzDrawHost(dazzDraw, vm, uiState.queue)
-                    val deckFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                     val wheel = dapKeys.value
                     app.dazzit.player.dap.DapPlace(backStackEntry?.id to isPlayerExpanded, restore = !isPlayerExpanded)
                     Box(
@@ -1291,9 +1302,15 @@ class MainActivity : PlayerActivity() {
                             if (!isPlayerExpanded) return@LaunchedEffect
                             // Drop any focus held by a hidden control (e.g. Home) behind the player.
                             focusManager.clearFocus(force = true)
-                            // A deck can need a few frames before its buttons take focus.
-                            if (wheel) repeat(60) {
-                                if (deckFocus.requestFocus()) return@LaunchedEffect
+                            if (!wheel) return@LaunchedEffect
+                            // Prefer the Play button so wheel/button entry never lands on status badges or artwork.
+                            for (frame in 0 until 60) {
+                                val target = app.dazzit.player.dap.requestInitialPlayerFocus(
+                                    usingKeys = true,
+                                    requestPlay = { runCatching { playFocus.requestFocus() }.isSuccess },
+                                    requestFallback = { frame >= 15 && runCatching { deckFocus.requestFocus() }.isSuccess },
+                                )
+                                if (target != app.dazzit.player.dap.PlayerStartFocus.NONE) return@LaunchedEffect
                                 androidx.compose.runtime.withFrameNanos { }
                             }
                         }

@@ -100,9 +100,18 @@ class LockscreenPlayerActivity : PlayerActivity() {
                 applyPreferredRefreshRate(this@LockscreenPlayerActivity, uiState.settings.displayRefreshRateTarget)
             }
             // Keep the guard until destruction, even while Android is dismissing keyguard.
+            val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(dapKeys.value) {
+                if (!dapKeys.value) return@LaunchedEffect
+                repeat(60) {
+                    if (runCatching { playFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+            }
             CompositionLocalProvider(
                 LocalUnlockFirst provides leave,
                 LocalPlayerExtraActions provides remember { lockedActions(leave) },
+                app.dazzit.player.ui.screens.LocalPlayFocusRequester provides playFocus,
             ) {
                 PlayerWindow(uiState, player, Modifier.testTag("lockscreen_player")) { _, statusBarScrim ->
                     deckState.SaveableStateProvider("player") {
@@ -151,6 +160,12 @@ class LockscreenPlayerActivity : PlayerActivity() {
             return false
         }
         val modal = surface !== mainDapWindow || surface.menu
+        if (app.dazzit.player.dap.routeDedicatedMediaKey(
+                event = event,
+                onPlayOnly = { player.sessionTransport.onPlayFromSession() },
+                onPauseOnly = { player.sessionTransport.onPauseFromSession() },
+            )
+        ) return true
         val handled = dapControls.dispatch(event, modal, { key ->
             dapKeys.value = true
             if (surface.enter()) surface.forward(key) else true
