@@ -365,6 +365,7 @@ internal fun MusicHomeFeedList(
         )?.let { (index, offset) -> homeListState.requestScrollToItem(index, offset) }
     }
 
+    app.dazzit.player.ui.components.TrackLowRamScroll(homeListState)
     BrowseList(
         state = homeListState,
         modifier = modifier

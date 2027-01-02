@@ -411,6 +411,7 @@ fun FolderFileManagerBrowser(
                 }
             } else {
                 val activeListState = if (root) listState else rememberLazyListState()
+                TrackLowRamScroll(activeListState)
                 LazyColumn(
                     state = activeListState,
                     modifier = Modifier.fillMaxSize(),

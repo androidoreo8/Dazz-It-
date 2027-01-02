@@ -180,6 +180,7 @@ fun XmbPspGoWallpaper(
     val beat = remember { WaveBeat() }
     val following by androidx.compose.runtime.rememberUpdatedState(LocalWavesFollowMusic.current)
     val weakChip = rememberWeakChip()
+    val lowRam = rememberLowRamDevice()
     val latestCovered by androidx.compose.runtime.rememberUpdatedState(covered)
     val latestPlaying by androidx.compose.runtime.rememberUpdatedState(isPlaying)
     val animatedPageOffsetState = androidx.compose.animation.core.animateFloatAsState(
@@ -195,7 +196,7 @@ fun XmbPspGoWallpaper(
         label = "xmbPagePhase",
     )
 
-    androidx.compose.runtime.LaunchedEffect(animateWaves, weakChip) {
+    androidx.compose.runtime.LaunchedEffect(animateWaves, weakChip, lowRam) {
         if (!animateWaves) return@LaunchedEffect
         // Cap steady ambient drift at ~30 fps so the root wallpaper does not burn 60/120 Hz GPU cycles
         // behind scrolling lists; allow ~60 fps bursts during tab-swipe impulses.
@@ -204,7 +205,10 @@ fun XmbPspGoWallpaper(
         }
         val relaxed = { weakChip || !isBurst() }
         var waited = 0f
-        runAmbientFrames(relaxed = relaxed, hidden = { latestCovered() }) { seconds ->
+        runAmbientFrames(
+            relaxed = relaxed,
+            hidden = { latestCovered() || (lowRam && LowRamScrollGate.isScrolling) },
+        ) { seconds ->
             waited += seconds
             val minStep = if (!weakChip && isBurst()) 0.016f else 0.032f
             if (waited < minStep) return@runAmbientFrames

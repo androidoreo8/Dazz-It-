@@ -106,6 +106,7 @@ internal fun LibraryDrillDownOverlay(
     val unavailable by app.dazzit.player.core.UnavailableTracksStore.ids.collectAsStateWithLifecycle()
 
     val drillListState = rememberLazyListState()
+    app.dazzit.player.ui.components.TrackLowRamScroll(drillListState)
 
     Column(
         modifier = Modifier
