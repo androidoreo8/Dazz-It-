@@ -24,7 +24,7 @@ use crate::usb::stream::{
     SharedPcmRingConsumer, StreamParams, StreamStats, LATE_COMPLETION_US,
 };
 use crate::usb::tone::ToneGen;
-use crate::usb::{control, descriptors, format};
+use crate::usb::{clock, control, descriptors, format};
 
 // ---- ioctl numbers (Linux generic layout: dir<<30 | size<<16 | type<<8 | nr) ----
 const fn ioc(dir: u32, nr: u32, size: usize) -> u32 {
@@ -89,6 +89,7 @@ pub const USBDEVFS_DISCARDURB: u32 = ioc(0, 11, 0);
 pub const USBDEVFS_REAPURBNDELAY: u32 = ioc(WRITE, 13, std::mem::size_of::<*mut c_void>());
 pub const USBDEVFS_IOCTL: u32 = ioc(READ | WRITE, 18, std::mem::size_of::<UsbDevFsIoctl>());
 pub const USBDEVFS_CONNECT: u32 = ioc(0, 23, 0);
+const USBDEVFS_GET_SPEED: u32 = ioc(0, 31, 0);
 
 const URB_TYPE_ISO: u8 = 0;
 const URB_ISO_ASAP: u32 = 0x02;
@@ -591,24 +592,8 @@ pub fn play_test_tone(
         seconds
     ));
 
-    // 1. ask the clock for this rate, then read it back
-    let (req, payload) = control::set_rate_request(&info, rate)?;
-    let mut buf = payload;
-    control_transfer(fd, &req, &mut buf)?;
-    sleep(Duration::from_millis(100));
-    let mut cur = [0u8; 4];
-    control_transfer(fd, &control::get_current_rate_request(&info)?, &mut cur)?;
-    let now = control::parse_current_rate(&cur)?;
-    report.push_str(&format!("clock now reports {now} Hz\n"));
-    if now != rate {
-        return Err(PlayerError::UsbHardware {
-            msg: format!("DAC refused {rate} Hz (it reports {now} Hz)\n{report}"),
-        });
-    }
-
-    // 2. switch the streaming interface to the chosen format
-    set_interface(fd, alt.interface_number, alt.alt_setting)?;
-    sleep(Duration::from_millis(50));
+    activate_playback(fd, &info, &alt, rate, use_feedback)?;
+    report.push_str(&format!("clock now reports {rate} Hz\n"));
 
     // 3. stream (48 transfers of 1 ms = 48 ms of cushion against scheduling hiccups)
     let params = StreamParams {
@@ -619,7 +604,7 @@ pub fn play_test_tone(
         packets_per_urb: 8,
         max_packet: alt.max_packet_size as u32,
     };
-    let fb = if use_feedback {
+    let fb = if use_feedback && alt.sync == crate::api::UsbSyncType::Async {
         alt.feedback_endpoint
             .map(|ep| (ep, alt.feedback_max_packet as u32))
     } else {
@@ -789,6 +774,45 @@ pub fn start_pcm_stream(
     start_alt(fd, &info, &alt, rate, use_feedback, false)
 }
 
+fn activate_playback(
+    fd: i32,
+    info: &UsbDacInfo,
+    alt: &crate::api::UsbAudioAltSetting,
+    rate: u32,
+    use_feedback: bool,
+) -> Result<(), PlayerError> {
+    // Linux usbdevice_fs.h / ch9.h: HIGH, SUPER and SUPER_PLUS use
+    // microframes. A full-speed interval of 1 means 1 ms instead.
+    let speed = ioctl(fd, USBDEVFS_GET_SPEED, std::ptr::null_mut::<u8>())
+        .map_err(|e| io_err("USB speed", e))?;
+    if !matches!(speed, 3 | 5 | 6) {
+        return Err(PlayerError::UsbHardware {
+            msg: "High-speed USB required".into(),
+        });
+    }
+    clock::check_endpoint(alt, rate, use_feedback)?;
+    clock::activate(
+        info,
+        rate,
+        &mut |req, data| {
+            let count = control_transfer(fd, req, data)?;
+            if req.request_type == 0x21 {
+                sleep(Duration::from_millis(60));
+            }
+            Ok(count)
+        },
+        |on| {
+            set_interface(
+                fd,
+                alt.interface_number,
+                if on { alt.alt_setting } else { 0 },
+            )?;
+            sleep(Duration::from_millis(25));
+            Ok(())
+        },
+    )
+}
+
 pub(crate) fn start_alt(
     fd: i32,
     info: &UsbDacInfo,
@@ -800,30 +824,7 @@ pub(crate) fn start_alt(
     let channels = alt.channels;
     let connection = StreamConnection::acquire(fd)?;
     let fd = connection.fd();
-    if info.clock_rate_writable {
-        let (req, mut payload) = control::set_rate_request(info, rate)?;
-        if control_transfer(fd, &req, &mut payload)? != 4 {
-            return Err(PlayerError::UsbHardware {
-                msg: "Short clock write".into(),
-            });
-        }
-        sleep(Duration::from_millis(60));
-    }
-    let mut cur = [0u8; 4];
-    if control_transfer(fd, &control::get_current_rate_request(info)?, &mut cur)? != 4 {
-        return Err(PlayerError::UsbHardware {
-            msg: "Short clock read".into(),
-        });
-    }
-    let actual_rate = control::parse_current_rate(&cur)?;
-    if actual_rate != rate {
-        return Err(PlayerError::UsbHardware {
-            msg: format!("DAC refused {rate} Hz clock lock (reported {actual_rate} Hz)"),
-        });
-    }
-
-    set_interface(fd, alt.interface_number, alt.alt_setting)?;
-    sleep(Duration::from_millis(25));
+    activate_playback(fd, info, alt, rate, use_feedback)?;
 
     let ring_capacity_frames = if dsd {
         rate as usize / 8
@@ -843,7 +844,7 @@ pub(crate) fn start_alt(
         packets_per_urb: 8,
         max_packet: alt.max_packet_size as u32,
     };
-    let fb = if use_feedback {
+    let fb = if use_feedback && alt.sync == crate::api::UsbSyncType::Async {
         alt.feedback_endpoint
             .map(|ep| (ep, alt.feedback_max_packet as u32))
     } else {

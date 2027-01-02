@@ -52,6 +52,7 @@ object UsbDescriptors {
     )
 
     private class Pending(val iface: Int, val alt: Int) {
+        var terminal = 0
         var channels: Int = 0
         var subslotBytes: Int = 0
         var bitResolution: Int = 0
@@ -60,8 +61,9 @@ object UsbDescriptors {
         var dataEp: DataEndpoint? = null
         var feedbackEp: Pair<Int, Int>? = null
 
-        fun finish(out: MutableList<UsbAudioAltSetting>) {
+        fun finish(out: MutableList<UsbAudioAltSetting>, links: MutableList<Int>) {
             val ep = dataEp ?: return
+            links.add(terminal)
             out.add(
                 UsbAudioAltSetting(
                     interfaceNumber = iface,
@@ -98,8 +100,9 @@ object UsbDescriptors {
 
         var uacVersion = 0
         var audioControlInterface = 0
-        var clockSourceId: Int? = null
-        var clockRateWritable = false
+        val links = mutableListOf<Int>()
+        val terminals = IntArray(256)
+        val clocks = mutableMapOf<Int, Boolean>()
         var featureUnitId: Int? = null
         val volumeChannels = mutableListOf<Int>()
         var hasHardwareMute = false
@@ -123,7 +126,7 @@ object UsbDescriptors {
 
             when {
                 dtype == DT_INTERFACE && len >= 9 -> {
-                    pending?.finish(altSettings)
+                    pending?.finish(altSettings, links)
                     pending = null
                     cur = Iface(
                         number = u8(raw, pos + 2),
@@ -133,6 +136,7 @@ object UsbDescriptors {
                         protocol = u8(raw, pos + 7),
                     )
                     if (cur.cls == CLASS_AUDIO && cur.subclass == SUBCLASS_CONTROL) {
+                        if (sawAudioControl) err("ambiguous USB audio control interfaces")
                         sawAudioControl = true
                         audioControlInterface = cur.number
                         uacVersion = if (cur.protocol == PROTOCOL_UAC2) 2 else 1
@@ -150,9 +154,13 @@ object UsbDescriptors {
                     val subtype = u8(raw, pos + 2)
                     if (cur.subclass == SUBCLASS_CONTROL && cur.protocol == PROTOCOL_UAC2) {
                         when {
-                            subtype == AC_CLOCK_SOURCE && len >= 6 && clockSourceId == null -> {
-                                clockSourceId = u8(raw, pos + 3)
-                                clockRateWritable = (u8(raw, pos + 5) and 0b11) == 0b11
+                            subtype == 2 && len >= 17 && u16le(raw, pos + 4) == 0x0101 -> {
+                                terminals[u8(raw, pos + 3)] = u8(raw, pos + 7)
+                            }
+                            subtype == AC_CLOCK_SOURCE && len >= 8 && (u8(raw, pos + 5) and 1) != 0 -> {
+                                val id = u8(raw, pos + 3)
+                                if (id in clocks) err("duplicate USB clock source")
+                                clocks[id] = (u8(raw, pos + 5) and 3) == 3
                             }
                             subtype == AC_FEATURE_UNIT && len >= 10 && featureUnitId == null -> {
                                 featureUnitId = u8(raw, pos + 3)
@@ -173,6 +181,7 @@ object UsbDescriptors {
                         if (p != null) {
                             when {
                                 subtype == AS_GENERAL && len >= 16 -> {
+                                    p.terminal = u8(raw, pos + 3)
                                     val formats = u32le(raw, pos + 6) ?: 0L
                                     p.isPcm = (formats and 1L) != 0L
                                     p.isRawDsd = (formats and (1L shl 31)) != 0L
@@ -213,7 +222,7 @@ object UsbDescriptors {
             }
             pos = end
         }
-        pending?.finish(altSettings)
+        pending?.finish(altSettings, links)
 
         if (!sawAudioControl) {
             err("not a USB audio device (no audio control interface)")
@@ -225,13 +234,17 @@ object UsbDescriptors {
             err("no playback alternate settings found")
         }
 
+        // Match the Rust stream: resolve only OUT terminals, never the first microphone clock.
+        val clockSourceId = terminals[links.first()].takeIf { clock ->
+            clock != 0 && clock in clocks && links.all { it != 0 && terminals[it] == clock }
+        }
         return UsbDacInfo(
             vendorId = vendorId,
             productId = productId,
             uacVersion = uacVersion,
             audioControlInterface = audioControlInterface,
             clockSourceId = clockSourceId,
-            clockRateWritable = clockRateWritable,
+            clockRateWritable = clockSourceId?.let { clocks[it] } == true,
             featureUnitId = featureUnitId,
             hasHardwareVolume = volumeChannels.isNotEmpty(),
             volumeChannels = volumeChannels,

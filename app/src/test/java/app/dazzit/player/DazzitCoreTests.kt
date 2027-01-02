@@ -73,6 +73,17 @@ import kotlin.math.sin
             "020007058311040004"
 
 class DazzitCoreTests {
+    @Test
+    fun probeFollowsPlaybackTerminalPastCaptureClock() {
+        val raw = UAC2_SAMPLE_DESCRIPTOR_HEX.replace(
+            "08240a01", "08240a0901010000 1124020801020009010000000000000000 08240a01",
+        )
+        val info = UsbDescriptors.parseHex(raw)
+        assertEquals(1, info.clockSourceId)
+        assertTrue(info.clockRateWritable)
+        assertEquals(0x0101, Uac2Control.getCurrentRateRequest(info).index)
+        assertNull(UsbDescriptors.parseHex(raw.replace("0301010001", "030101007f")).clockSourceId)
+    }
 
     private fun fmt96() = AudioFormat(sampleRate = 96_000, bitDepth = 24, channels = 2)
 

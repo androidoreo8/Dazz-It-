@@ -1,5 +1,7 @@
 //! USB audio (Tier B) building blocks. Pure functions first, so they can be
 //! tested on a laptop with data captured from real DACs.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod clock;
 pub mod control;
 pub mod descriptors;
 pub mod dual_dac;

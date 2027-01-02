@@ -265,7 +265,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                                     appendProbeLog("Tier B PCM fallback, ${opened.reason}")
                                     _uiState.update {
                                         if (it.activeTrack?.format == usbFormat) {
-                                            it.copy(statusEvent = statusMessage("Direct USB unavailable (${opened.reason}) — Android output"))
+                                            it.copy(statusEvent = statusMessage("Direct USB unavailable at ${usbFormat.sampleRate} Hz. Using Android output."))
                                         } else it
                                     }
                                 }
