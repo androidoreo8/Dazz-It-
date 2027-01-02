@@ -343,11 +343,16 @@ fun HomeSquareCardShelf(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = horizontalPadding),
         )
+        val shownTracks = remember(tracks) { tracks.take(12) }
         LazyRow(
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(tracks.take(12), key = { "${title}_${it.id}" }) { track ->
+            items(
+                shownTracks,
+                key = { "${title}_${it.id}" },
+                contentType = { "home_square_card" },
+            ) { track ->
                 Column(
                     modifier = Modifier
                         .width(142.dp)

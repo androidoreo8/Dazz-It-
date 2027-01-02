@@ -969,9 +969,13 @@ private fun PovCylinderLibraryStage(
         }
     }
 
-    val normDeg = ((((slotAnim.value * stepDeg).roundToInt() % 360) + 360) % 360)
-    LaunchedEffect(normDeg) {
-        onHeaderReadout(String.format("%03d°", normDeg))
+    val latestHeaderReadout by rememberUpdatedState(onHeaderReadout)
+    LaunchedEffect(slotAnim, stepDeg) {
+        snapshotFlow { ((((slotAnim.value * stepDeg).roundToInt() % 360) + 360) % 360) }
+            .distinctUntilChanged()
+            .collect { normDeg ->
+                latestHeaderReadout(normDeg.toString().padStart(3, '0') + "°")
+            }
     }
 
     Column(
@@ -1138,14 +1142,14 @@ private fun PovCylinderLibraryStage(
 
             val cardW = ((if (isVertical) config.cardWidthDp * 1.05f else config.cardWidthDp * 0.92f) * config.cardScale).dp
             val cardH = ((if (isVertical) config.cardLengthDp * 1.72f else config.cardLengthDp * 2.55f) * config.cardScale).dp
-            val curPos = slotAnim.value
+            val curPos by remember(slotAnim) { derivedStateOf { arcCompositionPosition(slotAnim.value) } }
             val virtualSlots = rememberVirtualSlots(curPos, items.size)
 
             for (virtualSlot in virtualSlots) {
                 key(virtualSlot) {
                     val idx = wrapIndex(virtualSlot, items.size)
                     val item = items[idx]
-                    val relNow = virtualSlot - slotAnim.value
+                    val relNow = virtualSlot - curPos
                     val absNow = abs(relNow)
                     val isCentered = absNow < 0.45f
                     val isNear = absNow < 1.5f

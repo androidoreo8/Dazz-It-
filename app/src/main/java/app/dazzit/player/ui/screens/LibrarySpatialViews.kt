@@ -1235,13 +1235,21 @@ fun DoorFlipLibraryStage(
             }
             val room = items.getOrNull(wrapIndex(nextSlot, items.size))?.primaryTrack?.uri
                 ?.let { EmbeddedArtCache.getAccentColor(it) } ?: primaryColor
+            val roomBrush = remember(room) {
+                Brush.radialGradient(listOf(room, room.copy(alpha = 0f)), Offset.Zero, 1f)
+            }
             Canvas(Modifier.fillMaxSize()) {
                 val p = if (isDragging) liveDoorPos else doorPos.value
                 val open = sin((p - floor(p)) * PI.toFloat())
                 if (open < 0.01f) return@Canvas
                 val middle = Offset(size.width / 2f, (size.height - dock.toPx()) / 2f)
                 val reach = size.minDimension * (0.55f + 0.35f * open)
-                drawCircle(Brush.radialGradient(listOf(room, room.copy(alpha = 0f)), middle, reach), reach, middle, alpha = 0.6f * open)
+                val canvas = drawContext.canvas
+                canvas.save()
+                canvas.translate(middle.x, middle.y)
+                canvas.scale(reach, reach)
+                drawCircle(roomBrush, radius = 1f, center = Offset.Zero, alpha = 0.6f * open)
+                canvas.restore()
             }
         }
 

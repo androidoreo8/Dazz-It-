@@ -55,6 +55,25 @@ internal fun stitchArtworkMaxPx(requested: Int): Int {
     return if (limit > 0 && (requested == 0 || requested > limit)) limit else requested
 }
 
+/** Remember a Coil model capped to [maxDimPx] and the device/performance-mode artwork limit. */
+@Composable
+internal fun rememberSizedArtworkModel(coverUrl: String, maxDimPx: Int): Any {
+    val context = LocalContext.current
+    val effectiveMaxDimPx = stitchArtworkMaxPx(maxDimPx)
+    val upgradedUrl = remember(coverUrl) { app.dazzit.player.stream.upgradeYouTubeArtworkUrl(coverUrl) }
+    return remember(context, upgradedUrl, effectiveMaxDimPx) {
+        if (effectiveMaxDimPx > 0) {
+            coil.request.ImageRequest.Builder(context)
+                .data(upgradedUrl)
+                .size(effectiveMaxDimPx)
+                .scale(coil.size.Scale.FIT)
+                .build()
+        } else {
+            upgradedUrl
+        }
+    }
+}
+
 /** Number only repeated IDs. A re-sort or insertion elsewhere must not change a row's key. */
 internal inline fun <T> stableItemKeys(items: List<T>, section: String, idOf: (T) -> String): List<String> {
     val counts = HashMap<String, Int>()
@@ -119,10 +138,10 @@ fun StitchTrackArtwork(
             modifier = effectModifier,
         )
     } else if (coverUrl.isNotBlank()) {
-        val upgradedUrl = remember(coverUrl) { app.dazzit.player.stream.upgradeYouTubeArtworkUrl(coverUrl) }
-        var remoteState by remember(upgradedUrl) { mutableStateOf(RemoteArtworkState.Loading) }
+        val artworkModel = rememberSizedArtworkModel(coverUrl, maxDimPx)
+        var remoteState by remember(coverUrl) { mutableStateOf(RemoteArtworkState.Loading) }
         coil.compose.AsyncImage(
-            model = upgradedUrl,
+            model = artworkModel,
             contentDescription = contentDescription,
             contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
             onLoading = { remoteState = RemoteArtworkState.Loading },

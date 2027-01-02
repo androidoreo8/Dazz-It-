@@ -131,13 +131,13 @@ internal fun WheelLibraryStage(
             contentAlignment = Alignment.Center,
         ) {
             WheelPlate(Modifier.height(rowHeight))
-            val center = position.roundToInt()
+            val center by remember(count) { derivedStateOf { position.roundToInt() } }
             for (slot in wheelSlots(center, count)) {
                 val index = wrapIndex(slot, count)
                 val item = items[index]
                 key(slot) {
                     WheelRow(
-                        item.title, item.subtitle, slot - position, animateWheel,
+                        item.title, item.subtitle, { slot - position }, slot == center, animateWheel,
                         Modifier.height(rowHeight).semantics { selected = slot == center }
                             .spotlightAnchorBounds(item.primaryTrack.id)
                             .combinedClickable(
@@ -165,14 +165,21 @@ private fun WheelPlate(modifier: Modifier) {
 }
 
 @Composable
-private fun WheelRow(title: String, artist: String, distance: Float, tilted: Boolean, modifier: Modifier) {
+private fun WheelRow(
+    title: String,
+    artist: String,
+    distance: () -> Float,
+    focused: Boolean,
+    tilted: Boolean,
+    modifier: Modifier,
+) {
     val compact = LocalDensity.current.fontScale > 1.2f
-    val focused = distance > -0.5f && distance <= 0.5f
     Column(
         Modifier.graphicsLayer {
-            translationY = distance * size.height
-            val depth = abs(distance)
-            rotationX = if (tilted) wheelTilt(distance) else 0f
+            val d = distance()
+            translationY = d * size.height
+            val depth = abs(d)
+            rotationX = if (tilted) wheelTilt(d) else 0f
             cameraDistance = 12f * size.height
             scaleX = if (tilted) 1f - 0.065f * depth else 1f
             scaleY = scaleX
@@ -200,7 +207,7 @@ internal fun WheelPreview(index: Int) {
         WheelPlate(Modifier.height(40.dp))
         for (offset in -2..2) {
             val number = wrapIndex(index + offset, 5) + 1
-            WheelRow("Track $number", "Artist $number", offset.toFloat(), tilted, Modifier.height(40.dp))
+            WheelRow("Track $number", "Artist $number", { offset.toFloat() }, offset == 0, tilted, Modifier.height(40.dp))
         }
     }
 }

@@ -28,6 +28,52 @@ internal fun rememberWeakChip(): Boolean {
 }
 
 @Composable
+internal fun rememberLowRamDevice(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+            ?.isLowRamDevice == true
+    }
+}
+
+/** Tracks active list scrolls so background waves pause only on low-RAM devices (deep perf already stops them). */
+internal object LowRamScrollGate {
+    private val activeCount = androidx.compose.runtime.mutableIntStateOf(0)
+
+    val isScrolling: Boolean
+        get() = activeCount.intValue > 0
+
+    fun enter() {
+        activeCount.intValue++
+    }
+
+    fun leave() {
+        if (activeCount.intValue > 0) activeCount.intValue--
+    }
+}
+
+@Composable
+internal fun TrackLowRamScroll(listState: androidx.compose.foundation.lazy.LazyListState) {
+    if (!rememberLowRamDevice()) return
+    androidx.compose.runtime.LaunchedEffect(listState) {
+        var held = false
+        try {
+            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                if (scrolling && !held) {
+                    held = true
+                    LowRamScrollGate.enter()
+                } else if (!scrolling && held) {
+                    held = false
+                    LowRamScrollGate.leave()
+                }
+            }
+        } finally {
+            if (held) LowRamScrollGate.leave()
+        }
+    }
+}
+
+@Composable
 internal fun visualizerVisible(): Boolean {
     val power by AppPowerPolicy.state.collectAsState()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()

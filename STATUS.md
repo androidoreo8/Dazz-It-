@@ -40,6 +40,14 @@ Post-stable (`feature/video-bars`): auto-detect and zoom steady baked-in black b
 - 2027-01-02 Gemini Helium. Local cast songs now decode a memory-bounded JPEG cover (up to 720 px, max 512 KB, 1 s cap) via `ArtworkLoader` and serve it from `CastMediaServer` under its own unguessable path, only to the receiver's address, with the same lifetime as the song's stream and CORS/CORP headers for the Cast receiver.
 - Google Cast adds the cover to `MediaMetadata` images, UPnP DIDL adds XML-escaped `<upnp:albumArtURI>`, preloaded next songs carry their own cover, and YouTube songs pass only clean public `https://` artwork URLs (no query, fragment, port override or credentials). Private server cover URLs, file paths and sign-ins are never exposed, and missing/failing covers never stop audio.
 - Focused unit tests added in `CastMediaServerTest`, `CastProtocolTest` and `CastHandoffTest`. Not built or run locally (CI pending); real TV verification pending.
+
+## Scrolling fixes for weak devices (2.5.0), unreleased
+
+- 2027-01-02 Gemini Helium. On `perf/weak-scroll-1` (from `release/2.5.0`, because `perf/weak-scroll` was already checked out in another worktree). Not built or measured.
+- Capped remote cover decode sizes in `StitchTrackArtwork`, Home song rows, on-ramp mixes, Rabbit Hole cards and hero cards via Coil `ImageRequest` (`Scale.FIT`, capped by `stitchArtworkMaxPx`).
+- Moved CoverFlow and Wheel per-frame scroll reads into `graphicsLayer`, stopped `PovCylinderLibraryStage` from recomposing/formatting its angle every frame, skipped per-row `BLUR`/`FROSTED_GLASS` card blur on weak chips, and cached `LIQUID_GLASS` sheen and Door Flip glow brushes.
+- Cached custom-playlist source URI readability probes (`LruCache`), added missing lazy list `contentType`s on Home and Folders, cached the on-ramp scrim brush, dropped `String.format` from `formatDurationMs`, and paused `XmbPspGoWallpaper` waves while scrolling on `isLowRamDevice` devices only.
+
 ## Privacy and safety fixes for 2.5.0, unreleased
 
 - 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).
