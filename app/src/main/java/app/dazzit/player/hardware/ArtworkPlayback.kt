@@ -57,7 +57,7 @@ internal class ArtworkPlayback(private val trackId: String) {
 }
 
 /** Where the song is, so a full-length music video can follow it. */
-class SongClock(val durationMs: Long, val position: () -> Long)
+class SongClock(val position: () -> Long, val durationMs: () -> Long, val normalSpeed: () -> Boolean)
 
 /** A full video runs as long as its song. Short loops and cuts with an intro play on their own. */
 internal fun followsSong(videoMs: Long, songMs: Long): Boolean =

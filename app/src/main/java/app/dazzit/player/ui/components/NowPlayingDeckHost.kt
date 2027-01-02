@@ -53,9 +53,14 @@ fun NowPlayingDeckHost(
 
     // Emptying the queue waits for the unlock.
     val clearUpNext: () -> Unit = app.dazzit.player.ui.hig.LocalUnlockFirst.current ?: vm::clearUpNext
-    val songLength = uiState.activeTrack?.durationMs ?: 0L
-    val songClock = androidx.compose.runtime.remember(vm, songLength) {
-        app.dazzit.player.hardware.SongClock(songLength) { vm.uiState.value.positionMs }
+    val songClock = androidx.compose.runtime.remember(vm) {
+        app.dazzit.player.hardware.SongClock(
+            position = { vm.uiState.value.positionMs },
+            durationMs = {
+                vm.uiState.value.let { it.durationMs.takeIf { ms -> ms > 0 } ?: it.activeTrack?.durationMs ?: 0L }
+            },
+            normalSpeed = { vm.uiState.value.settings.tuning432.playbackRatio == 1.0 },
+        )
     }
     val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD &&
         app.dazzit.player.ui.hig.LocalUnlockFirst.current == null

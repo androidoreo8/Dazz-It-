@@ -220,8 +220,8 @@ private fun CanvasVideo(
     val lifecycleStarted = rememberLifecycleStarted(lifecycle)
     // Seeking pauses the song for a moment. Hold the picture instead of opening the clip again.
     var held by remember { mutableStateOf(isPlaying) }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) delay(PAUSE_HOLD_MS)
+    LaunchedEffect(isPlaying, screenInteractive, lifecycleStarted) {
+        if (!isPlaying && held && screenInteractive && lifecycleStarted) delay(PAUSE_HOLD_MS)
         held = isPlaying
     }
     val shouldRun = artworkVideoPlaybackAllowed(
@@ -397,20 +397,32 @@ private class CanvasDecoder(
             val mp = player
             val clock = song
             if (released.get() || mp == null || clock == null) return
-            if (wanted) runCatching {
-                follow.target(SystemClock.elapsedRealtime(), clock.position(), mp.currentPosition.toLong())
-                    ?.let { mp.seekTo(it.coerceIn(0L, mp.duration - 500L), MediaPlayer.SEEK_CLOSEST) }
+            runCatching {
+                val follows = clock.normalSpeed() && followsSong(mp.duration.toLong(), clock.durationMs())
+                // A video that ends just before its song holds its last frame.
+                if (follows == mp.isLooping) mp.isLooping = !follows
+                if (wanted && !ended(mp)) {
+                    if (follows) follow.target(SystemClock.elapsedRealtime(), clock.position(), mp.currentPosition.toLong())
+                        ?.let { mp.seekTo(it.coerceIn(0L, mp.duration - 500L), MediaPlayer.SEEK_CLOSEST) }
+                    if (!mp.isPlaying) mp.start()
+                }
             }
             worker.postDelayed(this, FOLLOW_STEP_MS)
         }
     }
+
+    /** The song is past the end of the video that follows it. */
+    private fun ended(mp: MediaPlayer): Boolean =
+        !mp.isLooping && song != null && song.position() >= mp.duration - 500L
 
     fun play(on: Boolean) {
         if (released.get()) return
         worker.post {
             wanted = on
             val mp = player
-            if (!released.get() && ready && mp != null) runCatching { if (on) mp.start() else mp.pause() }
+            if (!released.get() && ready && mp != null) runCatching {
+                if (!on) mp.pause() else if (!ended(mp)) mp.start()
+            }
         }
     }
 
@@ -448,7 +460,7 @@ private class CanvasDecoder(
                         main.post { if (!released.get()) onSize(w, h, true) }
                         ready = true
                         if (wanted) opened.start()
-                        if (song != null && followsSong(opened.duration.toLong(), song.durationMs)) keepUp.run()
+                        if (song != null && opened.duration > 45_000) keepUp.run()
                     }.onFailure { fail(ClipFailure.START) }
                 }
                 mp.setOnErrorListener { _, _, extra ->
