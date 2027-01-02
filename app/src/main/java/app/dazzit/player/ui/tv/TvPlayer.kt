@@ -51,64 +51,61 @@ internal fun tvSeek(position: Long, duration: Long, forward: Boolean, repeats: I
 }
 
 @Composable
-internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, state: WheelShellState) {
+internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, host: WheelHost) {
+    val state = host.state
     val track = ui.activeTrack
+    if (track == null) {
+        val choices = tvStartRows(ui, vm, host) + state.link(TvScreen.LIBRARY) + state.link(TvScreen.RECENT)
+        TvList(page, choices) { row ->
+            TvStartPanel(row, Modifier.fillMaxWidth(.45f).fillMaxHeight())
+        }
+        return
+    }
     val position = vm.songPosition.collectAsStateWithLifecycle(vm.uiState.value.positionMs)
-    var target by remember(track?.id) { mutableStateOf<Long?>(null) }
+    var target by remember(track.id) { mutableStateOf<Long?>(null) }
     // Keep repeat bursts away from the decoder. Commit the last preview once.
-    LaunchedEffect(track?.id, target) {
+    LaunchedEffect(track.id, target) {
         val at = target ?: return@LaunchedEffect
         delay(160)
-        if (vm.uiState.value.activeTrack?.id == track?.id) vm.seekTo(at)
+        if (vm.uiState.value.activeTrack?.id == track.id) vm.seekTo(at)
         target = null
     }
     val settings = ui.settings
     val canAnimate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current && !systemMotionOff()
     val rows = buildList {
-        if (track == null) {
-            add(state.link(TvScreen.LIBRARY))
-        } else {
-            add(WheelRow("transport", if (ui.isPlaying) "Pause" else "Play", "Left and right to seek",
-                menu = { state.push(WheelPage(WheelKind.ACTIONS, track.title, tracks = listOf(track))) },
-                open = { vm.togglePlayPause(true) }))
-            add(tvRow("Previous") { vm.skipPrevious(true) })
-            add(tvRow("Next") { vm.skipNext(true) })
-        }
+        add(WheelRow("transport", if (ui.isPlaying) "Pause" else "Play", "Left and right to seek",
+            menu = { state.push(WheelPage(WheelKind.ACTIONS, track.title, tracks = listOf(track))) },
+            open = { vm.togglePlayPause(true) }))
+        add(tvRow("Previous") { vm.skipPrevious(true) })
+        add(tvRow("Next") { vm.skipNext(true) })
         add(tvRow("Queue") { state.push(WheelPage(WheelKind.QUEUE, "Queue")) })
-        if (track != null) {
-            add(WheelRow("lyrics", if (ui.showLyrics) "Show cover" else "Lyrics") { vm.toggleLyrics() })
-            if (canAnimate) {
-                val enabled = settings.trackArtworkVideoEnabled
-                val preferVideo = settings.preferMusicVideo
-                val mode = when {
-                    !enabled -> "Off"
-                    preferVideo -> "Music video"
-                    else -> "Canvas"
-                }
-                add(tvRow("Video mode", mode) {
-                    if (ui.showLyrics) vm.toggleLyrics()
-                    vm.setArtworkVideo(!enabled || !preferVideo, enabled && !preferVideo)
-                })
+        add(WheelRow("lyrics", if (ui.showLyrics) "Show cover" else "Lyrics") { vm.toggleLyrics() })
+        if (canAnimate) {
+            val enabled = settings.trackArtworkVideoEnabled
+            val preferVideo = settings.preferMusicVideo
+            val mode = when {
+                !enabled -> "Off"
+                preferVideo -> "Music video"
+                else -> "Canvas"
             }
+            add(tvRow("Video mode", mode) {
+                if (ui.showLyrics) vm.toggleLyrics()
+                vm.setArtworkVideo(!enabled || !preferVideo, enabled && !preferVideo)
+            })
         }
     }
     TvList(page, rows, horizontal = { row, right, repeats ->
-        if (row.key == "transport" && track != null && ui.durationMs > 0) {
+        if (row.key == "transport" && ui.durationMs > 0) {
             target = tvSeek(target ?: position.value, ui.durationMs, right, repeats)
         }
     }) {
         val colors = rememberHigColors()
         Column(Modifier.fillMaxWidth(.48f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (track == null) {
-                TvHeading("Choose a song")
-                return@Column
-            }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (ui.showLyrics) TvLyrics(ui, target ?: position.value)
                 else Box(Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)) {
-                    StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(),
-                        maxDimPx = if (LocalDeepPerformanceMode.current) 480 else 640, coverUrl = track.coverUrl)
+                    TvCover(track, Modifier.fillMaxSize(), 640)
                     if (canAnimate && settings.trackArtworkVideoEnabled) TvVideo(ui, vm)
                 }
             }

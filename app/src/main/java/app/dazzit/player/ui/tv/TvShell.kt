@@ -3,7 +3,6 @@ package app.dazzit.player.ui.tv
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -11,18 +10,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.AlbumDetailRoute
 import app.dazzit.player.ArtistDetailRoute
-import app.dazzit.player.R
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.LibraryCategory
-import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.rememberWeakChip
 import app.dazzit.player.ui.hig.HigType
@@ -35,7 +31,7 @@ import kotlinx.coroutines.withContext
 /** TV-only destinations use ROOT pages. The wheel owns all library pages and commands. */
 internal enum class TvScreen(val title: String) {
     LIBRARY("Library"), PLAYER("Now Playing"), SETTINGS("Settings"),
-    RECAP("Dazz Wazzit!"), RECENT("Recently played"),
+    RECAP("Recap"), RECENT("Recently played"),
     THEME("Theme"), SOURCES("Sources"), SOUND("Sound"), OUTPUT("Output"), UPDATES("Updates"),
     MUSIC_LOGIN("Music sign-in"), PLAYLIST_LOGIN("Playlist sign-in"),
     DEVICES("My devices"), WIDDIT("Widdit"),
@@ -115,12 +111,14 @@ private fun TvContent(
     ) {
         // Never accept native DSD implicitly on an unattended TV.
         LaunchedEffect(ui.nativePrompt) { if (ui.nativePrompt) vm.confirmNative(false) }
+        val home = remember { TvHomeState() }
         TvSafeArea {
             if (field != null) TvKeyboard(field, state.stack.last().title) { edit(null) }
             else TvNavigation(state) { page ->
                 if (page.kind == WheelKind.ROOT) {
                     when (page.arg) {
-                        TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, state)
+                        "" -> return@TvNavigation TvHome(ui, vm, page, host, home)
+                        TvScreen.PLAYER.name -> return@TvNavigation TvPlayer(ui, vm, page, host)
                         TvScreen.DEVICES.name -> return@TvNavigation TvDevices(vm, page, state)
                         TvScreen.WIDDIT.name -> return@TvNavigation TvWiddit(vm, page, state, edit)
                         TvScreen.MUSIC_LOGIN.name, TvScreen.PLAYLIST_LOGIN.name ->
@@ -140,7 +138,6 @@ private fun TvContent(
                     TvScreen.RECAP.name -> recapRows(ui, state)
                     TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
                     TvScreen.ONLINE.name -> onlineRows(ui, vm, host)
-                    "" -> tvHomeRows(state, edit)
                     else -> tvSettingsRows(page, state, ui, vm, performance)
                 }
                 if (rows == null) {
@@ -168,13 +165,9 @@ private fun TvContent(
                     val track = row.track ?: ui.activeTrack
                     Column(Modifier.fillMaxWidth(.4f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(12.dp, androidx.compose.ui.Alignment.CenterVertically)) {
-                        if (track == null && page === state.stack.first()) {
-                            Image(painterResource(R.drawable.tv_banner), page.title, Modifier.fillMaxWidth())
-                        } else TvHeading(page.title)
+                        TvHeading(page.title)
                         if (track != null) {
-                            StitchTrackArtwork(track.uri, null, Modifier.size(248.dp),
-                                maxDimPx = if (LocalDeepPerformanceMode.current) 320 else 512,
-                                coverUrl = track.coverUrl)
+                            TvCover(track, Modifier.size(248.dp), 512)
                             TvHeading(track.title)
                         } else if (row.icon != null) {
                             androidx.compose.material3.Icon(row.icon, null, Modifier.size(96.dp),
@@ -259,13 +252,13 @@ private fun recapRows(ui: DazzitUiState, state: WheelShellState) = with(ui.dazzW
 }
 
 @Composable
-private fun recentRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
+internal fun recentRows(page: WheelPage, ui: DazzitUiState, vm: DazzitViewModel, host: WheelHost): List<WheelRow>? {
     val log = ui.listeningStatsData.playLog
     val group by produceState<WheelPage?>(null, log, ui.queue, ui.savedTracks, ui.linkedTracks) {
         value = withContext(Dispatchers.Default) {
             val tracks = (ui.linkedTracks.asSequence() + ui.savedTracks + ui.queue).associateBy { it.id }
-            val recent = log.sortedByDescending { it.startedAtMs }.distinctBy { it.id }
-                .mapNotNull { tracks[it.id] }.take(50)
+            val recent = log.sortedByDescending { it.startedAtMs }.asSequence().distinctBy { it.id }
+                .mapNotNull { tracks[it.id] }.take(50).toList()
             WheelPage(WheelKind.GROUP, page.title, tracks = recent)
         }
     }

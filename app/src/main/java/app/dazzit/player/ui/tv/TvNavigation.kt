@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import app.dazzit.player.ui.components.systemMotionOff
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -88,6 +90,7 @@ internal fun TvList(
     rows: List<WheelRow>,
     modifier: Modifier = Modifier,
     horizontal: ((WheelRow, Boolean, Int) -> Unit)? = null,
+    itemContent: (@Composable (Int, Boolean) -> Unit)? = null,
     preview: @Composable RowScope.(WheelRow) -> Unit,
 ) {
     if (rows.isEmpty()) return
@@ -173,37 +176,50 @@ internal fun TvList(
                 }.focusable(),
         ) {
             items(rows.size, key = { keys[it] }) { i ->
-                TvOption(rows[i], i == index)
+                if (itemContent == null) TvOption(rows[i], i == index) else itemContent(i, i == index)
             }
         }
     }
 }
 
 @Composable
-private fun TvOption(row: WheelRow, active: Boolean) {
+internal fun Modifier.tvFocus(row: WheelRow, active: Boolean): Modifier {
     val colors = rememberHigColors()
     val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current && !systemMotionOff()
     val scale by animateFloatAsState(
-        if (active && motion.enabled) 1.018f else 1f,
-        animationSpec = if (LocalDeepPerformanceMode.current || !motion.enabled) snap() else motion.microSpringSpec(),
+        if (active && animate) 1.018f else 1f,
+        animationSpec = if (animate) motion.microSpringSpec() else snap(),
         label = "TV focus",
     )
     val shape = ContinuousRoundedShape(HigRadius.group)
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .then(if (active) Modifier.background(colors.accent.copy(alpha = 0.16f), shape)
-                .border(3.dp, colors.accent, shape) else Modifier)
-            .semantics(mergeDescendants = true) {
-                selected = active
-                onClick { row.open(); true }
-                row.menu?.let { menu -> onLongClick { menu(); true } }
-            }
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-    ) {
-        Text(tvLabel(row.title), style = HigType.title2, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (row.subtitle.isNotBlank()) {
-            Text(tvLabel(row.subtitle), style = HigType.body, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    return graphicsLayer { scaleX = scale; scaleY = scale }
+        .then(if (active) Modifier.background(colors.accent.copy(alpha = .16f), shape)
+            .border(3.dp, colors.accent, shape) else Modifier)
+        .semantics(mergeDescendants = true) {
+            selected = active
+            onClick { row.open(); true }
+            row.menu?.let { menu -> onLongClick { menu(); true } }
         }
+}
+
+@Composable
+private fun TvOption(row: WheelRow, active: Boolean) {
+    val colors = rememberHigColors()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+            .tvFocus(row, active).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        row.track?.let { TvCover(it, Modifier.size(60.dp), 128) }
+        Column(Modifier.weight(1f)) {
+            Text(tvLabel(row.title), style = HigType.title2, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (row.subtitle.isNotBlank()) {
+                Text(tvLabel(row.subtitle), style = HigType.title3, color = colors.secondaryLabel,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (active && row.menu != null) Text("Hold OK", style = HigType.headline, color = colors.accent)
     }
 }
