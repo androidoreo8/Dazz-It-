@@ -780,8 +780,8 @@ fun AppleMusicNowPlayingScreen(
                         .weight(1f, fill = false)
                         .rateSongOnHold()
                         .then(LocalPlayFocusRequester.current?.let { androidx.compose.ui.Modifier.focusRequester(it) } ?: Modifier),
-                    focusableForDap = true,
                     onClick = onTogglePlay,
+                    focusableForDap = true,
                 )
                 DazzleTransportButton(Icons.Rounded.FastForward, "Next", 46.dp, ink, "apple_music_next_btn", Modifier.weight(1f, fill = false), onNext)
             }
@@ -1153,8 +1153,8 @@ private fun DazzleTransportButton(
     ink: Color,
     tag: String,
     modifier: Modifier,
-    focusableForDap: Boolean = false,
     onClick: () -> Unit,
+    focusableForDap: Boolean = false,
 ) {
     val locked = LocalTransportLocked.current
     Box(
