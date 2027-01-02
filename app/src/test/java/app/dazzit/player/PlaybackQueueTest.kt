@@ -15,6 +15,10 @@ import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.core.dsp.ReplayGainSettings
 import app.dazzit.player.core.smart.SmartSessionMemory
 import app.dazzit.player.ui.*
+import app.dazzit.player.core.BackupSection
+import app.dazzit.player.sync.ProfilePlan
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -30,6 +34,36 @@ class PlaybackQueueTest {
     private val b = a.copy(id = "b")
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
+
+    @Test fun onlyDirectYoutubeTapsReachTheAccountQueue() = runBlocking {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        val video = "abc-123_DEF"
+        val song = a.copy(id = "yt:$video", videoId = video)
+        val taps = mutableListOf<Boolean>()
+        vm.onYoutubeLikeTap = { _, _, liked -> taps += liked }
+        vm._uiState.value = initial
+        vm.backups.applyProfile(ProfilePlan(like = setOf(song.id)))
+        assertTrue(song.id in vm.settingsStore.settingsFlow.first().likedTrackIds)
+        vm.backups.applyProfile(ProfilePlan(unlike = setOf(song.id)))
+        assertFalse(song.id in vm.settingsStore.settingsFlow.first().likedTrackIds)
+        val backup = """{"schemaVersion":2,"appData":{"artists":[],"speedDial":{"pins":[],"quickAddId":null},"likedTrackIds":["${song.id}"]}}"""
+        vm.backups.applyBackupJson(backup, setOf(BackupSection.APP_DATA))
+        assertTrue(song.id in vm.settingsStore.settingsFlow.first().likedTrackIds)
+        vm.toggleLikeTrack(song)
+        vm.batchLikeTracks(listOf(song))
+        vm.tapLikeTrack(a.copy(videoId = video))
+        vm.tapLikeTrack(song.copy(uri = android.net.Uri.parse("content://local/song")))
+        vm._uiState.value = initial.copy(settings = initial.settings.copy(
+            homeFeedMode = app.dazzit.player.data.HomeFeedMode.LOCAL))
+        vm.tapLikeTrack(song)
+        assertTrue(taps.isEmpty())
+        vm._uiState.value = initial
+        vm.tapLikeTrack(song)
+        assertTrue(song.id in vm.uiState.value.settings.likedTrackIds)
+        vm.tapLikeTrack(song)
+        assertFalse(song.id in vm.uiState.value.settings.likedTrackIds)
+        assertEquals(listOf(true, false), taps)
+    }
 
     @Test fun matchingTheQueueChangesWhatSmartDjActuallyPlaysAndSkipsStaleResults() {
         val original = listOf(b, c)

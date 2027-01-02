@@ -306,6 +306,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
         } else it.copy(settings = settings)
     }
     onlineScope.setEnabled(!local)
+    youtubeLikeSync.setOnline(!local)
     // Restoring settings can change the source or withdraw permission during a song.
     if ((!local || wasLocal) && (wasLocal != local || before.trackArtworkVideoEnabled != settings.trackArtworkVideoEnabled ||
             before.preferMusicVideo != settings.preferMusicVideo ||

@@ -1,5 +1,10 @@
 # Status
 
+## YouTube Music likes, unreleased
+
+- 2027-01-02: Sync likes is off by default and appears when signed in. Only new heart taps on YouTube songs can update that account. Local mode pauses sending. Turning it off or signing out clears pending changes.
+- Live account and device checks are still pending.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.

@@ -78,6 +78,63 @@ class YoutubeSessionTest {
     private fun cookie(header: String?, name: String) =
         InnerTubeCookieParser.parseCookieMap(header.orEmpty())[name]
 
+    @Test fun likeSyncStartsOffAndEachOptInBelongsToOneLogin() {
+        val store = Store()
+        val login = login(store)
+        assertTrue(login.completeCookieSignIn(cookies))
+        assertNull(login.session?.likeSyncId)
+        val owners = mutableListOf<String?>()
+        login.onLikeSyncChanged = { owners += login.session?.likeSyncId }
+        login.setLikeSync(true)
+        val first = requireNotNull(store.saved?.likeSyncId)
+        login.setLikeSync(false)
+        assertNull(store.saved?.likeSyncId)
+        login.setLikeSync(true)
+        val second = requireNotNull(store.saved?.likeSyncId)
+        assertNotEquals(first, second)
+        login.signOut(clearWebViewCookies = false)
+        assertEquals(listOf(first, null, second, null), owners)
+        assertNull(store.saved)
+        assertTrue(login.completeCookieSignIn(cookies))
+        assertNull(login.session?.likeSyncId)
+    }
+
+    @Test fun likesUseOneSignedInRequestAndNeverTryGuest() {
+        val session = InnerTubeSession(cookies, "fake-sapisid")
+        val enabled = session.copy(likeSyncId = "test")
+        val id = "abc-123_DEF"
+        val paths = mutableListOf<String>()
+        val bodies = mutableListOf<ByteArrayOutputStream>()
+        val open: StreamConnection = { address ->
+            paths += URL(address).path
+            object : HttpURLConnection(URL(address)) {
+                override fun getResponseCode(): Int {
+                    assertFalse(instanceFollowRedirects)
+                    assertNotNull(getRequestProperty("Authorization"))
+                    return 200
+                }
+                override fun getOutputStream() = ByteArrayOutputStream().also { bodies += it }
+                override fun getInputStream() = "{}".byteInputStream()
+                override fun connect() = Unit
+                override fun usingProxy() = false
+                override fun disconnect() = Unit
+            }
+        }
+        sendYoutubeLike(session, id, true, open)
+        sendYoutubeLike(enabled, "bad", true, open)
+        assertTrue(paths.isEmpty())
+        for (liked in listOf(true, false)) {
+            assertEquals(LikeResult.DONE, sendYoutubeLike(enabled, id, liked, open))
+            assertEquals(id, JSONObject(bodies.last().toString()).getJSONObject("target").getString("videoId"))
+        }
+        assertEquals(listOf("/youtubei/v1/like/like", "/youtubei/v1/like/removelike"), paths)
+        for ((code, result) in listOf(401 to LikeResult.AUTH, 403 to LikeResult.AUTH, 503 to LikeResult.RETRY)) {
+            var calls = 0
+            assertEquals(result, sendYoutubeLike(enabled, id, true) { calls++; Reply(code)(it) })
+            assertEquals(1, calls)
+        }
+    }
+
     @Test fun theSelectedAccountNumberIsSent() {
         val login = login(Store())
         assertTrue(login.completeCookieSignIn(cookies, "fake-gaia||", authUserHint = "2"))

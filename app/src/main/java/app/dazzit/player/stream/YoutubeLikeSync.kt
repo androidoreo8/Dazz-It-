@@ -5,7 +5,7 @@ import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.dazzit.player.core.YoutubeLikeQueue
+import uniffi.dazzit_core.YoutubeLikeQueue
 import app.dazzit.player.net.withCancellableHttp
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -66,13 +66,20 @@ internal class YoutubeLikeSync(
     var paused by mutableStateOf(false)
         private set
 
+    private fun newQueue(owner: String, saved: String) = try {
+        YoutubeLikeQueue(owner, saved)
+    } catch (_: LinkageError) {
+        // Android-only builds without the native library keep likes local.
+        null
+    }
+
     private val ready = scope.launch {
         val owner = login.session?.likeSyncId
         val saved = withContext(Dispatchers.IO) {
             runCatching { file.readFully().decodeToString() }.getOrDefault("")
         }
         if (owner != null && owner == login.session?.likeSyncId) {
-            queue = YoutubeLikeQueue(owner, saved)
+            queue = newQueue(owner, saved)
             paused = queue?.paused() == true
         }
         wake.trySend(Unit)
@@ -81,7 +88,7 @@ internal class YoutubeLikeSync(
     init {
         login.onLikeSyncChanged = {
             sending?.cancel()
-            queue = login.session?.likeSyncId?.let { YoutubeLikeQueue(it, "") }
+            queue = login.session?.likeSyncId?.let { newQueue(it, "") }
             paused = false
             wake.trySend(Unit)
         }
@@ -121,9 +128,9 @@ internal class YoutubeLikeSync(
         wake.trySend(Unit)
     }
 
-    fun tap(trackId: String, video: String?, liked: Boolean) {
+    fun tap(trackId: String, video: String, liked: Boolean) {
         val owner = login.session?.likeSyncId ?: return
-        if (!online || video == null) return
+        if (!online) return
         scope.launch {
             ready.join()
             if (login.session?.likeSyncId != owner) return@launch

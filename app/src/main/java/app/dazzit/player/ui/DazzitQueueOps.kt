@@ -14,6 +14,7 @@ import app.dazzit.player.data.PlaylistCodec
 import app.dazzit.player.data.PlaylistFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -128,9 +129,9 @@ internal fun DazzitViewModel.quickAddActiveTrackImpl(): app.dazzit.player.core.Q
     return outcome
 }
 
-internal fun DazzitViewModel.toggleLikeTrackImpl(track: LibraryTrack?) {
+internal fun DazzitViewModel.toggleLikeTrackImpl(track: LibraryTrack?, directTap: Boolean = false) {
     val target = track ?: return
-    _uiState.update { state ->
+    val updated = _uiState.updateAndGet { state ->
         val currentLikes = state.settings.likedTrackIds
         val nowLiked = target.id !in currentLikes
         val updatedLikes = if (nowLiked) currentLikes + target.id else currentLikes - target.id
@@ -140,6 +141,12 @@ internal fun DazzitViewModel.toggleLikeTrackImpl(track: LibraryTrack?) {
         )
     }
     viewModelScope.launch { settingsStore.toggleTrackLiked(target.id) }
+    val video = target.videoId
+    if (directTap && !updated.localOnly && target.uri == null && !target.isReferenceTone &&
+        video != null && target.id == "yt:$video" && app.dazzit.player.stream.officialYouTubeVideoId(video) == video
+    ) {
+        onYoutubeLikeTap(target.id, video, target.id in updated.settings.likedTrackIds)
+    }
     syncMediaSession(force = true)
 }
 

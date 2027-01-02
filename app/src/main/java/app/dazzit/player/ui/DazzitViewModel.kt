@@ -689,6 +689,10 @@ class DazzitViewModel internal constructor(
     internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, onlineScope).apply {
         onPlaybackSessionChanged = ::resetStreamSession
     }
+    internal val youtubeLikeSync = app.dazzit.player.stream.YoutubeLikeSync(
+        application, viewModelScope, musicLogin, openStreamConnection, ::setTransientStatus,
+    )
+    internal var onYoutubeLikeTap: (String, String, Boolean) -> Unit = youtubeLikeSync::tap
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, onlineScope)
     private fun playbackLimitKbps(): Int {
         val settings = _uiState.value.settings
@@ -1508,6 +1512,10 @@ class DazzitViewModel internal constructor(
     internal fun quickAddActiveTrack(): app.dazzit.player.core.QuickAddOutcome = quickAddActiveTrackImpl()
 
     fun renamePlaylist(playlistId: String, newName: String) = playlists.renamePlaylist(playlistId, newName)
+
+    // Only the on-screen heart can request an account change.
+    internal fun tapLikeTrack(track: LibraryTrack? = _uiState.value.activeTrack) =
+        toggleLikeTrackImpl(track, directTap = true)
 
     fun toggleLikeTrack(track: LibraryTrack? = _uiState.value.activeTrack) = toggleLikeTrackImpl(track)
 

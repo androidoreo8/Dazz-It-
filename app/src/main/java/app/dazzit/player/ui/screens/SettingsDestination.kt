@@ -79,7 +79,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "recent_limit" -> row(0, "settings_streaming_recently_added_limit", "stream_stats")
         "streaming_account" -> row(1, "spotify_streaming_card")
         "music_servers" -> row(1, "settings_network_servers_card")
-        "source_status", "youtube_addon" -> row(1, id)
+        "source_status", "youtube_addon", "youtube_likes" -> row(1, id)
         "download_folders" -> row(1, "settings_dl_folders_toggle")
         "cd_quality" -> row(1, "settings_dl_prefer_cd_toggle")
         "secure_dns" -> row(2, "settings_secure_dns_toggle")
