@@ -327,7 +327,10 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     })
     all('[data-act="studio"] small').forEach(el=>el.textContent=decks[name])
     updateButtons('[data-act^="deck-"]',b=>b.dataset.act==='deck-'+name)
-    if (opened==='studio') preview()
+    if (opened==='studio') {
+      mechanics(0)
+      preview()
+    }
     lastWave=-1
     state()
     wake()
@@ -550,7 +553,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     }
     const angle=pickup.x<1 ? -8.48-pickup.x*10.06 : -18.54-(pickup.x-1)*24.79
     arms[0].style.transform=`rotate(${angle}deg)`
-    arms[1].style.transform=`rotate(${pickup.x<1?-10-11*pickup.x:-21-(pickup.x-1)*25}deg)`
+    arms[1].style.transform=`rotate(${pickup.x<1?-96-13*pickup.x:-109-(pickup.x-1)*25}deg)`
     for(const record of records) record.style.transform=`rotate(${spin+wobble.x}deg)`
     disc.style.transform=`rotate(${slide.x>.1?0:spin}deg)`
     tray.style.transform=`translateY(${slide.x*74}px)`
@@ -587,7 +590,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       m.style.transform='scale('+(.92+.08*f)+') translateY('+(1-f)*16+'px)'
       m.style.visibility=f<=0?'hidden':'visible'
     })
-    if (full(screen) || panel.x>.01 || traySwap) mechanics(dt)
+    if (full(screen) || panel.x>.01 || traySwap || opened==='studio') mechanics(dt)
     if (base==='library' && !list) moveCards()
     if (screen==='draw') {
       for(const c of drawCards) {
