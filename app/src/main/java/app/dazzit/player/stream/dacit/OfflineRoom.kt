@@ -11,14 +11,12 @@ internal class OfflineMonitor(private val output: PcmReceiverOutput) : PcmReceiv
     @Volatile private var failure: String? = null
     private var sequence = 0u
     private lateinit var format: AudioFormat
-    private var limit = 0
     fun start(input: AudioFormat, plan: WirePlan, prefs: LinkPreferences) {
         failure = null
         sequence = 0u
         format = input.copy(sampleRate = plan.rate, bitDepth = plan.frameBytes * 4)
-        limit = prefs.buffer.target + 60
         output.startTrack(Bpa1IncomingTrack("Widdit", "", "", format, 0L, 0u), this,
-            preferences = prefs.copy(path = ReceiverPath.SYSTEM))
+            preferences = prefs.copy(path = ReceiverPath.SYSTEM), offlineRoom = true)
     }
 
     fun write(data: ByteArray, offset: Int, cancelled: () -> Boolean) {
@@ -27,7 +25,7 @@ internal class OfflineMonitor(private val output: PcmReceiverOutput) : PcmReceiv
         while (!cancelled()) {
             failure?.let { error(it) }
             val report = output.queryBufferReport() ?: error("Host output closed")
-            if (report.freeBytes >= length && report.bufferedMs <= limit) {
+            if (report.freeBytes >= length && report.bufferedMs <= report.targetMs + 60) {
                 val frame = Bpa1Protocol.Bpa1Header(format.sampleRate, format.bitDepth,
                     format.channels, length, sequence++).encode().copyOf(length + 16)
                 data.copyInto(frame, 16, offset)

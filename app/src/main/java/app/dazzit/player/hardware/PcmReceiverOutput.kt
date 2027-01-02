@@ -128,10 +128,11 @@ class PcmReceiverOutput(
         callbacks: Callbacks,
         requireDirectUsb: Boolean = false,
         preferences: LinkPreferences = LinkPreferences(),
+        offlineRoom: Boolean = false,
     ) {
         stop()
         val format = track.format
-        val session = Bpa1RingSession(format = format, targetMs = preferences.buffer.target, capacityMs = preferences.buffer.capacity)
+        val session = preferences.openRing(format, offlineRoom)
         session.reset(track.startingSequence)
         synchronized(lock) {
             this.ringSession = session

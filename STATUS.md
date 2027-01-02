@@ -1,5 +1,10 @@
 # Status
 
+## Widdit fix for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Offline guests and the host monitor now start and refill at 400 ms of audio, up from 50 ms. Both sides need the update for matching timing. A beta.2 peer can still join but may play about 350 ms ahead of the updated side. DACIt Stream settings and the wire format are unchanged.
+- Guests see just the album and a notice only for repeated output skips during steady playback. Five standalone JVM fallback tests passed, including simulated 200 and 250 ms delays. CI builds, native tests, R8 and two-device timing and listening checks pending.
+
 ## Video mode on `feature/video-mode-2`, unreleased
 
 - CI on `3bb332f1` reported four MusicVideoTest failures. Switched the class to Robolectric SDK 35 for Android JSON parsing. The two null sessions also pass through this parser, where the framework stub exception becomes null. Assertions unchanged; CI rerun pending.

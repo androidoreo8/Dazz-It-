@@ -3,6 +3,8 @@ package app.dazzit.player.stream.dacit
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.stream.Bpa1RingSession
 import kotlin.math.abs
 
 enum class StreamCodec { AUTO, PCM, OPUS, ADPCM }
@@ -20,6 +22,12 @@ data class LinkPreferences(
     val wifi: Boolean = true,
     val stopOnUnplug: Boolean = true,
 ) {
+    // The Rust ring primes (and re-primes) at half target. Both room outputs need
+    // 250 ms of jitter cover plus a 40 ms send, device queue and blocking write.
+    internal fun openRing(format: AudioFormat, offlineRoom: Boolean): Bpa1RingSession =
+        if (offlineRoom) Bpa1RingSession(format, targetMs = 800, capacityMs = 1200)
+        else Bpa1RingSession(format, buffer.target, buffer.capacity)
+
     fun save(context: Context) {
         context.getSharedPreferences("stream_options", 0).edit()
             .putString("codec", codec.name).putInt("kbps", kbps).putInt("rate", sampleRate)
