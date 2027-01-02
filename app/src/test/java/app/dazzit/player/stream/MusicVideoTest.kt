@@ -1,0 +1,102 @@
+package app.dazzit.player.stream
+
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+class MusicVideoTest {
+    private val song = LibraryTrack("a", "Home", "Artist", "", LocalCodec.FLAC,
+        AudioFormat(48000, 16, 2), 180_000L, 500)
+    private val video = song.copy(videoId = "abcdefghijk", title = "Artist - Home (Official Video)",
+        musicVideoType = "MUSIC_VIDEO_TYPE_OMV")
+
+    @Test fun preferSameCutThenOfficialThenLonger() {
+        val long = video.copy(durationMs = 184_000)
+        val close = video.copy(durationMs = 183_000)
+        val plain = song.copy(videoId = "12345678901")
+        assertEquals(close, chooseMusicVideo(song, listOf(long, plain, close)))
+        assertEquals(plain, chooseMusicVideo(song, listOf(long, plain)))
+        assertEquals(long, chooseMusicVideo(song, listOf(long)))
+        assertNull(chooseMusicVideo(song, listOf(video.copy(durationMs = 176_999),
+            video.copy(artist = "Artist tribute"), video.copy(title = "Home (Live)"),
+            video.copy(title = "Home (Official Cover)"), video.copy(title = "Home reaction"),
+            video.copy(title = "Going Home (Lyrics)"), video.copy(musicVideoType = "MUSIC_VIDEO_TYPE_ATV"))))
+    }
+
+    private fun answer(expire: Long = 4_000_000_000L) =
+        """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+        {"itag":134,"mimeType":"video/mp4; codecs=avc1","url":"https://media.googlevideo.com/file?expire=$expire"},
+        {"itag":135,"mimeType":"video/mp4; codecs=avc1","url":"https://media.googlevideo.com.example.com/file"},
+        {"itag":133,"mimeType":"audio/mp4","url":"https://media.googlevideo.com/file"}]}}"""
+
+    @Test fun boundedSizeAndVideoOnly() {
+        assertEquals(240, pictureHeight(960, false, true))
+        assertEquals(240, pictureHeight(280, false, false))
+        assertEquals(360, pictureHeight(480, false, false))
+        assertEquals(360, pictureHeight(960, true, false))
+        assertEquals(480, pictureHeight(960, false, false))
+        val formats = checkNotNull(pictureFormats("abcdefghijk", answer()))
+        assertEquals(134, formats.choices.single().itag)
+        assertFalse(formats.choices.single().toString().contains("googlevideo"))
+    }
+
+    @Test fun sameVideoUsesGuestRangesAndAtMostOneRenewalAcrossReopens() = runBlocking {
+        for (expiry in listOf(false, true)) {
+            var reads = 0
+            var allowed = true
+            val answers = mutableListOf<Boolean>()
+            val open: StreamConnection = { address ->
+                object : HttpURLConnection(URL(address)) {
+                    override fun getResponseCode(): Int {
+                        assertEquals("identity", getRequestProperty("Accept-Encoding"))
+                        assertEquals("bytes=0-3", getRequestProperty("Range"))
+                        assertNull(getRequestProperty("Cookie"))
+                        assertNull(getRequestProperty("Authorization"))
+                        reads++
+                        return 403
+                    }
+                    override fun connect() = Unit
+                    override fun usingProxy() = false
+                    override fun disconnect() = Unit
+                }
+            }
+            val session = MusicVideoSession(video.id, { allowed }, open) { id, fresh, _ ->
+                assertEquals(video.videoId, id)
+                answers.add(fresh)
+                if (expiry && !fresh) answer(1L) else answer()
+            }
+            assertSame(session, session.resolve(video) { allowed })
+            assertSame(session, session.resolve(video) { allowed })
+            assertThrows(IOException::class.java) { session.read(134, 0, 4) { true } }
+            assertEquals(listOf(false, true), answers)
+            assertEquals(if (expiry) 1 else 2, reads)
+            allowed = false
+            assertThrows(IOException::class.java) { session.read(134, 0, 4) { true } }
+            assertEquals(if (expiry) 1 else 2, reads)
+        }
+    }
+
+    @Test fun oneRangeIsReusedAndSeekingDoesNotReadTheWholeVideo() {
+        var requests = 0
+        val window = PictureWindow { start, count ->
+            requests++
+            assertEquals(256 * 1024, count)
+            1_000_000L to ByteArray(count) { (it + start).toByte() }
+        }
+        val bytes = ByteArray(16)
+        assertEquals(0, window.read(0, bytes, 0, 0))
+        assertEquals(12, window.read(0, bytes, 4, 12))
+        assertEquals(1, window.read(20, bytes, 0, 1))
+        assertEquals(20, bytes[0].toInt())
+        assertEquals(1, requests)
+        assertEquals(16, window.read(500_000, bytes, 0, 16))
+        assertEquals(-1, window.read(1_000_000, bytes, 0, 16))
+        assertEquals(2, requests)
+    }
+}

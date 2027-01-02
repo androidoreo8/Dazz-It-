@@ -55,6 +55,10 @@ import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.hardware.ArtworkVideo
 import app.dazzit.player.hardware.SongClock
 import app.dazzit.player.hardware.VideoFollow
+import app.dazzit.player.hardware.VideoNetwork
+import app.dazzit.player.stream.MusicVideoSession
+import app.dazzit.player.stream.PictureSource
+import app.dazzit.player.stream.pictureHeight
 import app.dazzit.player.hardware.animatedArtworkAllowed
 import app.dazzit.player.hardware.followsSong
 import app.dazzit.player.hardware.artworkVideoPlaybackAllowed
@@ -68,11 +72,7 @@ private fun isAllowedCanvasVideoSource(url: String): Boolean {
     if (trimmed.isEmpty()) return false
     val isLocal = trimmed.startsWith("content://", ignoreCase = true) ||
         trimmed.startsWith("file://", ignoreCase = true)
-    val isYoutubeFallback = runCatching {
-        val parsed = java.net.URL(trimmed)
-        parsed.protocol == "https" && parsed.host.endsWith(".googlevideo.com")
-    }.getOrDefault(false)
-    return isLocal || isYoutubeFallback || ArtworkVideo.isAppleClip(trimmed) || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
+    return isLocal || ArtworkVideo.isAppleClip(trimmed) || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
 }
 
 /** The clip for the song that is playing. Players draw it over their own cover. */
@@ -80,6 +80,7 @@ data class PlayingArtworkVideo(
     val attempt: ArtworkAttempt? = null,
     val isPlaying: Boolean = false,
     val song: SongClock? = null,
+    val fit: Boolean = false,
 )
 
 val LocalArtworkVideo = androidx.compose.runtime.compositionLocalOf { PlayingArtworkVideo() }
@@ -108,6 +109,7 @@ fun ArtworkVideoLayer(
         // A URL only exists when Track Artwork Video was explicitly enabled in Settings.
         allowOnWeakChipset = true,
         song = video.song,
+        forceFit = video.fit,
     )
 }
 
@@ -129,6 +131,7 @@ fun SpotifyCanvasBackdrop(
     attempt: ArtworkAttempt? = null,
     circle: Boolean = false,
     song: SongClock? = null,
+    forceFit: Boolean = false,
 ) {
     if (LocalDeckUnderArtwork.current) return
     val motion = LocalDazzitMotion.current
@@ -136,14 +139,15 @@ fun SpotifyCanvasBackdrop(
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
     if (!enabled || !motion.enabled || LocalDeepPerformanceMode.current || opacity <= 0f) return
     if (!animatedArtworkAllowed(true, true, weakChipset, allowOnWeakChipset)) return
-    val validUrl = remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) }
+    val validUrl = if (attempt?.clip?.picture != null) "" else
+        remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) }
     if (validUrl == null) {
         LaunchedEffect(attempt) { attempt?.fail(ClipFailure.REJECTED) }
         return
     }
     // AndroidView.factory only runs once per instance. A new source needs a fresh view and fade.
     key(validUrl, attempt) {
-        CanvasVideo(validUrl, isPlaying, opacity, fadeBottom, allowOnWeakChipset, modifier, attempt, circle, song)
+        CanvasVideo(validUrl, isPlaying, opacity, fadeBottom, allowOnWeakChipset, modifier, attempt, circle, song, forceFit)
     }
 }
 
@@ -211,6 +215,7 @@ private fun CanvasVideo(
     attempt: ArtworkAttempt?,
     circle: Boolean,
     song: SongClock?,
+    forceFit: Boolean,
 ) {
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
@@ -224,7 +229,7 @@ private fun CanvasVideo(
         if (!isPlaying && held && screenInteractive && lifecycleStarted) delay(PAUSE_HOLD_MS)
         held = isPlaying
     }
-    val shouldRun = artworkVideoPlaybackAllowed(
+    val eligible = artworkVideoPlaybackAllowed(
         enabled = true,
         isPlaying = isPlaying || held,
         screenInteractive = screenInteractive,
@@ -235,13 +240,21 @@ private fun CanvasVideo(
 
     remember(context) { AudioUiEnhancementPrefs.ensureLoaded(context) }
     val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    val fit by rememberUpdatedState(prefs.fitArtworkNoCrop)
+    val fit by rememberUpdatedState(forceFit || prefs.fitArtworkNoCrop)
     var phase by remember { mutableStateOf(CanvasPhase.PREPARING) }
     var surfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
     var texture by remember { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
     val decoderRef = remember { AtomicReference<CanvasDecoder?>(null) }
+    // Artwork wins over an ambient Canvas. During transitions only the front
+    // surface can own the decoder, and the previous surface resumes on return.
+    val slot = remember { CanvasSlot(attempt != null) }
+    DisposableEffect(slot, eligible, surfaceTexture) {
+        if (eligible && surfaceTexture != null) canvasSlots.add(slot)
+        onDispose { canvasSlots.remove(slot) }
+    }
+    val shouldRun = eligible && (canvasSlots.lastOrNull { it.artwork } ?: canvasSlots.lastOrNull()) === slot
     CastVideoLight(texture, visible = phase == CanvasPhase.VISIBLE && shouldRun, isPlaying = shouldRun && isPlaying)
 
     val animatedAlpha by animateFloatAsState(
@@ -275,6 +288,9 @@ private fun CanvasVideo(
         } else {
             val decoder = runCatching {
                 CanvasDecoder(context.applicationContext, validUrl, st, isPlaying, song,
+                    picture = attempt?.clip?.picture,
+                    shortSide = minOf(texture?.width ?: 0, texture?.height ?: 0),
+                    constrained = weakChipset || !android.os.Process.is64Bit(),
                     onSize = { width, height, prepared ->
                         if (width > 0 && height > 0) {
                             videoWidth = width
@@ -372,20 +388,28 @@ private fun CanvasVideo(
 private const val PAUSE_HOLD_MS = 10_000L
 private const val FOLLOW_STEP_MS = 500L
 
+private class CanvasSlot(val artwork: Boolean)
+private val canvasSlots = androidx.compose.runtime.mutableStateListOf<CanvasSlot>()
+// A single queue also serializes asynchronous release before the next open.
+private val canvasWorker by lazy { Handler(HandlerThread("ArtworkDecoder").apply { start() }.looper) }
+
 private class CanvasDecoder(
     private val context: Context,
     private val url: String,
     surfaceTexture: SurfaceTexture,
     playing: Boolean,
     private val song: SongClock?,
+    private val picture: MusicVideoSession?,
+    private val shortSide: Int,
+    private val constrained: Boolean,
     private val onSize: (Int, Int, Boolean) -> Unit,
     private val onError: (ClipFailure) -> Unit,
 ) {
     private val released = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
     private val surface = Surface(surfaceTexture)
-    private val thread = HandlerThread("ArtworkDecoder").apply { start() }
-    private val worker = Handler(thread.looper)
+    private val worker = canvasWorker
+    private var source: PictureSource? = null
     private var player: MediaPlayer? = null
 
     // Only the worker thread touches these.
@@ -477,7 +501,12 @@ private class CanvasDecoder(
                 mp.setSurface(surface)
                 mp.setVolume(0f, 0f)
                 mp.isLooping = true
-                if (url.startsWith("content:", true) || url.startsWith("file:", true)) {
+                if (picture != null) {
+                    val height = pictureHeight(shortSide, constrained, ArtworkVideo.network(context) != VideoNetwork.WIFI)
+                    val data = PictureSource(picture, height) { !released.get() }
+                    source = data
+                    if (!released.get()) mp.setDataSource(data)
+                } else if (url.startsWith("content:", true) || url.startsWith("file:", true)) {
                     mp.setDataSource(context, android.net.Uri.parse(url))
                 } else mp.setDataSource(url)
                 if (released.get()) return@post
@@ -510,7 +539,8 @@ private class CanvasDecoder(
             runCatching { player?.release() }
             player = null
             surface.release()
-            thread.quitSafely()
+            source?.close()
+            source = null
         }
     }
 }

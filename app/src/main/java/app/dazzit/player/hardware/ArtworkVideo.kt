@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.PowerManager
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.net.openHttp
-import app.dazzit.player.stream.youtubeMusicVideoUrl
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +61,8 @@ internal fun artworkVideoFetchAllowed(
     animatedArtworkAllowed(enabled, screenInteractive, weakChipset, explicitOptIn)
 
 /**
- * Finds a silent moving picture for a song: a Spotify Canvas already resolved by the caller,
- * then Apple's public music video preview, then the artist's own upload on YouTube Music.
+ * Finds a Spotify Canvas already resolved by the caller, then Apple's public video preview.
+ * Full videos are handled separately and never enter this cache.
  * Short clips are kept on disk, so looping one does not download it again.
  */
 object ArtworkVideo {
@@ -129,13 +128,7 @@ object ArtworkVideo {
                 if (attempted) break
             }
         }
-        ensureActive()
-        if (!awaitProbe() || !stillAllowed()) return@withContext null
-        // A full video is streamed once per song. It is too long to keep.
-        runCatching {
-            youtubeMusicVideoUrl(track.title, track.artist) { awaitProbe() && stillAllowed() }
-        }.onFailure { ensureActive() }.getOrNull()?.takeIf { stillAllowed() }
-            ?.let { ArtworkClip(ClipSource.STREAM, it) }
+        null
     }
 
     // A decoder failure must never initiate another unofficial lookup or overwrite

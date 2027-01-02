@@ -280,6 +280,8 @@ class DazzitViewModel internal constructor(
     internal var lyricsJob: Job? = null
     internal var spotifyCanvasJob: Job? = null
     internal var artworkVideoJob: Job? = null
+    internal var musicVideoSession: app.dazzit.player.stream.MusicVideoSession? = null
+    internal val artworkHosts = kotlinx.coroutines.flow.MutableStateFlow(emptySet<Any>())
     internal var renegotiationJob: Job? = null
     internal var conflictScanJob: Job? = null
     internal var duplicateScanJob: Job? = null

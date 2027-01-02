@@ -5,13 +5,14 @@ import kotlin.math.hypot
 
 internal enum class ClipSource { LOCAL, CACHE, CANVAS, PREVIEW, STREAM }
 internal enum class ClipFailure { REJECTED, PREPARE, START, DECODE, MALFORMED, NO_FRAME, BLOCKED }
-internal enum class ClipStep { LOCAL, RESOLVED, PREVIEW }
+internal enum class ClipStep { LOCAL, RESOLVED, PREVIEW, FULL }
 
 internal class ArtworkClip(
     val source: ClipSource,
     val url: String,
     val cachedAt: Long? = null,
     val bytes: Long = 0,
+    val picture: app.dazzit.player.stream.MusicVideoSession? = null,
 ) {
     fun canDiscard(failure: ClipFailure, modified: Long, length: Long): Boolean =
         failure == ClipFailure.MALFORMED && cachedAt != null && cachedAt == modified && bytes == length &&
@@ -25,8 +26,8 @@ class ArtworkAttempt internal constructor(internal val trackId: String, internal
     internal fun fail(reason: ClipFailure) { failure.complete(reason) }
 }
 
-internal class ArtworkPlayback(private val trackId: String) {
-    private var step: ClipStep? = ClipStep.LOCAL
+internal class ArtworkPlayback(private val trackId: String, private val fullFirst: Boolean = false) {
+    private var step: ClipStep? = if (fullFirst) ClipStep.FULL else ClipStep.LOCAL
     private val attempted = mutableSetOf<String>()
     var current: ArtworkAttempt? = null
         private set
@@ -37,7 +38,9 @@ internal class ArtworkPlayback(private val trackId: String) {
             val request = step ?: return null
             val clip = resolve(request)
             step = when {
+                request == ClipStep.FULL && fullFirst -> ClipStep.LOCAL
                 request == ClipStep.LOCAL -> ClipStep.RESOLVED
+                request == ClipStep.RESOLVED && clip == null && !fullFirst -> ClipStep.FULL
                 request == ClipStep.RESOLVED && (clip?.source == ClipSource.CANVAS || clip?.source == ClipSource.CACHE) ->
                     ClipStep.PREVIEW
                 else -> null
@@ -51,7 +54,7 @@ internal class ArtworkPlayback(private val trackId: String) {
     fun retire(attempt: ArtworkAttempt, reason: ClipFailure): Boolean {
         if (current !== attempt) return false
         current = null
-        if (reason == ClipFailure.BLOCKED) step = null
+        if (reason == ClipFailure.BLOCKED && step != ClipStep.LOCAL) step = null
         return true
     }
 }

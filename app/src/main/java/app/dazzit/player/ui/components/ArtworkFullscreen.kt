@@ -57,6 +57,7 @@ import app.dazzit.player.ui.screens.LocalImmersiveStage
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 
 internal val LocalDeckUnderArtwork = compositionLocalOf { false }
 
@@ -110,6 +111,13 @@ internal fun ArtworkFullscreenHost(
     val eligible = state.activeTrack != null && !AbCompareSessionBus.maskSpoilers && LocalUnlockFirst.current == null
     var expanded by rememberSaveable(style.name) { mutableStateOf(false) }
     val open = expanded && eligible
+    val showVideo = eligible && state.settings.trackArtworkVideoEnabled && (open || !state.showLyrics) &&
+        LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current && !state.settings.deepPerformanceMode
+    DisposableEffect(vm, showVideo) {
+        val host = Any()
+        if (showVideo) vm.artworkHosts.update { it + host }
+        onDispose { if (showVideo) vm.artworkHosts.update { it - host } }
+    }
     LaunchedEffect(eligible) { if (!eligible) expanded = false }
     var awake by remember { mutableStateOf(true) }
     LaunchedEffect(open) { awake = true }
@@ -175,6 +183,7 @@ internal fun ArtworkFullscreenHost(
         // gestures and its video and lyrics layers are suspended below.
         CompositionLocalProvider(
             LocalDeckUnderArtwork provides open,
+            LocalArtworkVideo provides if (showVideo) LocalArtworkVideo.current else PlayingArtworkVideo(),
             LocalArtworkEntry provides entry.takeIf { eligible },
         ) {
             Box(Modifier.fillMaxSize().then(if (open) Modifier.clearAndSetSemantics { }.layout { measurable, constraints ->
@@ -189,11 +198,14 @@ internal fun ArtworkFullscreenHost(
             val light = LocalVideoLight.current
             val palette = rememberArtworkPalette(track.uri, track.coverUrl, track.id)
             val whiteInk = MaterialTheme.colorScheme.onSurface.luminance() > 0.45f
-            val activeVideo = LocalArtworkVideo.current.copy(isPlaying = state.isPlaying)
+            val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val activeVideo = if (showVideo) LocalArtworkVideo.current.copy(isPlaying = state.isPlaying, fit = landscape)
+                else PlayingArtworkVideo()
             var height by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .onSizeChanged { height = it.height }.dapFocusBoundary().testTag("artwork_immersive")) {
-                StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(), coverUrl = track.coverUrl.orEmpty())
+                StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(), coverUrl = track.coverUrl.orEmpty(), forceFit = landscape)
                 CompositionLocalProvider(LocalArtworkVideo provides activeVideo) { ArtworkVideoLayer() }
                 Spacer(Modifier.fillMaxSize().drawBehind {
                     val brightness = if (light != null && light.active) light.near(center.x, center.y).luminance()

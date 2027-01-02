@@ -25,7 +25,13 @@ internal fun range(
     expectedMime: String? = null,
 ): Pair<Long, ByteArray>? {
     if (stream.expired(nowMs)) throw ExpiredStreamLink()
-    val c = open(stream.url)
+    return mediaRange(stream.url, start, count, open, expectedMime)
+}
+
+internal fun mediaRange(
+    url: String, start: Long, count: Int, open: StreamConnection, expectedMime: String?,
+): Pair<Long, ByteArray>? {
+    val c = open(url)
     try {
         c.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
         c.setRequestProperty("Accept-Encoding", "identity")
