@@ -313,6 +313,7 @@ jobs:
       - name: Run Kotlin unit tests
         env:
           DAZZIT_WIDGET_SHOTS: ${{ github.workspace }}/widget-shots
+          DAZZIT_TV_SHOTS: ${{ github.workspace }}/tv-player-shots
         run: ./gradlew :app:testDebugUnitTest --profile
 
       # Only the main branch's copy is visible to every branch and tag.
@@ -328,6 +329,14 @@ jobs:
         with:
           name: widget-shots
           path: widget-shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-player-shots
+          path: tv-player-shots
           if-no-files-found: ignore
           retention-days: 7
 
