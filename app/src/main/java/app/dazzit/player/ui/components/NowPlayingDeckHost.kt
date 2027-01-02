@@ -59,7 +59,7 @@ fun NowPlayingDeckHost(
             durationMs = {
                 vm.uiState.value.let { it.durationMs.takeIf { ms -> ms > 0 } ?: it.activeTrack?.durationMs ?: 0L }
             },
-            normalSpeed = { vm.uiState.value.settings.tuning432.playbackRatio == 1.0 },
+            speed = { vm.uiState.value.settings.tuning432.playbackRatio.toFloat() },
         )
     }
     val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD &&

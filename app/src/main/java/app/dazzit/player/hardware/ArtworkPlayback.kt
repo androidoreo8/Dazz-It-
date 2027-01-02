@@ -57,7 +57,7 @@ internal class ArtworkPlayback(private val trackId: String) {
 }
 
 /** Where the song is, so a full-length music video can follow it. */
-class SongClock(val position: () -> Long, val durationMs: () -> Long, val normalSpeed: () -> Boolean)
+class SongClock(val position: () -> Long, val durationMs: () -> Long, val speed: () -> Float)
 
 /** A full video runs as long as its song. Short loops and cuts with an intro play on their own. */
 internal fun followsSong(videoMs: Long, songMs: Long): Boolean =
@@ -71,17 +71,24 @@ internal class VideoFollow {
     private var quietUntil = 0L
     private var lead = 0L
 
-    fun target(now: Long, song: Long, video: Long): Long? {
-        val jumped = lastSong < 0 || kotlin.math.abs(song - lastSong - (now - lastNow)) > 1_500L
+    fun reset() {
+        lastSong = -1L
+        lead = 0L
+        tries = 0
+        quietUntil = 0L
+    }
+
+    fun target(now: Long, song: Long, video: Long, rate: Float = 1f): Long? {
+        val expected = ((now - lastNow) * rate).toLong()
+        val jumped = lastSong < 0 || song < lastSong - 300L ||
+            (song != lastSong && kotlin.math.abs(song - lastSong - expected) > 1_500L)
+        if (jumped) reset()
         lastSong = song
         lastNow = now
-        if (jumped) {
-            tries = 0
-            quietUntil = 0
-        }
         val behind = song - video
-        // After three tries it drifts on its own, so a slow connection never stutters forever.
-        if (now < quietUntil || kotlin.math.abs(behind) <= 1_000L || tries >= 3) return null
+        // Only a real discontinuity starts a new correction budget. A slow link
+        // must not keep seeking, and an old buffering estimate cannot bias a seek.
+        if (now < quietUntil || kotlin.math.abs(behind) <= (if (jumped) 100L else 750L) || tries >= 3) return null
         if (tries > 0) lead = (lead + behind).coerceIn(0L, 4_000L)
         tries++
         quietUntil = now + 4_000L

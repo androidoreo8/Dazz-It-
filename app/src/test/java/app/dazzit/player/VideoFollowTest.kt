@@ -26,6 +26,27 @@ class VideoFollowTest {
     }
 
     @Test
+    fun repeatPauseAndSeekDiscardOldBufferingLead() {
+        val follow = VideoFollow()
+        assertEquals(500L, follow.target(0, 500, 0))
+        assertEquals(7_000L, follow.target(5_000, 5_500, 4_000))
+        assertEquals(0L, follow.target(5_500, 0, 5_000))
+        follow.reset()
+        assertEquals(12_000L, follow.target(60_000, 12_000, 0))
+    }
+
+    @Test
+    fun fastPlaybackDoesNotMistakeElapsedTimeForASeek() {
+        val follow = VideoFollow()
+        repeat(3) { n ->
+            val now = n * 8_000L
+            assertTrue(follow.target(now, 10_000L + n * 10_000L, 0, 1.25f) != null)
+        }
+        assertNull(follow.target(24_000, 40_000, 0, 1.25f))
+        assertEquals(2_000L, follow.target(24_500, 2_000, 0, 1.25f))
+    }
+
+    @Test
     fun learnsLoadingTimeAndGivesUpInsteadOfStuttering() {
         val follow = VideoFollow()
         follow.target(0, 60_000, 0)

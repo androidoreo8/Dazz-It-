@@ -392,37 +392,68 @@ private class CanvasDecoder(
     private var wanted = playing
     private var ready = false
     private val follow = VideoFollow()
+    private var rate = 1f
+    private var rejectedRate: Float? = null
+    private var following = false
     private val keepUp = object : Runnable {
         override fun run() {
-            val mp = player
-            val clock = song
-            if (released.get() || mp == null || clock == null) return
-            runCatching {
-                val follows = clock.normalSpeed() && followsSong(mp.duration.toLong(), clock.durationMs())
-                // A video that ends just before its song holds its last frame.
-                if (follows == mp.isLooping) mp.isLooping = !follows
-                if (wanted && !ended(mp)) {
-                    if (follows) follow.target(SystemClock.elapsedRealtime(), clock.position(), mp.currentPosition.toLong())
-                        ?.let { mp.seekTo(it.coerceIn(0L, mp.duration - 500L), MediaPlayer.SEEK_CLOSEST) }
-                    if (!mp.isPlaying) mp.start()
-                }
-            }
+            val mp = player ?: return
+            if (released.get()) return
+            if (wanted) runCatching { advance(mp) }.onFailure { fail(ClipFailure.DECODE) }
             worker.postDelayed(this, FOLLOW_STEP_MS)
         }
     }
 
-    /** The song is past the end of the video that follows it. */
-    private fun ended(mp: MediaPlayer): Boolean =
-        !mp.isLooping && song != null && song.position() >= mp.duration - 500L
+    // Setting nonzero playback params also starts a prepared player. Only do
+    // this while wanted, and never chase drift at a rate the decoder refused.
+    private fun matchRate(mp: MediaPlayer, speed: Float): Boolean {
+        if (speed == rate) return true
+        if (speed !in 0.75f..1.25f || speed == rejectedRate) return false
+        return runCatching {
+            mp.playbackParams = mp.playbackParams.setSpeed(speed)
+            check(kotlin.math.abs(mp.playbackParams.speed - speed) < 0.001f)
+            rate = speed
+            rejectedRate = null
+            true
+        }.getOrElse { rejectedRate = speed; false }
+    }
+
+    private fun advance(mp: MediaPlayer) {
+        val clock = song
+        val duration = mp.duration.toLong()
+        if (clock == null || duration <= 45_000L) {
+            if (!mp.isPlaying) mp.start()
+            return
+        }
+        val position = clock.position()
+        val matches = followsSong(duration, clock.durationMs())
+        if (matches && position >= duration - 500L) {
+            mp.isLooping = false
+            if (mp.isPlaying) mp.pause()
+            follow.reset()
+            return
+        }
+        val speed = if (matches) clock.speed() else 1f
+        val changed = rate != speed
+        val follows = matchRate(mp, speed) && matches
+        if (follows != following || changed) follow.reset()
+        following = follows
+        if (mp.isLooping == follows) mp.isLooping = !follows
+        if (follows) follow.target(SystemClock.elapsedRealtime(), position, mp.currentPosition.toLong(), speed)
+            ?.let { mp.seekTo(it.coerceIn(0L, duration - 500L), MediaPlayer.SEEK_CLOSEST) }
+        if (!mp.isPlaying) mp.start()
+    }
 
     fun play(on: Boolean) {
         if (released.get()) return
         worker.post {
+            if (wanted == on) return@post
             wanted = on
+            follow.reset()
             val mp = player
             if (!released.get() && ready && mp != null) runCatching {
-                if (!on) mp.pause() else if (!ended(mp)) mp.start()
-            }
+                if (on) advance(mp) else if (mp.isPlaying) mp.pause()
+            }.onFailure { fail(ClipFailure.DECODE) }
         }
     }
 
@@ -459,8 +490,8 @@ private class CanvasDecoder(
                         val h = opened.videoHeight
                         main.post { if (!released.get()) onSize(w, h, true) }
                         ready = true
-                        if (wanted) opened.start()
                         if (song != null && opened.duration > 45_000) keepUp.run()
+                        else if (wanted) opened.start()
                     }.onFailure { fail(ClipFailure.START) }
                 }
                 mp.setOnErrorListener { _, _, extra ->
