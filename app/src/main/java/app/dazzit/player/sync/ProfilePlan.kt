@@ -9,7 +9,7 @@ import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.TrackStatEntry
-import app.dazzit.player.data.mergeListeningStats
+import app.dazzit.player.data.mergeProfileHistory
 import app.dazzit.player.data.minus
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.serialization.Serializable
@@ -111,6 +111,9 @@ internal fun profileChange(
     links: Map<String, String>,
 ): ProfileChange = ProfileDiff(before, after, snapshot, library, links).change()
 
+internal fun historyFloors(view: ProfileView, library: List<LibraryTrack>, history: ListeningStatsData): ListeningStatsData =
+    ProfileDiff(view, view, BackupBundle(BackupBundle.CURRENT_SCHEMA_VERSION), library, emptyMap()).floors(history)
+
 private class ProfileDiff(
     private val before: ProfileView,
     private val after: ProfileView,
@@ -156,7 +159,7 @@ private class ProfileDiff(
 
         val history = snapshot.history ?: ListeningStatsData()
         val floors = floors(history)
-        val extra = mergeListeningStats(history, floors).let { joined ->
+        val extra = mergeProfileHistory(history, floors).let { joined ->
             joined.minus(history).copy(activeDates = joined.activeDates - history.activeDates, playLog = emptyList())
         }
         val old = snapshot.playlists.orEmpty().associateBy { it.id }
@@ -310,7 +313,7 @@ private class ProfileDiff(
         }
     }
 
-    private fun floors(history: ListeningStatsData): ListeningStatsData {
+    fun floors(history: ListeningStatsData): ListeningStatsData {
         val rows = mutableMapOf<String, TrackStatEntry>()
         for ((song, count) in after.tracks) {
             val ids = here[song].orEmpty()

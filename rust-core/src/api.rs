@@ -4080,6 +4080,12 @@ pub fn sync_merge(local: String, incoming: String) -> Option<String> {
     crate::sync::merge(&local, &incoming)
 }
 
+/// History-only backup. Never export pins, device keys, or unrelated edits.
+#[uniffi::export]
+pub fn sync_history(profile: String) -> Option<String> {
+    crate::sync::history(&profile)
+}
+
 /// The journal with this phone's latest edits, and its playlist links.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SyncUpdate {

@@ -662,10 +662,11 @@ class ListeningStatsRepository(private val context: Context) {
 
     internal suspend fun backup() = snapshot(context.listeningStatsDataStore.data.first())
 
-    internal suspend fun restore(incoming: ListeningStatsData) {
+    internal suspend fun restore(incoming: ListeningStatsData, profile: Boolean = false) {
         var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
-            latest = mergeListeningStats(snapshot(prefs), incoming)
+            latest = if (profile) mergeProfileHistory(snapshot(prefs), incoming)
+                else mergeListeningStats(snapshot(prefs), incoming)
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())

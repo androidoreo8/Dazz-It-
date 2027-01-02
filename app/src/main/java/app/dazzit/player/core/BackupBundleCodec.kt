@@ -79,6 +79,8 @@ data class BackupBundle(
     // The other schema 1 fields were display strings or counts. Never import them.
     val settings: BackupSettingsSnapshot? = null,
     val pinnedArtistsJson: String? = null,
+    // Optional for older backups. Only the listening history section may consume it.
+    val historyProfile: String? = null,
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 2

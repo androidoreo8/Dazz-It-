@@ -1,8 +1,11 @@
 package app.dazzit.player.sync
 
 import android.content.Context
+import app.dazzit.player.core.BackupBundle
+import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.core.BackupSection
 import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.mergeProfileHistory
 import app.dazzit.player.ui.BackupActions
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.CancellationException
@@ -16,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.syncCollapse
+import uniffi.dazzit_core.syncHistory
 import uniffi.dazzit_core.syncMerge
 import uniffi.dazzit_core.syncUpdate
 import uniffi.dazzit_core.syncView
@@ -32,6 +36,7 @@ private val edits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal fun profileEdited() {
     edits.tryEmit(Unit)
 }
+
 internal class ProfileSync(
     context: Context,
     private val backups: BackupActions,
@@ -69,9 +74,11 @@ internal class ProfileSync(
         return done
     }
 
-    private suspend fun capture(): ProfileState {
+    private suspend fun capture(history: ListeningStatsData? = null): ProfileState {
         val saved = current()
-        val now = facts()
+        val now = if (history == null) facts() else {
+            profileFacts(backups.buildBundle(sections).copy(history = history), library())
+        }
         if (now == saved.base) return saved
         val next = syncUpdate(saved.profile, saved.writer, saved.base, now, saved.links)
             ?: throw SyncProblem("This library is too large to sync.")
@@ -80,14 +87,18 @@ internal class ProfileSync(
         return captured
     }
 
+    private fun project(profile: String, tags: String): ProfileView =
+        ProfileView.read(syncView(profile, tags) ?: throw SyncProblem("This library is too large to sync."))
+
     private suspend fun join(candidate: String): Joined {
         val saved = capture()
         val merged = syncMerge(saved.profile, candidate) ?: throw SyncProblem("The two profiles don’t match.")
-        val joined = checkNotNull(syncCollapse(merged, saved.writer, saved.links))
+        val joined = syncCollapse(merged, saved.writer, saved.links)
+            ?: throw SyncProblem("This library is too large to sync.")
         val songs = library()
         val tags = localProfileTags(songs)
-        val before = ProfileView.read(checkNotNull(syncView(saved.profile, tags)))
-        val after = ProfileView.read(checkNotNull(syncView(joined.profile, tags)))
+        val before = project(saved.profile, tags)
+        val after = project(joined.profile, tags)
         val change = profileChange(before, after, backups.buildBundle(sections), songs, joined.links)
         return Joined(saved, joined.profile, change)
     }
@@ -110,12 +121,53 @@ internal class ProfileSync(
                 // Android-only build without bindings.
             }
         }
-        if (store.interrupted || store.exists) refresh()
+        if (store.interrupted) refresh()
         edits.collect {
             if (mutable.value?.devices?.isEmpty() == true) return@collect
             delay(1500)
             refresh()
         }
+    }
+
+    suspend fun export(selected: Set<BackupSection>): BackupBundle = run {
+        if (!store.exists) return@run backups.buildBundle(selected)
+        val saved = current()
+        val bundle = backups.buildBundle(selected)
+        if (saved.base == null) return@run bundle
+        val archived = syncHistory(capture(bundle.history).profile)
+            ?: throw SyncProblem("This library is too large to back up.")
+        bundle.copy(historyProfile = archived)
+    }
+
+    /** An old backup has floors only. A new one has the original compact writer counters. */
+    suspend fun restoreHistory(history: ListeningStatsData, archived: String?): Boolean = run {
+        if (archived == null && !store.exists) return@run false
+        // Validate the section before recording a resumable write.
+        val section = BackupBundle(BackupBundle.CURRENT_SCHEMA_VERSION, history = history)
+        BackupBundleCodec.encode(section)
+        val saved = capture()
+        val local = backups.buildBundle(setOf(BackupSection.LISTENING_HISTORY)).history ?: ListeningStatsData()
+        val restored = mergeProfileHistory(local, history)
+        if (archived == null && restored == local) return@run true
+        val incoming = if (archived != null) {
+            require(syncHistory(archived) == archived)
+            archived
+        } else {
+            val facts = profileFacts(section, library())
+            checkNotNull(syncUpdate(EMPTY_PROFILE, newWriter(), null, facts, emptyMap())).profile
+        }
+        val merged = syncMerge(saved.profile, incoming)
+            ?: throw SyncProblem("This library is too large to sync.")
+        val songs = library()
+        val tags = localProfileTags(songs)
+        val view = project(merged, tags)
+        val floors = historyFloors(view, songs, restored)
+        val target = mergeProfileHistory(restored, floors)
+        withContext(NonCancellable) {
+            save(saved.copy(profile = merged, pending = ProfilePlan(history = target)))
+            current()
+        }
+        true
     }
 
     suspend fun outgoing(): String = run { capture().profile }

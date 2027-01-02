@@ -12,6 +12,7 @@ import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.SpeedDialState
 import app.dazzit.player.data.TrackStatEntry
 import app.dazzit.player.data.mergeListeningStats
+import app.dazzit.player.data.mergeProfileHistory
 import app.dazzit.player.data.minus
 import app.dazzit.player.sync.ProfileView
 import app.dazzit.player.sync.profileChange
@@ -104,6 +105,16 @@ class ProfileChangeTest {
         assertEquals(4, restored.totalPlays)
         assertEquals(350, restored.totalListeningMs)
         assertEquals(history.tracks, restored.tracks)
+    }
+
+    @Test
+    fun restoringOneWriterUnderAnotherFileIdDoesNotMultiplyItsPlays() {
+        val original = requireNotNull(snapshot.history)
+        val copy = original.copy(tracks = mapOf("b" to stat.copy(id = "b")))
+        val restored = mergeProfileHistory(original, copy)
+        assertEquals(3, restored.totalPlays)
+        assertEquals(300L, restored.totalListeningMs)
+        assertEquals(restored, mergeProfileHistory(restored, copy))
     }
 
     @Test

@@ -366,3 +366,23 @@ fn three_devices_converge_without_transitive_duration_matches() {
     let v = read(&combined, json!([]));
     assert_eq!(v["songs"].as_object().unwrap().len(), 2);
 }
+
+#[test]
+fn selective_backup_restored_twice_and_rejoined_preserves_writer_counts() {
+    let start = facts();
+    let (first, links) = capture(EMPTY, A, None, &start, &Links::new());
+    let mut later = start.clone();
+    later["plays"] = json!(5);
+    later["tracks"][0]["plays"] = json!(5);
+    let (latest, _) = capture(&first, A, Some(&start), &later, &links);
+    let backup = super::history(&latest).unwrap();
+    let restored = merge(EMPTY, &backup).unwrap();
+    let twice = merge(&restored, &backup).unwrap();
+    assert_eq!(restored, twice);
+    assert_eq!(merge(&latest, &twice).unwrap(), latest);
+    let visible = read(&twice, json!([]));
+    assert_eq!(visible["totals"]["plays"], 5);
+    assert_eq!(visible["likes"], json!({}));
+    assert_eq!(visible["playlists"], json!({}));
+    assert_eq!(visible["pins"], json!({}));
+}

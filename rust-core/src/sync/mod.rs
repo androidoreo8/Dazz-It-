@@ -260,6 +260,34 @@ pub(super) fn merge(local: &str, incoming: &str) -> Option<String> {
     encode(&out)
 }
 
+// A backup keeps the original writer and tick of every counter. Only include
+// the song declarations those counters reference. Peers and trust stay local.
+pub(super) fn history(profile: &str) -> Option<String> {
+    use model::Change;
+    let parsed = parse(profile)?;
+    let changes = model::changes(&parsed)?;
+    let mut keep = BTreeSet::new();
+    for (&id, op) in &changes {
+        match op {
+            Change::Tally { scope, target, .. } => {
+                if scope == "song" {
+                    keep.insert(target.as_str());
+                }
+            }
+            Change::Legacy { song, .. } => keep.extend(song.as_deref()),
+            Change::LegacyDay { .. } | Change::LegacyHour { .. } => {}
+            _ => continue,
+        }
+        keep.insert(id);
+    }
+    let mut events = Map::new();
+    for id in keep {
+        events.insert(id.to_owned(), serde_json::to_value(changes.get(id)?).ok()?);
+    }
+    prune(&mut events);
+    encode(&serde_json::json!({"formatVersion":1,"changes":events}))
+}
+
 // Logical time is one greater than every observed tick, independent of the
 // wall clock. Fixed-width keys sort by tick first, then installation id.
 pub(super) fn append(profile: &str, device: &str, edits: &str) -> Option<String> {
