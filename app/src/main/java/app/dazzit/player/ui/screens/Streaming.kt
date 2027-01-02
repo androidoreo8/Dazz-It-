@@ -83,7 +83,6 @@ import app.dazzit.player.R
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.stream.HomeCardSlide
 import app.dazzit.player.stream.RecommendationEngine
-import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
@@ -675,7 +674,7 @@ internal fun MusicHomeFeedList(
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     if (slide.coverUrl.isNotBlank()) {
                                         AsyncImage(
-                                            model = upgradeYouTubeArtworkUrl(slide.coverUrl),
+                                            model = app.dazzit.player.ui.components.rememberSizedArtworkModel(slide.coverUrl, 512),
                                             contentDescription = slide.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
@@ -1064,7 +1063,7 @@ internal fun MusicHomeFeedList(
                 ) {
                     if (song.coverUrl.isNotBlank()) {
                         AsyncImage(
-                            model = upgradeYouTubeArtworkUrl(song.coverUrl),
+                            model = app.dazzit.player.ui.components.rememberSizedArtworkModel(song.coverUrl, 192),
                             contentDescription = song.title,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,

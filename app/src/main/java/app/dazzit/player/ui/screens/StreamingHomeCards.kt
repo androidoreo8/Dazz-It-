@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.share.DazzMeHub
 import app.dazzit.player.stream.HomeCardSlide
-import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.AppUpdateState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -121,7 +120,7 @@ internal fun RabbitHoleCard(
             ) {
                 if (track.coverUrl.isNotBlank()) {
                     AsyncImage(
-                        model = upgradeYouTubeArtworkUrl(track.coverUrl),
+                        model = app.dazzit.player.ui.components.rememberSizedArtworkModel(track.coverUrl, 336),
                         contentDescription = track.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -207,7 +206,7 @@ internal fun HomeRecommendationCardPage(
         ) {
             if (slide.coverUrl.isNotBlank()) {
                 AsyncImage(
-                    model = upgradeYouTubeArtworkUrl(slide.coverUrl),
+                    model = app.dazzit.player.ui.components.rememberSizedArtworkModel(slide.coverUrl, 512),
                     contentDescription = slide.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
