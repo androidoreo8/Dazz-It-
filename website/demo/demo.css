@@ -52,11 +52,8 @@
 .dd-stage { position:absolute; inset:0 0 var(--footer) }
 .dd-top { position:absolute; right:12px; top:13px; display:grid; justify-items:end; gap:5px }
 .dd-top > * { background:#242932; padding:4px 10px; font:700 12px Inter,sans-serif; text-transform:uppercase; border-radius:20px; box-shadow:0 0 0 1px #ffffff35; color:#a3aab5 }
-.dd-top span::before { content:"Ⅱ"; margin-right:6px }
 .dd-running .dd-top span { color:var(--dd-a) }
-.dd-running .dd-top span::before { content:"▷" }
 .dd-top strong { font:600 11px var(--mono); border-radius:5px; background:#101115ee; color:white; box-shadow:0 0 0 1px #ffc25c88 }
-.dd-top strong::before { content:"▮▥"; color:#ffc25c; margin-right:6px }
 .dd-standard { position:absolute; bottom:0; width:100%; height:var(--footer); display:grid; grid-template-rows:21% 24% 26% 29%; padding:0 14px 6px }
 .dd-standard .dd-meta { flex-direction:column; gap:2px; width:100%; letter-spacing:-.025em }
 .dd-meta strong { font-size:22px; font-weight:800 }
