@@ -200,6 +200,15 @@ jobs:
                       assert loads > 0, lib_path
           PY
 
+      # The app finds this by name. Without it Google sign-in fails only in the shrunk APK.
+      - name: Check Google sign-in survived resource shrinking
+        run: |
+          if [ -f app/google-services.json ]; then
+            AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+            "$AAPT2" dump resources app/build/outputs/apk/compact/app-compact.apk > resources.txt
+            grep -q "string/default_web_client_id" resources.txt
+          fi
+
       # R8 mixes up values in a method that needs more than 256 registers. In playback that broke preloading.
       - name: Check the playback methods survived R8
         run: |
