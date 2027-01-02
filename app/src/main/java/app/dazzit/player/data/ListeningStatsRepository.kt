@@ -642,7 +642,6 @@ class ListeningStatsRepository(private val context: Context) {
             latest = recordPlayStartInStats(current, track, hourOfDay, dateIso)
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
-        app.dazzit.player.sync.profileEdited()
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, dateIso)
     }
 
@@ -654,7 +653,6 @@ class ListeningStatsRepository(private val context: Context) {
             latest = recordListeningDurationInStats(current, track, deltaMs, dateIso)
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
-        app.dazzit.player.sync.profileEdited()
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, dateIso)
     }
 

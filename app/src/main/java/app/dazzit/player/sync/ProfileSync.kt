@@ -31,7 +31,7 @@ private val sections = setOf(
     BackupSection.LISTENING_HISTORY, BackupSection.APP_DATA, BackupSection.SETTINGS, BackupSection.PLAYLISTS,
 )
 
-// Report committed changes only. No journal reads or writes in player callbacks.
+// Library edits only. Plays are counted when a sync or backup starts, never during playback.
 private val edits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
 internal fun profileEdited() {
@@ -134,7 +134,14 @@ internal class ProfileSync(
         }
     }
 
-    suspend fun export(selected: Set<BackupSection>): BackupBundle = run {
+    /** A backup must never fail because of the shared profile. */
+    suspend fun export(selected: Set<BackupSection>): BackupBundle = try {
+        archive(selected)
+    } catch (_: SyncProblem) {
+        backups.buildBundle(selected)
+    }
+
+    private suspend fun archive(selected: Set<BackupSection>): BackupBundle = run {
         if (!store.exists) return@run backups.buildBundle(selected)
         val saved = current()
         val bundle = backups.buildBundle(selected)
@@ -145,7 +152,14 @@ internal class ProfileSync(
     }
 
     /** An old backup has floors only. A new one has the original compact writer counters. */
-    suspend fun restoreHistory(history: ListeningStatsData, archived: String?): Boolean = run {
+    suspend fun restoreHistory(history: ListeningStatsData, archived: String?): Boolean = try {
+        rejoin(history, archived)
+    } catch (_: SyncProblem) {
+        // Nothing was written yet. The ordinary history restore still works.
+        false
+    }
+
+    private suspend fun rejoin(history: ListeningStatsData, archived: String?): Boolean = run {
         if (archived == null && !store.exists) return@run false
         // Validate the section before recording a resumable write.
         val section = BackupBundle(BackupBundle.CURRENT_SCHEMA_VERSION, history = history)
@@ -155,7 +169,7 @@ internal class ProfileSync(
         val restored = mergeProfileHistory(local, history)
         if (archived == null && restored == local) return@run true
         val incoming = if (archived != null) {
-            require(syncHistory(archived) == archived)
+            if (syncHistory(archived) != archived) throw SyncProblem("This history profile is not readable.")
             archived
         } else {
             val facts = profileFacts(section, library())

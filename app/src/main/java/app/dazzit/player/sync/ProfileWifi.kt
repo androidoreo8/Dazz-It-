@@ -41,7 +41,7 @@ private class Discovery(private val context: Context) {
 
     fun problem(): SyncProblem = if (cm.activeNetwork?.let(cm::getNetworkCapabilities)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-        SyncProblem("Turn off your VPN to sync")
+        SyncProblem("Turn off your VPN to sync.")
     } else SyncProblem("Put both devices on the same Wi-Fi.")
 
     // Recheck this short-lived snapshot before opening and using the socket.
