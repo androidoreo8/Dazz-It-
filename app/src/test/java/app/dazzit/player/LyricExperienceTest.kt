@@ -117,6 +117,59 @@ class LyricExperienceTest {
         check(miniSecond(MiniLyricLayout.NEXT, "kōshi", null) == null)
     }
 
+    @Test fun miniCaptionSlotKeepsExitingLineMetadataForEveryLayout() {
+        val lines = listOf(
+            LyricLine(1000L, "テンポ悪いまま曖昧に"),
+            LyricLine(3000L, ""),
+            LyricLine(4000L, "続いてくラリーラリー"),
+        )
+        for (layout in MiniLyricLayout.entries) {
+            val exiting = miniCaptionSlot(
+                text = lines[0].text,
+                reading = "tempo warui mama aimai ni",
+                lines = lines,
+                cueIndex = 0,
+                layout = layout,
+                isLoading = false,
+                showPreIntro = false,
+                isSynced = true,
+                isHoldingIntro = false,
+            )
+            // Advancing the outer cueIndex creates a new slot without mutating the exiting one.
+            val entering = miniCaptionSlot(
+                text = lines[2].text,
+                reading = "tsuzui te ku rarī rarī",
+                lines = lines,
+                cueIndex = 2,
+                layout = layout,
+                isLoading = false,
+                showPreIntro = false,
+                isSynced = true,
+                isHoldingIntro = false,
+            )
+            check(exiting.line == lines[0] && exiting.nextLineTimeMs == 3000L && exiting.isSynced)
+            check(entering.line == lines[2] && entering.nextLineTimeMs == null && !entering.showUnsyncedBadge)
+            if (layout == MiniLyricLayout.NEXT) {
+                check(exiting.nextLine == lines[2] && entering.nextLine == null)
+            } else {
+                check(exiting.nextLine == null && entering.nextLine == null)
+            }
+            val prompt = miniCaptionSlot(
+                text = "intro",
+                reading = null,
+                lines = lines,
+                cueIndex = -1,
+                layout = layout,
+                isLoading = false,
+                showPreIntro = true,
+                isSynced = true,
+                isHoldingIntro = false,
+            )
+            check(prompt.line == null && !prompt.showUnsyncedBadge)
+            check(prompt.nextLine == if (layout == MiniLyricLayout.NEXT) lines[0] else null)
+        }
+    }
+
     @Test fun localTtmlEntryPointKeepsExplicitVoices() {
         val xml = """<tt><body><div>
             <p begin="0s" ttm:agent="a">Grid</p>

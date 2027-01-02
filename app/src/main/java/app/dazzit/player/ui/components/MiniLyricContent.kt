@@ -33,6 +33,51 @@ internal fun miniSecond(layout: MiniLyricLayout, support: String?, next: String?
 internal fun minimalRows(hasSupport: Boolean, hasMeaning: Boolean, limit: Int): Int =
     if (hasSupport || hasMeaning) 1 else limit.coerceIn(1, 2)
 
+// Snapshot every field rendered inside AnimatedContent so an exiting line never
+// reads the next line's cue index during its fade-out (which caused a 3-frame flash).
+internal data class MiniCaptionSlot(
+    val text: String,
+    val reading: String?,
+    val line: LyricLine?,
+    val nextLine: LyricLine?,
+    val nextLineTimeMs: Long?,
+    val isSynced: Boolean,
+    val showUnsyncedBadge: Boolean,
+    val isHoldingIntro: Boolean,
+)
+
+internal fun miniCaptionSlot(
+    text: String,
+    reading: String?,
+    lines: List<LyricLine>,
+    cueIndex: Int,
+    layout: MiniLyricLayout,
+    isLoading: Boolean,
+    showPreIntro: Boolean,
+    isSynced: Boolean,
+    isHoldingIntro: Boolean,
+): MiniCaptionSlot {
+    val line = if (isLoading || showPreIntro) null else lines.getOrNull(cueIndex)
+    val nextLine = when {
+        layout != MiniLyricLayout.NEXT -> null
+        line != null -> lines.getOrNull(miniCueIndex(lines, cueIndex + 1))
+        showPreIntro -> lines.firstOrNull { it.text.isNotBlank() }
+        else -> null
+    }
+    val nextLineTimeMs = if (isLoading || showPreIntro) null else lines.getOrNull(cueIndex + 1)?.timeMs
+    val showUnsyncedBadge = !isSynced && lines.isNotEmpty() && !isLoading && !showPreIntro
+    return MiniCaptionSlot(
+        text = text,
+        reading = reading,
+        line = line,
+        nextLine = nextLine,
+        nextLineTimeMs = nextLineTimeMs,
+        isSynced = isSynced,
+        showUnsyncedBadge = showUnsyncedBadge,
+        isHoldingIntro = isHoldingIntro,
+    )
+}
+
 @Composable
 internal fun MiniLyricContent(
     layout: MiniLyricLayout,

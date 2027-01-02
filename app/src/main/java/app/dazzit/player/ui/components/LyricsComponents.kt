@@ -227,6 +227,18 @@ fun BottomLyricsCaptionStrip(
         }
     }
 
+    val captionSlot = miniCaptionSlot(
+        text = displayText,
+        reading = romanized,
+        lines = lyrics?.lines.orEmpty(),
+        cueIndex = cueIndex,
+        layout = miniLayout,
+        isLoading = isLoading,
+        showPreIntro = showPreIntro,
+        isSynced = lyrics?.isSynced == true,
+        isHoldingIntro = isHoldingIntro,
+    )
+
     val colorScheme = MaterialTheme.colorScheme
     val containerShape = when (miniLyricsStyle) {
         MiniLyricsStyle.FROSTED_CARD -> RoundedCornerShape(18.dp)
@@ -305,14 +317,14 @@ fun BottomLyricsCaptionStrip(
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
-                targetState = displayText to romanized,
-                contentKey = { it.first },
+                targetState = captionSlot,
+                contentKey = { it.text },
                 transitionSpec = {
                     miniLyricChange(motion, if (miniLayout.minimal) 0 else with(density) { (scaledPrimarySp * 0.4f).roundToPx() })
                 },
                 label = "bottomCaptionText",
-            ) { (text, reading) ->
-                val (primaryText, secondaryText) = lyricLines(text, reading, swapRomanizationAsMain)
+            ) { slot ->
+                val (primaryText, secondaryText) = lyricLines(slot.text, slot.reading, swapRomanizationAsMain)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactW) 6.dp else 8.dp),
@@ -329,18 +341,10 @@ fun BottomLyricsCaptionStrip(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        val line = lyrics?.lines?.getOrNull(cueIndex)?.takeIf { it.text == text }
-                        val next = when {
-                            miniLayout != app.dazzit.player.data.MiniLyricLayout.NEXT -> null
-                            line != null -> lyrics?.lines?.let { it.getOrNull(miniCueIndex(it, cueIndex + 1)) }
-                            // The prompt is followed by the first sung line, as any line is by the next.
-                            text == preIntroQuip.text -> lyrics?.lines?.firstOrNull { it.text.isNotBlank() }
-                            else -> null
-                        }
                         MiniLyricContent(
-                            miniLayout, line, effectivePosMs, lyrics?.lines?.getOrNull(cueIndex + 1)?.timeMs, primaryText, secondaryText,
+                            miniLayout, slot.line, effectivePosMs, slot.nextLineTimeMs, primaryText, secondaryText,
                             if (miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
-                                miniUpcomingText(next?.text, autoRomanize, swapRomanizationAsMain, songContext, japaneseReady, sampleReadings)
+                                miniUpcomingText(slot.nextLine?.text, autoRomanize, swapRomanizationAsMain, songContext, japaneseReady, sampleReadings)
                             else null,
                             MaterialTheme.typography.titleSmall.copy(
                                 fontSize = scaledPrimarySp, fontWeight = FontWeight.SemiBold,
@@ -350,16 +354,16 @@ fun BottomLyricsCaptionStrip(
                                 fontSize = scaledSecondarySp, lineHeight = (scaledSecondarySp.value * 1.28f).sp,
                                 textAlign = TextAlign.Center,
                             ),
-                            // The prompt is no line of the song, so [line] is null for it.
-                            lyricInk(isMythicPrompt(text, line?.timeMs, lyrics?.isSynced == true), colorScheme.onSurface),
+                            // The prompt is no line of the song, so [slot.line] is null for it.
+                            lyricInk(isMythicPrompt(slot.text, slot.line?.timeMs, slot.isSynced), colorScheme.onSurface),
                             colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
                         )
-                        LyricMeaning(text, compact = true, ink = colorScheme.onSurface,
+                        LyricMeaning(slot.text, compact = true, ink = colorScheme.onSurface,
                             align = if (miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_LEFT)
                                 TextAlign.Start else TextAlign.Center)
-                        if (isUnsynced && !isLoading && !showPreIntro) {
+                        if (slot.showUnsyncedBadge) {
                         Text(
-                            text = if (isHoldingIntro) "INTRO" else "AUTO-SCROLL",
+                            text = if (slot.isHoldingIntro) "INTRO" else "AUTO-SCROLL",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                             color = colorScheme.tertiary,
                             modifier = Modifier
