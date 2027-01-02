@@ -3,6 +3,7 @@ package app.dazzit.player.stream.cast
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
+import java.net.InetAddress
 import java.net.URL
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
@@ -15,6 +16,7 @@ data class MediaRenderer(
     val transportUrl: URL,
     val renderingType: String?,
     val renderingUrl: URL?,
+    val address: InetAddress? = null,
 )
 
 /** What the renderer needs to know about one item. */
@@ -58,6 +60,15 @@ object UpnpProtocol {
         return location?.takeIf { it.startsWith("http://", ignoreCase = true) }
     }
 
+    private fun speakerName(raw: String): String {
+        val name = raw.trim()
+        val suffix = name.substringAfterLast('(', "").removeSuffix(")")
+        val ipv4 = suffix.split('.').let { parts -> parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 } }
+        val ipv6 = ':' in suffix && suffix.all { it in "0123456789abcdefABCDEF:." }
+        val clean = if (name.endsWith(')') && (ipv4 || ipv6)) name.substringBeforeLast('(').trimEnd() else name
+        return clean.ifBlank { "Speaker" }
+    }
+
     fun parseDescription(xml: String, location: URL): MediaRenderer? {
         val root = parseXml(xml) ?: return null
         val base = root.child("URLBase")?.text()?.takeIf { it.isNotBlank() }
@@ -76,7 +87,7 @@ object UpnpProtocol {
             val udn = device.child("UDN")?.text().orEmpty()
             return MediaRenderer(
                 udn = udn.ifBlank { location.toString() },
-                name = device.child("friendlyName")?.text()?.takeIf { it.isNotBlank() } ?: "Speaker",
+                name = speakerName(device.child("friendlyName")?.text().orEmpty()),
                 transportType = transport.first,
                 transportUrl = transport.second,
                 renderingType = rendering?.first,

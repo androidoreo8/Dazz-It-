@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.Keep
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
+import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.cast.CastMediaControlIntent
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -41,8 +42,6 @@ class DazzitCastOptionsProvider : OptionsProvider {
     override fun getAdditionalSessionProviders(appContext: Context): List<SessionProvider>? = null
 }
 
-internal data class CastTarget(val udn: String, val name: String)
-
 /** Only initialized on demand. A DAP without Play services can still discover UPnP speakers. */
 internal object GoogleCastRoutes {
     private suspend fun framework(app: Context): CastContext {
@@ -53,37 +52,53 @@ internal object GoogleCastRoutes {
     private fun MediaRouter.routesFor(selector: MediaRouteSelector) =
         routes.filter { it.isEnabled && !it.isDefault && it.matchesSelector(selector) }
 
-    suspend fun discover(app: Context, publish: (List<CastTarget>) -> Unit) {
-        val selector = requireNotNull(framework(app).mergedSelector)
-        val router = MediaRouter.getInstance(app)
-        fun refresh() {
-            publish(router.routesFor(selector).map { CastTarget(it.id, it.name) }.sortedBy { it.name.lowercase() })
-        }
+    private fun MediaRouter.RouteInfo.target(): CastTarget {
+        val device = runCatching { extras?.let { CastDevice.getFromBundle(it) } }.getOrNull()
+        return CastTarget(id, name, device?.inetAddress, device?.deviceId?.takeIf { it.isNotBlank() })
+    }
+
+    private fun MediaRouter.scan(selector: MediaRouteSelector, refresh: () -> Unit): () -> Unit {
         val listener = object : MediaRouter.Callback() {
             override fun onRouteAdded(router: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
             override fun onRouteRemoved(router: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
             override fun onRouteChanged(router: MediaRouter, route: MediaRouter.RouteInfo) = refresh()
         }
-        router.addCallback(selector, listener, MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN)
+        addCallback(selector, listener, MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN)
+        return { removeCallback(listener) }
+    }
+
+    suspend fun discover(app: Context, publish: (List<CastTarget>) -> Unit) {
+        val selector = requireNotNull(framework(app).mergedSelector)
+        val router = MediaRouter.getInstance(app)
+        fun refresh() {
+            publish(router.routesFor(selector).map { it.target() }.sortedBy { it.name.lowercase() })
+        }
+        val remove = router.scan(selector, ::refresh)
         try {
             refresh()
             delay(6_000)
         } finally {
-            router.removeCallback(listener)
+            remove()
         }
     }
 
     suspend fun connect(app: Context, target: CastTarget, ended: (GoogleCastLink) -> Unit): GoogleCastLink {
         val cast = framework(app)
         val router = MediaRouter.getInstance(app)
-        val route = router.routesFor(requireNotNull(cast.mergedSelector)).first { it.id == target.udn }
-        val link = GoogleCastLink(cast.sessionManager, router, route, ended)
-        try {
-            check(withTimeoutOrNull(20_000) { link.select() } == true)
-            return link
-        } catch (failure: Exception) {
-            link.close(false)
-            throw failure
+        val selector = requireNotNull(cast.mergedSelector)
+        return withCastRoute(
+            listen = { refresh -> router.scan(selector, refresh) },
+            find = { router.routesFor(selector).firstOrNull { target.matches(it.target()) } },
+        ) { route ->
+            val link = GoogleCastLink(cast.sessionManager, router, route, ended)
+            try {
+                check(withTimeoutOrNull(20_000) { link.select() } == true)
+                link.keepRoute(selector)
+                link
+            } catch (failure: Exception) {
+                link.close(false)
+                throw failure
+            }
         }
     }
 }
@@ -95,10 +110,13 @@ internal fun googlePlayback(
     reported: String?,
     playerState: Int,
     idleReason: Int,
+    started: Boolean = false,
 ): GooglePlayback = when {
     !reported.isNullOrEmpty() && reported != expected -> GooglePlayback.REPLACED
     playerState == MediaStatus.PLAYER_STATE_IDLE -> when (idleReason) {
-        MediaStatus.IDLE_REASON_FINISHED -> GooglePlayback.FINISHED
+        // A late, anonymous end from the previous load must not skip a second song.
+        MediaStatus.IDLE_REASON_FINISHED ->
+            if (started || reported == expected) GooglePlayback.FINISHED else GooglePlayback.BUFFERING
         MediaStatus.IDLE_REASON_ERROR -> GooglePlayback.FAILED
         else -> GooglePlayback.STOPPED
     }
@@ -148,8 +166,30 @@ internal class GoogleCastLink(
     override fun onSessionResumeFailed(session: CastSession, error: Int) = disconnected(session)
     override fun onSessionSuspended(session: CastSession, reason: Int) = disconnected(session)
 
+    // Keep passive route updates for the selected device without continuing the active scan.
+    private val passive = object : MediaRouter.Callback() {}
+
+    fun keepRoute(selector: MediaRouteSelector) {
+        router.addCallback(selector, passive, 0)
+    }
+
+    private var callback: RemoteMediaClient.Callback? = null
+
+    fun onStatus(update: () -> Unit) {
+        val listener = object : RemoteMediaClient.Callback() {
+            override fun onStatusUpdated() {
+                if (!closed) update()
+            }
+        }
+        // Polling remains available if registration races a disconnect.
+        runCatching { client.registerCallback(listener) }.onSuccess { callback = listener }
+    }
+
     fun close(stopReceiver: Boolean) {
         closed = true
+        callback?.let { runCatching { client.unregisterCallback(it) } }
+        callback = null
+        runCatching { router.removeCallback(passive) }
         runCatching { manager.removeSessionManagerListener(this, CastSession::class.java) }
         runCatching {
             if (router.selectedRoute.id == route.id && (session == null || manager.currentCastSession === session)) {
@@ -180,8 +220,8 @@ internal class GoogleCastLink(
         return withTimeoutOrNull(30_000) { result.await() } == true
     }
 
-    fun playback(url: String): GooglePlayback =
-        googlePlayback(url, client.mediaInfo?.contentId, client.playerState, client.idleReason)
+    fun playback(url: String, started: Boolean): GooglePlayback =
+        googlePlayback(url, client.mediaInfo?.contentId, client.playerState, client.idleReason, started)
 
     val receiverAddress get() = session?.castDevice?.inetAddress
     val positionMs get() = client.approximateStreamPosition

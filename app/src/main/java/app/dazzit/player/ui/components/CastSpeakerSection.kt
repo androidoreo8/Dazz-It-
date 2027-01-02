@@ -56,9 +56,9 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
         else -> "Google Cast, UPnP and DLNA on this network. Not encrypted, so use Wi-Fi you trust."
     }
     HigListSection(header = "Speakers", modifier = Modifier.searchTarget("cast_speakers"), footer = footer) {
-        if (target != null) {
+        cast.speakerStatus?.let { status ->
             HigListRow(
-                title = "Casting to ${target.name}",
+                title = status,
                 leadingIcon = Icons.Outlined.Speaker,
                 trailing = {
                     HigButton(
@@ -70,7 +70,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
                 },
             )
             cast.volume?.let { volume ->
-                var dragged by remember { mutableStateOf<Float?>(null) }
+                var dragged by remember(target) { mutableStateOf<Float?>(null) }
                 HigSlider(
                     value = dragged ?: volume.toFloat(),
                     onValueChange = {
@@ -96,7 +96,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
                     },
                 )
             }
-            cast.googleDevices.filter { it != target && it != cast.connecting }.forEach { device ->
+            cast.googleDevices.filter { !it.matches(target) && !it.matches(cast.connecting) }.forEach { device ->
                 HigListRow(
                     title = device.name,
                     subtitle = "Google Cast",
@@ -104,7 +104,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
                     onClick = { vm.cast.connectGoogle(device) },
                 )
             }
-            cast.renderers.filter { it.udn != target?.udn }.forEach { renderer ->
+            cast.visibleRenderers.forEach { renderer ->
                 HigListRow(
                     title = renderer.name,
                     subtitle = "DLNA",
@@ -141,7 +141,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
 @Composable
 internal fun CastBanner(vm: DazzitViewModel, modifier: Modifier = Modifier) {
     val cast by vm.cast.state.collectAsStateWithLifecycle()
-    val target = cast.target ?: return
+    val status = cast.speakerStatus ?: return
     Surface(
         modifier = modifier.testTag("cast_banner"),
         shape = ContinuousRoundedShape(HigRadius.group),
@@ -155,7 +155,7 @@ internal fun CastBanner(vm: DazzitViewModel, modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Outlined.Speaker, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text(
-                text = "Casting to ${target.name}",
+                text = status,
                 style = HigType.footnote,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

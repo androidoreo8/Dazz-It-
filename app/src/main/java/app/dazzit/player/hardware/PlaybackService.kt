@@ -453,7 +453,7 @@ class PlaybackService : Service() {
                 val provider = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, 100, level) {
                     override fun onSetVolumeTo(volume: Int) {
                         val next = volume.coerceIn(0, 100)
-                        cast.setVolume(next)
+                        cast.setVolume(next) { currentVolume = it }
                     }
 
                     override fun onAdjustVolume(direction: Int) {

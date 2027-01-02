@@ -14,7 +14,20 @@ internal class RendererControl(
         LanHttp.post(url, headers, body)
     },
 ) {
-    fun setUri(url: String, metadata: CastMetadata) {
+    /** Some renderers require Stop before replacing an active URI. Try without it first. */
+    fun replaceUri(url: String, metadata: CastMetadata, checkActive: () -> Unit) {
+        checkActive()
+        try {
+            setUri(url, metadata)
+        } catch (_: RendererRefused) {
+            checkActive()
+            runCatching { stop() }
+            checkActive()
+            setUri(url, metadata)
+        }
+    }
+
+    private fun setUri(url: String, metadata: CastMetadata) {
         transport("SetAVTransportURI", "CurrentURI" to url, "CurrentURIMetaData" to UpnpProtocol.didlLite(url, metadata))
     }
 

@@ -42,26 +42,26 @@ internal object RendererDiscovery {
                 acquire()
             }
         }.getOrNull()
-        val locations = LinkedHashSet<String>()
+        val locations = linkedMapOf<String, InetAddress>()
         try {
             runCatching { search(local, timeoutMs, locations, active) }
         } finally {
             runCatching { lock?.release() }
         }
-        return locations.take(24)
-            .mapNotNull { location ->
+        return locations.entries.take(24)
+            .mapNotNull { (location, address) ->
                 if (!active()) return emptyList()
                 runCatching {
                     val url = URL(location)
                     val reply = LanHttp.get(url, 3_000)
-                    if (reply.status != 200) null else UpnpProtocol.parseDescription(reply.body, url)
+                    if (reply.status != 200) null else UpnpProtocol.parseDescription(reply.body, url)?.copy(address = address)
                 }.getOrNull()
             }
             .distinctBy { it.udn }
             .sortedBy { it.name.lowercase() }
     }
 
-    private fun search(local: Inet4Address, timeoutMs: Int, locations: MutableSet<String>, active: () -> Boolean) {
+    private fun search(local: Inet4Address, timeoutMs: Int, locations: MutableMap<String, InetAddress>, active: () -> Boolean) {
         MulticastSocket(null).use { socket ->
             socket.bind(InetSocketAddress(local, 0))
             runCatching { NetworkInterface.getByInetAddress(local)?.let { socket.networkInterface = it } }
@@ -90,7 +90,7 @@ internal object RendererDiscovery {
                     ?: continue
                 // Only follow a description hosted by the device that answered.
                 val host = runCatching { InetAddress.getByName(URL(location).host) }.getOrNull()
-                if (host == packet.address) locations += location
+                if (host == packet.address) locations[location] = packet.address
             }
         }
     }
