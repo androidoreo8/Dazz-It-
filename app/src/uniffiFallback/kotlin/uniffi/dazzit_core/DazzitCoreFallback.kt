@@ -878,6 +878,10 @@ data class TimingSourceLine(
     var wordStarts: List<Long>,
 )
 
+data class MqaSource(
+    var originalSampleRate: UInt?,
+)
+
 data class TrackTags(
     var lyrics: String,
     var title: String,
@@ -886,6 +890,7 @@ data class TrackTags(
     var seconds: ULong,
     var sampleRate: UInt,
     var bits: UByte,
+    var mqa: MqaSource?,
 )
 
 data class UsbAudioAltSetting(
