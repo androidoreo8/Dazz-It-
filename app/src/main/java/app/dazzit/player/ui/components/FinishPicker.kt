@@ -72,6 +72,7 @@ import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.higSmoothSpring
 import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.screens.settingsRowSurface
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
@@ -126,9 +127,7 @@ fun FinishPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = HigSpacing.minTouch)
-                .clip(triggerShape)
-                .background(colors.secondaryGroupedBackground, triggerShape)
-                .border(higHairline(), colors.separator.copy(alpha = 0.45f), triggerShape)
+                .settingsRowSurface(nested = true, shape = triggerShape)
                 .higPressable(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -206,9 +205,7 @@ fun FinishPicker(
                             alpha = 1f - 0.35f * fold
                         }
                     }
-                    .clip(panelShape)
-                    .background(colors.secondaryGroupedBackground, panelShape)
-                    .border(higHairline(), colors.separator.copy(alpha = 0.45f), panelShape)
+                    .settingsRowSurface(nested = true, shape = panelShape)
                     .padding(HigSpacing.x1),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
@@ -235,7 +232,7 @@ fun FinishPicker(
                     SurfaceFinish.entries.forEach { finish ->
                         val selected = finish == current
                         val interaction = remember { MutableInteractionSource() }
-                        val chipBackground = if (selected) colors.accent else colors.tertiaryGroupedBackground
+                        val chipBackground = if (selected) colors.accent else colors.secondaryGroupedBackground
                         val chipContent = if (selected) MaterialTheme.colorScheme.onPrimary else colors.label
 
                         Row(
@@ -243,15 +240,6 @@ fun FinishPicker(
                                 .heightIn(min = HigSpacing.minTouch)
                                 .clip(chipShape)
                                 .background(chipBackground, chipShape)
-                                .border(
-                                    width = higHairline(),
-                                    color = if (selected) {
-                                        colors.accent
-                                    } else {
-                                        colors.separator.copy(alpha = 0.35f)
-                                    },
-                                    shape = chipShape,
-                                )
                                 .selectable(
                                     selected = selected,
                                     interactionSource = interaction,
@@ -323,9 +311,7 @@ fun FinishPicker(
                 modifier = Modifier
                     .padding(top = HigSpacing.x1)
                     .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(colors.secondaryGroupedBackground, panelShape)
-                    .border(higHairline(), colors.separator.copy(alpha = 0.45f), panelShape)
+                    .settingsRowSurface(nested = true, shape = panelShape)
                     .padding(HigSpacing.x1 + HigSpacing.half),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
@@ -439,18 +425,13 @@ private fun <T> WoodOptionRow(
             options.forEach { option ->
                 val isSelected = option == selected
                 val interaction = remember { MutableInteractionSource() }
-                val bg = if (isSelected) colors.accent else colors.tertiaryGroupedBackground
+                val bg = if (isSelected) colors.accent else colors.secondaryGroupedBackground
                 val fg = if (isSelected) MaterialTheme.colorScheme.onPrimary else colors.label
                 Row(
                     modifier = Modifier
                         .heightIn(min = HigSpacing.minTouch)
                         .clip(chipShape)
                         .background(bg, chipShape)
-                        .border(
-                            width = higHairline(),
-                            color = if (isSelected) colors.accent else colors.separator.copy(alpha = 0.35f),
-                            shape = chipShape,
-                        )
                         .selectable(
                             selected = isSelected,
                             interactionSource = interaction,

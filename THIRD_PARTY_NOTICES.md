@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Dazz It! includes the following third-party components. This file lists components, versions, licences, copyright holders and project links; full licence texts are bundled in the app at `app/src/main/assets/licenses/third-party.txt` and shown under **Settings -> Open-source licences**.
+Dazz It! includes the following third-party components. This file lists components, versions, licences, copyright holders and project links; full licence texts are bundled in the app at `app/src/main/assets/licenses/third-party.txt` and shown under **Settings → Advanced → Open-source licences**.
 
 Proprietary components are governed by the linked terms and are not open source.
 
@@ -24,6 +24,7 @@ Proprietary components are governed by the linked terms and are not open source.
 - kotlinx.coroutines (coroutines-core, coroutines-play-services 1.10.1) - Apache License 2.0 - Copyright JetBrains s.r.o. and Kotlin Programming Language contributors - https://github.com/Kotlin/kotlinx.coroutines
 - Haze 1.6.10 - Apache License 2.0 - Copyright Chris Banes and contributors - https://github.com/chrisbanes/haze
 - Coil Compose 2.7.0 - Apache License 2.0 - Copyright Coil Contributors - https://github.com/coil-kt/coil
+- ZXing Core (`com.google.zxing:core`) 3.5.3 - Apache License 2.0 - Copyright ZXing authors - https://github.com/zxing/zxing
 - Firebase Firestore and Firebase Auth (Firebase BoM 34.0.0) - Apache License 2.0 - Copyright Google LLC - https://github.com/firebase/firebase-android-sdk
 - Firebase BoM 34.0.0 - Apache License 2.0 - Copyright Google LLC - https://github.com/firebase/firebase-android-sdk
 - Google Play Services Auth 21.3.0 - Android Software Development Kit License (proprietary) - Copyright Google LLC - https://developers.google.com/android/guides/setup
@@ -65,6 +66,13 @@ Proprietary components are governed by the linked terms and are not open source.
 - whisper.cpp (bundled by whisper-rs-sys, optional ai-whisper feature) - MIT License - Copyright (c) 2023-2024 The ggml authors - https://github.com/ggml-org/whisper.cpp
 - ort 2.0.0-rc.15 (optional ai-onnx feature) - MIT OR Apache License 2.0 - Copyright (c) 2023-2026 pyke.io, Copyright (c) 2020 Nicolas Bigaouette - https://github.com/pykeio/ort
 
+## Separate optional YouTube add-on (`youtube-addon/`)
+
+Built and distributed as a separate APK (`DazzIt.-YouTube-AddOn-v0.2.0.apk`) under GPL-3.0 (see [youtube-addon/LICENSE](youtube-addon/LICENSE) and [youtube-addon/README.md](youtube-addon/README.md)). Shares no code with the main player app.
+
+- InnerTubeX (commit `a5c34e83c0`) - GNU General Public License v3.0 - Copyright MetrolistGroup / InnerTubeX contributors - https://github.com/MetrolistGroup/innertubex
+- Ktor client OkHttp 3.6.2 - Apache License 2.0 - Copyright JetBrains s.r.o. and Ktor contributors - https://github.com/ktorio/ktor
+
 ## Bundled fonts
 
 - Geist Mono (geist_mono.ttf) 1.701 - SIL Open Font License 1.1 - Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
@@ -80,3 +88,4 @@ Included once in `app/src/main/assets/licenses/third-party.txt`: Apache License 
 
 ## Items to verify
 
+- `ZXing Core 3.5.3` should also be synced into `app/src/main/assets/licenses/third-party.txt` in a code change (docs-only update here).

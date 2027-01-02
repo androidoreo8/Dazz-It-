@@ -1,5 +1,7 @@
 # Status
 
+The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
+
 ## Android TV on feature/android-tv-3, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Merged the 2.5.0 fixes. TV Home uses artwork, playback and first-run shortcuts. Home keeps four previews per collection and restores the recent shelf while history reloads. Search results show covers. Improved focus, keyboard cancellation, provider sign-in, player seeking, tone controls, album matching and device review. Wired TV pairing requires a private IPv4 address.
@@ -10,6 +12,34 @@
 - 2027-01-02 GPT-6.3 Astra. Continued the TV work on the 2.5.0 phone base. Shared APK per ABI, launcher and TV detection, wheel library and song actions, Home, recap, recents, playlists, keyboard and online search. The shared player drives transport, accelerated seek, lyrics, queue and optional video. Settings includes storage, embedded sign-ins, theme, sound, output, phone-scanned My devices pairing and sync, Widdit codes and ABI-matched updates.
 - Performance mode defaults on for weak, low-RAM and 32-bit-only TVs. TV declines native DSD prompts. No changes to playback engines, fidelity or phone layouts. See [Android TV](docs/ANDROID-TV.md) for limits and checks.
 - Added 960 by 540 dp Robolectric remote, focus, Back, text and phone routing coverage plus an ARMv7-only updater case. Verified source manifest, banner dimensions, Kotlin syntax and whitespace only. **Not built, tests not run, no device or TV validation.** CI must check compilation, merged manifest and tests. Real TV checks include remote focus, provider pages, keyboard, storage, pairing, rooms, video, ambient mode, background playback and ARMv7 installation and update.
+
+- 2027-01-02 Gemini Helium: Added [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md) for the static website (tokens, rules, inconsistencies, and ranked suggestions; docs only, no site or app edits).
+- 2027-01-02 Gemini Helium: Applied approved website fixes on `feature/website-fixes` (WebP lightbox with PNG fallback keeping existing full-color RGB WebPs, ARIA tabpanel/arrow/Home/End keys, lightbox focus trap/Escape/inert, live reduced-motion listeners in `site.js`/`wave.js`, CSS fallbacks for backdrop-filter/color-mix/dvh/container queries, token/weight/glass cleanup, removed 01-05 prefixes and em-dashes, updated `docs/WEB-DESIGN.md`). Verified locally with Playwright Chromium and `node --check`; not published.
+
+## Stable 3.0.0 (planned as 2.5.0)
+
+- 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.
+- Device checks on that build, Lenovo Y700 and Samsung A04: local and online playback, online songs changing in the background (two of three runs passed), online Widdit join, leave and own-song restore, matching settings cards.
+- The one failed background change stopped the queue. YouTube began asking both devices for a verification check soon after. That is the likely cause, not proven. Consider one delayed retry after a passing network fault.
+- `bb76e493` passed CI run 53292472782 as 3.0.0. Widdit guests now search songs only first and accept repeated titles or partial artists when lengths match within 3 seconds.
+- On that build a guest found the host's file on YouTube, but YouTube asked both devices for a verification check, so hearing it is still unverified. Check again from another network.
+- Casting was last checked on an earlier 2.5.0 build because the TV was in use. Online Widdit playback was checked on `f06c1b7c`.
+- Later, not in this release: preset rooms, PC pairing, leaderboard signing, cast queue, slow-device scrolling, video bar trimming, Android TV.
+
+## Online Widdit song sharing for 2.5.0, unreleased
+- 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
+- Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. Build f06c1b7c passed on both devices with two online songs: the guest joined partway through at the right place, paused within about half a second of the host, resumed, and followed a song change. A guest YouTube refuses stays silent and shows the reason; signing in to YouTube Music on that phone fixed it.
+## Background playback and library fixes for 2.5.0, unreleased
+
+- Online queue advances stay in the foreground through buffering and retries, with play counts deferred until progress.
+- Playback service starts now post a notification even when Stop arrives before startup.
+- Pause for Other Media respects the setting while calls and USB focus release still interrupt playback.
+- Folder rescans check missing MediaStore IDs and remember folder imports separately from whole-storage songs.
+- Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. The new build is not yet tested on the devices.
+- 2027-01-02: Unified settings and sub-page card surfaces onto `settingsRowSurface()` (`secondaryGroupedBackground` / nested `tertiaryGroupedBackground`, `ContinuousRoundedShape(HigRadius.group)`, no border), keeping popup glass and selected/error accents intact; pending CI and device checks.
+- 2027-01-02 Gemini Helium: Fixed online Widdit guest restore/stop/checkpoint/no-play-count on leave/end/sign-out, detached leave write with timeout, transactional guest leave matching Firestore rules, cloud room creation history/echo seed, shared queue revert preserving newer snapshots, unknown-duration join seek clamp, live room resume `roomSync`, guest YouTube refusal handling, and damaged saved-views JSON fallback; awaiting CI and device checks.
+- Review fixes: music-server advances buffer before playing or counting, blocked idle starts post no leftover notification, paused commands do not request `START_STICKY`, and empty `null`-intent restarts stop cleanly.
+- 2027-01-02 Gemini Helium: online Widdit guests now search once for a host's local-only song using strict cleaned title/artist, edition and 3 s duration matching (cancelling on skip/leave, respecting Local Only, keeping library copies local, never opening room URLs or reporting lossless/Bit-Perfect); unit tests added, device check pending.
 
 ## Privacy and safety fixes for 2.5.0, unreleased
 

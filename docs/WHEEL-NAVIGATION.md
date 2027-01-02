@@ -1,6 +1,8 @@
 # Wheel navigation (Surfans F20 Pro+)
 
-Screen: 480x640 px at density 200 = 384x512 dp. Weak chip. Foreground key events only:
+Shipped in v3.0.0 (**not yet checked on a real scroll-wheel player** for v3.0.0). Also available as a **Wheel** style inside **Settings → Library → Library UI Studio** (Default library).
+
+Screen: 480×640 px at density 200 = 384×512 dp. Weak chip. Foreground key events only:
 no accessibility service, Shizuku, key injection or new permission.
 
 ## What the keys send
@@ -30,8 +32,8 @@ remembered and the volume keys become plain volume again in the wheel layout.
 - A button given its own action in DAP controls keeps that action; its hold stays as above.
 
 ## Layout on or off
-DAP controls > Wheel layout: Auto / On / Off. Auto = F20 navigation enabled and a portrait screen
-no wider than 420 dp and no taller than 600 dp. The root menu also has "Leave wheel layout".
+**DAP controls → Wheel layout**: Auto / On / Off. Auto = F20 navigation enabled and a portrait screen
+no wider than 420 dp and no taller than 600 dp. The root menu also has **Leave wheel layout**.
 
 ## Screen map
 - Root list: Now Playing, Music, Albums, Artists, Genres, Playlists, Liked, Saved, Folders, Search,

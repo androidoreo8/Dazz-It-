@@ -97,7 +97,7 @@ object LibrarySavedViewsStore {
     internal fun encodeViews(views: List<SavedLibraryView>): String = json.encodeToString(views)
 
     internal fun decodeViews(raw: String): List<SavedLibraryView> =
-        json.decodeFromString<List<SavedLibraryView>>(raw)
+        runCatching { json.decodeFromString<List<SavedLibraryView>>(raw) }.getOrElse { emptyList() }
 
     @Synchronized
     fun ensureLoaded(context: Context): List<SavedLibraryView> {

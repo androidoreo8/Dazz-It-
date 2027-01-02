@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+ <g id="leaf"><path d="M0 0Q20-86 142-70Q72 29 0 0" fill="#65ca8f"/><path d="M0 0L121-62" stroke="#083b36" stroke-width="3"/></g>
+ <g id="f"><path d="M-4 0L0-455 4 0" fill="#9ccf79"/><use href="#leaf" y="-55"/><use href="#leaf" y="-128"/><use href="#leaf" y="-201"/><use href="#leaf" transform="translate(0 -274) scale(.85)"/><use href="#leaf" transform="translate(0 -336) scale(.58)"/></g>
+ <g id="frond"><use href="#f"/><use href="#f" transform="scale(-1 1)"/><use href="#leaf" transform="translate(0 -344) rotate(-63) scale(.8)"/></g>
+</defs>
+<rect width="600" height="600" fill="#073b35"/><circle cx="300" cy="282" r="205" fill="#ffe591"/>
+<use href="#frond" transform="translate(-60 555) rotate(28)"/><use href="#frond" transform="translate(657 623) rotate(-33) scale(1.25)"/>
+<use href="#frond" transform="translate(23 762) rotate(52)" opacity=".68"/>
+<g font-family="serif" text-anchor="middle" fill="#09332c"><text x="300" y="224" font-size="69" font-style="italic">Canopy</text><text x="300" y="260" font-size="15" letter-spacing="5">LUCA MOSS</text></g>
+</svg>

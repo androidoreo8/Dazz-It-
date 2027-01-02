@@ -65,8 +65,8 @@ android {
         buildConfigField("String", "DAZZ_OFF_ORIGIN", "\"${if (hasGoogleServicesJson) matchOrigin else ""}\"")
         val dualLab = hasGeneratedUniffi && providers.gradleProperty("dualDazzLab").orNull == "true"
         buildConfigField("boolean", "DUAL_DAZZ_LAB", dualLab.toString())
-        versionCode = 210
-        versionName = "2.5.0"
+        versionCode = 211
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

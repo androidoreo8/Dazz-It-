@@ -675,6 +675,14 @@ internal object InnerTubeMedia {
     }
 }
 
+/** Songs only, as a guest. The general search mixes in live videos and albums, which can push the song itself out. */
+internal fun songSearch(title: String, artist: String, open: StreamConnection): List<LibraryTrack> =
+    parseTrackNodes(request(
+        endpoint = "search",
+        args = JSONObject().put("query", "$title $artist").put("params", "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+        open = open,
+    ), limit = 20)
+
 internal fun musicVideoSearch(title: String, artist: String, open: StreamConnection): List<LibraryTrack> =
     parseTrackNodes(request(
         endpoint = "search",

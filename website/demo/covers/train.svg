@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+ <linearGradient id="g" x2="0" y2="1"><stop stop-color="#273ca4"/><stop offset=".55" stop-color="#ff93b3"/><stop offset=".75" stop-color="#ffd3b0"/></linearGradient>
+ <pattern id="w" width="31" height="55" patternUnits="userSpaceOnUse"><path d="M4 6h12v15H4zM19 9h4v12h-4zM8 36h12v8H8z" fill="#ffbda8"/></pattern>
+ <path id="town" d="M0 151h92v156h32v-99h58v163h63v-84h49v55h68v-58h71V175h88v-45h79v470H0"/>
+</defs>
+<rect width="600" height="600" fill="url(#g)"/>
+<circle cx="318" cy="239" r="61" fill="#ffefdb"/>
+<use href="#town" fill="#343064"/><use href="#town" fill="url(#w)"/>
+<path d="M0 304l600 168v128H0" fill="#131734"/>
+<path stroke="#1b1b45" stroke-width="4" d="M0 45l600 274M0 25l600 268M154 0v396M161 0v396M270 0v421"/>
+<path d="M0 456l600 47v9L0 481" fill="#f17db5"/><path d="M0 488l600 31v4L0 497" fill="#93a2ff"/>
+<g font-family="Arial,sans-serif" fill="#fff2e9"><text x="30" y="110" font-weight="900" font-size="89" letter-spacing="-5">Last Local</text><text x="36" y="568" font-size="22" letter-spacing="10">NAO KEST</text></g>
+</svg>

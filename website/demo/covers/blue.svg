@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#10396b"/><stop offset=".4" stop-color="#42badd"/><stop offset=".77" stop-color="#f3d576"/></linearGradient>
+ <linearGradient id="water" x2="0" y2="1"><stop stop-color="#68e7ea"/><stop offset="1" stop-color="#065497"/></linearGradient>
+ <pattern id="r" width="24" height="17" patternUnits="userSpaceOnUse"><path stroke="#ffedca" d="M0 1h15m-10 8h5m3 0h8"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h600v600H0z"/>
+<circle cx="337" cy="269" r="147" fill="#ffdf95"/>
+<circle cx="337" cy="269" r="156" fill="none" stroke="#ffdf95"/>
+<path d="M0 301l93 13 107-30 55 15 37-4 72 27 128-59 108 30v133H0" fill="#5fb4c1"/>
+<path d="M0 213l81 21 56 57 57 9 83 42 62 14 136 25H0" fill="#067394"/>
+<path d="M600 160l-100 82-49 66-57 23-51 30-120 25h377" fill="#184a7a"/>
+<path d="M0 359h600v241H0" fill="url(#water)"/>
+<path d="M0 363h600v237H0" opacity=".29" fill="url(#r)"/>
+<path d="M202 365h253l-129 8 64 4-119 4 79 7-33 6 98 6-130 5 56 9-102 8 82 5-39 5 81 4-35 8 95 9-192 6 77 9-39 11 160 10-167 7" fill="#ffedaf"/>
+<path d="M0 237l87 119 150 28-124 18 23 7L0 427m600-193-80 86-35 12-72 36 105 7-24 9 106 14" fill="#132f53"/>
+<path d="M0 391l115 54 34 7 103 82-47-9 395 70v5H0M600 374l-54 62-91 38 62-7-154 72-104 55h341" fill="#071e39"/>
+<g fill="#132f53"><path id="bird" d="M247 238q21-2 30 9 8-15 32-17-24 10-30 24-12-12-32-16"/><use href="#bird" transform="translate(198 68) scale(.66)"/><use href="#bird" transform="translate(77 109) scale(.48)"/></g>
+<g text-anchor="middle" fill="#fff2d5"><text x="300" y="91" font-size="82" font-family="Georgia,serif" font-style="italic" letter-spacing="-5">Blue Hour</text><text x="300" y="121" font-size="14" letter-spacing="8" font-family="sans-serif">ISLA RUNE</text></g>
+</svg>

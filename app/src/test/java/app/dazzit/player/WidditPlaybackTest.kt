@@ -129,10 +129,45 @@ class WidditPlaybackTest {
         assertFalse(restored.isPlaying)
     }
 
-    @Test fun leaveRestoresSeparateDjAndRepeatListsWithoutUndoingNewPlayback() {
+    @Test fun leaveRestoresSeparateDjAndRepeatListsWithoutUndoingHostPlayback() {
         val saved = WidditPersonalQueue(state)
-        val restored = saved.restore(state.copy(activeTrack = b, widditPlayback = WidditPlayback.GUEST,
+        val restored = saved.restore(state.copy(activeTrack = b, widditPlayback = WidditPlayback.HOST,
             playOrder = emptyList(), smartDjActive = false, upNextQueue = emptyList(), smartDjUpcoming = emptyList()))
         assertEquals(state.copy(activeTrack = b), restored)
+    }
+
+    @Test fun onlineGuestLeaveRestoresPersonalSongPausedOnceRoomChangedPlayback() {
+        for (policy in listOf(WidditPlayback.GUEST, WidditPlayback.GUEST_CONTROL)) {
+            val saved = WidditPersonalQueue(state.copy(positionMs = 7000, durationMs = a.durationMs))
+            saved.markTouched()
+            val restored = saved.restore(state.copy(activeTrack = b, positionMs = 31000,
+                widditPlayback = policy, isPlaying = true,
+                playOrder = emptyList(), smartDjActive = false, upNextQueue = emptyList(), smartDjUpcoming = emptyList()))
+            assertEquals(a, restored.activeTrack)
+            assertEquals(7000L, restored.positionMs)
+            assertEquals(a.durationMs, restored.durationMs)
+            assertEquals(PlaybackState.Paused(7000), restored.playbackState)
+            assertFalse(restored.isPlaying)
+            assertEquals(listOf(b), restored.upNextQueue)
+            assertEquals(listOf(a, b), restored.playOrder)
+            assertTrue(restored.smartDjActive)
+            assertEquals(WidditPlayback.SOLO, restored.widditPlayback)
+        }
+    }
+
+    @Test fun onlineGuestWhoNeverLoadedARoomSongKeepsTheirSongUntouched() {
+        for (policy in listOf(WidditPlayback.GUEST, WidditPlayback.GUEST_CONTROL)) {
+            val joined = state.copy(activeTrack = a, positionMs = 12000, durationMs = a.durationMs,
+                isPlaying = true, playbackState = PlaybackState.Playing(12000, a.durationMs))
+            val saved = WidditPersonalQueue(joined)
+            val leaving = joined.copy(positionMs = 15000, widditPlayback = policy)
+            assertFalse(saved.shouldRestorePlayback(leaving))
+            val restored = saved.restore(leaving)
+            assertEquals(a, restored.activeTrack)
+            assertEquals(15000L, restored.positionMs)
+            assertTrue(restored.isPlaying)
+            assertEquals(PlaybackState.Playing(12000, a.durationMs), restored.playbackState)
+            assertEquals(WidditPlayback.SOLO, restored.widditPlayback)
+        }
     }
 }

@@ -62,6 +62,23 @@ class PlaybackQueueTest {
         assertEquals(b, collision.widditTrack(room.copy(trackId = local.id, trackTitle = b.title, trackArtist = b.artist)))
     }
 
+    @Test fun widditGuestStreamsAnOnlineSongItDoesNotHave() {
+        val room = app.dazzit.player.integrations.widdit.WidditRoom(trackId = "yt:abcdefghi_-", trackTitle = "New",
+            trackArtist = "Host", trackSource = "stream", trackArtworkUrl = "https://elsewhere.example/a.jpg")
+        val built = initial.widditTrack(room)!!
+        assertEquals("abcdefghi_-", built.videoId)
+        assertNull(built.uri)
+        assertFalse("elsewhere" in built.coverUrl)
+        assertNull(initial.copy(settings = initial.settings.copy(
+            homeFeedMode = app.dazzit.player.data.HomeFeedMode.LOCAL)).widditTrack(room))
+        val saved = a.copy(id = "dl:New", videoId = "abcdefghi_-")
+        val streamed = built.copy(title = "Queued")
+        assertEquals(saved, initial.copy(activeTrack = saved, queue = listOf(streamed, saved)).widditTrack(room))
+        listOf("yt:short", "yt:abcdefghi_-x", "yt:abcdefghi/.", "https://elsewhere.example/a", "song:1", "byos:1", "spotify:a/b")
+            .forEach { assertNull(it, initial.widditTrack(room.copy(trackId = it))) }
+        assertEquals("spotify:42", initial.widditTrack(room.copy(trackId = "spotify:42"))?.id)
+    }
+
     @Test fun lyricsConfirmationAppliesOnlyToTheDisplayedOfferAndSong() {
         val own = app.dazzit.player.hardware.TrackLyrics(emptyList(), false, "Embedded")
         val offered = own.copy(isSynced = true, insteadOf = own)

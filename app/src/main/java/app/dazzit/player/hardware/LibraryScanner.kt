@@ -57,6 +57,7 @@ data class LibraryScanOutcome(
 object LibraryScanner {
 
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    private const val MAPPED_FOLDER = "mediastore:folder:"
 
     private data class MediaStoreScanResult(
         val candidates: List<DiscoveredAudioCandidate>,
@@ -279,11 +280,19 @@ object LibraryScanner {
         var removedCount = 0
         val refTones = existingTracks.filter { it.isReferenceTone }
         val verifyManual = depth != LibraryScanDepth.QUICK
+        val pruneMedia = if (!additive && !includeAllStorage && hasStoragePerm &&
+            failedSourceTags.isEmpty() && (dedupedPaths.isEmpty() || !mediaStoreUnavailable)
+        ) {
+            // The last folder can be removed without any remaining sources to scan.
+            val selected = folders.mapNotNull { resolveSafTreeToPath(Uri.parse(it.uriString)) }
+            mediaRowsToPrune(context, existingTracks, discovered.keys, selected)
+        } else emptySet()
 
         existingTracks.forEach { old ->
             if (old.isReferenceTone) return@forEach
             if (additive || (!includeAllStorage && old.sourceTag.startsWith("mediastore:"))) {
-                if (old.id !in discovered) preservedTracks.add(old)
+                if (old.id in pruneMedia) removedCount++
+                else if (old.id !in discovered) preservedTracks.add(old)
                 return@forEach
             }
             val isManual = old.sourceTag == "manual"
@@ -340,8 +349,12 @@ object LibraryScanner {
                             withFormat(info?.takeIf { it.audioDetected }?.format)
                         }
 
+                        // A filtered scan cannot claim a whole-storage or manually picked song.
+                        val source = if (!includeAllStorage && cand.sourceTag.startsWith(MAPPED_FOLDER) &&
+                            prev != null && !prev.sourceTag.startsWith(MAPPED_FOLDER)
+                        ) prev.sourceTag else cand.sourceTag
                         val trackRecord = if (canReuseCached && prev != null) {
-                            prev.copy(sourceTag = cand.sourceTag).withRealFormat()
+                            prev.copy(sourceTag = source).withRealFormat()
                         } else {
                             val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
                             val fromMediaStore = cand.sourceTag.startsWith("mediastore:")
@@ -365,7 +378,7 @@ object LibraryScanner {
                                         knownMimeType = cand.mimeType,
                                     )
                                 }
-                                if (!info.audioDetected) return@async null
+                                if (!info.audioDetected) return@async prev
                                 val rawTitle = info.title.ifBlank { cand.titleHint ?: cand.displayName.substringBeforeLast('.') }
                                 val repaired = TagEncodingRepair.repairTrackTags(
                                     title = rawTitle,
@@ -391,7 +404,7 @@ object LibraryScanner {
                                 )
                                 PersistedLibraryTrack.fromLibraryTrack(
                                     track = track,
-                                    sourceTag = cand.sourceTag,
+                                    sourceTag = source,
                                     lastModifiedMs = cand.lastModifiedMs,
                                 ).copy(formatRead = true)
                             } else {
@@ -399,7 +412,7 @@ object LibraryScanner {
                                 val slice = existingById["$id#cue-01"]?.takeIf {
                                     it.formatRead && (cand.lastModifiedMs <= 0L || it.lastModifiedMs == cand.lastModifiedMs)
                                 }
-                                val fast = buildFastTrackFromCandidate(cand)
+                                val fast = buildFastTrackFromCandidate(cand.copy(sourceTag = source))
                                 if (slice == null) fast.withRealFormat()
                                 else fast.withFormat(AudioFormat(slice.sampleRate, slice.bitDepth, slice.channels))
                             }
@@ -747,11 +760,16 @@ object LibraryScanner {
                         val modCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
                         val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
 
+                        if (idCol < 0) {
+                            failedSourceTags.add(sourceTag)
+                            return@use
+                        }
                         while (cursor.moveToNext()) {
-                            if (pathPrefixes.isNotEmpty()) {
+                            val tag = if (pathPrefixes.isNotEmpty()) {
                                 val path = cursor.getString(dataCol)
-                                if (pathPrefixes.none { FolderScanScope.contains(it, path) }) continue
-                            }
+                                val root = pathPrefixes.firstOrNull { FolderScanScope.contains(it, path) } ?: continue
+                                MAPPED_FOLDER + root
+                            } else sourceTag
                             val id = if (idCol >= 0) cursor.getLong(idCol) else -1L
                             if (id < 0L) continue
                             val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
@@ -774,7 +792,7 @@ object LibraryScanner {
                                     durationMsHint = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L,
                                     sizeBytes = size,
                                     lastModifiedMs = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) * 1000L else 0L,
-                                    sourceTag = sourceTag,
+                                    sourceTag = tag,
                                 ),
                             )
                         }
@@ -793,6 +811,65 @@ object LibraryScanner {
         )
     }
 
+    /** A folder filter alone cannot distinguish deletion from a song outside the filter.
+     * Check only the absent IDs, including when the user just removed the last folder.
+     * Older indexes used the same tag for folder and whole-storage imports. Keep those
+     * rows whenever they still exist; only a known folder import can be unmapped. */
+    private fun mediaRowsToPrune(
+        context: Context,
+        tracks: List<PersistedLibraryTrack>,
+        discovered: Set<String>,
+        selected: List<String>,
+    ): Set<String> {
+        val absent = tracks.filter { !it.isReferenceTone && it.sourceTag.startsWith("mediastore:") &&
+            it.uriString !in discovered && it.id !in discovered }
+        if (absent.isEmpty()) return emptySet()
+        val mounted = if (Build.VERSION.SDK_INT >= 29) {
+            runCatching { MediaStore.getExternalVolumeNames(context) }.getOrNull() ?: return emptySet()
+        } else setOf("external")
+        val prune = mutableSetOf<String>()
+        for ((volume, records) in absent.groupBy { mediaStoreVolumeFromUri(it.uriString) }) {
+            if (volume == null || volume !in mounted) continue
+            val collection = MediaStore.Audio.Media.getContentUri(volume)
+            val prefix = "$collection/"
+            // Before Android 10 the merged external URI alone cannot identify a missing SD card.
+            val eligible = records.filter { old ->
+                val root = old.sourceTag.removePrefix(MAPPED_FOLDER)
+                val mapped = old.sourceTag.startsWith(MAPPED_FOLDER)
+                val uri = old.uriString.orEmpty()
+                uri.startsWith(prefix) && uri.removePrefix(prefix).toLongOrNull() != null &&
+                    (mapped || volume != "external") && (!mapped || !isStoragePathUnavailable(root))
+            }
+            for (batch in eligible.chunked(400)) {
+                val ids = batch.map { it.uriString.orEmpty().removePrefix(prefix) }.toTypedArray()
+                val id = MediaStore.Audio.Media._ID
+                @Suppress("DEPRECATION")
+                val data = MediaStore.Audio.Media.DATA
+                val paths = mutableMapOf<String, String>()
+                try {
+                    val cursor = context.contentResolver.query(collection, arrayOf(id, data),
+                        "$id IN (${ids.joinToString { "?" }})", ids, null) ?: return emptySet()
+                    cursor.use {
+                        val idCol = it.getColumnIndexOrThrow(id)
+                        val pathCol = it.getColumnIndexOrThrow(data)
+                        while (it.moveToNext()) {
+                            val path = it.getString(pathCol)
+                            if (path.isNullOrBlank()) return emptySet()
+                            paths[prefix + it.getLong(idCol)] = path
+                        }
+                    }
+                } catch (_: Exception) { return emptySet() }
+                for (old in batch) {
+                    val path = paths[old.uriString]
+                    if (path == null || (old.sourceTag.startsWith(MAPPED_FOLDER) &&
+                        selected.none { FolderScanScope.contains(it, path) })
+                    ) prune.add(old.id)
+                }
+            }
+        }
+        return if (hasAllStorageAudioPermission(context)) prune else emptySet()
+    }
+
     private fun isSourceUnavailable(
         track: PersistedLibraryTrack,
         failedSourceTags: Set<String>,
@@ -802,7 +879,9 @@ object LibraryScanner {
     ): Boolean {
         if (track.sourceTag in failedSourceTags) return true
         if (!track.sourceTag.startsWith("mediastore:")) return false
-        if (mediaStoreUnavailable) return true
+        if (mediaStoreUnavailable || failedSourceTags.any { it.startsWith("mediastore:") }) return true
+        if (track.sourceTag.startsWith(MAPPED_FOLDER) &&
+            isStoragePathUnavailable(track.sourceTag.removePrefix(MAPPED_FOLDER))) return true
         val trackVolume = mediaStoreVolumeFromUri(track.uriString)
         if (trackVolume != null) {
             return canonicalVolumeName(trackVolume) !in queriedMediaStoreVolumes

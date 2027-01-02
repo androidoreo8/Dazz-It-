@@ -23,7 +23,7 @@ Read `BRIEF.md`, `STATUS.md`, and `docs/ORCHESTRATION.md` first. Then:
 4. Do not put decoding or output in Kotlin. Kotlin reports facts; Rust decides.
 5. Only `rust-core/src/fidelity.rs` may produce `OutputStatus`. Never show "Bit-Perfect" for YouTube Music, mixed, resampled or unverified output.
 6. Do not write JNI by hand. Change `api.rs` first, then run `scripts/gen-bindings.sh`.
-7. Do not start work from a later phase than the one in `STATUS.md`.
+7. Do not start work from a later milestone than the current one in `docs/ROADMAP.md` unless the owner asks.
 8. Do not change the BPA1 header without a version bump and a `BRIEF.md` update.
 9. Never commit generated files (`android-shell/app/src/generated`, `jniLibs`, `target`).
 10. If unsure about an Android API or crate feature, check current documentation and say so rather than guessing.
@@ -41,7 +41,7 @@ Use this exact version scheme so GitHub Releases and SemVer always sort newest f
 
 ## Interface copy
 
-Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same.
+Keep labels short. Use familiar icons with accessible names. Explain a complex setting in at most one simple English sentence. Share controls across protocols when the action is the same. For the static website (`website/`), follow [docs/WEB-DESIGN.md](docs/WEB-DESIGN.md).
 
 ## Apple Motion & Polish
 
