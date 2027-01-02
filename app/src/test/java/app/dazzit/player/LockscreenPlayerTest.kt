@@ -30,8 +30,10 @@ class LockscreenPlayerTest {
             assertTrue(host.indexOf("PlayerWindow(") in 0 until host.indexOf("NowPlayingDeckHost("))
             assertTrue(host.contains("statusBarScrim()"))
         }
-        for (part in listOf("DazzitTheme(", "ProvidePlayerSurroundings(", "ProvideDazzitAdaptive(",
-            "AppUiShellHost(", "StatusBarScrim(", "BindDapWindow(")) assertTrue(part, window.contains(part))
+        for (part in listOf("DazzitTheme", "ProvidePlayerSurroundings", "ProvideDazzitAdaptive",
+            "AppUiShellHost", "StatusBarScrim", "BindDapWindow")) {
+            assertTrue(part, Regex("""\b$part\s*[(\{]""").containsMatchIn(window))
+        }
         fun providers(source: String) = Regex("""(Local\w+)\s+provides\b""")
             .findAll(source).map { it.groupValues[1] }.toSet()
         // Navigation, app-only Draw, the obscured page and the mini-player transition stay behind.

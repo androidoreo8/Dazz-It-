@@ -21,6 +21,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.core.content.ContextCompat
@@ -78,6 +79,8 @@ class LockscreenPlayerActivity : PlayerActivity() {
         )
 
         setContent {
+            // Dispose video and animation work while dark without losing fullscreen on wake.
+            val deckState = rememberSaveableStateHolder()
             val power by AppPowerPolicy.state.collectAsState()
             if (!power.screenInteractive || !power.lockscreenVisible) return@setContent
             val leave = remember { { unlockOrDismiss() } }
@@ -102,20 +105,22 @@ class LockscreenPlayerActivity : PlayerActivity() {
                 LocalPlayerExtraActions provides remember { lockedActions(leave) },
             ) {
                 PlayerWindow(uiState, player, Modifier.testTag("lockscreen_player")) { _, statusBarScrim ->
-                    LiveState(player, performance) { live ->
-                        NowPlayingDeckHost(
-                            uiState = live,
-                            vm = player,
-                            onOpenAudioFile = leave,
-                            onLoadLrcFile = leave,
-                            onMinimize = leave,
-                            onNavigateHome = leave,
-                            onNavigateLibrary = leave,
-                            onNavigateEq = leave,
-                            onNavigateProbe = leave,
-                            onNavigateSettings = leave,
-                            onViewLocalMetadata = { _, _ -> leave() },
-                        )
+                    deckState.SaveableStateProvider("player") {
+                        LiveState(player, performance) { live ->
+                            NowPlayingDeckHost(
+                                uiState = live,
+                                vm = player,
+                                onOpenAudioFile = leave,
+                                onLoadLrcFile = leave,
+                                onMinimize = leave,
+                                onNavigateHome = leave,
+                                onNavigateLibrary = leave,
+                                onNavigateEq = leave,
+                                onNavigateProbe = leave,
+                                onNavigateSettings = leave,
+                                onViewLocalMetadata = { _, _ -> leave() },
+                            )
+                        }
                     }
                     statusBarScrim()
                     VolumeHudHost()
@@ -126,8 +131,16 @@ class LockscreenPlayerActivity : PlayerActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val surface = mainDapWindow
-        return (surface != null && hasWindowFocus() && routeDap(surface, event)) ||
-            super.dispatchKeyEvent(event)
+        if (hasWindowFocus()) {
+            if (surface != null) {
+                if (routeDap(surface, event)) return true
+            } else if (AppPowerPolicy.state.value.screenInteractive) {
+                // A USB or cast volume press can arrive before Compose has its focus surface.
+                volumeKeys.releaseVolumeEdge(event)
+                if (volumeKeys.volumeKey(event)) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     internal override fun routeDap(surface: DapWindow, event: KeyEvent): Boolean {

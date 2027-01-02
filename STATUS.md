@@ -3,7 +3,7 @@
 ## Lock screen player follow-up, unreleased
 
 - Both windows share player settings, shell, cover tint, glass, song clock, status bar and DAP focus. The locked window keeps its unlock guard through dismissal. Fullscreen artwork and video playback can run while locked. Files, library tools, Draw and private menus require unlock.
-- Layout presets now store mode and order, with fallback for older presets. The shared editor loads before the first deck frame and applies module order. Added provider, placement and preset tests for quick CI.
+- Layout presets now store mode and order, with fallback for older presets. The shared editor loads before the first deck frame and applies module order. Added provider, placement, preset and repeated lock lifecycle tests for quick CI. Fullscreen state survives screen-off, and volume keys can reach USB or cast before the deck draws.
 - Device checks pending for each player in portrait and landscape, reduced motion, Deep Performance, screen cycles, rotation, pause and track changes, process recreation, keyguard, DAP keys, USB and cast volume. Launch remains limited to locking during foreground playback.
 
 ## Stable 3.0.0 (planned as 2.5.0)
