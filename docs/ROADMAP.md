@@ -70,6 +70,15 @@ Approved or already started, in this order.
    - The same buttons everywhere: turn to move, press to open, Back to leave, hold for the song menu
    - A shorter Home that the owner can reorder. Today it has 22 rows
    - Check every screen using only the wheel and buttons, with the screen never touched
+8. Shuffle only rated songs
+9. Full credits and guest artist pages
+10. Live view of how hard the sound tools work the device
+11. DSD1024 and DSD2048, only for DACs that accept them. Today the app stops at DSD512
+12. Android 7. The main Android audio path needs Android 8, so it needs an older output path and a real test device
+
+### Desktop, then iOS
+
+Wanted by the owner, desktop first. Both are large separate projects, so they start only when the owner sets aside usage just for them. The Rust core can be reused. Nearly every screen needs rebuilding, and iOS does not allow exclusive USB output.
 
 ## 6. Maybe
 
@@ -77,15 +86,9 @@ Nobody has promised these. Each needs a yes from the owner.
 
 | Idea | Current advice |
 |---|---|
-| Telegram streaming | Best of this group. Only your own saved music, as an optional add-on. Privacy and limits come first |
-| DSD1024 and DSD2048 | Only for DACs that accept them. Today the app stops at DSD512 |
-| Shuffle only rated songs | Small. Undecided |
-| Full credits and guest artist pages | Small to medium |
-| Live view of how hard the sound tools work the device | Useful on weak players |
+| Telegram streaming | The owner is thinking about it. Best of this group. Only your own saved music, as an optional add-on. Privacy and limits come first |
 | Jewel case artwork | Cosmetic |
 | Wear OS companion | Large |
-| Android 7 and older | Not advised. The main Android audio path needs Android 8 |
-| iOS and desktop | Not advised. Nearly every screen would need rebuilding, and iOS does not allow exclusive USB output |
 
 ## Not planned
 
