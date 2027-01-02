@@ -301,7 +301,7 @@ private fun ScaledPlayer(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun StudioPlayer(uiState: DazzitUiState, animate: Boolean, open: Boolean, lyrics: Boolean) {
+internal fun StudioPlayer(uiState: DazzitUiState, animate: Boolean, open: Boolean, lyrics: Boolean) {
     val packageName = LocalContext.current.packageName
     val base = remember(uiState, packageName) {
         uiState.studioPreviewState("android.resource://$packageName/${R.drawable.studio_evening_light}")
@@ -330,7 +330,8 @@ private fun StudioPlayer(uiState: DazzitUiState, animate: Boolean, open: Boolean
         LocalDazzitMotion provides if (animate) motion else motion.copy(enabled = false),
     ) {
         FreeformDeckEditHost(styleKey = style.name, enabled = false) {
-            PreviewPicture(base, animate && !open, lyrics, position)
+            if (style == PlayerUiStyle.DAZU_OSU || style == PlayerUiStyle.DAZHU_GD) RhythmStill(base.settings)
+            else PreviewPicture(base, animate && !open, lyrics, position)
         }
     }
 }

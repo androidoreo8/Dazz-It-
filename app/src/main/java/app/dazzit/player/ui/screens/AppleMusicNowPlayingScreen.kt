@@ -302,6 +302,7 @@ fun AppleMusicNowPlayingScreen(
     }
 
     val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
 
     // Where the full lyrics grow from: the mini line, or the Lyrics button when that was used.
     var screenBounds by remember { mutableStateOf(Rect.Zero) }
@@ -411,7 +412,7 @@ fun AppleMusicNowPlayingScreen(
         val washAlpha = config.ambientWashIntensity.coerceIn(0.25f, 1.0f)
 
         val square = config.artworkStyle == DazzleArtworkStyle.SQUARE
-        val split = square && isLandscapeApple
+        val split = square && isLandscapeApple && (!tvMode || uiState.showLyrics)
         val tight = maxHeight < 620.dp
         val small = maxHeight < 440.dp && maxWidth < 560.dp
         val roomForVolume = maxHeight >= if (isLandscapeApple) 400.dp else 560.dp
@@ -429,30 +430,30 @@ fun AppleMusicNowPlayingScreen(
                     artworkUri = track?.uri,
                     coverUrl = track?.coverUrl,
                     contentDescription = track?.title ?: "Artwork",
-                    artHeight = artHeight,
+                    artHeight = if (tvMode) maxHeight else artHeight,
                     featherFraction = featherFraction,
                     washAlpha = washAlpha,
                     isPerformance = isPerformance,
                 )
             }
-        } else if (split || floorKnown) {
+        } else if (split || tvMode || floorKnown) {
             BoxWithConstraints(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(if (tvMode && !uiState.showLyrics) Alignment.Center else Alignment.TopStart)
                     .playerSideInsets()
                     .fillMaxWidth(if (split) 0.5f else 1f)
                     .fillMaxHeight()
-                    .statusBarsPadding()
-                    .then(if (split) Modifier.navigationBarsPadding() else Modifier)
-                    .padding(top = if (tight) 0.dp else 40.dp)
+                    .then(if (tvMode) Modifier else Modifier.statusBarsPadding())
+                    .then(if (split && !tvMode) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(top = if (tight || tvMode) 0.dp else 40.dp)
                     .layout { measurable, constraints ->
-                        val floor = if (split) 0 else artworkFloor.value.coerceAtLeast(0f).roundToInt()
+                        val floor = if (split || tvMode) 0 else artworkFloor.value.coerceAtLeast(0f).roundToInt()
                         val content = measurable.measure(constraints.offset(vertical = -floor))
                         layout(content.width, constraints.constrainHeight(content.height + floor)) { content.place(0, 0) }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                val side = minOf(maxWidth - 48.dp, maxHeight - 12.dp)
+                val side = minOf(maxWidth - 48.dp, maxHeight - if (tvMode) 24.dp else 12.dp)
                 if (side >= 56.dp) {
                     FreeformEditableModule(id = FreeformModuleId.STAGE) {
                         DazzleArtworkCard(
@@ -468,6 +469,25 @@ fun AppleMusicNowPlayingScreen(
         }
 
         // Black top veil removed so artwork and album palette flow cleanly without dark scrims.
+        if (tvMode) {
+            if (uiState.showLyrics) {
+                val scrimMod = if (!square) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.18f to Color(0xFF07080C).copy(alpha = 0.72f),
+                            1f to Color(0xFF07080C).copy(alpha = 0.84f),
+                        ),
+                    )
+                } else Modifier
+                SideLyrics(
+                    uiState,
+                    onSeekTo,
+                    Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.5f).fillMaxHeight().then(scrimMod),
+                )
+            }
+            return@BoxWithConstraints
+        }
 
         // Short screens give this room to the cover and title. A swipe down still closes the player.
         if (!tight) Box(

@@ -121,6 +121,8 @@ internal fun app.dazzit.player.ui.DazzitUiState.readingLyrics(visible: Boolean, 
 @Composable
 internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) -> Unit, modifier: Modifier) {
     val settings = state.settings
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
+    val fontScale = if (tvMode) maxOf(settings.lyricsFontScale, 1.32f) else settings.lyricsFontScale
     Box(modifier.clipToBounds().scrollOnly()) {
         app.dazzit.player.ui.components.CanvasLyricsStage(
             track = state.activeTrack, lyrics = state.activeLyrics, positionMs = state.positionMs,
@@ -128,7 +130,7 @@ internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) 
             canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
             animationStyle = settings.lyricsAnimationStyle, lyricsWindowStyle = settings.lyricsWindowStyle,
             lyricsBehavior = settings.lyricsBehavior, lyricsOffsetMs = settings.lyricsOffsetMs,
-            fontScale = settings.lyricsFontScale, centerAligned = settings.lyricsCenterAligned,
+            fontScale = fontScale, centerAligned = settings.lyricsCenterAligned,
             autoRomanize = settings.autoRomanizeLyrics, swapRomanizationAsMain = settings.swapRomanizationAsMain,
             onSeekTo = seek, onLoadLrcFile = {}, artworkAlreadyVisible = true,
         )

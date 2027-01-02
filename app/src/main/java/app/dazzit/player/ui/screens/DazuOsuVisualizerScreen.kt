@@ -410,7 +410,10 @@ fun DazuOsuVisualizerScreen(
     onSheetDragCancel: (() -> Unit)? = null,
     storyboardLayer: (@Composable (playbackTimeMs: Long) -> Unit)? = null,
 ) {
-    val cfg: DazuVisualizerConfig = uiState.settings.dazuVisualizerConfig
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
+    val cfg: DazuVisualizerConfig = if (tvMode) {
+        uiState.settings.dazuVisualizerConfig.copy(interactiveMode = false, fullscreenPlayable = true)
+    } else uiState.settings.dazuVisualizerConfig
     val isFullscreen = cfg.fullscreenPlayable
     val isPlayableFullscreen = cfg.interactiveMode && cfg.fullscreenPlayable
     val keepScreenOnCtx = androidx.compose.ui.platform.LocalContext.current
@@ -442,7 +445,7 @@ fun DazuOsuVisualizerScreen(
         if (isFullscreen) {
             // Locked true fullscreen dazu! mode: consume every stray event on Final pass so touches
             // ONLY interact with gameplay elements — only the fullscreen button exits.
-            androidx.activity.compose.BackHandler(enabled = true) {}
+            if (!tvMode) androidx.activity.compose.BackHandler(enabled = true) {}
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -507,7 +510,7 @@ fun DazuOsuVisualizerScreen(
         }
 
         // Minimal icon-only fullscreen toggle floating ABOVE AnalogNowPlayingShell so bottom chrome never blocks taps.
-        if (onUpdateConfig != null) {
+        if (!tvMode && onUpdateConfig != null) {
             IconButton(
                 onClick = {
                     val nextFullscreen = !cfg.fullscreenPlayable

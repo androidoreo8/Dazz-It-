@@ -184,7 +184,8 @@ fun XmbNowPlayingScreen(
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
-    if (LocalStudioPreview.current == null) {
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
+    if (!tvMode && LocalStudioPreview.current == null) {
         val ksoCtx = androidx.compose.ui.platform.LocalContext.current
         val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
         app.dazzit.player.core.KeepScreenOnEffect(
@@ -302,10 +303,10 @@ fun XmbNowPlayingScreen(
         heroRevealStarted = true
     }
 
-    val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
-    val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
+    val isImmersiveLyricsFullscreen = !tvMode && uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val readingLyrics = !tvMode && uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
     androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
-    if (LocalStudioPreview.current == null) {
+    if (!tvMode && LocalStudioPreview.current == null) {
         androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
     }
     val artworkScale by animateFloatAsState(
@@ -324,8 +325,9 @@ fun XmbNowPlayingScreen(
         val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
             app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
-        val sideLyrics = isSplitLandscape && uiState.showSideLyrics(controlsVisible)
-        val lowerLyrics = !isSplitLandscape && uiState.showLowerLyrics(controlsVisible)
+        val sideLyrics = if (tvMode) isSplitLandscape && uiState.showLyrics
+            else isSplitLandscape && uiState.showSideLyrics(controlsVisible)
+        val lowerLyrics = !tvMode && !isSplitLandscape && uiState.showLowerLyrics(controlsVisible)
         val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape && hero == null
         val deckInsets = if (uiState.showLyrics) Modifier else Modifier.playerSideInsets()
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
@@ -421,7 +423,7 @@ fun XmbNowPlayingScreen(
                     },
             ) {
                 AnimatedContent(
-                    targetState = uiState.showLyrics,
+                    targetState = uiState.showLyrics && !tvMode,
                     transitionSpec = {
                         if (!motion.enabled) {
                             EnterTransition.None togetherWith ExitTransition.None
@@ -487,8 +489,8 @@ fun XmbNowPlayingScreen(
                                             hero(
                                                 Modifier
                                                     .fillMaxSize()
-                                                    .statusBarsPadding()
-                                                    .padding(start = hPad, end = hPad, top = 52.dp, bottom = heroBottom),
+                                                    .then(if (tvMode) Modifier.padding(16.dp) else Modifier.statusBarsPadding()
+                                                        .padding(start = hPad, end = hPad, top = 52.dp, bottom = heroBottom)),
                                             )
                                         } else if (!showBleedArtwork) {
                                             AnimatedContent(
@@ -539,7 +541,7 @@ fun XmbNowPlayingScreen(
 
                             // Single background XmbSilkWaveBackdrop renders behind all UI elements at root level.
 
-                            FidelityStatusWithCodecBadge(
+                            if (!tvMode) FidelityStatusWithCodecBadge(
                                 status = uiState.outputStatus,
                                 track = activeTrack,
                                 showCodecBadge = settings.showAudioCodecBadge && defaultCfg.showCodecBadge,
@@ -564,7 +566,7 @@ fun XmbNowPlayingScreen(
                                     lyrics = uiState.activeLyrics,
                                     positionMs = uiState.positionMs,
                                     isLoading = uiState.isLoadingLyrics,
-                                    visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                    visible = !tvMode && !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                     autoRomanize = settings.autoRomanizeLyrics,
                                     swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                     miniLyricsStyle = settings.miniLyricsStyle,
@@ -791,9 +793,11 @@ fun XmbNowPlayingScreen(
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
                     .then(deckInsets)
-                    .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
+                    .then(if (isImmersiveLyricsFullscreen || tvMode) Modifier else Modifier.navigationBarsPadding()),
             ) {
-                val stageW = maxWidth * stageWidthFraction
+                val stageW = if (tvMode) {
+                    if (sideLyrics) maxWidth * 0.5f else maxWidth
+                } else maxWidth * stageWidthFraction
                 val ctrlW = (maxWidth - stageW).coerceAtLeast(0.dp)
                 stageContent(
                     Modifier
@@ -803,7 +807,7 @@ fun XmbNowPlayingScreen(
                 )
                 if (sideLyrics) {
                     SideLyrics(uiState, onSeekTo, Modifier.align(Alignment.CenterEnd).width(ctrlW).fillMaxHeight().statusBarsPadding())
-                } else if (ctrlW > 4.dp) {
+                } else if (!tvMode && ctrlW > 4.dp) {
                     controlsColumnBlock(
                         Modifier
                             .align(Alignment.CenterEnd)
@@ -844,7 +848,7 @@ fun XmbNowPlayingScreen(
             }
         }
 
-        if (!isImmersiveLyricsFullscreen) {
+        if (!tvMode && !isImmersiveLyricsFullscreen) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,
                 isLandscape = isSplitLandscape,

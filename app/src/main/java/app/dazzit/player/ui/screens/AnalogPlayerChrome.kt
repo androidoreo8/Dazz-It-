@@ -226,7 +226,8 @@ internal fun AnalogNowPlayingShell(
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
-    if (LocalStudioPreview.current == null) {
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
+    if (!tvMode && LocalStudioPreview.current == null) {
         val ksoCtx = androidx.compose.ui.platform.LocalContext.current
         val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
         app.dazzit.player.core.KeepScreenOnEffect(
@@ -254,7 +255,7 @@ internal fun AnalogNowPlayingShell(
 
     val immersiveStage = remember { ImmersiveStage() }
     var touching by remember { mutableStateOf(false) }
-    val immersiveEligible = immersiveDeck && activeTrack != null && !uiState.showLyrics &&
+    val immersiveEligible = !tvMode && immersiveDeck && activeTrack != null && !uiState.showLyrics &&
         (immersiveInLandscape || !adaptive.isLandscape && !adaptive.useSplitLandscapeLayout) &&
         settings.controlsFadeSeconds > 0 &&
         settings.fadeActionDock && settings.fadeSeekbar && settings.fadeBottomButtons
@@ -399,9 +400,10 @@ internal fun AnalogNowPlayingShell(
     // A lifted arm can pause the Edge Deck without changing the lyrics layout.
     val keepSideLyrics = isSplitLandscape && expandSplitStage && immersive
     val besideLyrics = (uiState.isPlaying || keepSideLyrics) && !uiState.activeLyrics?.lines.isNullOrEmpty()
-    val sideLyrics = if (keepSideLyrics) besideLyrics else
+    val sideLyrics = if (tvMode) isSplitLandscape && uiState.showLyrics
+        else if (keepSideLyrics) besideLyrics else
         isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
-    val lowerLyrics = !immersiveDeck && !isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showLowerLyrics(controlsVisible)
+    val lowerLyrics = !tvMode && !immersiveDeck && !isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showLowerLyrics(controlsVisible)
     val isCompactVertical = adaptive.isShortWindow || adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
     val progress = remember(uiState.positionMs, uiState.durationMs) {
         if (uiState.durationMs > 0L) (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -416,7 +418,7 @@ internal fun AnalogNowPlayingShell(
         !controlsVisible && uiState.isPlaying && (uiState.showLyrics || sideLyrics || lowerLyrics),
     )
     // Back first returns the controls, then closes the player.
-    if (LocalStudioPreview.current == null) {
+    if (!tvMode && LocalStudioPreview.current == null) {
         androidx.activity.compose.BackHandler(enabled = immersive || readingLyrics) {
             if (immersive) wakeFromImmersive() else interactionEpoch++
         }
@@ -518,7 +520,7 @@ internal fun AnalogNowPlayingShell(
                     },
             ) {
                 AnimatedContent(
-                    targetState = uiState.showLyrics,
+                    targetState = uiState.showLyrics && !tvMode,
                     transitionSpec = {
                         if (!motion.enabled) {
                             EnterTransition.None togetherWith ExitTransition.None
@@ -538,7 +540,7 @@ internal fun AnalogNowPlayingShell(
                                 .statusBarsPadding(),
                         ) {
                             // Top minimal Fidelity status badge (minimize moved to customizable bottom-left)
-                            Row(
+                            if (!tvMode) Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .align(Alignment.TopCenter)
@@ -557,6 +559,7 @@ internal fun AnalogNowPlayingShell(
                             }
 
                             val stageTopPad = when {
+                                tvMode -> 0.dp
                                 unclippedFullScreenStage -> 0.dp
                                 fullScreenWhenControlsFade && !controlsVisible -> 0.dp
                                 isSplitLandscape -> 12.dp
@@ -564,6 +567,7 @@ internal fun AnalogNowPlayingShell(
                                 else -> 48.dp
                             }
                             val stageBottomPad = when {
+                                tvMode -> 0.dp
                                 unclippedFullScreenStage -> 0.dp
                                 fullScreenWhenControlsFade && !controlsVisible -> 0.dp
                                 adaptive.isTinyScreen && uiState.activeLyrics?.lines.isNullOrEmpty() -> 4.dp
@@ -585,7 +589,7 @@ internal fun AnalogNowPlayingShell(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
-                                    CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
+                                    CompositionLocalProvider(LocalPlayerControlsVisible provides (controlsVisible && !tvMode)) {
                                         stageVisual(activeTrack, progress) { if (!immersiveStage.active) showInfoSheet = true }
                                     }
                                 }
@@ -595,7 +599,7 @@ internal fun AnalogNowPlayingShell(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = !tvMode && !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
@@ -896,9 +900,11 @@ internal fun AnalogNowPlayingShell(
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
                     .then(deckInsets)
-                    .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
+                    .then(if (isImmersiveLyricsFullscreen || tvMode) Modifier else Modifier.navigationBarsPadding()),
             ) {
-                val stageW = maxWidth * stageWidthFraction
+                val stageW = if (tvMode) {
+                    if (sideLyrics) maxWidth * 0.5f else maxWidth
+                } else maxWidth * stageWidthFraction
                 val ctrlW = (maxWidth - stageW).coerceAtLeast(0.dp)
                 stageContent(
                     Modifier
@@ -908,7 +914,7 @@ internal fun AnalogNowPlayingShell(
                 )
                 if (sideLyrics) {
                     SideLyrics(uiState, onSeekTo, Modifier.align(Alignment.CenterEnd).width(ctrlW).fillMaxHeight().statusBarsPadding())
-                } else if (ctrlW > 4.dp) {
+                } else if (!tvMode && ctrlW > 4.dp) {
                     controlsColumnBlock(
                         Modifier
                             .align(Alignment.CenterEnd)
@@ -953,7 +959,7 @@ internal fun AnalogNowPlayingShell(
         }
 
         // Beside the lyrics it would cover their own bar, which has a close button. Back still minimizes.
-        if (!isImmersiveLyricsFullscreen && !immersive && !(isSplitLandscape && uiState.showLyrics)) {
+        if (!tvMode && !isImmersiveLyricsFullscreen && !immersive && !(isSplitLandscape && uiState.showLyrics)) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,
                 isLandscape = isSplitLandscape,

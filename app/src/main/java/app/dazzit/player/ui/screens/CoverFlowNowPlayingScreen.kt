@@ -308,10 +308,11 @@ fun CoverFlowNowPlayingScreen(
     val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
     val sharedCtx = LocalSharedPlayerTransition.current
 
-    val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
-    val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
+    val isImmersiveLyricsFullscreen = !tvMode && uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val readingLyrics = !tvMode && uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
     androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
-    if (LocalStudioPreview.current == null) {
+    if (!tvMode && LocalStudioPreview.current == null) {
         androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
     }
 
@@ -352,13 +353,13 @@ fun CoverFlowNowPlayingScreen(
                 .align(Alignment.Center)
                 .then(if (uiState.showLyrics) Modifier else Modifier.playerSideInsets())
                 .then(
-                    if (isImmersiveLyricsFullscreen) Modifier
+                    if (isImmersiveLyricsFullscreen || tvMode) Modifier
                     else Modifier.statusBarsPadding().navigationBarsPadding(),
                 ),
         ) {
             // Minimal dark top action bar (minimize moved to customizable bottom-left)
             AnimatedVisibility(
-                visible = !isImmersiveLyricsFullscreen,
+                visible = !tvMode && !isImmersiveLyricsFullscreen,
                 enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
                 exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
             ) {
@@ -408,7 +409,10 @@ fun CoverFlowNowPlayingScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                 ) {
-                    val stageW = maxWidth * stageWidthFraction
+                    val tvSideLyrics = tvMode && uiState.showLyrics
+                    val stageW = if (tvMode) {
+                        if (tvSideLyrics) maxWidth * 0.5f else maxWidth
+                    } else maxWidth * stageWidthFraction
                     val ctrlW = (maxWidth - stageW).coerceAtLeast(0.dp)
                     Box(
                         modifier = Modifier
@@ -454,10 +458,10 @@ fun CoverFlowNowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         CoverFlowStageBody(
-                            uiState = uiState,
+                            uiState = if (tvMode) uiState.copy(showLyrics = false) else uiState,
                             carouselItems = carouselItems,
                             activeIdx = activeCarouselIdx,
-                            controlsVisible = controlsVisible,
+                            controlsVisible = controlsVisible && !tvMode,
                             onSelectTrack = onSelectTrack,
                             onTogglePlayPause = onTogglePlayPause,
                             onSeekTo = onSeekTo,
@@ -472,8 +476,8 @@ fun CoverFlowNowPlayingScreen(
                         )
                     }
 
-                    val sideLyrics = uiState.showSideLyrics(controlsVisible)
-                    if (!sideLyrics && !uiState.showLyrics && settings.showBottomLyricsCaption && activeTrack != null) {
+                    val sideLyrics = if (tvMode) uiState.showLyrics else uiState.showSideLyrics(controlsVisible)
+                    if (!tvMode && !sideLyrics && !uiState.showLyrics && settings.showBottomLyricsCaption && activeTrack != null) {
                         BottomLyricsCaptionStrip(
                             lyrics = uiState.activeLyrics,
                             positionMs = uiState.positionMs,
@@ -494,7 +498,7 @@ fun CoverFlowNowPlayingScreen(
                     }
                     if (sideLyrics) {
                         SideLyrics(uiState, onSeekTo, Modifier.align(Alignment.CenterEnd).width(ctrlW).fillMaxHeight())
-                    } else if (ctrlW > 4.dp) {
+                    } else if (!tvMode && ctrlW > 4.dp) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -662,10 +666,10 @@ fun CoverFlowNowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         CoverFlowStageBody(
-                            uiState = uiState,
+                            uiState = if (tvMode) uiState.copy(showLyrics = false) else uiState,
                             carouselItems = carouselItems,
                             activeIdx = activeCarouselIdx,
-                            controlsVisible = controlsVisible,
+                            controlsVisible = controlsVisible && !tvMode,
                             onSelectTrack = onSelectTrack,
                             onTogglePlayPause = onTogglePlayPause,
                             onSeekTo = onSeekTo,
@@ -787,7 +791,7 @@ fun CoverFlowNowPlayingScreen(
                 }
             }
         }
-        if (!isImmersiveLyricsFullscreen) {
+        if (!tvMode && !isImmersiveLyricsFullscreen) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,
                 isLandscape = useSplit,

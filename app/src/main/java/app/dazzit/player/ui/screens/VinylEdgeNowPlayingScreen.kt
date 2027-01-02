@@ -427,6 +427,7 @@ fun VinylEdgeNowPlayingScreen(
 ) {
     val motion = LocalDazzitMotion.current
     val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val tvMode = app.dazzit.player.ui.components.LocalTelevisionPlayer.current
     val animateMotion = motion.enabled && !deepPerf
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
@@ -465,7 +466,7 @@ fun VinylEdgeNowPlayingScreen(
     val basePlatterAngle = rememberContinuousSpinAngle(
         isPlaying = uiState.isPlaying && !isSwapping && !isScrubbingBar,
         degreesPerSecond = 66.67f * (vinylCfg.platterRpm / 33.3f),
-        motionEnabled = if (adaptive.useSplitLandscapeLayout) animateMotion else motion.enabled,
+        motionEnabled = if (adaptive.useSplitLandscapeLayout && !tvMode) animateMotion else motion.enabled,
         motionSpeed = motion.speed,
     )
     val recordGrip = rememberRecordGrip(animateMotion, motion.clampedSpeed)
@@ -795,9 +796,10 @@ fun VinylEdgeNowPlayingScreen(
                 val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-                val immersiveT = stage?.move?.value ?: 0f
-                val solo = stage?.centre?.value ?: 0f
-                val column = if (split && stage?.spansBothColumns == true) wPx / 2f else wPx
+                val immersiveT = if (tvMode) 1f else (stage?.move?.value ?: 0f)
+                val solo = if (tvMode) (if (uiState.showLyrics) 0f else 1f) else (stage?.centre?.value ?: 0f)
+                val column = if (tvMode && !uiState.showLyrics) wPx / 2f
+                    else if (split && stage?.spansBothColumns == true) wPx / 2f else wPx
                 val dockTop = stage?.dockTop ?: Float.MAX_VALUE
                 var deckFloor by remember { mutableFloatStateOf(Float.MAX_VALUE) }
                 val geom = remember(split, column, hPx, immersiveT, solo, deckFloor) {

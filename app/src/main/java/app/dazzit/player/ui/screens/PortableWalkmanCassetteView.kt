@@ -852,7 +852,7 @@ internal fun PortableWalkmanCassetteDeck(
                         ) {
                             // Sideways the deck fills the screen and has no dock to hold this button.
                             val artwork = app.dazzit.player.ui.components.LocalArtworkEntry.current
-                            if (isFullscreenLandscape && artwork != null) {
+                            if (isFullscreenLandscape && artwork != null && !app.dazzit.player.ui.components.LocalTelevisionPlayer.current) {
                                 WalkmanTactileButton(
                                     icon = Icons.Rounded.Fullscreen,
                                     contentDescription = "Fullscreen artwork and lyrics",

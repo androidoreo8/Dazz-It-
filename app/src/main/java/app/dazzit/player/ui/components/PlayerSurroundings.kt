@@ -26,6 +26,9 @@ import app.dazzit.player.ui.screens.LocalAudioTools
 
 internal val LocalTransportLocked = compositionLocalOf { false }
 
+/** True only inside the Android TV player host; phones, tablets and wheel stay false. */
+internal val LocalTelevisionPlayer = compositionLocalOf { false }
+
 @Composable
 internal fun Modifier.roomTransport(locked: Boolean = LocalTransportLocked.current): Modifier =
     if (locked) alpha(0.45f).semantics { disabled() } else this
