@@ -8,7 +8,7 @@ colors:
   surface: "#121216"
   surface-raised: "#18181d"
   surface-glass: "rgba(10, 10, 14, 0.72)"
-  surface-glass-strong: "rgba(14, 14, 19, 0.88)"
+  surface-glass-strong: "rgba(10, 10, 14, 0.92)"
   hairline: "rgba(255, 255, 255, 0.09)"
   hairline-strong: "rgba(255, 255, 255, 0.17)"
   ink: "#f5f3ee"
@@ -16,7 +16,6 @@ colors:
   ink-muted: "#9b968c"
   accent: "#fbb65a"
   accent-2: "#ffd08a"
-  accent-deep: "#d98d2f"
   accent-ink: "#161006"
   tone-direct: "#7ed6a3"
   tone-processing: "#fbb65a"
@@ -31,12 +30,11 @@ typography:
   section: { fontFamily: Inter, fontSize: "clamp(2rem, 4.1vw, 3.25rem)", fontWeight: "700", lineHeight: "1.07", letterSpacing: "-0.032em" }
   body: { fontFamily: Inter, fontSize: "1rem", fontWeight: "400", lineHeight: "1.52" }
   mono: { fontFamily: "Geist Mono", fontSize: "0.84rem", fontWeight: "600", letterSpacing: "0.05em" }
-rounded: { control: 10px, group: 14px, menu: 18px, sheet: 24px, screen: 28px, device: 38px, pill: 999px }
-spacing: { s1: 4px, s2: 8px, s3: 12px, s4: 16px, s5: 20px, s6: 24px, s8: 32px, s10: 40px, s12: 48px, s16: 64px, s20: 80px, s24: 96px }
+rounded: { control: 10px, group: 14px, menu: 18px, sheet: 24px, screen: 28px, device: 34px, pill: 999px }
+spacing: { s1: 4px, s2: 8px, s3: 12px, s4: 16px, s5: 20px, s6: 24px, s8: 32px, s10: 40px, s12: 48px, s16: 64px }
 motion:
   spring: { duration: 280ms, timingFunction: "cubic-bezier(0.22, 1, 0.36, 1)" }
   pop: { duration: 280ms, timingFunction: "cubic-bezier(0.34, 1.32, 0.64, 1)" }
-  exit: { duration: 140ms, timingFunction: "cubic-bezier(0.4, 0, 1, 1)" }
 components:
   button-primary: { backgroundColor: "{colors.accent}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", height: 48px }
   button-secondary: { backgroundColor: "rgba(255, 255, 255, 0.03)", textColor: "{colors.ink}", rounded: "{rounded.pill}", height: 48px }
@@ -66,10 +64,10 @@ Extracted from `website/assets/style.css` (`:root`, lines 8–44) and `website/d
 | `--surface` | `#121216` | Static cards, tables, fallback blocks (`style.css:12`) |
 | `--surface-raised` | `#18181d` | Table headers, inline `<code>` (`style.css:13`) |
 | `--surface-glass` | `rgba(10, 10, 14, 0.72)` | Sticky header fill (`style.css:14`) |
-| `--surface-glass-strong` | `rgba(14, 14, 19, 0.88)` | Defined but currently unused (`style.css:15`) |
+| `--surface-glass-strong` | `rgba(10, 10, 14, 0.92)` | Chapter bar, lightbox backdrop, and no-blur fallback (`style.css:15`) |
 | `--hairline` / `--hairline-strong` | `rgba(255,255,255,0.09)` / `0.17` | 1 px dividers and borders (`style.css:16–17`) |
 | `--ink` / `--ink-soft` / `--ink-muted` | `#f5f3ee` / `#cac5bc` / `#9b968c` | Primary, body, muted text (`style.css:18–20`) |
-| `--accent` / `--accent-2` / `--accent-deep` | `#fbb65a` / `#ffd08a` / `#d98d2f` | Default warm amber track light (`style.css:23–25`) |
+| `--accent` / `--accent-2` | `#fbb65a` / `#ffd08a` | Default warm amber track light (`style.css:23–24`) |
 | `--accent-ink` | `#161006` | Dark text on amber (`site.js` switches to `#f7f4ee` when lum ≤ 0.36) |
 | `--tone-direct` | `#7ed6a3` | Bit-Perfect pill (`style.css:33`) |
 | `--tone-processing` | `var(--accent)` | Processing pill (`style.css:36`) |
@@ -89,7 +87,7 @@ Self-hosted in `website/fonts/fonts.css` (OFL): static `Inter` (`400`, `500`, `6
 
 ## Layout & Spacing
 
-Spacing follows a 4/8 px scale (`--s-1: 4px`, `--s-2: 8px`, `--s-3: 12px`, `--s-4: 16px`, `--s-5: 20px`, `--s-6: 24px`, `--s-8: 32px`, `--s-10: 40px`, `--s-12: 48px`, `--s-16: 64px`, `--s-20: 80px`, `--s-24: 96px`). Containers use `--max-w: 1220px` (`1340px` at `≥ 1680px`), `--max-narrow: 840px`, `--nav-h: 68px` (`112px` at `≤ 640px`), and `clamp(20px, 4vw, 44px)` side padding.
+Spacing follows a 4/8 px scale (`--s-1: 4px`, `--s-2: 8px`, `--s-3: 12px`, `--s-4: 16px`, `--s-5: 20px`, `--s-6: 24px`, `--s-8: 32px`, `--s-10: 40px`, `--s-12: 48px`, `--s-16: 64px`). Containers use `--max-w: 1220px` (`1340px` at `≥ 1680px`), `--max-narrow: 840px`, `--nav-h: 68px` (`112px` at `≤ 640px`), and `clamp(20px, 4vw, 44px)` side padding.
 
 - **Breakpoints:** Desktop ≥ `960px` (2-column sticky showcase), tablet ≤ `959px` (stacked showcase, 2-column gallery), mobile ≤ `640px` (single column, wrapping header), wide ≥ `1680px`.
 - **Rhythm:** Alternate `--bg` and `--bg-elevated` bands separated by 1 px `--hairline` rules. Give each section one job. Group lists with hairline rows (`.feature-ledger`, `.status-ledger`, `.limits-grid`), not nested card boxes.
@@ -98,7 +96,7 @@ Spacing follows a 4/8 px scale (`--s-1: 4px`, `--s-2: 8px`, `--s-3: 12px`, `--s-
 
 ## Shapes, Elevation & Glass
 
-Radii (`style.css:60–66`): `--r-control: 10px`, `--r-group: 14px`, `--r-menu: 18px`, `--r-sheet: 24px`, `--r-screen: 28px`, `--r-device: 38px` (unused), `--r-pill: 999px`. Use concentric radii (`outer = inner + padding`).
+Radii: `--r-control: 10px`, `--r-group: 14px`, `--r-menu: 18px`, `--r-sheet: 24px`, `--r-screen: 28px`, `--r-device: 34px` (`28px` screen + `6px` frame padding, concentric), `--r-pill: 999px`. Use concentric radii (`outer = inner + padding`).
 
 - **Dark glass:** Use dark translucent fills (`--surface-glass`) with `backdrop-filter: blur(20px)` and a 1 px `--hairline` or `--hairline-strong` top/outer edge. Never stack two translucent layers over each other.
 - **Legibility on glass:** Over bright or moving artwork, bump small label weight up one step (e.g. `500` instead of `400`) and keep sufficient luminance tint. Prefer soft diffused shadow (`0 28px 70px rgba(0, 0, 0, 0.5)`) over thick borders.
@@ -106,12 +104,12 @@ Radii (`style.css:60–66`): `--r-control: 10px`, `--r-group: 14px`, `--r-menu: 
 
 ## Motion, Depth & Parallax
 
-CSS tokens (`style.css:79–85`): `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`, `--ease-pop: cubic-bezier(0.34, 1.32, 0.64, 1)`, `--ease-exit: cubic-bezier(0.4, 0, 1, 1)`, `--t-fast: 140ms`, `--t-mid: 280ms`, `--t-slow: 560ms`, `--t-light: 720ms`. Demo (`demo.js`): numerical critically/tightly damped springs (`frequency 15–21`, `damping 0.78–0.88`), velocity handoff on drag release, rubber-band edge resistance (`0.55` factor), and 1:1 pointer tracking.
+CSS tokens: `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`, `--ease-pop: cubic-bezier(0.34, 1.32, 0.64, 1)`, `--t-fast: 140ms`, `--t-mid: 280ms`, `--t-slow: 560ms`, `--t-light: 720ms`. Demo (`demo.js`): numerical critically/tightly damped springs (`frequency 15–21`, `damping 0.78–0.88`), velocity handoff on drag release, rubber-band edge resistance (`0.55` factor), and 1:1 pointer tracking.
 
 - **Carry-over feel:** Animate only `transform`, `opacity`, and `clip-path`. Never write `transition: all`. Press feedback scales to `0.97` immediately. Exits run faster than entrances. Reserve overshoot for flicks and toggles only.
 - **Depth & parallax:** Keep depth subtle across at most 3 visual planes (ambient field, reactive wave canvas, pinned device stage). Drive scroll effects as a pure reversible function of scroll position (no one-shot yo-yo wipes). Disable pointer parallax on `pointer: coarse` and `prefers-reduced-motion: reduce`.
 - **Keep real app screenshots honest:** Do not slice, bend, or float fake `<div>` mockups pretending to be real hardware captures. Reserve multi-plane parallax for decorative backgrounds or standalone editorial stories.
-- **Reduced motion:** Honor `prefers-reduced-motion: reduce` in both CSS and JS, listening to live media-query changes (`demo.js` does; `site.js` should too). Keep short explanatory fades; drop slides, spins, waves, and bounce.
+- **Reduced motion:** Honor `prefers-reduced-motion: reduce` in both CSS and JS, listening to live media-query changes (`demo.js`, `site.js`, and `wave.js` all listen live). Keep short explanatory fades; drop slides, spins, waves, and bounce.
 
 ## What Carries Over from `DESIGN.md`
 
@@ -132,20 +130,16 @@ CSS tokens (`style.css:79–85`): `--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)
 - **Ledgers & FAQ:** Hairline-divided rows with zero nested borders. FAQ uses native `<details>` enhanced with interruptible WAAPI height transitions.
 - **Gallery & lightbox:** Real screenshots with WebP `<picture>` + PNG fallback, captions naming device and version, FLIP open/close, keyboard arrows + `Escape`, pointer drag-down dismiss.
 
-## Current Inconsistencies Found
+## Current Inconsistencies & Audit Corrections
 
-Measured directly across `website/` on 2027-01-02 (fix later, not edited here):
+Updated 2027-01-02 after verifying against the live files in `website/` and applying the approved fixes:
 
-1. **8 unused `:root` tokens** in `style.css`: `--accent-border`, `--accent-deep`, `--accent-soft`, `--ease-exit`, `--r-device`, `--s-20`, `--s-24`, `--surface-glass-strong`.
-2. **Hardcoded radii vs tokens:** `.device-frame` uses `border-radius: 34px` while `--r-device` is `38px` (`style.css:65,581`); `.device-switch` and its buttons use `99px` instead of `--r-pill` (`style.css:681,687`).
-3. **Font weight mismatch:** `style.css` uses `font-weight: 650` (lines `161, 309, 340, 1883`), yet `fonts/fonts.css` ships static `Inter` weights `400, 500, 600, 700, 800` only (browsers snap `650` unpredictably).
-4. **Hardcoded surfaces:** `.chapter-bar` (`rgba(9, 9, 13, 0.94)`), `.sound-readout` (`rgba(18, 18, 23, 0.84)`), `.download-panel` (`rgba(18, 18, 23, 0.82)`), and `.site-footer` (`#050507`) bypass `--surface*` and `--bg`.
-5. **Glass drift & missing `@supports`:** `.site-header` uses `blur(20px) saturate(1.25)` while `.chapter-bar` uses `blur(20px)` without saturate; no `@supports not (backdrop-filter: blur(1px))` fallback.
-6. **Split hero & decorative numbering:** `index.html` keeps a 2-column hero with a 4-item `.hero-facts` strip (`0.72rem` uppercase) and `01`–`05` `.story-index` prefixes (contrast with `gemini-frontend-design` restraint).
-7. **Em-dashes in titles/copy:** `<title>` on all 5 HTML pages, `download.html:76`, and `demo/demo.js` (`data-byline`, info dialog) use `—`.
-8. **Separate demo token system:** `demo/demo.css` defines `--dd-a`, `--dd-b`, `#07090e`, `#1c1c1f`, and uses `color-mix()` / `container-type: inline-size` with no fallback for older Android WebViews.
-9. **Accessibility gaps:** `.story-chapter` articles lack `role="tabpanel"` and `aria-labelledby` (despite `role="tab"` triggers); `#lightbox` has no `Tab` focus trap; `site.js` reads `prefers-reduced-motion` once instead of listening for live changes.
-10. **Lightbox & payload:** `data-full` loads heavy `.png` files (65–166 KB each, ~594 KB total) instead of `.webp` (~21–36 KB each).
+- **Fixed — Lightbox WebP & screenshot fidelity:** `#lightbox` now uses `<picture>` serving the existing full-color RGB `.webp` screenshots with `.png` fallback. **Correction:** the `.png` files in `website/assets/img/` are 256-color palette (`mode=P`) backups while the existing `.webp` files are full-color `RGB` — do **not** overwrite `.webp` by re-encoding those `.png` backups. PNGs remain referenced by `og:image`, favicons, and `<picture>` fallbacks.
+- **Fixed — Accessibility & live reduced motion:** `.story-chapter` articles now have `role="tabpanel"` and `aria-labelledby` linked to `.chapter-tab` (`id="tab-..."`, roving `tabindex`, Left/Right/Home/End keys). `#lightbox` now sets `inert` and `visibility: hidden` when closed, traps `Tab`/`Shift+Tab`, closes on `Escape`, and restores focus. `site.js` and `wave.js` now listen for live `prefers-reduced-motion` changes (`demo.js` already had a live listener, focus trap, and `Escape` handling).
+- **Fixed — CSS fallbacks:** Added `@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))` opaque fallbacks in `style.css`, plain hex fallbacks before `color-mix()`, `100vh`/`55vh` before `100dvh`/`55dvh`, and `@supports not (container-type: inline-size)` fallbacks in `demo/demo.css`.
+- **Fixed — Token, weight & glass consistency:** Replaced `font-weight: 650` with `600`; set `--r-device: 34px` (exact concentric `28px + 6px`, correcting the earlier `38px` value) and applied it to `.device-frame`; used `--r-pill` on `.device-switch`; unified `blur(20px) saturate(1.25)` across `.site-header`, `.chapter-bar`, and `.lightbox-backdrop`; reused `--surface`, `--bg`, and `--surface-glass-strong`; and removed the 6 truly unused `:root` tokens (`--accent-border`, `--accent-deep`, `--accent-soft`, `--ease-exit`, `--s-20`, `--s-24`).
+- **Fixed — Copy & numbering:** Removed `01`–`05` `.story-index` prefixes (and the unused CSS rule) and removed em-dashes from visible text and `<title>` across all 5 HTML pages, `download.html:84`, `terms.html:74,80` (missed in the initial audit), `demo/decks.js:33` (missed in the initial audit), and `demo/demo.js:430,858`.
+- **Kept intentionally (future optional polish):** `index.html` retains its 2-column hero and `.hero-facts` strip; `demo/demo.css` retains its separate `--dd-*` tokens; `website/fonts/` still ships 5 static `Inter` WOFF2 files (92 KB).
 
 ## Modern CSS With Fallbacks
 
@@ -224,11 +218,8 @@ Reference material only (nothing installed, executed, or copied; rewritten in ou
 | 11 | [gemini-api-cli](https://github.com/google-gemini/gemini-api-cli) | Apache-2.0 (code); CC BY 4.0 (other) | **Needs owner approval** | Optional media/analysis CLI (install + paid API key for default models). Not adopted. |
 | 12 | [Remotion AI skills](https://www.remotion.dev/docs/ai/skills) (`remotion-dev/skills`) | Remotion License (free for individuals/small companies; paid for larger for-profits) | **Needs owner approval** | Optional programmatic promo video tooling (install + license review). Not adopted. |
 
-## Suggested Website Improvements (Suggestions Only)
+## Suggested Website Improvements (Remaining Optional)
 
-1. **Serve WebP in `#lightbox` and trim unused PNG weight:** Switch `data-full` to WebP (keep PNG only for `og:image`/favicons), cutting gallery zoom downloads by ~70–80%.
-2. **Fix keyboard & ARIA parity:** Add `role="tabpanel"` + `aria-labelledby` to `.story-chapter`, arrow-key navigation in `.chapter-bar`, a `Tab` focus trap in `#lightbox`, and a live `prefers-reduced-motion` listener in `site.js`.
-3. **Add modern CSS fallbacks:** Add `@supports not (backdrop-filter: blur(1px))` opaque fills in `style.css`, hex fallbacks before `color-mix()` and `100vh` before `100dvh` in `demo/demo.css`, and verify DOM vs visual `order:` on mobile.
-4. **Clean up token & font drift:** Replace `font-weight: 650` with `600`/`700`, use `--r-device` and `--r-pill`, replace hardcoded rgba/hex surfaces with `:root` vars, and prune unused `:root` tokens.
-5. **Tighten hero, em-dashes & copy polish:** Consider removing `01`–`05` prefixes and em-dashes in `<title>` / `download.html` / `demo.js`, and unifying `--surface-glass` blur/saturate across sticky chrome.
-6. **Optional future font trim:** Test a single subsetted variable `Inter` WOFF2 vs the 5 static files (92 KB) if it reduces initial transfer size without breaking CSP or offline rendering.
+Items 1–5 from the original list were implemented on 2027-01-02 on `feature/website-fixes` (unreleased). Remaining optional item:
+
+1. **Optional future font trim:** Test a single subsetted variable `Inter` WOFF2 vs the 5 static files (92 KB) if it reduces initial transfer size without breaking CSP or offline rendering.

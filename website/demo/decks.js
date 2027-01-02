@@ -30,7 +30,7 @@ export function machines({button,slider,art,icon,playKey}) {
     <div class="dd-face">
       ${portable?'<div class="dd-paper">Ⓐ　<b data-album></b><br>　　 <span data-artist></span></div>':''}
       <div class="dd-window">${art(0)}${spools()}</div>
-      ${portable?'<small><b data-title></b> — <span data-artist></span></small>':'<div class="dd-foot"></div>'}
+      ${portable?'<small><b data-title></b>, <span data-artist></span></small>':'<div class="dd-foot"></div>'}
       <i></i><i></i><i></i><i></i>
     </div>
     ${portable ? button('eject','Eject','eject','EJECT')+'<label>VOLUME<input type="range" aria-label="Volume" data-volume min="0" max="100"></label>' : '<div class="dd-vu">VU<i></i></div>'}

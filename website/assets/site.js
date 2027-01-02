@@ -2,8 +2,29 @@
 // Plain ES module. Zero external libraries, zero inline styles/scripts.
 // Works seamlessly with or without ./demo/demo.js present.
 
-const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+const motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+let reducedMotion = Boolean(motionQuery && motionQuery.matches);
 const root = document.documentElement;
+let revealObserver = null;
+
+function applyReducedMotion() {
+  reducedMotion = Boolean(motionQuery && motionQuery.matches);
+  root.dataset.reducedMotion = String(reducedMotion);
+  if (reducedMotion && revealObserver) {
+    document.querySelectorAll("[data-reveal]").forEach((el) => el.classList.add("is-visible"));
+    revealObserver.disconnect();
+    revealObserver = null;
+  }
+}
+
+applyReducedMotion();
+if (motionQuery) {
+  if (typeof motionQuery.addEventListener === "function") {
+    motionQuery.addEventListener("change", applyReducedMotion);
+  } else if (typeof motionQuery.addListener === "function") {
+    motionQuery.addListener(applyReducedMotion);
+  }
+}
 
 /* --------------------------------------------------------------------------
  * Color helpers (dynamic song light with guaranteed AA button contrast)
@@ -108,6 +129,7 @@ function syncUI(screen, deck) {
   chapterTabs.forEach((tab) => {
     const match = tab.getAttribute("data-screen") === currentScreen;
     tab.setAttribute("aria-selected", String(match));
+    tab.setAttribute("tabindex", match ? "0" : "-1");
   });
 
   deckButtons.forEach((btn) => {
@@ -160,19 +182,33 @@ function showMobileDevice() {
   }
 }
 
+function activateChapterTab(tab) {
+  const screen = tab.getAttribute("data-screen");
+  const deck = tab.getAttribute("data-deck") || currentDeck;
+  setDemoView(screen, deck);
+  showMobileDevice();
+  const targetChapter = document.getElementById(`chapter-${screen}`);
+  if (targetChapter && window.innerWidth >= 960) {
+    setReading(screen);
+    tabScrollTarget = screen;
+    targetChapter.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+  }
+}
+
 // Direct chapter tabs
-chapterTabs.forEach((tab) => {
-  tab.addEventListener("click", () => {
-    const screen = tab.getAttribute("data-screen");
-    const deck = tab.getAttribute("data-deck") || currentDeck;
-    setDemoView(screen, deck);
-    showMobileDevice();
-    const targetChapter = document.getElementById(`chapter-${screen}`);
-    if (targetChapter && window.innerWidth >= 960) {
-      setReading(screen);
-      tabScrollTarget = screen;
-      targetChapter.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
-    }
+chapterTabs.forEach((tab, idx) => {
+  tab.addEventListener("click", () => activateChapterTab(tab));
+  tab.addEventListener("keydown", (ev) => {
+    let nextIdx = -1;
+    if (ev.key === "ArrowRight") nextIdx = (idx + 1) % chapterTabs.length;
+    else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + chapterTabs.length) % chapterTabs.length;
+    else if (ev.key === "Home") nextIdx = 0;
+    else if (ev.key === "End") nextIdx = chapterTabs.length - 1;
+    if (nextIdx < 0) return;
+    ev.preventDefault();
+    const nextTab = chapterTabs[nextIdx];
+    nextTab.focus();
+    activateChapterTab(nextTab);
   });
 });
 
@@ -219,7 +255,10 @@ if (chapters.length > 0) {
   const queueRead = () => {
     if (!frame) frame = requestAnimationFrame(readPosition);
   };
-  const takeOver = () => { tabScrollTarget = null; };
+  const takeOver = (ev) => {
+    if (ev && ev.type === "keydown" && ev.defaultPrevented) return;
+    tabScrollTarget = null;
+  };
   window.addEventListener("scroll", queueRead, { passive: true });
   window.addEventListener("resize", queueRead, { passive: true });
   window.addEventListener("scrollend", () => { takeOver(); queueRead(); });
@@ -350,6 +389,7 @@ updateHonestSound(false);
  * -------------------------------------------------------------------------- */
 const shotCards = Array.from(document.querySelectorAll("[data-gallery-index]"));
 const lightbox = document.getElementById("lightbox");
+const lbSource = document.getElementById("lightbox-source");
 const lbImg = document.getElementById("lightbox-image");
 const lbTitle = document.getElementById("lightbox-title");
 const lbDevice = document.getElementById("lightbox-device");
@@ -360,10 +400,13 @@ const lbStage = document.getElementById("lightbox-stage");
 
 const galleryItems = shotCards.map((card) => {
   const img = card.querySelector("img");
+  const fullSrc = card.getAttribute("data-full") || (img ? img.currentSrc || img.src : "");
+  const fallbackSrc = card.getAttribute("data-full-fallback") || (img ? img.getAttribute("src") : fullSrc);
   return {
     card,
     thumb: img,
-    src: card.getAttribute("data-full") || (img ? img.currentSrc || img.src : ""),
+    src: fullSrc,
+    fallback: fallbackSrc,
     alt: img ? img.alt : "",
     title: card.getAttribute("data-title") || "",
     device: card.getAttribute("data-device") || ""
@@ -377,7 +420,10 @@ function setLightboxContent(idx) {
   const item = galleryItems[idx];
   if (!item || !lbImg || !lbTitle || !lbDevice) return;
   activeGalleryIdx = idx;
-  lbImg.src = item.src;
+  if (lbSource) {
+    lbSource.srcset = item.src.endsWith(".webp") ? item.src : "";
+  }
+  lbImg.src = item.src.endsWith(".webp") && lbSource ? item.fallback : item.src;
   lbImg.alt = item.alt;
   lbTitle.textContent = item.title;
   lbDevice.textContent = item.device;
@@ -408,6 +454,7 @@ function openLightbox(idx, triggerEl) {
   if (!lightbox || !lbImg) return;
   lastTriggerEl = triggerEl || galleryItems[idx]?.card || null;
   setLightboxContent(idx);
+  lightbox.removeAttribute("inert");
   lightbox.classList.add("is-open");
   lightbox.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -425,10 +472,11 @@ function closeLightbox() {
   const finish = () => {
     lightbox.classList.remove("is-open");
     lightbox.setAttribute("aria-hidden", "true");
+    lightbox.setAttribute("inert", "");
     document.body.style.overflow = "";
     lbImg.style.transform = "";
     lbImg.style.opacity = "";
-    if (lastTriggerEl) lastTriggerEl.focus();
+    if (lastTriggerEl && lastTriggerEl.isConnected) lastTriggerEl.focus();
     activeGalleryIdx = -1;
   };
   if (anim) {
@@ -480,6 +528,18 @@ document.addEventListener("keydown", (ev) => {
   } else if (ev.key === "ArrowRight") {
     ev.preventDefault();
     stepLightbox(1);
+  } else if (ev.key === "Tab" && lightbox) {
+    const focusables = Array.from(lightbox.querySelectorAll("button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])"));
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (ev.shiftKey && (!lightbox.contains(document.activeElement) || document.activeElement === first)) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && (!lightbox.contains(document.activeElement) || document.activeElement === last)) {
+      ev.preventDefault();
+      first.focus();
+    }
   }
 });
 
@@ -595,7 +655,7 @@ if (!reducedMotion && "IntersectionObserver" in window) {
   const reveals = document.querySelectorAll("[data-reveal]");
   if (reveals.length > 0) {
     root.classList.add("reveal-ready");
-    const revIO = new IntersectionObserver((entries, observer) => {
+    revealObserver = new IntersectionObserver((entries, observer) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting) {
           entry.target.classList.add("is-visible");
@@ -604,6 +664,6 @@ if (!reducedMotion && "IntersectionObserver" in window) {
       });
     }, { threshold: 0.08, rootMargin: "0px 0px -28px 0px" });
 
-    reveals.forEach((el) => revIO.observe(el));
+    reveals.forEach((el) => revealObserver.observe(el));
   }
 }
