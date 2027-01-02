@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -104,6 +106,7 @@ import app.dazzit.player.ui.theme.MixCardShape
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import coil.compose.AsyncImage
+import dev.chrisbanes.haze.HazeState
 
 @Composable
 internal fun playerModel(): DazzitViewModel =
@@ -138,6 +141,8 @@ internal fun MusicHomeFeedList(
     homeListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     dockInset: Dp = 0.dp,
     horizontalPadding: Dp,
+    topBlurState: HazeState? = null,
+    topBlurIncludeStatusBars: Boolean = true,
     onSelectTrack: (LibraryTrack) -> Unit,
     onEnqueueTrack: (LibraryTrack) -> Unit,
     onLongPressTrack: (LibraryTrack) -> Unit = {},
@@ -381,65 +386,29 @@ internal fun MusicHomeFeedList(
             ),
         contentPadding = PaddingValues(bottom = 12.dp + dockInset),
         verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
-        if (topContent != null && !searching) item(key = "home_speed_dial") { topContent() }
-        if (!searching) item(key = "home_soundscape_hero") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(halfScreenHeroHeight)
-                    .testTag("home_recommendation_card"),
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("home_recommendation_pager"),
-                ) { pageIdx ->
-                    androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, pageIdx)) {
-                        val slide = recommendationSlides.getOrNull(pageIdx) ?: HomeCardSlide(
-                            id = "fallback",
-                            title = "Dazz Wazzit!",
-                            sourceTag = mode.title,
-                            isDazzWazzIt = true,
-                            localCoverUri = activeOrFirst?.uri,
-                        )
-                        HomeRecommendationCardPage(
-                            slide = slide,
-                            horizontalPadding = horizontalPadding,
-                            pageIndex = pageIdx,
-                            pageCount = recommendationSlides.size,
-                            canvasUrl = if (!localOnly && uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
-                            canvasOpacity = uiState.settings.spotifyCanvasOpacity,
-                            isPlaying = uiState.isPlaying,
-                            onViewRecap = onRecap,
-                            onOpenRanking = onOpenRanking,
-                            onShareRecap = onShareRecap,
-                            onPlaySlide = {
-                                if (slide.id == "earmagination_hero") {
-                                    onOpenEarmagination()
-                                } else {
-                                    val tracks = slide.tracks
-                                    if (tracks.isNotEmpty()) {
-                                        vm.playTrackList(tracks, 0, false)
-                                    } else {
-                                        onRecap()
-                                    }
-                                }
-                            },
-                        )
-                    }
+        topBlurState = topBlurState,
+        topBlurIncludeStatusBars = topBlurIncludeStatusBars,
+        topBlurOverlay = {
+            val heroVisible by remember(homeListState) {
+                derivedStateOf {
+                    val info = homeListState.layoutInfo.visibleItemsInfo
+                    info.isEmpty() || info.any { it.key == "home_soundscape_hero" }
                 }
-
+            }
+            if (!searching && heroVisible) {
                 val isShort = LocalDazzitAdaptive.current.isShortWindow
-                // Top Header Bar: App Logo Mode Switcher (Left) + Sign-In / Avatar / Update Pill (Right)
+                // Keep top logo + avatar razor sharp above TopProgressiveBlurScrim while tracking the hero card.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            val heroOffset = homeListState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "home_soundscape_hero" }?.offset?.toFloat() ?: 0f
+                            translationY = heroOffset
+                        }
                         .statusBarsPadding()
-                        .padding(horizontal = horizontalPadding, vertical = if (isShort) 4.dp else 10.dp)
-                        .align(Alignment.TopCenter),
+                        .padding(horizontal = horizontalPadding, vertical = if (isShort) 4.dp else 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -567,6 +536,58 @@ internal fun MusicHomeFeedList(
                             }
                         },
                     )
+                }
+            }
+        },
+    ) {
+        // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
+        if (topContent != null && !searching) item(key = "home_speed_dial") { topContent() }
+        if (!searching) item(key = "home_soundscape_hero") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(halfScreenHeroHeight)
+                    .testTag("home_recommendation_card"),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("home_recommendation_pager"),
+                ) { pageIdx ->
+                    androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, pageIdx)) {
+                        val slide = recommendationSlides.getOrNull(pageIdx) ?: HomeCardSlide(
+                            id = "fallback",
+                            title = "Dazz Wazzit!",
+                            sourceTag = mode.title,
+                            isDazzWazzIt = true,
+                            localCoverUri = activeOrFirst?.uri,
+                        )
+                        HomeRecommendationCardPage(
+                            slide = slide,
+                            horizontalPadding = horizontalPadding,
+                            pageIndex = pageIdx,
+                            pageCount = recommendationSlides.size,
+                            canvasUrl = if (!localOnly && uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
+                            canvasOpacity = uiState.settings.spotifyCanvasOpacity,
+                            isPlaying = uiState.isPlaying,
+                            onViewRecap = onRecap,
+                            onOpenRanking = onOpenRanking,
+                            onShareRecap = onShareRecap,
+                            onPlaySlide = {
+                                if (slide.id == "earmagination_hero") {
+                                    onOpenEarmagination()
+                                } else {
+                                    val tracks = slide.tracks
+                                    if (tracks.isNotEmpty()) {
+                                        vm.playTrackList(tracks, 0, false)
+                                    } else {
+                                        onRecap()
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@
 
 ## Resume here
 
+- **Polish branch (`polish/browse-blur-settings-layout`, from `origin/feature/ghostlight-lyrics`, not built locally — CI pending):** replaced the top edge gradient with Haze 1.6.10 progressive blur on Home, Library, and Settings across Daxx/Obby/Pixel (sibling above `higBlurSource`, keeping top controls sharp), set every Settings category page's first card to start at 50% of window height (safe clamps on short/tiny/landscape), and swapped the `"Settings"` top header size with `OneUiSettingsCategoryHeader`.
 - **Merged on `next/301`:** Pure Mode master switch, Surfans size and Play-first focus (plus dedicated Pause/Play keys), two-clock USB DAC fix (plus test rounding fix), lyrics Save and Reject, badge dots removed, shared swipe button spring (with live `mapped` lookup fix), Repeat One manual skip, and Mixxit+ restored (reverted `896b2431`, merged `fix/mixxit-ready`, Pure Mode kept).
 - **Not in `next/301`:** Android TV (reverted in `3fe5a3fe`; kept on `integrate/tv-301`).
 - **Pending device checks:** Odo DAC listening test at 44.1/48/192 kHz, Pure Mode on a real DAC, Surfans sizes and wheel, lock screen player, likes, lyrics Save and Reject, casting, swipe button touch feel, Repeat One manual skip, and remaining TV checks (TV offline/in use).

@@ -71,7 +71,6 @@ import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.glassIconShadow
-import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
@@ -251,7 +250,6 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
                             .widthIn(max = adaptive.contentMaxWidth)
                             .align(Alignment.Center),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -283,6 +281,8 @@ fun HomeScreen(
                                 halfScreenHeroHeight = heroCardHeight,
                                 dockInset = dockInset,
                                 horizontalPadding = hPad,
+                                topBlurState = dockBackdrop,
+                                topBlurIncludeStatusBars = !isObby,
                                 onSelectTrack = onSelectTrack,
                                 onEnqueueTrack = onEnqueueTrack,
                                 onLongPressTrack = openHomeSpotlight,

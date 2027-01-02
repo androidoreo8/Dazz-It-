@@ -697,7 +697,6 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
                     .padding(start = if (adaptive.isLandscape) subpageRailInset else 0.dp)
                     .background(Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri)
@@ -1007,6 +1006,11 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .observeVerticalScrollForChrome(collapseState),
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier),
+                ) {
                 AnimatedContent(
                     targetState = activeDrillDownItem,
                     contentKey = { it?.id ?: "browse_stage" },
@@ -1341,6 +1345,15 @@ fun LibraryScreen(
                     }
                 }
             }
+                }
+                // Sibling above the stage hazeSource so the top header, chips, and drill-down chrome stay sharp.
+                TopProgressiveBlurScrim(
+                    hazeState = dockBackdrop,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    includeStatusBars = false,
+                    bandHeight = if (adaptive.isShortWindow) 20.dp else 36.dp,
+                    visible = true,
+                )
 
             }
 

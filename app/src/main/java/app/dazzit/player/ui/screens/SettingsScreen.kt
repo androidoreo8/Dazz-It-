@@ -160,6 +160,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.platform.LocalFocusManager
@@ -402,11 +404,12 @@ fun SettingsScreen(
     val dockScrolling = remember(activeCategory) {
         derivedStateOf { titleLists[activeCategory]?.isScrollInProgress == true }
     }
-    val fixedTitle by remember(activeCategory, isShort) {
+    val fixedTitle by remember(activeCategory, isShort, density) {
         derivedStateOf {
             val list = titleLists[activeCategory]
             val layout = list?.layoutInfo
             val first = layout?.visibleItemsInfo?.firstOrNull()
+            val headerLine = with(density) { -(if (isShort) 4.dp else 12.dp).roundToPx() }
             settingsTitle(
                 category = activeCategory,
                 searching = searchQuery.isNotBlank(),
@@ -414,7 +417,7 @@ fun SettingsScreen(
                 scrolled = list?.canScrollBackward == true,
                 firstIndex = first?.index,
                 firstBottom = if (first == null) 0 else first.offset + first.size,
-                viewportStart = layout?.viewportStartOffset ?: 0,
+                viewportStart = headerLine,
             )
         }
     }
@@ -474,91 +477,23 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            Column(
+            var headerHeightDp by remember(isShort) {
+                mutableStateOf(if (isShort) 48.dp else 64.dp)
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
                     .padding(start = if (adaptive.isLandscape) subpageRailInset else 0.dp)
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center),
-                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Minimal Header + Expandable Search Bar
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding(),
-                ) {
-                    if (isShort) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = HigSpacing.minTouch)
-                                .padding(horizontal = adaptive.horizontalPadding, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = fixedTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (!adaptive.isLandscape) IconButton(
-                                onClick = {
-                                    if (searchExpanded) {
-                                        searchExpanded = false
-                                        searchQuery = ""
-                                    } else {
-                                        searchExpanded = true
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(HigSpacing.minTouch)
-                                    .applePressScale(0.92f)
-                                    .clip(CircleShape)
-                                    .testTag("settings_search_toggle"),
-                            ) {
-                                Icon(
-                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                    contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
-                                    tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = adaptive.horizontalPadding)
-                                .padding(
-                                    top = if (adaptive.isTinyScreen || isShort) 8.dp else 16.dp,
-                                    bottom = if (adaptive.isTinyScreen || isShort) 4.dp else 6.dp,
-                                ),
-                        ) {
-                            Text(
-                                text = fixedTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = if (adaptive.isTinyScreen || isShort) {
-                                    MaterialTheme.typography.titleLarge
-                                } else {
-                                    MaterialTheme.typography.headlineMedium
-                                },
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
                 val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen || isShort) 6.dp else 14.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier),
+                ) {
                 if (normalizedQuery.isNotBlank()) {
                     val showYoutubeLikes = !uiState.localOnly && playerModel().musicLogin.isSignedIn
                     val rankedResults = remember(normalizedQuery, uiState.localOnly, showYoutubeLikes) {
@@ -571,13 +506,12 @@ fun SettingsScreen(
                     LazyColumn(
                         state = searchList,
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxSize()
                             .dapScroll(searchList, dockInset)
-                            .fillMaxWidth()
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
-                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = if (isShort) 4.dp else 16.dp, bottom = 16.dp + dockInset),
+                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = headerHeightDp + if (isShort) 4.dp else 16.dp, bottom = 16.dp + dockInset),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (rankedResults.isEmpty()) {
@@ -653,8 +587,7 @@ fun SettingsScreen(
                 AnimatedContent(
                     targetState = activeCategory,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .observeVerticalScrollForChrome(collapseState),
                     transitionSpec = {
                         if (!motion.enabled) {
@@ -680,9 +613,13 @@ fun SettingsScreen(
                     val paneDensity = androidx.compose.ui.platform.LocalDensity.current
                     val windowHeight = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.heightDp
                     var paneHeight by remember(windowHeight) { mutableStateOf(windowHeight) }
+                    var paneTopDp by remember { mutableStateOf(0.dp) }
                     Box(
                         Modifier.fillMaxSize()
-                            .onSizeChanged { paneHeight = with(paneDensity) { it.height.toDp() } },
+                            .onSizeChanged { paneHeight = with(paneDensity) { it.height.toDp() } }
+                            .onGloballyPositioned { coords ->
+                                paneTopDp = with(paneDensity) { coords.positionInWindow().y.toDp() }
+                            },
                     ) {
                         val categoryListState = rememberLazyListState()
                         androidx.compose.runtime.DisposableEffect(category, categoryListState) {
@@ -706,11 +643,18 @@ fun SettingsScreen(
                                 searchRow = null
                             }
                         }
-                        val oneUiHeaderHeight = if (paneHeight < 280.dp) {
-                            (paneHeight * 0.24f).coerceAtLeast(48.dp)
-                        } else {
-                            (paneHeight * 0.2f).coerceIn(80.dp, 132.dp)
-                        }
+                        val listTopPadding = if (isShort) 4.dp else 12.dp
+                        val listItemSpacing = if (isShort) 10.dp else 14.dp
+                        val oneUiHeaderHeight = settingsCategoryHeaderHeight(
+                            windowHeight = windowHeight,
+                            paneHeight = paneHeight,
+                            paneTop = paneTopDp,
+                            headerChromeHeight = headerHeightDp,
+                            listTopPadding = listTopPadding,
+                            listItemSpacing = listItemSpacing,
+                            isLandscape = adaptive.isLandscape,
+                            isTinyScreen = adaptive.isTinyScreen,
+                        )
                         androidx.compose.runtime.CompositionLocalProvider(
                             LocalSearchRow provides searchRow,
                             app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
@@ -730,10 +674,10 @@ fun SettingsScreen(
                                 // One width for everything, with room at both edges to scroll without touching a row.
                                 start = settingsGutter,
                                 end = settingsGutter,
-                                top = if (isShort) 4.dp else 12.dp,
+                                top = headerHeightDp + listTopPadding,
                                 bottom = dockInset + if (isShort) 16.dp else if (paneHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(listItemSpacing),
                         ) {
                             if (!isShort) {
                                 item(key = "oneui_half_header_${category.name}") {
@@ -1416,10 +1360,94 @@ fun SettingsScreen(
                         }
                         SettingsRightEdgeScrollRail(
                             listState = categoryListState,
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = dockInset),
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(top = headerHeightDp, bottom = dockInset),
                         )
                 }
                 }
+                }
+                }
+                // Sibling above the content hazeSource so the "Settings" header stays razor sharp.
+                TopProgressiveBlurScrim(
+                    hazeState = dockBackdrop,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    includeStatusBars = false,
+                    heightOverride = headerHeightDp + if (isShort) 12.dp else 28.dp,
+                    visible = true,
+                )
+                // Minimal Header + Expandable Search Bar (drawn above progressive blur)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .onSizeChanged { headerHeightDp = with(density) { it.height.toDp() } }
+                        .statusBarsPadding(),
+                ) {
+                    if (isShort) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = HigSpacing.minTouch)
+                                .padding(horizontal = adaptive.horizontalPadding, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = fixedTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!adaptive.isLandscape) IconButton(
+                                onClick = {
+                                    if (searchExpanded) {
+                                        searchExpanded = false
+                                        searchQuery = ""
+                                    } else {
+                                        searchExpanded = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(HigSpacing.minTouch)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("settings_search_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
+                                    tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(
+                                    top = if (adaptive.isTinyScreen || isShort) 8.dp else 16.dp,
+                                    bottom = if (adaptive.isTinyScreen || isShort) 4.dp else 6.dp,
+                                ),
+                        ) {
+                            Text(
+                                text = fixedTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = if (adaptive.isTinyScreen || isShort) {
+                                    MaterialTheme.typography.headlineSmall
+                                } else {
+                                    MaterialTheme.typography.displaySmall
+                                },
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
 
