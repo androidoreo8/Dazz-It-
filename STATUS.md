@@ -1,5 +1,11 @@
 # Status
 
+## Android TV on feature/android-tv-2, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Continued the TV work on the 2.5.0 phone base. Shared APK per ABI, launcher and TV detection, wheel library and song actions, Home, recap, recents, playlists, keyboard and online search. The shared player drives transport, accelerated seek, lyrics, queue and optional video. Settings includes storage, embedded sign-ins, theme, sound, output, phone-scanned My devices pairing and sync, Widdit codes and ABI-matched updates.
+- Performance mode defaults on for weak, low-RAM and 32-bit-only TVs. TV declines native DSD prompts. No changes to playback engines, fidelity or phone layouts. See [Android TV](docs/ANDROID-TV.md) for limits and checks.
+- Added 960 by 540 dp Robolectric remote, focus, Back, text and phone routing coverage plus an ARMv7-only updater case. Verified source manifest, banner dimensions, Kotlin syntax and whitespace only. **Not built, tests not run, no device or TV validation.** CI must check compilation, merged manifest and tests. Real TV checks include remote focus, provider pages, keyboard, storage, pairing, rooms, video, ambient mode, background playback and ARMv7 installation and update.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.
