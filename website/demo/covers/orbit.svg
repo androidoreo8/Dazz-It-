@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+ <radialGradient id="o" fx=".28" fy=".23"><stop stop-color="#fdf2ff"/><stop offset=".4" stop-color="#d9a3ff"/><stop offset=".75" stop-color="#633fe9"/><stop offset="1" stop-color="#181345"/></radialGradient>
+ <pattern id="stars" width="122" height="97" patternUnits="userSpaceOnUse"><path d="M37 8v12m-6-6h12M70 69h2M18 75h1M105 35h2" stroke="#dedeff"/></pattern>
+ <g id="ring" fill="none" stroke="#fff8ed"><ellipse rx="388" ry="47"/><ellipse rx="397" ry="59"/><ellipse rx="411" ry="73"/><ellipse rx="440" ry="95"/></g>
+</defs>
+<path fill="#171234" d="M0 0h600v600H0z"/><path fill="url(#stars)" d="M0 0h600v600H0z"/>
+<g transform="translate(300 288) rotate(-31)">
+ <use href="#ring"/><circle r="191" fill="url(#o)"/>
+ <path d="M-290 20Q0 76 290 20M-290 33Q0 88 290 33M-290 40Q0 110 290 40M-290 68Q0 123 290 68" fill="none" stroke="#fff"/>
+ <circle cx="-237" cy="-40" r="34" fill="url(#o)"/><circle cx="227" cy="139" r="18" fill="url(#o)"/>
+</g>
+<g font-family="monospace" fill="#efddff"><text x="32" y="57" font-size="24" letter-spacing="7">TEO IVES</text><text x="24" y="563" font-size="78" letter-spacing="-4">Elliptical</text></g>
+</svg>
