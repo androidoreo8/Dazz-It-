@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -58,24 +59,24 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 label = { Text("Password (optional)") })
             if (!host) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Low-bandwidth audio")
                     app.dazzit.player.ui.hig.HigSwitch(light, { light = it; roomPrefs.edit().putBoolean("light", it).apply() })
                 }
                 if (light) Text("Host audio uses 96 kbps Opus to reduce network delays.", style = MaterialTheme.typography.bodySmall)
             }
-            if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Approve requests")
                 app.dazzit.player.ui.hig.HigSwitch(approve, { approve = it })
             }
         }
-        if (host || (active && state.guestControl)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (host || (active && state.guestControl)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Mute host")
             app.dazzit.player.ui.hig.HigSwitch(if (active) state.muteHost else muted, {
                 if (!active) muted = it else if (host) vm.setOfflineControls(it, state.guestControl) else vm.guestMute(it)
             })
         }
-        if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (host) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Allow guest control")
             app.dazzit.player.ui.hig.HigSwitch(if (active) state.guestControl else allow, {
                 if (active) vm.setOfflineControls(state.muteHost, it) else allow = it
