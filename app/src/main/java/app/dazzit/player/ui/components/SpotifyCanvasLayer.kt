@@ -142,7 +142,7 @@ fun SpotifyCanvasBackdrop(
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
-    if (!enabled || !motion.enabled || LocalDeepPerformanceMode.current || opacity <= 0f) return
+    if (!enabled || !motion.enabled || systemMotionOff() || LocalDeepPerformanceMode.current || opacity <= 0f) return
     if (!animatedArtworkAllowed(true, true, weakChipset, allowOnWeakChipset)) return
     val validUrl = if (attempt?.clip?.picture != null) "" else
         remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) }
@@ -479,11 +479,12 @@ private class CanvasDecoder(
             follow.reset()
         }
         val matches = followsSong(duration, clock.durationMs(), fullVideo = picture != null)
-        if (matches && position >= duration - 500L) {
+        val ending = follow.holdEnding(position, duration.takeIf { matches }) { lastFrame ->
             if (mp.isLooping) mp.isLooping = false
             pause(mp)
-            return
+            mp.seekTo(lastFrame, MediaPlayer.SEEK_CLOSEST)
         }
+        if (ending) return
         val speed = if (matches) clock.speed() else 1f
         val changed = rate != speed
         val follows = matchRate(mp, speed) && matches

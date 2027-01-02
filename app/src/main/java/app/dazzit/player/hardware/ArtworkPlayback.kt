@@ -29,8 +29,19 @@ class ArtworkAttempt internal constructor(internal val trackId: String, internal
 internal class ArtworkPlayback(private val trackId: String, private val fullFirst: Boolean = false) {
     private var step: ClipStep? = if (fullFirst) ClipStep.FULL else ClipStep.LOCAL
     private val attempted = mutableSetOf<String>()
+    private var networkAllowed: Boolean? = null
     var current: ArtworkAttempt? = null
         private set
+
+    // Only restart the fallback chain. The song's player request budget lives in MusicVideoSession.
+    fun onNetworkPermission(allowed: Boolean) {
+        if (networkAllowed == allowed) return
+        networkAllowed = allowed
+        if (!allowed && current?.clip?.picture == null) return
+        current = null
+        attempted.clear()
+        step = if (fullFirst) ClipStep.FULL else ClipStep.LOCAL
+    }
 
     suspend fun next(resolve: suspend (ClipStep) -> ArtworkClip?): ArtworkAttempt? {
         current?.let { return it }
@@ -68,6 +79,7 @@ internal fun followsSong(videoMs: Long, songMs: Long, fullVideo: Boolean = false
 
 /** Decides when the video has to jump to stay with the song, and learns how long a jump takes to load. */
 internal class VideoFollow {
+    private var holdingEnd = false
     private var lastSong = -1L
     private var lastNow = 0L
     private var tries = 0
@@ -75,6 +87,18 @@ internal class VideoFollow {
     private var lead = 0L
     var stalled = false
         private set
+
+    // A seek can land beyond the last frame of a slightly shorter cut. Hold
+    // through pause/resume, then re-arm once playback leaves the ending.
+    fun holdEnding(song: Long, duration: Long?, seek: (Long) -> Unit): Boolean {
+        if (duration == null || song < duration - 500L) {
+            holdingEnd = false
+            return false
+        }
+        if (!holdingEnd) seek((duration - 1L).coerceAtLeast(0L))
+        holdingEnd = true
+        return true
+    }
 
     fun reset() {
         lastSong = -1L

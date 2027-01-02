@@ -6,6 +6,7 @@ import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.awaitArtworkPlayback
+import app.dazzit.player.ui.canvasLookupAllowed
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -21,6 +22,34 @@ class ArtworkPlaybackTest {
             AudioFormat(48000, 16, 2), 1000L, 500),
         isPlaying = false,
     )
+
+    @Test fun canvasSearchNeedsPermissionUnlessTheSongAlreadyHasASpotifyId() {
+        val restricted = paused().settings.copy(
+            spotifyUnofficialEnabled = true, spotifyCanvasMatchAllTracks = false,
+        )
+        for (id in listOf("local:42", "yt:abcdefghijk", "spotify:", "spotify:track: ")) {
+            check(!restricted.canvasLookupAllowed(id))
+            check(restricted.copy(spotifyCanvasMatchAllTracks = true).canvasLookupAllowed(id))
+        }
+        check(restricted.canvasLookupAllowed("spotify:original"))
+        check(!restricted.copy(spotifyUnofficialEnabled = false).canvasLookupAllowed("spotify:original"))
+    }
+
+    @Test fun permissionReturningRetriesTheCurrentSongButReopeningDoesNot() = runBlocking {
+        for (fullFirst in listOf(false, true)) {
+            val playback = ArtworkPlayback("A", fullFirst)
+            playback.onNetworkPermission(false)
+            check(playback.next { null } == null)
+            playback.onNetworkPermission(false)
+            check(playback.next { error("Still offline") } == null)
+            playback.onNetworkPermission(true)
+            val attempt = checkNotNull(playback.next {
+                if (it == ClipStep.FULL) ArtworkClip(ClipSource.STREAM, "") else null
+            })
+            playback.onNetworkPermission(true)
+            check(playback.next { error("Unchanged network") } === attempt)
+        }
+    }
 
     @Test fun pausePreservesEachPendingFallbackUntilResume() = runBlocking {
         val state = MutableStateFlow(paused())

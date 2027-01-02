@@ -9,9 +9,12 @@ import android.os.PowerManager
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.net.openHttp
 import app.dazzit.player.ui.LibraryTrack
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -73,12 +76,14 @@ object ArtworkVideo {
     fun network(context: Context): VideoNetwork {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return VideoNetwork.NONE
         val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return VideoNetwork.NONE
-        return when {
-            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> VideoNetwork.NONE
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> VideoNetwork.MOBILE
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> VideoNetwork.WIFI
-            else -> VideoNetwork.METERED_WIFI
-        }
+        return network(caps)
+    }
+
+    private fun network(caps: NetworkCapabilities): VideoNetwork = when {
+        !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> VideoNetwork.NONE
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> VideoNetwork.MOBILE
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> VideoNetwork.WIFI
+        else -> VideoNetwork.METERED_WIFI
     }
 
     internal suspend fun find(
@@ -167,26 +172,23 @@ object ArtworkVideo {
     private fun screenInteractive(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
-    /** Returns once the connection is no longer one that [mayDownload] accepts. */
-    suspend fun untilBlocked(context: Context, mayDownload: () -> Boolean) {
-        if (!runCatching { mayDownload() }.getOrDefault(false)) return
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
-        val blocked = CompletableDeferred<Unit>()
+    /** Observe both directions, even while a local clip or the cover is showing. */
+    internal fun networkPermission(context: Context, allowed: (VideoNetwork) -> Boolean) = callbackFlow<Boolean> {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
         val watcher = object : ConnectivityManager.NetworkCallback() {
-            private fun check() {
-                if (!mayDownload()) blocked.complete(Unit)
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(allowed(ArtworkVideo.network(capabilities)))
             }
-
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = check()
-            override fun onLost(network: Network) = check()
+            override fun onLost(network: Network) { trySend(false) }
         }
-        if (runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) return
-        try {
-            if (mayDownload()) blocked.await()
-        } finally {
-            runCatching { manager.unregisterNetworkCallback(watcher) }
+        if (manager == null || runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) {
+            trySend(false)
+            close()
+            return@callbackFlow
         }
-    }
+        trySend(runCatching { allowed(network(context)) }.getOrDefault(false))
+        awaitClose { runCatching { manager.unregisterNetworkCallback(watcher) } }
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     fun isAppleClip(url: String): Boolean = runCatching {
         val parsed = URL(url)

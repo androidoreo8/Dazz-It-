@@ -33,6 +33,19 @@ class MusicVideoTest {
             video.copy(title = "Going Home (Lyrics)"), video.copy(musicVideoType = "MUSIC_VIDEO_TYPE_ATV"))))
     }
 
+    @Test fun conflictingFeaturedArtistsAreDifferentRecordings() {
+        val duet = song.copy(title = "Home (feat. Guest)")
+        for (credit in listOf("(ft. Other)", "[with Other]", "featuring Other", "(feat.Other)", "(feat. Guest & Other)")) {
+            assertNull(chooseMusicVideo(duet, listOf(video.copy(title = "Home $credit (Official Video)"))))
+        }
+        val same = video.copy(title = "Artist - Home [FT. guest] (Official Video)")
+        assertEquals(same, chooseMusicVideo(duet, listOf(same)))
+        val prefix = video.copy(title = "Artist feat. Guest - Home (Official Video)")
+        assertEquals(prefix, chooseMusicVideo(duet, listOf(prefix)))
+        assertEquals(same, chooseMusicVideo(song, listOf(same)))
+        assertEquals(video, chooseMusicVideo(duet, listOf(video)))
+    }
+
     private fun answer(expire: Long = 4_000_000_000L) =
         """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
         {"itag":134,"mimeType":"video/mp4; codecs=avc1","url":"https://media.googlevideo.com/file?expire=$expire"},
@@ -81,7 +94,7 @@ class MusicVideoTest {
                     override fun disconnect() = Unit
                 }
             }
-            val session = MusicVideoSession(video.id, { allowed }, open) { id, fresh, _ ->
+            val session = MusicVideoSession(video, { allowed }, open) { id, fresh, _ ->
                 assertEquals(video.videoId, id)
                 answers.add(fresh)
                 if (expiry && !fresh) answer(1L) else answer()
@@ -97,9 +110,29 @@ class MusicVideoTest {
         }
     }
 
+    @Test fun onlyTheSameSourceCanReuseAnAnswerAfterNetworkRecovery() = runBlocking {
+        var permitted = false
+        var answers = 0
+        val session = MusicVideoSession(video, { permitted }) { _, _, _ ->
+            answers++
+            answer()
+        }
+        repeat(3) {
+            permitted = false
+            assertNull(session.resolve(video) { permitted })
+            permitted = true
+            assertSame(session, session.resolve(video.copy(durationMs = 181_000)) { permitted })
+        }
+        for (other in listOf(video.copy(id = "b"), video.copy(videoId = "12345678901"), song)) {
+            assertFalse(session.matches(other))
+            assertNull(session.resolve(other) { true })
+        }
+        assertEquals(1, answers)
+    }
+
     @Test fun refusalDoesNotChangeClientsOrTrySearch() = runBlocking {
         var answers = 0
-        val session = MusicVideoSession(video.id, { true }, { error("Unexpected request") }) { _, _, _ ->
+        val session = MusicVideoSession(video, { true }, { error("Unexpected request") }) { _, _, _ ->
             answers++
             answer().replace("OK", "LOGIN_REQUIRED")
         }
@@ -129,7 +162,7 @@ class MusicVideoTest {
                     override fun disconnect() { disconnects++ }
                 }
             }
-            val session = MusicVideoSession(video.id, { true }, open) { _, _, _ -> answer() }
+            val session = MusicVideoSession(video, { true }, open) { _, _, _ -> answer() }
             assertSame(session, session.resolve(video) { true })
             if (kind == "good") {
                 assertEquals(16L, session.read(134, 8, 4) { true }.first)
