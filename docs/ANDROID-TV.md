@@ -23,8 +23,8 @@ codes. Keep weak devices on simple surfaces, lazy rows and bounded cover sizes.
 
 ## Risks and checks
 
-The starting commit predates the wheel and device pairing branches. Port the row
-pattern without importing a different audio or pairing stack. Verify the merged
+The 2.5.0 base includes [wheel navigation](WHEEL-NAVIGATION.md) and My devices.
+Use the wheel's rows and actions and the same sync pairing session. Verify the merged
 manifest, ARMv7 installation and update, keyboard, provider sign-in, file access,
 remote repeats, screensaver, playback after leaving, and phone regression in CI
 and on hardware. Use the [TV quality checklist](https://developer.android.com/docs/quality-guidelines/tv-app-quality)
