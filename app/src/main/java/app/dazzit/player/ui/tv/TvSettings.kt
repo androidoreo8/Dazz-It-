@@ -147,7 +147,7 @@ private fun updateRows(ui: DazzitUiState): List<WheelRow> {
                     notice = when {
                         result == null -> "Check failed"
                         !result.updateAvailable -> "Up to date"
-                        !result.releasePageUrl.endsWith(".apk", true) -> "No compatible update"
+                        !result.hasCompatibleApk -> "No compatible update"
                         else -> { available = result; result.latestVersion }
                     }
                     busy = false

@@ -76,6 +76,16 @@ class ReleaseSafetyTest {
         assertEquals(null, GitHubReleaseUpdater.compatibleApk(release.copy(assets = listOf(stale, v7)), listOf("arm64-v8a")))
     }
 
+    @Test fun tvWith32BitAndroidNeverFallsBackToAnArm64Package() {
+        val arm64 = GitHubReleaseAsset("DazzIt.-v2.5.1-armv8-Android8+.apk")
+        val arm32 = GitHubReleaseAsset("DazzIt.-v2.5.1-armv7-Android8+.apk")
+        val release = GitHubReleasePayload(tag_name = "v2.5.1", assets = listOf(arm64, arm32))
+        val tv = listOf("armeabi-v7a", "armeabi")
+        assertEquals(arm32, GitHubReleaseUpdater.compatibleApk(release, tv))
+        assertEquals(null, GitHubReleaseUpdater.compatibleApk(release.copy(assets = listOf(arm64)), tv))
+        assertEquals(null, GitHubReleaseUpdater.compatibleApk(release.copy(assets = listOf(arm32, arm32)), tv))
+    }
+
     @Suppress("DEPRECATION")
     @Test fun updatesRequireCurrentSignersAndAnIncreasingVersion() {
         val ours = setOf("first", "second")

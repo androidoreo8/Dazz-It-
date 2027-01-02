@@ -39,6 +39,8 @@ data class CheckedUpdateResult(
     val suppressedByPreference: Boolean,
     val apkSha256: String = "",
     val manualDownloadUrl: String = "",
+    /** False when releasePageUrl points to a release page instead of the device's APK. */
+    val hasCompatibleApk: Boolean = false,
 )
 
 enum class UpdateChannel(val id: String, val label: String) {
@@ -241,6 +243,7 @@ object GitHubReleaseUpdater {
                 publishedAt = payload.published_at.take(10),
                 suppressedByPreference = suppressed,
                 apkSha256 = sha256(apk),
+                hasCompatibleApk = apkUrl.isNotBlank(),
             )
         }
     }
