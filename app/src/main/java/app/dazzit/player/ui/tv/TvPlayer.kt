@@ -1,11 +1,13 @@
 package app.dazzit.player.ui.tv
 
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -22,6 +24,22 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.wheel.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
+
+/** Remotes can send these to the focused activity instead of the system media session. */
+internal fun DazzitViewModel.handleTvMediaKey(event: KeyEvent): Boolean {
+    val perform = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+    when (event.keyCode) {
+        KeyEvent.KEYCODE_MEDIA_PLAY -> if (perform) sessionTransport.onPlayFromSession()
+        KeyEvent.KEYCODE_MEDIA_PAUSE -> if (perform) sessionTransport.onPauseFromSession()
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (perform) {
+            if (uiState.value.isPlaying) sessionTransport.onPauseFromSession() else sessionTransport.onPlayFromSession()
+        }
+        KeyEvent.KEYCODE_MEDIA_NEXT -> if (perform) sessionTransport.onSkipNextFromSession()
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (perform) sessionTransport.onSkipPreviousFromSession()
+        else -> return false
+    }
+    return true
+}
 
 internal fun tvSeek(position: Long, duration: Long, forward: Boolean, repeats: Int): Long {
     val step = when {
@@ -60,14 +78,16 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, s
         if (track != null) {
             add(WheelRow("lyrics", if (ui.showLyrics) "Show cover" else "Lyrics") { vm.toggleLyrics() })
             if (canAnimate) {
+                val enabled = settings.trackArtworkVideoEnabled
+                val preferVideo = settings.preferMusicVideo
                 val mode = when {
-                    !settings.trackArtworkVideoEnabled -> "Off"
-                    settings.preferMusicVideo -> "Music video"
+                    !enabled -> "Off"
+                    preferVideo -> "Music video"
                     else -> "Canvas"
                 }
                 add(tvRow("Video mode", mode) {
                     if (ui.showLyrics) vm.toggleLyrics()
-                    vm.setArtworkVideo(mode != "Music video", mode == "Canvas")
+                    vm.setArtworkVideo(!enabled || !preferVideo, enabled && !preferVideo)
                 })
             }
         }
@@ -151,6 +171,14 @@ private fun TvVideo(ui: DazzitUiState, vm: DazzitViewModel) {
         )
     }
     val attempt = ui.artworkVideo?.takeIf { it.trackId == ui.activeTrack?.id } ?: return
+    if (ui.isPlaying && attempt.clip.picture != null) {
+        val view = LocalView.current
+        LifecycleStartEffect(view) {
+            val previous = view.keepScreenOn
+            view.keepScreenOn = true
+            onStopOrDispose { view.keepScreenOn = previous }
+        }
+    }
     CompositionLocalProvider(LocalArtworkVideo provides PlayingArtworkVideo(
         attempt, ui.isPlaying, clock, artworkEnabled = true,
     )) { ArtworkVideoLayer() }

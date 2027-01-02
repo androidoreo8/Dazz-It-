@@ -1,10 +1,15 @@
 package app.dazzit.player.ui.tv
 
+import android.content.Intent
+import android.provider.Settings
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import app.dazzit.player.BuildConfig
 import app.dazzit.player.core.CheckedUpdateResult
 import app.dazzit.player.core.GitHubReleaseUpdater
@@ -39,10 +44,19 @@ internal fun tvSettingsRows(
             }
         }
         TvScreen.SOURCES.name -> sourceRows(ui, vm, state)
-        TvScreen.OUTPUT.name -> listOf(
-            tvRow("Current output", ui.activeOutputDeviceName) { vm.scanOutputs() },
-            tvRow("Refresh outputs") { vm.scanOutputs() },
-        )
+        TvScreen.OUTPUT.name -> {
+            val context = LocalContext.current
+            var notice by remember { mutableStateOf("") }
+            listOf(
+                tvRow("Current output", ui.activeOutputDeviceName) { vm.scanOutputs() },
+                tvRow("TV sound settings", notice) {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) }
+                        .onFailure { notice = "Use the TV settings menu" }
+                },
+                tvRow("Save EQ for this output") { vm.pinCurrentEqToActiveDevice() },
+                tvRow("Forget output EQ") { vm.unpinEqForActiveDevice() },
+            )
+        }
         TvScreen.SOUND.name -> listOf(
             toggle("Equalizer", ui.eqEnabled) { vm.toggleEqEnabled(it) },
             toggle("Pure mode", settings.pureMode) { vm.setPureMode(it) },
@@ -113,6 +127,8 @@ private fun sourceRows(ui: DazzitUiState, vm: DazzitViewModel, state: WheelShell
 
 @Composable
 internal fun TvSignIn(page: WheelPage, state: WheelShellState, vm: DazzitViewModel) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(page) { focus.moveFocus(FocusDirection.Next) }
     val close: () -> Unit = { if (state.stack.last() === page) state.pop() }
     if (page.arg == TvScreen.MUSIC_LOGIN.name) {
         InnerTubeLoginScreen(
@@ -124,6 +140,8 @@ internal fun TvSignIn(page: WheelPage, state: WheelShellState, vm: DazzitViewMod
             onClose = close,
         )
     } else SpotifyLoginScreen(onCompleteSignIn = vm::completeSpotifySignIn, onClose = close)
+    // A provider can redirect indefinitely. Back must always leave sign-in.
+    BackHandler(onBack = close)
 }
 
 @Composable

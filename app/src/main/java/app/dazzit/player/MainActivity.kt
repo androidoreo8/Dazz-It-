@@ -114,6 +114,7 @@ import app.dazzit.player.ui.wheel.WheelHost
 import app.dazzit.player.ui.wheel.WheelShellState
 import app.dazzit.player.ui.wheel.WheelText
 import app.dazzit.player.ui.tv.isTelevision
+import app.dazzit.player.ui.tv.handleTvMediaKey
 import app.dazzit.player.ui.tv.TvShell
 import app.dazzit.player.ui.wheel.WheelTextDialog
 import app.dazzit.player.ui.wheel.rememberWheelLayoutOn
@@ -173,7 +174,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (television) return super.dispatchKeyEvent(event)
+        if (television) return player.handleTvMediaKey(event) || super.dispatchKeyEvent(event)
         val surface = mainDapWindow
         // Without DAP keys the volume keys work even before the first page is ready.
         val handled = if (surface != null && hasWindowFocus()) {
