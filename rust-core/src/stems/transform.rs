@@ -82,9 +82,9 @@ impl Analysis {
         let fft = FftPlanner::new().plan_fft_inverse(FFT);
         let mut buf = vec![Complex32::default(); FFT];
         let mut result = Vec::new();
-        for part in estimates.chunks_exact(STRIDE).take(3) {
+        for part in estimates.as_chunks::<STRIDE>().0.iter().take(3) {
             let mut pcm = vec![0.0; SAMPLES * 2];
-            for (k, bins) in phase.chunks_exact(FFT / 2 + 1).enumerate() {
+            for (k, bins) in phase.as_chunks::<{ FFT / 2 + 1 }>().0.iter().enumerate() {
                 let mask = &part[k * BINS..(k + 1) * BINS];
                 let high = mask.iter().sum::<f32>() / BINS as f32;
                 for (i, z) in bins.iter().enumerate() {

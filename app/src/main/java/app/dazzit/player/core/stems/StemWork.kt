@@ -115,9 +115,9 @@ internal class StemWork(
                 mutable.value = mutable.value?.copy(error = true)
             } catch (_: LinkageError) {
                 mutable.value = mutable.value?.copy(error = true)
-            } finally {
-                mutable.value = mutable.value?.copy(running = false, pause = null)
             }
+        }.also { task ->
+            task.invokeOnCompletion { mutable.value = mutable.value?.copy(running = false, pause = null) }
         }
     }
 

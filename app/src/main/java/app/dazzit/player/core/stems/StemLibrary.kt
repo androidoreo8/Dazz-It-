@@ -88,9 +88,23 @@ internal suspend fun digest(stream: InputStream): String {
     return sha.digest().hex()
 }
 
-internal fun stemLocal(id: String, uri: Uri) =
-    (uri.scheme == "content" || uri.scheme == "file") && !id.startsWith("peer:") &&
-        !id.startsWith("byos:") && !ServerLinks.isServerTrack(id)
+// A content URI may be a network pipe. Only accept device storage providers.
+private val localAuthorities = setOf(
+    "media", "com.android.externalstorage.documents", "com.android.providers.media.documents",
+    "com.android.providers.downloads.documents",
+)
+
+internal fun stemSource(id: String, scheme: String?, authority: String?, path: String?): Boolean {
+    if (id.substringBefore(':') in setOf("peer", "byos", "yt", "spotify", "dl") ||
+        ServerLinks.isServerTrack(id) || path.isNullOrBlank()) return false
+    return when (scheme) {
+        "content" -> authority in localAuthorities
+        "file" -> authority.isNullOrEmpty() && path.startsWith('/') && !path.contains("/songs/.part-")
+        else -> false
+    }
+}
+
+internal fun stemLocal(id: String, uri: Uri) = stemSource(id, uri.scheme, uri.authority, uri.path)
 
 internal data class StemSong(val id: String, val uri: Uri, val start: Long, val end: Long, val duration: Long) {
     suspend fun key(context: Context, model: StemModel): String {

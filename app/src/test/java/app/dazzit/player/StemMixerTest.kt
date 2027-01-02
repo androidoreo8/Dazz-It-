@@ -17,6 +17,17 @@ class StemMixerTest {
         assertTrue(isPortableSetting("stem_any_time"))
     }
 
+    @Test fun refusesNetworkProvidersEvenWhenTheyExposeAFile() {
+        assertTrue(stemSource("42", "content", "media", "/external/audio/media/42"))
+        assertTrue(stemSource("42", "file", null, "/music/song.flac"))
+        assertFalse(stemSource("42", "content", "cloud.example", "/song"))
+        assertFalse(stemSource("42", "https", "example.org", "/song"))
+        assertFalse(stemSource("42", "file", "remote", "/song"))
+        for (id in listOf("peer:1", "byos:1", "yt:1", "dl:1", "spotify:1", "jellyfin:1")) {
+            assertFalse(stemSource(id, "file", null, "/song"))
+        }
+    }
+
     @Test fun policyNeverOverridesPlaybackHeatOrBatterySaver() {
         assertEquals(StemPause.Memory, stemPause(false, false, false, false, true, true, true))
         assertEquals(StemPause.Charge, stemPause(false, false, false, true, false, false))

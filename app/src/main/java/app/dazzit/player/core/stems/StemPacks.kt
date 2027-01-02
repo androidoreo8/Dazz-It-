@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 internal data class StemPackState(
     val model: StemModel? = null,
     val busy: Boolean = false,
+    val removing: Boolean = false,
     val note: String? = null,
 )
 
@@ -107,7 +108,7 @@ internal object StemPacks {
 
     @Synchronized
     fun cancel() {
-        if (mutable.value.busy && mutable.value.note != "Removing model") job?.cancel()
+        if (mutable.value.busy && !mutable.value.removing) job?.cancel()
     }
 
     private fun note(text: String) {
@@ -146,8 +147,7 @@ internal object StemPacks {
                         saved += graph.size
                     }
                 }
-                if (!networkJob) check(OnnxRuntimePack.isInstalled(app))
-                OnnxRuntimePack.installForModel(app, { progress(modelSize + it) }) {
+                OnnxRuntimePack.installForModel(app, { progress(modelSize + it) }, networkJob) {
                     note("Checking model")
                     LocalOnnxRuntime.prepare(app).getOrThrow()
                     val model = if (files == null) {
@@ -170,15 +170,19 @@ internal object StemPacks {
             } catch (failure: Exception) {
                 if (isActive) error = when {
                     failure is OnnxPackException -> failure.message
-                    basic -> "Couldn?t install Basic. Try again."
+                    basic -> "Couldn't install Basic. Try again."
                     else -> "Choose a compatible four-part Spleeter model."
                 }
             } catch (_: LinkageError) {
-                error = "The engine can?t start on this device."
+                error = "The engine can't start on this device."
             } finally {
                 if (!basic) stage.deleteRecursively()
                 VocalStemPackStore.refreshEngine(app)
                 if (mutable.value.busy) mutable.value = StemPackState(note = error)
+            }
+        }.also { task ->
+            task.invokeOnCompletion {
+                if (task.isCancelled && mutable.value.busy) mutable.value = StemPackState()
             }
         }
     }
@@ -206,7 +210,7 @@ internal object StemPacks {
         if (job?.isCompleted == false) return
         val app = context.applicationContext
         networkJob = false
-        mutable.value = StemPackState(busy = true, note = "Removing model")
+        mutable.value = StemPackState(busy = true, removing = true, note = "Removing model")
         job = scope.launch {
             directory(app).deleteRecursively()
             staging(app, true).deleteRecursively()

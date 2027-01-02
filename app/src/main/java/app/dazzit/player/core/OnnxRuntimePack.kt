@@ -132,11 +132,12 @@ internal object OnnxRuntimePack {
 
     // Serialize both clients, including the gap between installing the engine and
     // publishing a new model. Never let one client delete the other's partial file.
-    suspend fun installForModel(context: Context, progress: (Long) -> Unit, publish: suspend () -> Unit) =
-        ownership.withLock {
-            downloadLocked(context, progress)
-            publish()
-        }
+    suspend fun installForModel(
+        context: Context, progress: (Long) -> Unit, allowDownload: Boolean = true, publish: suspend () -> Unit,
+    ) = ownership.withLock {
+        if (allowDownload) downloadLocked(context, progress) else check(isInstalled(context))
+        publish()
+    }
 
     suspend fun download(context: Context, onProgress: (Long) -> Unit) =
         installForModel(context, onProgress) {}

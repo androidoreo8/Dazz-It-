@@ -23,6 +23,7 @@ import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.hig.*
+import app.dazzit.player.ui.localOnly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.StemPlayback
@@ -33,7 +34,7 @@ import kotlin.math.roundToInt
 internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
     val track = state.activeTrack ?: return
     val uri = track.uri ?: return
-    if (track.videoId != null || track.isReferenceTone || track.codec.isDsd() || track.format.bitDepth == 1 ||
+    if (track.videoId != null || track.streamUnavailable || track.isReferenceTone || track.codec.isDsd() || track.format.bitDepth == 1 ||
         !stemLocal(track.id, uri) || vm.castActive || vm.dacItRx.get() != null || vm.outgoing.get() != null ||
         state.receiverSnapshot.listening || track.durationMs <= 0 || track.format.channels !in 1..2) return
 
@@ -70,7 +71,7 @@ private fun ModelPicker(pack: StemPackState, local: Boolean) {
     }
     pack.note?.let { Text(it, style = HigType.callout) }
     if (pack.busy) {
-        if (pack.note != "Removing model") {
+        if (!pack.removing) {
             HigButton("Cancel", StemPacks::cancel, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray)
         }
         return
