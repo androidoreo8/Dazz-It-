@@ -34,10 +34,7 @@ data class RankedSettingResult(
  *   queries return fewer, sharper matches.
  */
 object SettingsSearchEngine {
-    val index: List<IndexedSetting>
-        get() = if (app.dazzit.player.core.stems.StemPacks.state.value.model == null) withoutStems else all
-
-    private val all = listOf(
+    val index: List<IndexedSetting> = (listOf(
         // PLAYER UI
         IndexedSetting("player_ui_studio", "Player UI Studio", "Switch player decks, edit layout & preview styles", SettingsCategory.PLAYER_UI, listOf("studio", "deck", "style", "theme", "player", "preview", "customize", "edit layout", "freeform", "stack"), SettingsSearchAction.OPEN_PLAYER_UI_STUDIO),
         IndexedSetting("startup_page", "Start page", "Open to Home, Library or a playlist, folder, album or artist", SettingsCategory.PLAYER_UI, listOf("startup page", "startup", "default page", "open app", "launch", "home page", "opening page")),
@@ -145,11 +142,12 @@ object SettingsSearchEngine {
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
         IndexedSetting("open_source_licences", "Open-source licences", "Third-party components and licence texts", SettingsCategory.ADVANCED, listOf("licenses", "licences", "open source", "third party", "notices", "copyright", "about", "legal", "gpl", "apache", "mit", "ofl"), SettingsSearchAction.OPEN_LICENCES),
+    ) + (if (app.dazzit.player.core.stems.approvedStemModels.isEmpty()) emptyList() else listOf(
         IndexedSetting(
             "stem_any_time", "Mixxit+", "Prepare songs on battery", SettingsCategory.AUDIO_DAC,
             listOf("stem mixer", "charging", "vocals", "drums", "bass"),
         ),
-    ).map { item ->
+    ))).map { item ->
         val legacy = when (item.category) {
             SettingsCategory.PLAYER_UI -> listOf("player ui")
             SettingsCategory.LIBRARY_UI -> listOf("library interface")
@@ -158,8 +156,6 @@ object SettingsSearchEngine {
         }
         if (legacy.isEmpty()) item else item.copy(keywords = item.keywords + legacy)
     }
-
-    private val withoutStems = all.filterNot { it.id == "stem_any_time" }
 
     fun search(rawQuery: String): List<RankedSettingResult> {
         val q = rawQuery.trim().lowercase(Locale.US)

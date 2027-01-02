@@ -141,10 +141,7 @@ class DazzitViewModel internal constructor(
 ) : PlayerSettingsModel(application) {
     constructor(application: Application) : this(application, ::connect)
 
-    init {
-        AppPowerPolicy.initialize(application)
-        app.dazzit.player.core.stems.StemPacks.initialize(application)
-    }
+    init { AppPowerPolicy.initialize(application) }
 
     internal val settingsStore get() = settingsRepo
     internal val stemWork by lazy {

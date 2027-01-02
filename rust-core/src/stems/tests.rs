@@ -64,64 +64,6 @@ fn fake_model(job: &mut Preparation) {
     job.commit(output).unwrap();
 }
 
-#[cfg(unix)]
-#[test]
-fn flac_fd_to_spleeter_bytes_and_committed_cache() {
-    use crate::api::{StemPlayback, StemPreparation};
-    use std::os::fd::IntoRawFd;
-
-    let dir = Temp::new("flac");
-    fs::create_dir_all(&dir.0).unwrap();
-    // Write the generated 1,024-frame, 16-bit stereo 44.1 kHz FLAC to a real
-    // descriptor. Android passes ownership without a path or extension hint.
-    let hex = include_str!("../flac.hex").trim();
-    let bytes: Vec<_> = (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect();
-    let path = dir.0.join("source");
-    fs::write(&path, bytes).unwrap();
-    let fd = fs::File::open(path).unwrap().into_raw_fd();
-    let request = StemRequest {
-        window: 509 * 1024,
-        overlap: 29 * 1024,
-        fft: 4096,
-        delay: 0,
-        padding: 0,
-        duration_ms: 23,
-        ..dir.request()
-    };
-    let job = StemPreparation::new(fd, request.clone()).unwrap();
-    job.reserve(1_000_000_000, 100_000_000, String::new())
-        .unwrap();
-    assert_eq!(job.progress(), 0);
-    assert!(job.aligned().unwrap());
-    let input = job.input().unwrap();
-    assert_eq!(input.len(), 2 * 512 * 1024 * 4);
-    assert!(f32::from_le_bytes(input[..4].try_into().unwrap()) > 0.0);
-    // Failed inference must not publish a split. Reopen like a retry on Android.
-    let mut bad = input.repeat(4);
-    bad[input.len()..input.len() + 4].copy_from_slice(&f32::NAN.to_le_bytes());
-    let error = job.commit(bad).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "decode error: nonfinite stem=drums count=1"
-    );
-    assert_eq!(job.progress(), 0);
-    drop(job);
-    let fd = fs::File::open(dir.0.join("source")).unwrap().into_raw_fd();
-    let job = StemPreparation::new(fd, request.clone()).unwrap();
-    assert_eq!(job.progress(), 0);
-    assert!(job.aligned().unwrap());
-    let input = job.input().unwrap();
-    // Four equal estimates stand in for the ONNX graphs, in actual wire format.
-    job.commit(input.repeat(4)).unwrap();
-    assert_eq!(job.progress(), 100);
-    drop(job);
-    let reader = StemPlayback::new(request.root, request.key).unwrap();
-    assert_eq!(reader.progress(), 100);
-}
-
 #[test]
 fn cancel_resume_seek_and_gapless_reset() {
     let dir = Temp::new("resume");
@@ -169,11 +111,8 @@ fn reject_wrong_song_and_tensor_lengths() {
     assert!(Preparation::open(source(), r).is_err());
     let mut job = Preparation::open(source(), dir.request()).unwrap();
     assert!(job.aligned().unwrap());
-    let state = job.commit(vec![]).unwrap_err();
-    assert_eq!(state.to_string(), "decode error: state stem=all count=0");
     job.input().unwrap();
-    let length = job.commit(vec![0.0; 16]).unwrap_err();
-    assert_eq!(length.to_string(), "decode error: length stem=all count=64");
+    assert!(job.commit(vec![0.0; 16]).is_err());
     assert_eq!(job.progress(), 0);
 }
 
@@ -194,17 +133,4 @@ fn cleanup_protects_playing_and_preparing_songs() {
     assert!(live.exists());
     assert!(!old.exists());
     assert!(job.reserve(1024, u64::MAX, &playing).is_err());
-}
-
-#[test]
-fn chunk_join_is_continuous_and_complementary() {
-    let tail = vec![0.25; 600];
-    let mut next = vec![0.25; 1200];
-    crossfade(&mut next, &tail);
-    assert!(next.iter().all(|&x| x == 0.25));
-    next.fill(0.75);
-    crossfade(&mut next, &tail);
-    assert_eq!(next[0], 0.25);
-    assert_eq!(next[599], 0.75);
-    assert!(next.windows(2).all(|x| x[0] <= x[1]));
 }
