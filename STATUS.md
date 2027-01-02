@@ -30,6 +30,12 @@
 - Applying a preset never starts the microphone or asks for its permission by itself. Dazzhhh stays off unless the user opts in with headphones connected and microphone permission already granted. `rust-core/src/fidelity.rs` is untouched. Added unit tests in `ListeningPresetTest` and `BackupRoundTripTest` covering old format, round trip, unknown fields, missing permission, non-headphone output and backup sanitization.
 - Redesigned only the Dazz Me! menu (`Page.Menu` in `DazzMeHub`) with existing `ui/hig/` cards: two columns on wide screens, one column at 320 dp, existing icons, the stored Dazz Off! best result when available, 44 dp+ targets, reduced motion and deep performance honoured, same look across Daxx, Obby and Pixel shells. Source checks only; not built, CI and device checks pending.
 
+## PC receiver approval and listener binding, unreleased
+
+- 2027-01-02 Gemini Helium. When no PC address is entered, the DACIt PC receiver now asks on the phone with Allow and Deny before accepting audio, commands or capabilities. Approval lasts for the active session, waits up to 40 seconds and allows one pending computer at a time. A manually entered address counts as approval. Existing PC senders and the BPA1 header are unchanged.
+- DACIt and Widdit TCP listeners (and DACIt UDP audio) bind to the active Wi-Fi or Ethernet address when no other local hotspot, tether or Ethernet interface is present, falling back to wildcard otherwise. Broadcast discovery stays on wildcard so discovery continues to work.
+- Added unit tests in `DacItTransportTest.kt`. Source review and line-ending checks only; not built or tested locally. CI and two-device checks pending.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.

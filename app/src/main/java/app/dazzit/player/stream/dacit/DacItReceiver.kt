@@ -6,17 +6,161 @@ import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.stream.*
 import java.io.*
 import java.net.*
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private const val CONTROL_READ_TIMEOUT_MS = 15_000
+private const val PC_APPROVAL_TIMEOUT_MS = 40_000L
+
+internal data class PcApprovalRequest(
+    val id: Long,
+    val address: String,
+    val name: String,
+)
+
+internal fun sanitizePeerName(raw: String?, address: String): String {
+    val clean = raw.orEmpty()
+        .filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }
+        .trim()
+        .take(64)
+    return if (clean.isBlank() || clean == address) "Computer" else clean
+}
+
+private fun resolvePeerName(host: InetAddress): String =
+    runCatching {
+        val address = host.hostAddress.orEmpty()
+        sanitizePeerName(InetAddress.getByAddress(host.address).canonicalHostName, address)
+    }.getOrDefault("Computer")
+
+/** Session-scoped approval gate for PC receiver connections. */
+internal class PcPeerGate(
+    private val trusted: InetAddress?,
+    private val timeoutMs: Long = PC_APPROVAL_TIMEOUT_MS,
+    private val onApprovalChanged: (PcApprovalRequest?) -> Unit = {},
+    private val resolveName: (InetAddress) -> String = ::resolvePeerName,
+) : Closeable {
+    private class Pending(
+        val host: InetAddress,
+        var request: PcApprovalRequest,
+        val decision: CompletableFuture<Boolean>,
+    )
+
+    private val lock = Any()
+    private val ids = java.util.concurrent.atomic.AtomicLong()
+    private var approved: InetAddress? = null
+    private var pending: Pending? = null
+    @Volatile private var closed = false
+
+    fun isApproved(host: InetAddress): Boolean = synchronized(lock) {
+        !closed && (if (trusted != null) host == trusted else approved == host)
+    }
+
+    fun canDiscover(host: InetAddress): Boolean = synchronized(lock) {
+        if (closed) return false
+        if (trusted != null) return host == trusted
+        if (approved != null) return host == approved
+        return host is Inet4Address && host.isSiteLocalAddress
+    }
+
+    fun authorize(host: InetAddress): Boolean {
+        if (closed) return false
+        if (trusted != null) return host == trusted
+        if (host !is Inet4Address || !host.isSiteLocalAddress) return false
+
+        val created: Pending?
+        val waitTarget: CompletableFuture<Boolean>
+        val stillPending: Boolean
+        synchronized(lock) {
+            if (closed) return false
+            approved?.let { return host == it }
+            val current = pending
+            if (current != null) {
+                if (current.host != host) return false
+                created = null
+                waitTarget = current.decision
+                stillPending = false
+            } else {
+                val address = host.hostAddress.orEmpty()
+                val req = PcApprovalRequest(ids.incrementAndGet(), address, "Computer")
+                val decision = CompletableFuture<Boolean>()
+                created = Pending(host, req, decision)
+                pending = created
+                waitTarget = decision
+                onApprovalChanged(req)
+                stillPending = pending?.decision === decision && !closed
+            }
+        }
+
+        if (created != null && stillPending) {
+            thread(isDaemon = true, name = "DACItPeerName") {
+                val resolved = runCatching { sanitizePeerName(resolveName(host), created.request.address) }
+                    .getOrDefault("Computer")
+                synchronized(lock) {
+                    val active = pending
+                    if (!closed && active != null && active.decision === created.decision &&
+                        resolved != active.request.name) {
+                        val next = active.request.copy(name = resolved)
+                        active.request = next
+                        onApprovalChanged(next)
+                    }
+                }
+            }
+        }
+
+        return try {
+            waitTarget.get(timeoutMs, TimeUnit.MILLISECONDS) && isApproved(host)
+        } catch (_: Exception) {
+            false
+        } finally {
+            if (created != null) {
+                synchronized(lock) {
+                    val active = pending
+                    if (active != null && active.decision === created.decision) {
+                        pending = null
+                        active.decision.complete(false)
+                        onApprovalChanged(null)
+                    }
+                }
+            }
+        }
+    }
+
+    fun decide(id: Long, allow: Boolean) {
+        synchronized(lock) {
+            val active = pending ?: return
+            if (active.request.id != id) return
+            val grant = allow && !closed && approved == null
+            if (grant) approved = active.host
+            pending = null
+            active.decision.complete(grant)
+            onApprovalChanged(null)
+        }
+    }
+
+    override fun close() {
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            approved = null
+            val active = pending
+            pending = null
+            if (active != null) {
+                active.decision.complete(false)
+                onApprovalChanged(null)
+            }
+        }
+    }
+}
 
 /** One explicitly chosen DACIt peer. No public unauthenticated receiver by default. */
 internal class DacItReceiver(
     private val listener: Bpa1ReceiverServer.Listener,
     private val status: (String) -> Unit,
     private val metadata: (ParsedMetaPayload) -> Unit,
+    private val onApprovalChanged: (PcApprovalRequest?) -> Unit = {},
 ) : Closeable {
     var context: android.content.Context? = null
     var options: DacItOptions? = null
@@ -122,6 +266,7 @@ internal class DacItReceiver(
             closed = true
             lease?.wifiBoost?.close()
         }
+        pcGate?.close()
         links.forEach { runCatching { it.close() } }
         links.clear()
     }
@@ -223,16 +368,20 @@ internal class DacItReceiver(
         if (previous === meta) meta = null
     }
 
-    private val pcPeer = java.util.concurrent.atomic.AtomicReference<InetAddress?>(null)
+    @Volatile private var pcGate: PcPeerGate? = null
     private val controlSlots = Semaphore(8)
     @Volatile private var activeControlSocket: Socket? = null
-    private fun serve(server: ServerSocket, trusted: InetAddress?, block: (Socket) -> Unit) {
+
+    fun decidePcApproval(id: Long, allow: Boolean) {
+        pcGate?.decide(id, allow)
+    }
+
+    private fun serve(server: ServerSocket, gate: PcPeerGate, block: (Socket) -> Unit) {
         while (!closed) {
             val socket = own(server.accept())
             try {
                 val host = socket.inetAddress
-                if (trusted == null && host is Inet4Address && host.isSiteLocalAddress) pcPeer.compareAndSet(null, host)
-                if (host == (trusted ?: pcPeer.get()) && !closed) {
+                if (!closed && gate.authorize(host)) {
                     socket.tcpNoDelay = true
                     block(socket)
                 }
@@ -245,8 +394,10 @@ internal class DacItReceiver(
 
     fun quick(name: String) {
         val tickets = JoinTickets()
-        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
-        val discovery = own(DatagramSocket(DISCO_PORT))
+        val bindAddr = listenBindAddress(context)
+        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(bindAddr, PORT)) }
+        // Discovery stays on wildcard so limited UDP broadcasts still arrive on Linux/Android.
+        val discovery = own(DatagramSocket(null)).apply { reuseAddress = true; bind(InetSocketAddress(DISCO_PORT)) }
         val label = (RESPONSE + name.take(42)).toByteArray()
         thread(isDaemon = true, name = "DazzItDiscovery") {
             runCatching {
@@ -296,125 +447,141 @@ internal class DacItReceiver(
 
     fun lan(address: String, udp: Boolean, pc: Boolean = false) {
         val trusted = if (pc && address.isBlank() && !udp) null else trustedPeer(address)
-        val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(CMD_PORT)) }
-        thread(isDaemon = true, name = "DACItControl") {
-            runCatching {
-                while (!closed && !control.isClosed) {
-                    val socket = own(control.accept())
-                    val host = socket.inetAddress
-                    if (trusted == null && host is Inet4Address && host.isSiteLocalAddress) {
-                        pcPeer.compareAndSet(null, host)
-                    }
-                    if (host != (trusted ?: pcPeer.get()) || closed || !controlSlots.tryAcquire()) {
-                        links.remove(socket)
-                        runCatching { socket.close() }
-                        continue
-                    }
-                    thread(isDaemon = true, name = "DACItControlClient") {
-                        try {
-                            socket.tcpNoDelay = true
-                            socket.keepAlive = true // Ends links whose device has gone away.
-                            socket.soTimeout = CONTROL_READ_TIMEOUT_MS
-                            val out = socket.getOutputStream()
-                            activeControlSocket = socket
-                            commandOut = out
-                            caps()?.let { out.write(it) }
-                            val input = socket.getInputStream()
-                            val buffer = ByteArray(4096)
-                            val commandParser = parser()
-                            while (!closed && !socket.isClosed) {
-                                val count = try {
-                                    input.read(buffer)
-                                } catch (_: SocketTimeoutException) {
-                                    // A sender may stay quiet for long before it plays.
-                                    continue
-                                }
-                                if (count < 0) break
-                                if (count > 0) commandParser.feedBytes(buffer, 0, count)
-                            }
-                        } catch (_: Exception) {
-                            // Never let one stalled control client block others.
-                        } finally {
-                            if (activeControlSocket === socket) {
-                                activeControlSocket = null
-                                commandOut = null
-                                if (paused && !closed) {
-                                    lead.resume()
-                                    paused = false
-                                    if (active) listener.onResume()
-                                }
-                            }
+        val gate = PcPeerGate(trusted, onApprovalChanged = onApprovalChanged)
+        synchronized(this) {
+            if (closed) return
+            pcGate = gate
+        }
+        try {
+            val bindAddr = listenBindAddress(context)
+            val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(bindAddr, CMD_PORT)) }
+            thread(isDaemon = true, name = "DACItControl") {
+                runCatching {
+                    while (!closed && !control.isClosed) {
+                        val socket = own(control.accept())
+                        val host = socket.inetAddress
+                        if (closed || (trusted != null && host != trusted) ||
+                            (trusted == null && (host !is Inet4Address || !host.isSiteLocalAddress)) ||
+                            !controlSlots.tryAcquire()) {
                             links.remove(socket)
                             runCatching { socket.close() }
-                            controlSlots.release()
+                            continue
+                        }
+                        thread(isDaemon = true, name = "DACItControlClient") {
+                            try {
+                                if (!gate.authorize(host) || closed || socket.isClosed) return@thread
+                                socket.tcpNoDelay = true
+                                socket.keepAlive = true // Ends links whose device has gone away.
+                                socket.soTimeout = CONTROL_READ_TIMEOUT_MS
+                                val out = socket.getOutputStream()
+                                activeControlSocket = socket
+                                commandOut = out
+                                caps()?.let { out.write(it) }
+                                val input = socket.getInputStream()
+                                val buffer = ByteArray(4096)
+                                val commandParser = parser()
+                                while (!closed && !socket.isClosed) {
+                                    val count = try {
+                                        input.read(buffer)
+                                    } catch (_: SocketTimeoutException) {
+                                        // A sender may stay quiet for long before it plays.
+                                        continue
+                                    }
+                                    if (count < 0) break
+                                    if (count > 0) commandParser.feedBytes(buffer, 0, count)
+                                }
+                            } catch (_: Exception) {
+                                // Never let one stalled control client block others.
+                            } finally {
+                                if (activeControlSocket === socket) {
+                                    activeControlSocket = null
+                                    commandOut = null
+                                    if (paused && !closed) {
+                                        lead.resume()
+                                        paused = false
+                                        if (active) listener.onResume()
+                                    }
+                                }
+                                links.remove(socket)
+                                runCatching { socket.close() }
+                                controlSlots.release()
+                            }
                         }
                     }
                 }
             }
-        }
-        val discovery = own(DatagramSocket(DISCO_PORT))
-        thread(isDaemon = true, name = "DACItDiscovery") {
-            runCatching {
-                while (!closed) {
-                    val q = DatagramPacket(ByteArray(128), 128)
-                    discovery.receive(q)
-                    if ((q.address == trusted || (trusted == null && q.address.isSiteLocalAddress)) && String(q.data, 0, q.length) == "DAPDAC?") {
-                        val reply = ("DAPDAC!Dazz It|" + (caps()?.let { String(it, 6, it.size - 6) } ?: "{}")).toByteArray()
-                        discovery.send(DatagramPacket(reply, reply.size, q.address, q.port))
+            // Discovery stays on wildcard so limited UDP broadcasts still arrive on Linux/Android.
+            val discovery = own(DatagramSocket(null)).apply { reuseAddress = true; bind(InetSocketAddress(DISCO_PORT)) }
+            thread(isDaemon = true, name = "DACItDiscovery") {
+                runCatching {
+                    while (!closed) {
+                        val q = DatagramPacket(ByteArray(128), 128)
+                        discovery.receive(q)
+                        if (gate.canDiscover(q.address) && String(q.data, 0, q.length) == "DAPDAC?") {
+                            val body = if (gate.isApproved(q.address)) caps()?.let { String(it, 6, it.size - 6) } ?: "{}" else "{}"
+                            val reply = "DAPDAC!Dazz It|$body".toByteArray()
+                            discovery.send(DatagramPacket(reply, reply.size, q.address, q.port))
+                        }
                     }
                 }
             }
-        }
-        status(if (pc) "Ready for PC" else "Waiting for $address")
-        if (udp) return receiveUdp(requireNotNull(trusted))
-        val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
-        serve(server, trusted) { socket ->
-            try {
-                audioReply = socket.getOutputStream()
-                socket.soTimeout = 5000
-                val input = DataInputStream(socket.getInputStream().buffered(65536))
-                input.mark(4)
-                if (input.readInt() == SESSION) {
+            status(if (pc) "Ready for PC" else "Waiting for $address")
+            if (udp) return receiveUdp(requireNotNull(trusted), bindAddr)
+            val server = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(bindAddr, PORT)) }
+            serve(server, gate) { socket ->
+                try {
+                    audioReply = socket.getOutputStream()
+                    socket.soTimeout = 5000
+                    val input = DataInputStream(socket.getInputStream().buffered(65536))
+                    input.mark(4)
+                    if (input.readInt() == SESSION) {
+                        socket.soTimeout = 0
+                        session(input, address, Bpa1TransportMode.DACIT_TCP)
+                        return@serve
+                    }
+                    input.reset()
+                    require(input.readInt() == MAGIC)
+                    val sr = input.readInt()
+                    val channels = input.readInt()
+                    val code = input.readInt()
+                    val floating = code == ENC_PCM_FLOAT
+                    val fmt = pcmFormat(sr, if (floating) 2 else channels, if (floating) ENC_PCM_24 else code)
+                    require(channels in 1..2)
                     socket.soTimeout = 0
-                    session(input, address, Bpa1TransportMode.DACIT_TCP)
-                    return@serve
-                }
-                input.reset()
-                require(input.readInt() == MAGIC)
-                val sr = input.readInt()
-                val channels = input.readInt()
-                val code = input.readInt()
-                val floating = code == ENC_PCM_FLOAT
-                val fmt = pcmFormat(sr, if (floating) 2 else channels, if (floating) ENC_PCM_24 else code)
-                require(channels in 1..2)
-                socket.soTimeout = 0
-                begin(fmt, if (pc) "PC" else address, Bpa1TransportMode.DACIT_TCP)
-                val stride = if (floating) channels * 4 else fmt.channels * (fmt.bitDepth / 8)
-                val bytes = ByteArray(minOf(fmt.sampleRate / 50, 65535 / maxOf(6, stride)) * stride)
-                while (!closed) {
-                    var n = 0
-                    while (n < bytes.size) {
-                        val got = input.read(bytes, n, bytes.size - n)
-                        if (got < 0) break
-                        n += got
+                    begin(fmt, if (pc) "PC" else address, Bpa1TransportMode.DACIT_TCP)
+                    val stride = if (floating) channels * 4 else fmt.channels * (fmt.bitDepth / 8)
+                    val bytes = ByteArray(minOf(fmt.sampleRate / 50, 65535 / maxOf(6, stride)) * stride)
+                    while (!closed) {
+                        var n = 0
+                        while (n < bytes.size) {
+                            val got = input.read(bytes, n, bytes.size - n)
+                            if (got < 0) break
+                            n += got
+                        }
+                        require(n % stride == 0)
+                        if (n > 0 && floating) {
+                            val pcm = uniffi.dazzit_core.playerStereo(bytes.copyOf(n), 0u, channels.toUByte())
+                            push(fmt, pcm, pcm.size)
+                        } else if (n > 0) push(fmt, bytes, n)
+                        if (n < bytes.size) break
                     }
-                    require(n % stride == 0)
-                    if (n > 0 && floating) {
-                        val pcm = uniffi.dazzit_core.playerStereo(bytes.copyOf(n), 0u, channels.toUByte())
-                        push(fmt, pcm, pcm.size)
-                    } else if (n > 0) push(fmt, bytes, n)
-                    if (n < bytes.size) break
+                } finally {
+                    audioReply = null
+                    end()
+                    if (!closed && wasConnected) throw IOException("Sender disconnected")
                 }
-            } finally {
-                audioReply = null
-                end()
-                if (!closed && wasConnected) throw IOException("Sender disconnected")
             }
+        } finally {
+            gate.close()
+            synchronized(this) { if (pcGate === gate) pcGate = null }
         }
     }
 
-    private fun receiveUdp(trusted: InetAddress) {
-        val socket = own(DatagramSocket(PORT))
+    private fun receiveUdp(trusted: InetAddress, bindAddr: InetAddress?) {
+        val socket = own(DatagramSocket(null)).apply {
+            reuseAddress = true
+            bind(InetSocketAddress(bindAddr, PORT))
+        }
         socket.soTimeout = 40
         socket.receiveBufferSize = 512 * 1024
         var stream: Int? = null

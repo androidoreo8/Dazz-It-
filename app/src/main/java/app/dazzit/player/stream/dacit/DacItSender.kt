@@ -169,7 +169,7 @@ internal class DacItSender(
         }
         sessionPeers = peers
         options?.takeIf { it.room != null }?.let {
-            val room = sender.trackLink(WidditHub(it, roster, command, seek, changeMute))
+            val room = sender.trackLink(WidditHub(it, roster, command, seek, changeMute, listenBindAddress(context)))
             hub = room
             room.start()
         }

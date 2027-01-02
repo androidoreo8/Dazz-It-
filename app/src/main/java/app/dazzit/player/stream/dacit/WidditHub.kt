@@ -55,6 +55,7 @@ internal class WidditHub(
     val commands: (Int) -> Unit,
     val seek: (Long) -> Unit,
     val changeMute: (Boolean) -> Unit,
+    private val bindAddress: InetAddress? = null,
 ) : Closeable {
     private val tickets = JoinTickets()
     private val authLockout = AuthLockoutTracker(maxFailures = 5, cooldownNanos = 30_000_000_000L)
@@ -102,7 +103,9 @@ internal class WidditHub(
 
     fun start() {
         tcp.reuseAddress = true
-        tcp.bind(InetSocketAddress(PORT))
+        tcp.bind(InetSocketAddress(bindAddress, PORT))
+        // Discovery stays on wildcard so limited UDP broadcasts still arrive on Linux/Android.
+        udp.reuseAddress = true
         udp.bind(InetSocketAddress(DISCO_PORT))
         val query = hostProbe(requireNotNull(options.room))
         thread(isDaemon = true, name = "Widdit discovery") {
