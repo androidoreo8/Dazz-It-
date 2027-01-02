@@ -78,6 +78,10 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                 val input = field
                 if (input != null) TvKeyboard(input) { field = null }
                 else TvNavigation(state) { page ->
+                    if (page.kind == WheelKind.ROOT && page.arg == TvScreen.PLAYER.name) {
+                        TvPlayer(ui, vm, page, state)
+                        return@TvNavigation
+                    }
                     val rows = if (page.kind != WheelKind.ROOT) wheelRows(page, ui, vm, host)
                     else when (page.arg) {
                         TvScreen.LIBRARY.name -> listOf(
@@ -85,12 +89,9 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             LibraryCategory.PLAYLISTS, LibraryCategory.FOLDERS, LibraryCategory.LIKED,
                             LibraryCategory.SAVED,
                         ).map { category ->
-                            tvRow(category.label) { state.push(WheelPage(WheelKind.CATEGORY, category.label, category)) }
+                            val name = if (category == LibraryCategory.SONGS) "Songs" else category.label
+                            tvRow(name) { state.push(WheelPage(WheelKind.CATEGORY, name, category)) }
                         }
-                        TvScreen.PLAYER.name -> listOf(
-                            tvRow(if (ui.isPlaying) "Pause" else "Play") { vm.togglePlayPause(true) },
-                            tvRow("Queue") { state.push(WheelPage(WheelKind.QUEUE, "Queue")) },
-                        )
                         TvScreen.SETTINGS.name -> listOf(tvRow("Equalizer") { vm.toggleEqEnabled(!ui.eqEnabled) })
                         TvScreen.RECAP.name -> recapRows(ui, state)
                         TvScreen.RECENT.name -> recentRows(page, ui, vm, host)
