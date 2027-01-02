@@ -64,7 +64,7 @@ Settings are grouped into **Player**, **Library**, **Widgets**, **Audio**, **DSP
 - **Casting:** A few seconds of silence remain between songs when casting.
 - **MQA text badge:** Reads local FLAC tags to display a text label only — **no MQA unfolding or decoding**.
 - **Lyric video export:** DST audio is not supported.
-- **Repeat One:** Tapping skip restarts the current song.
+- **Some USB DACs:** A few models can sound garbled with Direct USB on. Turn Direct USB off for those until the next update.
 - **Being worked on (not in 3.0.0):** Mixxit+, Android TV, PC pairing, and preset rooms.
 
 ---
