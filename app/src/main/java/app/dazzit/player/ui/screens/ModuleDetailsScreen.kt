@@ -287,7 +287,7 @@ fun ModuleDetailsScreen(
                                     .filterNot { it.equals(originHost, ignoreCase = true) }
                                 if (extraDeclared.isEmpty()) {
                                     Text(
-                                        text = "This manifest declares an empty extra domain list — only the origin host is permitted.",
+                                        text = "No extra domains listed. Only the origin host is allowed.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.testTag("module_declared_domains_locked_note"),

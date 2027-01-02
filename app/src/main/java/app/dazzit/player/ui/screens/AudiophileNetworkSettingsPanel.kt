@@ -249,7 +249,7 @@ fun AudiophileNetworkServersCard(
                 OutlinedButton(
                     onClick = {
                         upnpBusy = true
-                        upnpStatus = "Scanning LAN via SSDP multicast…"
+                        upnpStatus = "Scanning your network…"
                         scope.launch {
                             val found = withContext(Dispatchers.IO) { UpnpDlnaClient.discoverMediaServers(timeoutMs = 2_500) }
                             upnpServers = found
@@ -266,7 +266,7 @@ fun AudiophileNetworkServersCard(
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (upnpBusy) "Scanning…" else "Discover LAN Servers")
+                    Text(if (upnpBusy) "Scanning…" else "Find network servers")
                 }
             }
             upnpStatus?.let { status ->

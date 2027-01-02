@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -372,7 +373,18 @@ fun PeqScreen(
                                     .weight(1f)
                                     .testTag("eq_pin_device_button"),
                             ) {
-                                Text(if (linkedProfile != null) "Pin fallback" else "Pin to ${uiState.activeOutputDeviceType.name.replace('_', ' ')}")
+                                val deviceLabel = when (uiState.activeOutputDeviceType) {
+                                    app.dazzit.player.core.OutputDeviceType.USB_DAC -> "USB DAC"
+                                    app.dazzit.player.core.OutputDeviceType.BLUETOOTH -> "Bluetooth"
+                                    app.dazzit.player.core.OutputDeviceType.SPEAKER -> "Speaker"
+                                    app.dazzit.player.core.OutputDeviceType.HEADSET -> "Headphones"
+                                    app.dazzit.player.core.OutputDeviceType.OTHER -> "this output"
+                                }
+                                Text(
+                                    text = if (linkedProfile != null) "Pin default" else "Pin to $deviceLabel",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             if (pinnedForDevice != null) {
                                 TextButton(
@@ -451,7 +463,9 @@ fun PeqScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = if (short) 12.dp else 16.dp, vertical = 12.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.wrapContentSize().padding(horizontal = if (short) 12.dp else 16.dp, vertical = 12.dp),
                                 )
                             }
                         }
@@ -1230,6 +1244,7 @@ private fun PeqBandCard(
                 )
                 Surface(
                     modifier = Modifier
+                        .defaultMinSize(minHeight = 44.dp)
                         .applePressScale(0.95f)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onUpdate(band.copy(kind = kind)) }
@@ -1240,7 +1255,9 @@ private fun PeqBandCard(
                         text = kind.code,
                         style = MonoSmStyle,
                         color = chipFg,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.wrapContentSize().padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }
             }

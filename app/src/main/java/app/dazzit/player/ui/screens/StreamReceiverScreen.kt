@@ -267,9 +267,9 @@ fun StreamReceiverScreen(
                                         contentDescription = "USB AOA",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    Column {
+                                    Column(Modifier.weight(1f)) {
                                         Text(
-                                            text = "USB Accessory (AOA)",
+                                            text = "USB Accessory",
                                             style = MaterialTheme.typography.titleSmall,
                                         )
                                         Text(
@@ -440,8 +440,25 @@ fun StreamReceiverScreen(
                                 )
 
                                 uiState.outputFacts?.let { facts ->
+                                    val deviceText = when (facts.deviceType) {
+                                        app.dazzit.player.core.OutputDeviceType.USB_DAC -> "USB DAC"
+                                        app.dazzit.player.core.OutputDeviceType.BLUETOOTH -> "Bluetooth"
+                                        app.dazzit.player.core.OutputDeviceType.SPEAKER -> "Speaker"
+                                        app.dazzit.player.core.OutputDeviceType.HEADSET -> "Headphones"
+                                        app.dazzit.player.core.OutputDeviceType.OTHER -> "Other output"
+                                    }
+                                    val mixerText = when (facts.mixerBehaviorGranted) {
+                                        app.dazzit.player.core.MixerBehavior.BIT_PERFECT -> "Bit-Perfect"
+                                        app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT -> "Direct USB"
+                                        app.dazzit.player.core.MixerBehavior.DEFAULT -> "Android mixer"
+                                        app.dazzit.player.core.MixerBehavior.UNSPECIFIED -> "Unconfirmed"
+                                    }
+                                    val verificationText = when (facts.verification) {
+                                        app.dazzit.player.core.Verification.VERIFIED -> "Verified"
+                                        app.dazzit.player.core.Verification.ASSUMED -> "Assumed"
+                                    }
                                     Text(
-                                        text = "Output: ${facts.deviceType.name}, ${facts.mixerBehaviorGranted.name}, ${facts.verification.name}" +
+                                        text = "Output: $deviceText, $mixerText, $verificationText" +
                                             (uiState.usbSelectedAltSummary?.let { " ($it)" } ?: ""),
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

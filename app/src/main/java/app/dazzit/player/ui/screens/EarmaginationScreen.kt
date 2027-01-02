@@ -505,7 +505,7 @@ fun EarmaginationScreen(
                                 Text(
                                     text = when {
                                         curvesLoading && state.sourceModel != null && state.targetModel != null -> "Computing EQ…"
-                                        sameModel -> "Same model — no EQ needed"
+                                        sameModel -> "Same model, no EQ needed"
                                         !dspReady -> "Choose both models first"
                                         state.enabled -> "Auto keeps peaks below 0 dBFS"
                                         else -> "Adjust or reset auto headroom"
@@ -579,7 +579,7 @@ fun EarmaginationScreen(
                         subtitle = when {
                             state.enabled -> "Hear as ${state.targetModel?.displayLabel ?: "Target"}"
                             curvesLoading && state.sourceModel != null && state.targetModel != null -> "Loading curves…"
-                            sameModel -> "Same model — no EQ needed"
+                            sameModel -> "Same model, no EQ needed"
                             dspReady -> "Tap to apply target sound"
                             else -> "Pick both models first"
                         },

@@ -335,7 +335,7 @@ internal fun DazzWazzitLeaderboardTab(
                     androidx.compose.material3.OutlinedTextField(
                         value = importPackText,
                         onValueChange = { importPackText = it },
-                        label = { Text("Paste DAZZC1: or DAZZL1: code") },
+                        label = { Text("Paste friend pack code") },
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -368,7 +368,7 @@ internal fun DazzWazzitLeaderboardTab(
                                 }
                                 Toast.makeText(
                                     packCtx,
-                                    if (decoded.isNotEmpty()) "Merged ${decoded.size} friend(s)!" else "Invalid DAZZC1/DAZZL1 code",
+                                    if (decoded.isNotEmpty()) "Merged ${decoded.size} friend(s)!" else "Invalid friend pack code",
                                     Toast.LENGTH_SHORT,
                                 ).show()
                                 importPackText = ""
@@ -484,7 +484,7 @@ internal fun DazzWazzitLeaderboardTab(
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
                 Text(
-                    text = "Share Group Leaderboard (DAZZC1)",
+                    text = "Share Group Leaderboard",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
