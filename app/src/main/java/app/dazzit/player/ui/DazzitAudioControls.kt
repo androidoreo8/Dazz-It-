@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun clampSeekPositionMs(positionMs: Long, durationMs: Long): Long =
+    if (durationMs > 0L) positionMs.coerceIn(0L, durationMs) else positionMs.coerceAtLeast(0L)
+
 internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = false) {
     if (!fromRoom && _uiState.value.transportLocked) return
     waitingAdvance?.cancel()
@@ -52,7 +55,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = fa
         return
     }
     listening.flush()
-    val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
+    val clamped = clampSeekPositionMs(positionMs, _uiState.value.durationMs)
     if (recapPreviewSession != null) {
         val snapshot = recapPreviewSession?.snapshot
         abandonRecapPreview()
@@ -69,6 +72,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = fa
     } else {
         localEngine.seekTo(clamped)
     }
+    if (_uiState.value.widditPlayback.onlineGuest) widditPersonalQueue?.markTouched()
     _uiState.update { it.copy(positionMs = clamped) }
     if (!fromRoom) publishGuestCommand()
     syncMediaSession(force = true)
@@ -86,6 +90,7 @@ internal fun DazzitViewModel.stopAndResetImpl() {
     if (castDelegate.isInitialized()) cast.release()
     stopDacIt()
     stopStreamSender()
+    cancelWidditMatchSearch()
     streamJob?.cancel()
     cancelMechanicalGate()
     resumeSource = null

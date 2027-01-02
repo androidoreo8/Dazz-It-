@@ -55,7 +55,7 @@ import app.dazzit.player.ui.hig.HigSheet
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
-import app.dazzit.player.ui.hig.cardVeil
+import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.XmbColorTheme
 import app.dazzit.player.ui.theme.appColorScheme
 import app.dazzit.player.ui.theme.contrastingInk
@@ -79,8 +79,7 @@ internal fun ThemeAccentCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(HigRadius.group))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -152,19 +151,25 @@ private fun AccentChip(
     tag: String,
     onClick: () -> Unit,
 ) {
+    val higColors = rememberHigColors()
     Row(
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f),
+                else higColors.tertiaryGroupedBackground,
             )
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(999.dp),
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                } else {
+                    Modifier
+                },
             )
             .clickable(onClick = onClick)
             .semantics { this.selected = selected }
@@ -238,8 +243,7 @@ private fun CustomAccentSheet(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .settingsRowSurface(nested = true)
                         .padding(HigSpacing.x2),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,

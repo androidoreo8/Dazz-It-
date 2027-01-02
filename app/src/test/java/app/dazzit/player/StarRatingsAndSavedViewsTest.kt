@@ -227,6 +227,13 @@ class StarRatingsAndSavedViewsTest {
         assertEquals("v2", decodedUnknown.first().id)
         assertTrue(decodedUnknown.first().query.onlyDsd)
     }
+
+    @Test
+    fun damagedSavedViewsJsonReturnsEmptyList() {
+        for (bad in listOf("not-json", "{", """{"views":[]}""", """[{"id":"missing-fields"}]""")) {
+            assertEquals(emptyList<SavedLibraryView>(), LibrarySavedViewsStore.decodeViews(bad))
+        }
+    }
 }
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)

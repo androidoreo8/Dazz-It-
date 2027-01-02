@@ -81,7 +81,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -192,15 +191,14 @@ internal fun ScrobblingCard(vm: DazzitViewModel) {
     var authError by remember { mutableStateOf<String?>(null) }
     var authBusy by remember { mutableStateOf(false) }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_scrobbling_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -243,8 +241,7 @@ internal fun ScrobblingCard(vm: DazzitViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .settingsRowSurface(nested = true)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("scrobble_service_row_${service.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +365,6 @@ internal fun ScrobblingCard(vm: DazzitViewModel) {
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-        }
     }
 
     activeLoginService?.let { service ->

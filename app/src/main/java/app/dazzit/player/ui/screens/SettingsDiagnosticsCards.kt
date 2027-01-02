@@ -37,7 +37,9 @@ internal fun DiagnosticsActionRow(
     onResetStats: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (LocalGroupedRows.current) Modifier.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
@@ -45,9 +47,7 @@ internal fun DiagnosticsActionRow(
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .applePressScale(0.97f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .settingsRowSurface(nested = true, shape = SettingsControlShape)
                 .clickable(onClick = onCopyReport)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("diagnostics_copy_report"),
@@ -73,9 +73,7 @@ internal fun DiagnosticsActionRow(
                 .weight(1f)
                 .defaultMinSize(minHeight = 48.dp)
                 .applePressScale(0.97f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .settingsRowSurface(nested = true, shape = SettingsControlShape)
                 .clickable(onClick = onResetStats)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("diagnostics_reset_stats"),
@@ -104,8 +102,7 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("diagnostics_overview_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -180,15 +177,21 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
         stat.lagginessScore >= 20f -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
+    val hasWarningBorder = stat.frameCount >= 10 && stat.lagginessScore >= 20f
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                width = 1.dp,
-                color = statusColor.copy(alpha = 0.30f),
-                shape = RoundedCornerShape(14.dp),
+            .settingsRowSurface()
+            .then(
+                if (hasWarningBorder) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = statusColor.copy(alpha = 0.30f),
+                        shape = SettingsCardShape,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("diagnostics_loc_${stat.location.lowercase().replace(' ', '_')}"),
@@ -262,8 +265,7 @@ internal fun DiagnosticsOperationsCard(ops: List<FeatureOpStats>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("diagnostics_ops_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -206,15 +205,14 @@ private fun AddonSourcesCard(
         }
     }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_addon_sources_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -326,23 +324,10 @@ private fun AddonSourcesCard(
                         "${securityState.userApprovedHosts.size} Fallback Hosts"
                     else -> "Origin-Only"
                 }
-                val cardBg = if (entry.enabled) {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(cardBg)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                alpha = if (entry.enabled) 0.55f else 0.25f,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                        )
+                        .settingsRowSurface(nested = true)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("addon_source_row_${entry.id}"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -470,8 +455,7 @@ private fun AddonSourcesCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .settingsRowSurface(nested = true)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -556,7 +540,6 @@ private fun AddonSourcesCard(
                 }
             }
             }
-        }
     }
 
     pendingInstallUrl?.let { candidateUrl ->

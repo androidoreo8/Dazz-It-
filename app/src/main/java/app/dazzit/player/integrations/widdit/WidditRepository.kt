@@ -34,6 +34,23 @@ internal fun resolveWidditDisplayName(
         ?: "Listener"
 }
 
+internal fun guestLeaveFields(
+    uid: String,
+    hostUid: String,
+    roomStatus: String,
+    memberUids: List<String>,
+    memberNames: Map<String, Any?>,
+): Map<String, Any>? {
+    if (roomStatus != "active" || uid == hostUid || uid !in memberUids) return null
+    val remainingUids = memberUids.filterNot { it == uid }
+    if (remainingUids.isEmpty() || remainingUids.size != memberUids.size - 1) return null
+    val remainingNames = memberNames.filterKeys { it != uid }
+    return mapOf(
+        "memberUids" to remainingUids,
+        "memberNames" to remainingNames,
+    )
+}
+
 class WidditFirestoreRepository(
     private val db: FirebaseFirestore,
 ) {
@@ -65,6 +82,7 @@ class WidditFirestoreRepository(
         initialTrackSource: String = "none",
         playing: Boolean = false,
         positionMs: Long = 0L,
+        playbackEpochMs: Long = System.currentTimeMillis(),
     ): Result<String> {
         var activePath = "widdit_rooms"
         return try {
@@ -108,7 +126,7 @@ class WidditFirestoreRepository(
                     "trackSource" to safeSource,
                     "playing" to playing,
                     "positionMs" to positionMs.coerceIn(0L, 86_400_000L),
-                    "playbackEpochMs" to System.currentTimeMillis().coerceAtLeast(0L),
+                    "playbackEpochMs" to playbackEpochMs.coerceAtLeast(0L),
                     "sharedQueue" to emptyList<Map<String, Any>>(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
@@ -368,15 +386,28 @@ class WidditFirestoreRepository(
             if (room.hostUid == uid) {
                 return closeRoom(code)
             }
-            val remainingUids = room.memberUids.filterNot { it == uid }
-            val remainingNames = room.memberNames.filterKeys { it != uid }
-            db.collection("widdit_rooms").document(code).update(
-                mapOf(
-                    "memberUids" to remainingUids,
-                    "memberNames" to remainingNames,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            ).await()
+            val roomRef = db.collection("widdit_rooms").document(code)
+            db.runTransaction { tx ->
+                val live = tx.get(roomRef)
+                if (!live.exists()) return@runTransaction null
+                val members = (live.get("memberUids") as? List<*>).orEmpty().filterIsInstance<String>()
+                val names = (live.get("memberNames") as? Map<*, *>).orEmpty()
+                    .entries
+                    .mapNotNull { (k, v) -> (k as? String)?.let { it to v } }
+                    .toMap()
+                val update = guestLeaveFields(
+                    uid = uid,
+                    hostUid = live.getString("hostUid").orEmpty(),
+                    roomStatus = live.getString("roomStatus").orEmpty(),
+                    memberUids = members,
+                    memberNames = names,
+                ) ?: return@runTransaction null
+                tx.update(
+                    roomRef,
+                    update + ("updatedAt" to FieldValue.serverTimestamp()),
+                )
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

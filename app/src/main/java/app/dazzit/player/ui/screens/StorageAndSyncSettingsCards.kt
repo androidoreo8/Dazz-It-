@@ -37,7 +37,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -90,15 +89,14 @@ internal fun StorageAndDownloadsSettingsCard(
         if (uri != null) vm.setCustomCacheFolderUri(uri)
     }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_storage_downloads_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -126,13 +124,7 @@ internal fun StorageAndDownloadsSettingsCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(
-                        0.75.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                        RoundedCornerShape(12.dp),
-                    )
+                    .settingsRowSurface(nested = true)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -413,7 +405,6 @@ internal fun StorageAndDownloadsSettingsCard(
                     }
                 }
             }
-        }
     }
 }
 
@@ -503,15 +494,14 @@ internal fun YoutubeMusicPlaylistSyncCard(
     val isSignedIn = vm.musicLogin.isSignedIn
     val isSyncing = uiState.isSyncingYoutubePlaylists
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_ytm_playlist_sync_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -633,6 +623,5 @@ internal fun YoutubeMusicPlaylistSyncCard(
                     modifier = Modifier.testTag("ytm_auto_sync_toggle"),
                 )
             }
-        }
     }
 }

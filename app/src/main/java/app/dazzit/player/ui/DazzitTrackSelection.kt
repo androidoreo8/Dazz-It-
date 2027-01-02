@@ -113,12 +113,16 @@ internal fun DazzitViewModel.choose(
                     askedOnOpen = true
                     if (attempt.current || track.canPlayOffline()) {
                         choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed, deckLoad, automatic)
-                    } else playbackQueue.onStreamFailure(track, consumed)
+                    } else {
+                        playbackQueue.onStreamFailure(track, consumed)
+                        if (bufferingAdvance) markQueueStopped()
+                    }
                 }
             }
             return
         }
     }
+    if (policy.onlineGuest) widditPersonalQueue?.markTouched()
     // USB permission can re-enter choose(). Consume the saved position
     // only once the request can proceed to playback.
     resumeSource = restoredCheckpointPendingStartMs
@@ -126,6 +130,18 @@ internal fun DazzitViewModel.choose(
         ?.let { track.id to it }
     restoredCheckpointPendingStartMs = null
     val options = _uiState.value.streaming
+    var handedToPlayer = false
+    fun launchPreparation(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) = viewModelScope.launch {
+        try {
+            block()
+        } finally {
+            // All attempts (preload, resolver retries and local fallback) share this selection.
+            // A cancelled, superseded job must never stop the replacement.
+            if (!handedToPlayer && selectionId == selection && bufferingAdvance &&
+                !(deckLoad?.shared == true && sharedSelection == null)
+            ) markQueueStopped()
+        }
+    }
     fun play(chosen: LibraryTrack, reader: ReadAhead? = null, checkStart: () -> Boolean = { true }) {
         if (route != null) {
             if (route !== outgoing.get()) { reader?.close(); return }
@@ -146,17 +162,18 @@ internal fun DazzitViewModel.choose(
             resumeSource = chosen.id to reader.introCueMs
         }
         playPrepared(chosen, history, reader, bypassMechanicalGate, checkStart)
+        handedToPlayer = true
     }
     // Bypass saved online replacements and stream resolution for local copies.
     if (state.localOnly || track.isOfflineDownload()) return play(track)
     if (ServerLinks.isServerTrack(track.id)) {
         val ref = ServerLinks.parse(track.id)
         if (ref == null || state.settings.resolveServer(ref) == null) {
-            recoverSharedTrack(selection)
+            if (!recoverSharedTrack(selection) && bufferingAdvance) markQueueStopped()
             return setTransientStatus("Reconnect your music server in Settings")
         }
         if (track.codec.isDsd()) {
-            recoverSharedTrack(selection)
+            if (!recoverSharedTrack(selection) && bufferingAdvance) markQueueStopped()
             return setTransientStatus("Open DSD files from local storage")
         }
         // The player sees a stable identifier. Only ServerBytes opens authenticated requests.
@@ -168,11 +185,19 @@ internal fun DazzitViewModel.choose(
     val streamKey = videoId ?: track.id
     if (!automatic) preloads.refusals.remove(streamKey)
     val playbackSession = attempt.session
+    fun stopGuestPlayback() {
+        val live = _uiState.value
+        if (!live.widditPlayback.onlineGuest) return
+        if (live.isPlaying) live.activeTrack?.let { pauseMain(it, live) } ?: markQueueStopped()
+    }
     fun stopOnlineAttempt(message: String, reader: ReadAhead? = null) {
         reader?.close()
         if (recoverSharedTrack(selection)) return
-        playbackQueue.onStreamFailure(track, consumed)
-        if (automatic && _uiState.value.isPlaying) markQueueStopped()
+        if (_uiState.value.widditPlayback.onlineGuest) stopGuestPlayback()
+        else {
+            playbackQueue.onStreamFailure(track, consumed)
+            if (automatic && _uiState.value.isPlaying) markQueueStopped()
+        }
         _uiState.update { it.withStreamFailure(StreamFailureAction.UNKNOWN, videoId, message) }
     }
     fun stalePreparation(reader: ReadAhead?): Boolean {
@@ -229,7 +254,7 @@ internal fun DazzitViewModel.choose(
         _uiState.update {
             it.copy(statusEvent = statusMessage("Finding a match…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
         }
-        streamJob = viewModelScope.launch {
+        streamJob = launchPreparation launch@{
             var reader: ReadAhead? = null
             val failures = MatchFailures()
             val matched = try {
@@ -270,7 +295,8 @@ internal fun DazzitViewModel.choose(
                     // A refused candidate says nothing about the original recording.
                     val message = playbackRefusalMessage(e, playbackSession, musicLogin.session)
                     preloads.refusals[streamKey] = message
-                    playbackQueue.onStreamFailure(track, consumed)
+                    if (_uiState.value.widditPlayback.onlineGuest) stopGuestPlayback()
+                    else playbackQueue.onStreamFailure(track, consumed)
                     if (automatic || deckLoad?.shared == true) localOrStop(message) else setTransientStatus(message)
                     return@launch
                 }
@@ -302,7 +328,7 @@ internal fun DazzitViewModel.choose(
         return
     }
     if (track.id.startsWith("byos:")) {
-        streamJob = viewModelScope.launch {
+        streamJob = launchPreparation launch@{
             var pending: ReadAhead? = null
             try {
                 val (prepared, reader) = withContext(Dispatchers.IO) {
@@ -324,7 +350,7 @@ internal fun DazzitViewModel.choose(
     _uiState.update {
         it.copy(statusEvent = statusMessage("Loading song…"), smartDjActive = it.smartDjActive && deckLoad?.shared == true)
     }
-    streamJob = viewModelScope.launch {
+    streamJob = launchPreparation launch@{
         var reader: ReadAhead? = null
         val prepared = try {
             if (usePreload()) return@launch
@@ -366,7 +392,8 @@ internal fun DazzitViewModel.choose(
             }
             if (!failure.isTerminalProviderRefusal() && (isOffline(getApplication()) || isConnectionTrouble(failure))) {
                 if (recoverSharedTrack(selection)) return@launch
-                playbackQueue.onStreamFailure(track, consumed)
+                if (_uiState.value.widditPlayback.onlineGuest) stopGuestPlayback()
+                else playbackQueue.onStreamFailure(track, consumed)
                 setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                 return@launch
             }
@@ -380,7 +407,8 @@ internal fun DazzitViewModel.choose(
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
             if (recoverSharedTrack(selection)) return@launch
-            playbackQueue.onStreamFailure(track, consumed, action)
+            if (_uiState.value.widditPlayback.onlineGuest) stopGuestPlayback()
+            else playbackQueue.onStreamFailure(track, consumed, action)
             val message = playbackRefusalMessage(failure, playbackSession, musicLogin.session)
             _uiState.update { it.withStreamFailure(action, track.videoId, message) }
             return@launch

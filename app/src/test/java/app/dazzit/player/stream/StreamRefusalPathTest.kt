@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import app.dazzit.player.hardware.StreamDownloadCandidate
 import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.hardware.PlaybackSessionBridge
+import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.beginTrackSelection
 import app.dazzit.player.ui.matchOfflineRecording
@@ -418,23 +420,65 @@ class StreamRefusalPathTest {
             403 to ""
         }
         val vm = player(http)
+        val memory = vm.smartMemory
         try {
             vm.prefetchUpcomingStreamTrack()
             await { started.count == 0L }
-            vm.advancePlayback(manual = false)
+            vm._uiState.update { it.copy(isPlaying = true) }
+            vm.onTrackFinished()
             await { vm.waitingAdvance != null }
             // Well past the old 1.5 second limit on the main thread's clock.
             ShadowLooper.idleMainLooper(5L, TimeUnit.SECONDS)
             assertTrue(vm.streamJob?.isActive == true)
+            val waiting = PlaybackSessionBridge.currentSnapshot()
+            assertTrue(waiting.buffering && waiting.needsForeground)
+            assertFalse(waiting.isPlaying)
+            assertEquals("current", waiting.track?.id)
+            assertSame(memory, vm.smartMemory)
             assertEquals(1, http.authorized.size)
         } finally {
             finish.countDown()
         }
         await { vm.streamJob?.isCompleted == true }
+        assertFalse(PlaybackSessionBridge.currentSnapshot().needsForeground)
+        assertEquals(PlaybackState.Stopped, vm.uiState.value.playbackState)
         assertTrue(vm.streamPreloads.refusals.containsKey(id))
         assertEquals(1, http.authorized.size)
         assertEquals(listOf(track), vm.uiState.value.upNextQueue)
         assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("403"))
+    }
+
+    @Test fun pauseDuringCatalogResolutionCancelsTheAdvance() {
+        val finish = CountDownLatch(1)
+        val vm = player(Replies {
+            check(finish.await(10, TimeUnit.SECONDS))
+            403 to ""
+        })
+        val catalog = track.copy(id = "spotify:catalog", videoId = null)
+        vm._uiState.update { it.copy(isPlaying = true, upNextQueue = listOf(catalog), smartDjUpcoming = listOf(catalog)) }
+        try {
+            vm.onTrackFinished()
+            assertTrue(PlaybackSessionBridge.currentSnapshot().buffering)
+            vm.sessionTransport.onPauseFromSession()
+            await { vm.uiState.value.playbackState is PlaybackState.Stopped }
+            assertFalse(PlaybackSessionBridge.currentSnapshot().needsForeground)
+        } finally { finish.countDown() }
+        await { vm.streamJob?.isCompleted == true }
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(listOf(catalog), vm.uiState.value.upNextQueue)
+    }
+
+    @Test fun unconfiguredServerAdvanceStopsCleanlyWithoutPlaying() {
+        val vm = player(Replies { 500 to "" })
+        val memory = vm.smartMemory
+        val server = track.copy(id = "subsonic:missing:song1", videoId = null, uri = null)
+        vm._uiState.update { it.copy(isPlaying = true, upNextQueue = listOf(server), smartDjUpcoming = listOf(server)) }
+        vm.onTrackFinished()
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(PlaybackState.Stopped, vm.uiState.value.playbackState)
+        assertFalse(PlaybackSessionBridge.currentSnapshot().needsForeground)
+        assertSame(memory, vm.smartMemory)
+        assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("music server"))
     }
 
     @Test fun passingTroubleInAPreloadStillGetsANormalTry() {
@@ -445,7 +489,10 @@ class StreamRefusalPathTest {
             started.countDown()
             check(finish.await(10, TimeUnit.SECONDS))
             // Only the normal attempt, after the preload has ended, sees the refusal.
-            if (vm.streamPreloads.running.isEmpty()) 403 to "" else 503 to ""
+            if (vm.streamPreloads.running.isEmpty()) {
+                assertTrue(PlaybackSessionBridge.currentSnapshot().buffering)
+                403 to ""
+            } else 503 to ""
         }
         vm = player(http)
         try {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+<defs>
+ <linearGradient id="g" x2="0" y2="1"><stop stop-color="#f85b27"/><stop offset=".75" stop-color="#ffd57d"/></linearGradient>
+ <pattern id="ink" width="6" height="5" patternUnits="userSpaceOnUse"><path d="M0 1h6" stroke="#9d191b"/></pattern>
+</defs>
+<rect width="600" height="600" fill="url(#g)"/>
+<circle cx="377" cy="204" r="141" fill="#fff2b1"/>
+<path d="M0 171Q94 186 201 273T600 347V600H0" fill="#b32422"/>
+<path d="M600 200C372 222 331 390 0 312V600H600" fill="#ff9d37"/>
+<path d="M600 223Q503 406 0 353V600H600" fill="url(#ink)"/>
+<path d="M0 251Q268 299 393 388T600 431V600H0" fill="#fa5624"/>
+<path d="M0 254Q251 342 282 405L41 537 0 500" fill="#761b26"/>
+<path d="M600 325C314 333 204 538 0 480V600H600" fill="#371727"/>
+<path d="M412 321l-6-24 6-17 5 17-2 24-3-12z" fill="#351219"/><circle cx="412" cy="277" r="4" fill="#351219"/>
+<g fill="#fff5cb" font-family="Georgia,serif"><text x="21" y="545" font-size="88" letter-spacing="-5">Sun Courier</text><text x="32" y="579" font-size="19" letter-spacing="10">AVEN RO</text></g>
+</svg>

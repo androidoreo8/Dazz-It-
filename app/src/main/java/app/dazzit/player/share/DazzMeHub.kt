@@ -46,7 +46,7 @@ import app.dazzit.player.ui.hig.rememberPopupCardSurface
 
 internal object DazzMeHub {
     // A known published release, independent of the local development build.
-    private const val PUBLIC_VERSION = "2.5.0"
+    private const val PUBLIC_VERSION = "3.0.0"
     private sealed interface Page {
         data object Menu : Page
         data object ShareRelease : Page

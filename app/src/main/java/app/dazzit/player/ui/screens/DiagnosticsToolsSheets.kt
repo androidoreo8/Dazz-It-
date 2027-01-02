@@ -251,8 +251,7 @@ fun MetadataConflictsSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .settingsRowSurface()
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -311,13 +310,7 @@ private fun ConflictComparisonCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(16.dp),
-            )
+            .settingsRowSurface()
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -546,8 +539,7 @@ fun PotentialDuplicatesSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .settingsRowSurface()
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -583,13 +575,7 @@ fun PotentialDuplicatesSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    RoundedCornerShape(16.dp),
-                                )
+                                .settingsRowSurface()
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -618,12 +604,13 @@ fun PotentialDuplicatesSheet(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
+                                        .then(
                                             if (isBest) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                                Modifier
+                                                    .clip(SettingsControlShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f), SettingsControlShape)
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                                Modifier.settingsRowSurface(nested = true, shape = SettingsControlShape)
                                             },
                                         )
                                         .padding(10.dp),
@@ -823,18 +810,15 @@ fun BatchEnrichSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
+                                .then(
                                     if (selected) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                        Modifier
+                                            .clip(SettingsCardShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f), SettingsCardShape)
+                                            .border(1.dp, MaterialTheme.colorScheme.primary, SettingsCardShape)
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceContainer
+                                        Modifier.settingsRowSurface()
                                     },
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                    RoundedCornerShape(14.dp),
                                 )
                                 .clickable { onSetLyricsSaveDestination(dest) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -864,8 +848,7 @@ fun BatchEnrichSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .settingsRowSurface()
                     .clickable { skipExisting = !skipExisting }
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("batch_skip_existing_switch"),
@@ -894,8 +877,7 @@ fun BatchEnrichSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .settingsRowSurface()
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -982,12 +964,10 @@ private fun AttributeCheckboxRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(
-                1.dp,
-                if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                RoundedCornerShape(14.dp),
+            .settingsRowSurface()
+            .then(
+                if (checked) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), SettingsCardShape)
+                else Modifier,
             )
             .clickable(onClick = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp)

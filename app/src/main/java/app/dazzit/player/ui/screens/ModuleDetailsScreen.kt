@@ -34,7 +34,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -148,15 +147,14 @@ fun ModuleDetailsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "manifest_summary") {
-                    OutlinedCard(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .settingsRowSurface()
+                            .padding(16.dp)
                             .testTag("module_manifest_card"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -213,20 +211,18 @@ fun ModuleDetailsScreen(
                                 lyricsEp?.let { ModuleKeyValueRow("lyrics", it) }
                                 metaEp?.let { ModuleKeyValueRow("metadata", it) }
                             }
-                        }
                     }
                 }
 
                 item(key = "allowed_websites") {
-                    OutlinedCard(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .settingsRowSurface()
+                            .padding(16.dp)
                             .testTag("module_allowed_websites_card"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -258,8 +254,7 @@ fun ModuleDetailsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .settingsRowSurface(nested = true)
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -297,8 +292,7 @@ fun ModuleDetailsScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                .settingsRowSurface(nested = true)
                                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                                                 .testTag("module_declared_host_$domain"),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -343,8 +337,7 @@ fun ModuleDetailsScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                .settingsRowSurface(nested = true)
                                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -377,7 +370,6 @@ fun ModuleDetailsScreen(
                                     }
                                 }
                             }
-                        }
                     }
                 }
 
@@ -418,29 +410,25 @@ fun ModuleDetailsScreen(
 
                 if (auditLogs.isEmpty()) {
                     item(key = "audit_empty") {
-                        OutlinedCard(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .settingsRowSurface()
+                                .padding(20.dp)
                                 .testTag("module_network_activity_card"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Shield,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "No network requests recorded for this module yet.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Outlined.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "No network requests recorded for this module yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 } else {
@@ -449,20 +437,20 @@ fun ModuleDetailsScreen(
                         key = { it.id },
                     ) { entryLog ->
                         val isBlocked = entryLog.verdict == AuditVerdict.BLOCKED
-                        val borderColor = if (isBlocked) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        }
                         val formattedTime = remember(entryLog.timestampMs) {
                             timeFormatter.format(Date(entryLog.timestampMs))
                         }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                                .settingsRowSurface()
+                                .then(
+                                    if (isBlocked) {
+                                        Modifier.border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f), SettingsCardShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .padding(12.dp)
                                 .testTag("module_audit_entry_${entryLog.id}"),
                             verticalArrangement = Arrangement.spacedBy(4.dp),

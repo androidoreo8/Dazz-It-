@@ -37,6 +37,7 @@ import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigSwitch
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.screens.settingsRowSurface
 import kotlin.math.roundToInt
 
 private val concertTunings = listOf(
@@ -56,7 +57,7 @@ fun SpeedPitchPanel(settings: Tuning432Settings, onChange: (Tuning432Settings) -
     }
     Column(
         modifier = Modifier.fillMaxWidth()
-            .background(colors.secondaryGroupedBackground, ContinuousRoundedShape(HigRadius.group))
+            .settingsRowSurface()
             .padding(HigSpacing.x2)
             .testTag("dsp_tuning_432_card"),
         verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),

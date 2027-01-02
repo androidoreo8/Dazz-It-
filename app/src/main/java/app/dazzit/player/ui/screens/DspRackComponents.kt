@@ -74,8 +74,7 @@ fun GraphicEqDeckCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -282,8 +281,7 @@ fun ToneAndDitherCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .settingsRowSurface()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -403,8 +401,7 @@ fun DitherCustomizableCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("dsp_dither_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -450,7 +447,7 @@ fun DitherCustomizableCard(
                 val selected = settings.shape == shape
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "ditherShape_${shape.name}",
                 )
@@ -486,7 +483,7 @@ fun DitherCustomizableCard(
                 val selected = settings.bitDepth == depth
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "ditherDepth_${depth.name}",
                 )
@@ -532,8 +529,7 @@ fun TubeAmpSimulatorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("dsp_tube_amp_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -583,7 +579,7 @@ fun TubeAmpSimulatorCard(
                 val selected = settings.topology == topo
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "tubeTopo_${topo.name}",
                 )
@@ -661,8 +657,7 @@ fun R2rDacSimulatorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .settingsRowSurface()
             .padding(16.dp)
             .testTag("dsp_r2r_dac_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -712,7 +707,7 @@ fun R2rDacSimulatorCard(
                 val selected = settings.topology == topo
                 val bg by animateColorAsState(
                     targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    else app.dazzit.player.ui.hig.rememberHigColors().tertiaryGroupedBackground,
                     animationSpec = motion.tweenSpec(200),
                     label = "r2rTopo_${topo.name}",
                 )

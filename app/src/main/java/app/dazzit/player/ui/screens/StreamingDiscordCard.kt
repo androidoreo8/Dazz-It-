@@ -80,7 +80,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -207,15 +206,14 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
         DiscordPresenceProtocol.formatTemplate(config.largeTextTemplate, previewTrack)
     }
 
-    OutlinedCard(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsRowSurface()
+            .padding(16.dp)
             .testTag("settings_discord_rp_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -342,8 +340,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .settingsRowSurface(nested = true)
                     .padding(12.dp)
                     .testTag("discord_rp_preview_box"),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -467,7 +464,6 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                     .fillMaxWidth()
                     .testTag("discord_paused_status_segmented"),
             )
-        }
     }
 
     if (showTokenDialog) {
