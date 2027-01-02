@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.core.OnnxRuntimePack
 import app.dazzit.player.core.stems.*
 import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.ui.DazzitUiState
@@ -28,7 +31,6 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
-    val model = approvedStemModels.firstOrNull() ?: return
     val track = state.activeTrack ?: return
     val uri = track.uri ?: return
     if (track.videoId != null || track.isReferenceTone || track.codec.isDsd() || track.format.bitDepth == 1 ||
@@ -37,7 +39,7 @@ internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
 
     val song = StemSong(track.id, uri, track.cueStartMs, track.cueEndMs, track.durationMs)
     var open by remember(song) { mutableStateOf(false) }
-    HigNavigationRow("Mixxit+", { open = true }, subtitle = "Stem Mixer")
+    HigNavigationRow("Mixxit+", { open = true }, Modifier.settingsRowSurface(), subtitle = "Stem mixer")
     if (!open) return
     HigSheet(onDismissRequest = { open = false }) {
         val scroll = rememberScrollState()
@@ -47,10 +49,59 @@ internal fun StemMixerMenu(vm: DazzitViewModel, state: DazzitUiState) {
         ) {
             Text("Mixxit+", style = HigType.title2)
             Text(track.title, style = HigType.callout, maxLines = 2)
-            key(song) { Preparation(vm, song, model, state) }
+            val pack by StemPacks.state.collectAsStateWithLifecycle()
+            val model = pack.model
+            if (model == null) {
+                ModelPicker(pack, state.localOnly)
+            } else {
+                key(song, model) { Preparation(vm, song, model, state) }
+                ModelSettings(vm, model, state)
+            }
             HigButton("Done", { open = false }, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray)
         }
     }
+}
+
+@Composable
+private fun ModelPicker(pack: StemPackState, local: Boolean) {
+    val context = LocalContext.current.applicationContext
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) StemPacks.install(context, uris)
+    }
+    pack.note?.let { Text(it, style = HigType.callout) }
+    if (pack.busy) {
+        if (pack.note != "Removing model") {
+            HigButton("Cancel", StemPacks::cancel, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray)
+        }
+        return
+    }
+    val engineMissing = !OnnxRuntimePack.isInstalled(context)
+    Text("Separate vocals, drums, bass and other sounds on this device.", style = HigType.callout)
+    if (local) Text("Leave Local mode to download.", style = HigType.footnote)
+    if (engineMissing) {
+        val mb = (OnnxRuntimePack.downloadBytes + 99_999) / 100_000
+        Text("Both options need a ${mb / 10}.${mb % 10} MB engine download.", style = HigType.footnote)
+    }
+    HigButton("Download Basic (79 MB)", { StemPacks.install(context) },
+        Modifier.fillMaxWidth(), enabled = !local)
+    Text("Choose one Spleeter ONNX file or all four labeled files from a trusted source.", style = HigType.footnote)
+    HigButton("Import model", { picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(),
+        style = HigButtonStyle.Tinted, enabled = !local || !engineMissing)
+}
+
+@Composable
+private fun ModelSettings(vm: DazzitViewModel, model: StemModel, state: DazzitUiState) {
+    val context = LocalContext.current.applicationContext
+    val progress by vm.stemWork.state.collectAsStateWithLifecycle()
+    HigToggleRow("Prepare on battery", state.settings.stemAnyTime, vm::setStemAnyTime,
+        Modifier.settingsRowSurface(nested = true),
+        subtitle = "On slower devices this may slow other apps and drain the battery.")
+    val label = if (model == basicStemModel) "Basic" else "imported model"
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) Text("Saved mixes stay on this device.", style = HigType.footnote)
+    HigButton(if (confirm) "Confirm removal" else "Remove $label", {
+        if (confirm) StemPacks.remove(context) else confirm = true
+    }, Modifier.fillMaxWidth(), style = HigButtonStyle.Gray, destructive = true, enabled = progress?.running != true)
 }
 
 private data class CachedMix(val key: String, val percent: Int, val levels: StemLevels)
@@ -89,7 +140,7 @@ private fun Preparation(vm: DazzitViewModel, song: StemSong, model: StemModel, s
         checking -> Text("Checking saved parts", style = HigType.callout)
         percent < 100 -> {
             val size = state.activeTrack?.format?.sampleRate?.toLong()?.times(song.duration)?.times(12) ?: 0L
-            if (own?.error == true) Text("Couldn’t prepare this song.", style = HigType.callout)
+            if (own?.error == true) Text("Couldn窶冲 prepare this song.", style = HigType.callout)
             Text("About ${size / 1_000_000_000L + 1} MB on this device", style = HigType.footnote)
             HigButton(if (percent == 0) "Prepare song" else "Resume from $percent%", { work.start(song) },
                 Modifier.fillMaxWidth())

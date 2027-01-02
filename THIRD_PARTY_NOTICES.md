@@ -4,6 +4,12 @@ Dazz It! includes the following third-party components. This file lists componen
 
 Proprietary components are governed by the linked terms and are not open source.
 
+## Mixxit+ Basic (optional download)
+
+Spleeter 4stems weights, Deezer SA, MIT. https://github.com/deezer/spleeter
+Best-Practice ONNX conversion, Apache License 2.0. https://huggingface.co/Best-Practice/spleeter-4stems-onnx/tree/486643021f18a4d057d282fff1d11b89a30e9887
+Derived from sherpa-onnx (Xiaomi, Fangjun Kuang), with configurable U-Net activations by Best-Practice. The graphs are downloaded unchanged.
+
 ## Android / Kotlin
 
 - AndroidX Core KTX 1.16.0 - Apache License 2.0 - Copyright The Android Open Source Project - https://developer.android.com/jetpack/androidx/releases/core

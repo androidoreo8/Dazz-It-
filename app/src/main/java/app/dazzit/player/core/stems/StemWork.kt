@@ -1,5 +1,6 @@
 package app.dazzit.player.core.stems
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -9,7 +10,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import app.dazzit.player.core.AppPowerPolicy
-import app.dazzit.player.core.LocalOnnxRuntime
 import app.dazzit.player.core.QuietWork
 import app.dazzit.player.hardware.transferToRust
 import kotlinx.coroutines.CancellationException
@@ -26,6 +26,7 @@ import uniffi.dazzit_core.StemRequest
 
 internal enum class StemPause(val label: String) {
     Playback("Paused during playback"),
+    Memory("Waiting for free memory"),
     Heat("Waiting to cool down"),
     Saver("Waiting for battery saver to turn off"),
     Charge("Waiting for power"),
@@ -33,8 +34,10 @@ internal enum class StemPause(val label: String) {
 
 internal fun stemPause(
     playing: Boolean, hot: Boolean, saver: Boolean, slow: Boolean, charging: Boolean, anyTime: Boolean,
+    lowMemory: Boolean = false,
 ): StemPause? = when {
     playing -> StemPause.Playback
+    lowMemory -> StemPause.Memory
     hot -> StemPause.Heat
     saver -> StemPause.Saver
     slow && !charging && !anyTime -> StemPause.Charge
@@ -66,9 +69,12 @@ internal class StemWork(
         val temp = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
         val hot = temp >= 400 || (Build.VERSION.SDK_INT >= 29 && power != null &&
             power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE)
+        val memory = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
         return stemPause(
             policy.playing, hot, power?.isPowerSaveMode == true, policy.weakChipset,
             context.getSystemService(BatteryManager::class.java)?.isCharging == true, anyTime(),
+            memory.lowMemory || (memory.totalMem > 0 && memory.availMem < memory.threshold + (320L shl 20)),
         )
     }
 
@@ -77,14 +83,15 @@ internal class StemWork(
     }
 
     fun start(song: StemSong) {
-        val model = approvedStemModels.firstOrNull() ?: return
+        val model = StemPacks.state.value.model ?: return
         if (job?.isCompleted == false || !stemLocal(song.id, song.uri)) return
         mutable.value = StemProgress(song.id)
         job = scope.launch(QuietWork) {
             try {
                 awaitPower()
                 val key = song.key(context, model)
-                val file = model.installed(context)
+                val root = StemPacks.directory(context)
+                model.verify(root)
                 val request = request(song, key, model)
                 awaitPower()
                 val fd = checkNotNull(context.contentResolver.openFileDescriptor(song.uri, "r"))
@@ -93,25 +100,13 @@ internal class StemWork(
                     prep.reserve(1_000_000_000uL, stemRoot(context).usableSpace.toULong(), playing)
                     StemLibrary.remember(context, song.id, key, StemLibrary.levelsFor(context, key))
                     mutable.value = StemProgress(song.id, prep.progress().toInt())
-                    var pending: ByteArray? = null
                     while (prep.progress() < 100u) {
                         awaitPower()
                         if (!prep.aligned()) continue
-                        val task = currentCoroutineContext()
-                        // Release graph memory if playback starts or a power condition changes.
-                        LocalOnnxRuntime.withSession(context, file) { env, session ->
-                            while (prep.progress() < 100u && pause() == null) {
-                                task.ensureActive()
-                                val input = pending ?: prep.input().also { pending = it }
-                                task.ensureActive()
-                                if (pause() != null) break
-                                val output = model.inference.run(env, session, model.inputShape, input)
-                                task.ensureActive()
-                                prep.commit(output)
-                                pending = null
-                                mutable.value = StemProgress(song.id, prep.progress().toInt())
-                            }
-                        }.getOrThrow()
+                        val output = model.infer(context, root, prep.input(), ::awaitPower)
+                        awaitPower()
+                        prep.commit(output)
+                        mutable.value = StemProgress(song.id, prep.progress().toInt())
                     }
                 }
             } catch (cancel: CancellationException) {

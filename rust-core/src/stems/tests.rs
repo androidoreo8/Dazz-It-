@@ -134,3 +134,16 @@ fn cleanup_protects_playing_and_preparing_songs() {
     assert!(!old.exists());
     assert!(job.reserve(1024, u64::MAX, &playing).is_err());
 }
+
+#[test]
+fn chunk_join_is_continuous_and_complementary() {
+    let tail = vec![0.25; 600];
+    let mut next = vec![0.25; 1200];
+    crossfade(&mut next, &tail);
+    assert!(next.iter().all(|&x| x == 0.25));
+    next.fill(0.75);
+    crossfade(&mut next, &tail);
+    assert_eq!(next[0], 0.25);
+    assert_eq!(next[599], 0.75);
+    assert!(next.windows(2).all(|x| x[0] <= x[1]));
+}

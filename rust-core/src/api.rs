@@ -2120,6 +2120,7 @@ pub struct StemRequest {
     pub model_rate: u32,
     pub window: u32,
     pub overlap: u32,
+    /// 4096 selects Spleeter stereo magnitudes, 0 selects interleaved waveform.
     pub fft: u32,
     pub delay: u32,
     pub padding: u32,
@@ -2162,6 +2163,7 @@ impl StemPreparation {
         Ok(pcm.into_iter().flat_map(f32::to_le_bytes).collect())
     }
 
+    /// Spleeter estimates are little-endian f32 in vocals, drums, bass, other order.
     pub fn commit(&self, output: Vec<u8>) -> Result<(), PlayerError> {
         if !output.len().is_multiple_of(4) {
             return Err(crate::stems::invalid());

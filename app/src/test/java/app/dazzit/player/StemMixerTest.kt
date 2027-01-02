@@ -1,19 +1,24 @@
 package app.dazzit.player
 
+import app.dazzit.player.core.OnnxRuntimePack
 import app.dazzit.player.core.stems.*
+import java.io.File
+import kotlinx.coroutines.*
 import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.ui.screens.SettingsSearchEngine
 import org.junit.Assert.*
 import org.junit.Test
 
 class StemMixerTest {
-    @Test fun noApprovedModelOrVisibleSearchResult() {
-        assertTrue(approvedStemModels.isEmpty())
+    @Test fun noSettingsUntilInstalled() {
+        assertNull(StemPacks.state.value.model)
+        assertEquals(78_856_560L, basicStemModel.size)
         assertFalse(SettingsSearchEngine.index.any { it.id == "stem_any_time" })
         assertTrue(isPortableSetting("stem_any_time"))
     }
 
     @Test fun policyNeverOverridesPlaybackHeatOrBatterySaver() {
+        assertEquals(StemPause.Memory, stemPause(false, false, false, false, true, true, true))
         assertEquals(StemPause.Charge, stemPause(false, false, false, true, false, false))
         assertNull(stemPause(false, false, false, true, false, true))
         assertNull(stemPause(false, false, false, true, true, false))
@@ -32,15 +37,59 @@ class StemMixerTest {
     }
 
     @Test fun cacheDependsOnContentModelAndCue() {
-        val model = StemModel(
-            "fixture", "https://example.invalid/", 1, "a".repeat(64),
-            listOf(1L, 44100L, 2L), 44100, 44100, 2205, 0, "Test only",
-        ) { _, _, _, input -> input }
+        val model = basicStemModel
         val key = stemKey("one", 0, 0, model)
         assertEquals(64, key.length)
         assertNotEquals(key, stemKey("two", 0, 0, model))
         assertNotEquals(key, stemKey("one", 0, 1000, model))
-        assertNotEquals(key, stemKey("one", 0, 0, model.copy(version = "next")))
-        assertThrows(IllegalArgumentException::class.java) { model.copy(sha256 = "a") }
+        val graph = StemGraph("all", 1L, "a".repeat(64))
+        assertNotEquals(key, stemKey("one", 0, 0, StemModel(listOf(graph))))
+        assertThrows(IllegalArgumentException::class.java) { graph.copy(sha256 = "a") }
+    }
+
+    @Test fun validatesLabelledFloatMagnitudesAndRefusesUnknownLayouts() {
+        val tensor = StemTensor(listOf(2L, -1L, 512L, 1024L), true)
+        val meta = mapOf("model_type" to "spleeter", "sample_rate" to "44100", "stems" to "4", "comment" to "bass")
+        val input = mapOf("x" to tensor)
+        val output = mapOf("y" to tensor)
+        assertEquals("bass", stemLayout(input, output, meta))
+        assertEquals("all", stemLayout(input, stemNames.reversed().associateWith { tensor }, meta))
+        assertNull(stemLayout(input, output, meta - "comment"))
+        assertNull(stemLayout(input, output, meta + ("sample_rate" to "48000")))
+        assertNull(stemLayout(input, mapOf("y" to tensor.copy(float32 = false)), meta))
+        assertNull(stemLayout(input, mapOf("y" to tensor.copy(shape = listOf(2L, 512L))), meta))
+        assertNull(stemLayout(input + output, output, meta))
+        assertNull(stemLayout(input, mapOf("unknown" to tensor), meta))
+        assertThrows(IllegalArgumentException::class.java) { StemModel(List(4) { basicStemModel.graphs.first() }) }
+        assertThrows(IllegalArgumentException::class.java) { basicStemModel.graphs.first().copy(size = 50_331_649) }
+    }
+
+    @Test fun cancelledCopyResumesAndRejectsSameSizeCorruption() = runBlocking {
+        val target = File.createTempFile("stem", ".part")
+        try {
+            val bytes = ByteArray(150000) { it.toByte() }
+            val graph = StemGraph("other", bytes.size.toLong(), digest(bytes.inputStream()))
+            val job = launch {
+                copyStem(bytes.inputStream(), target, graph.size) { cancel() }
+            }
+            job.join()
+            assertTrue(job.isCancelled)
+            val offset = target.length()
+            assertTrue(offset in 1L until graph.size)
+            copyStem(bytes.inputStream().apply { skip(offset) }, target, graph.size, offset)
+            assertTrue(graph.matches(target))
+            bytes[0] = 1
+            target.writeBytes(bytes)
+            assertFalse(graph.matches(target))
+        } finally {
+            target.delete()
+        }
+    }
+
+    @Test fun eitherInstalledModelKeepsTheSharedEngine() {
+        assertTrue(OnnxRuntimePack.keepEngine(true, false))
+        assertTrue(OnnxRuntimePack.keepEngine(false, true))
+        assertTrue(OnnxRuntimePack.keepEngine(true, true))
+        assertFalse(OnnxRuntimePack.keepEngine(false, false))
     }
 }

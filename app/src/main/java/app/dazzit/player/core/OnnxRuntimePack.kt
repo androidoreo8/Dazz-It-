@@ -9,6 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import app.dazzit.player.core.stems.StemPacks
+import app.dazzit.player.data.VocalStemPackStore
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -112,12 +116,33 @@ internal object OnnxRuntimePack {
         pack.parts.all { File(dir, it.name).length() == it.bytes }
 
     /** Files already mapped into this process keep working until it ends. */
-    fun remove(context: Context) {
+    private fun remove(context: Context) {
         root(context).deleteRecursively()
     }
 
+    private val ownership = Mutex()
+
+    internal fun keepEngine(vocal: Boolean, mixer: Boolean) = vocal || mixer
+
+    suspend fun removeIfUnused(context: Context) = ownership.withLock {
+        if (!keepEngine(VocalStemPackStore.modelFile(context).isFile, StemPacks.directory(context).isDirectory)) {
+            remove(context)
+        }
+    }
+
+    // Serialize both clients, including the gap between installing the engine and
+    // publishing a new model. Never let one client delete the other's partial file.
+    suspend fun installForModel(context: Context, progress: (Long) -> Unit, publish: suspend () -> Unit) =
+        ownership.withLock {
+            downloadLocked(context, progress)
+            publish()
+        }
+
+    suspend fun download(context: Context, onProgress: (Long) -> Unit) =
+        installForModel(context, onProgress) {}
+
     /** Downloads what is missing and installs it. Cancelling keeps the partial file for next time. */
-    suspend fun download(context: Context, onProgress: (Long) -> Unit): Unit = withContext(Dispatchers.IO) {
+    private suspend fun downloadLocked(context: Context, onProgress: (Long) -> Unit): Unit = withContext(Dispatchers.IO) {
         if (isInstalled(context)) return@withContext
         val pack = requirePack()
         val home = root(context)

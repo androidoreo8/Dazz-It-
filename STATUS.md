@@ -1,5 +1,12 @@
 # Status
 
+## Mixxit+ Basic and model import
+
+- Added one Mixxit+ entry for eligible local songs. Basic downloads four verified ONNX graphs (78,856,560 bytes) at Best-Practice revision `486643021f18a4d057d282fff1d11b89a30e9887`. Deezer?s MIT notice and conversion credits are in the app.
+- Import accepts one self-contained Spleeter graph with four named outputs (96 MiB maximum), or four stem-labeled graphs (48 MiB each). Both use private storage and share the vocal engine.
+- Rust applies 4096-point periodic Hann windows every 1024 samples at 44.1 kHz. A split uses 512 stereo frames and 1024 bins. All four estimates contribute to ratio masks, with the mean mask above the trained band. Preparation runs one graph at a time, waits for memory and cooling, and defaults to charging on slow devices.
+- Verified file hashes, tensor names, dimensions and metadata. A synthetic stereo split through desktop ONNX Runtime 1.20.0 and the reference calculation reconstructed at -156.9 dB residual. Original TensorFlow parity, Android memory, separation quality and device playback remain unchecked.
+
 ## Stable 3.0.0 (planned as 2.5.0)
 
 - 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). Owner then asked for Widdit file matching (`feature/widdit-local-match`, Gemini Helium) in this release, so it was merged and rebuilt.

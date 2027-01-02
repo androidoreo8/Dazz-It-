@@ -1,7 +1,5 @@
 package app.dazzit.player.core.stems
 
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.net.Uri
 import app.dazzit.player.stream.server.ServerLinks
@@ -12,41 +10,45 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** One graph-specific adapter per approved model. Rust supplies and consumes little-endian
- * float tensors. The adapter binds graph inputs and returns Vocals, Drums and Bass in order. */
-internal fun interface StemInference {
-    fun run(env: OrtEnvironment, session: OrtSession, shape: List<Long>, input: ByteArray): ByteArray
-}
+internal val stemNames = listOf("vocals", "drums", "bass", "other")
+internal const val STEM_BYTES = 2 * 512 * 1024 * 4
+internal const val BASIC_REVISION = "486643021f18a4d057d282fff1d11b89a30e9887"
+internal const val BASIC_URL = "https://huggingface.co/Best-Practice/spleeter-4stems-onnx/resolve/$BASIC_REVISION"
 
-internal data class StemModel(
-    val version: String,
-    val address: String,
-    val size: Long,
-    val sha256: String,
-    val inputShape: List<Long>,
-    val rate: Int,
-    val window: Int,
-    val overlap: Int,
-    val fft: Int,
-    val licence: String,
-    val inference: StemInference,
-) {
+internal data class StemGraph(val name: String, val size: Long, val sha256: String) {
     init {
-        require(version.isNotBlank() && address.startsWith("https://") && '?' !in address && '@' !in address)
-        require(size > 0 && sha256.matches(Regex("[0-9a-f]{64}")) && licence.isNotBlank())
-        require(inputShape.isNotEmpty() && inputShape.all { it > 0 })
-        require(rate in 8000..96000 && window in rate / 4..rate * 20 && overlap in rate / 100..window / 2)
-        require(fft == 0 || (fft in 64..16384 && fft.countOneBits() == 1))
+        require(name in stemNames || name == "all")
+        require(size in 1..(if (name == "all") 96L else 48L) * 1024 * 1024)
+        require(sha256.matches(Regex("[0-9a-f]{64}")))
     }
 
-    suspend fun installed(context: Context): File {
-        val file = File(context.noBackupFilesDir, "mixxit-plus/$sha256.onnx")
-        check(file.isFile && file.length() == size && file.inputStream().use { digest(it) } == sha256)
-        return file
-    }
+    fun file(root: File) = File(root, "$name.onnx")
+
+    suspend fun matches(file: File) = file.isFile && file.length() == size &&
+        file.inputStream().use { digest(it) } == sha256
 }
 
-internal val approvedStemModels: List<StemModel> = emptyList()
+internal data class StemModel(val graphs: List<StemGraph>) {
+    init {
+        require(graphs.map { it.name } == stemNames || graphs.map { it.name } == listOf("all"))
+    }
+
+    val rate = 44100
+    val window = 509 * 1024
+    val overlap = 29 * 1024
+    val fft = 4096
+    val sha256 = hash(graphs.joinToString(":") { it.sha256 })
+    val size = graphs.sumOf { it.size }
+
+    suspend fun verify(root: File) = check(graphs.all { it.matches(it.file(root)) })
+}
+
+internal val basicStemModel = StemModel(listOf(
+    StemGraph("vocals", 19714141, "db47148ab1c52709ce694893f532c91abfe3edc4d46238939570e036a22878ca"),
+    StemGraph("drums", 19714140, "7ae4002e5633634674f74dc3356d5875b0da894d59ce0f60e844bb8f9cb8aa92"),
+    StemGraph("bass", 19714139, "ba4c4949a27222492cca49859901a873b4b71461dc48c7c5a51f93d31eb11f55"),
+    StemGraph("other", 19714140, "3cc59116cb7195946ab9596d8ca25984d09c0f8a70db8cf85d063132f97bc61d"),
+))
 
 internal data class StemLevels(
     val values: List<Int> = List(4) { 100 },
@@ -74,7 +76,7 @@ internal data class StemLevels(
 private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 private fun hash(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).hex()
 
-private suspend fun digest(stream: InputStream): String {
+internal suspend fun digest(stream: InputStream): String {
     val sha = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(128 * 1024)
     while (true) {
@@ -99,7 +101,7 @@ internal data class StemSong(val id: String, val uri: Uri, val start: Long, val 
 }
 
 internal fun stemKey(content: String, start: Long, end: Long, model: StemModel): String =
-    hash("v1:$content:$start:$end:${model.version}:${model.sha256}:${model.rate}:${model.window}:${model.overlap}:${model.fft}")
+    hash("spleeter-v1:$content:$start:$end:${model.sha256}:${model.rate}:${model.window}:${model.overlap}:${model.fft}")
 
 internal fun stemRoot(context: Context) = File(context.cacheDir, "mixxit-plus")
 
