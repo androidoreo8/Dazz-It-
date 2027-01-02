@@ -13,14 +13,15 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.URL
 import kotlinx.coroutines.*
-import uniffi.dazzit_core.prepareStemGraph
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import uniffi.dazzit_core.prepareStemGraph
 
 internal data class StemPackState(
     val model: StemModel? = null,
     val busy: Boolean = false,
     val removing: Boolean = false,
+    val cachedBasic: Boolean = false,
     val note: String? = null,
 )
 
@@ -81,43 +82,24 @@ internal object StemPacks {
     private var initialized = false
 
     internal fun directory(context: Context) = File(context.noBackupFilesDir, "mixxit-plus/installed")
-    private fun staging(context: Context, basic: Boolean) =
-        File(context.noBackupFilesDir, if (basic) "mixxit-plus/$BASIC_REVISION" else "mixxit-plus/import")
 
     @Synchronized
     fun initialize(context: Context) {
         if (initialized) return
         initialized = true
-        val root = directory(context)
-        val model = runCatching {
-            val graphs = File(root, "manifest").readLines().map {
-                val (name, size, digest) = it.split(' ')
-                StemGraph(name, size.toLong(), digest)
-            }
-            StemModel(graphs).also { model ->
-                check(model.graphs.all { it.file(root).length() == it.size })
-            }
-        }.getOrNull()
-        when (model) {
-            basicDownload -> install(context, upgrade = true)
-            null, basicStemModel -> mutable.value = StemPackState(model)
-            else -> {
-                // Also check packs imported before the precision guard existed.
-                mutable.value = StemPackState(busy = true, note = "Checking model")
-                job = scope.launch {
-                    mutable.value = try {
-                        model.graphs.forEach { requireFp32(it.file(root)) }
-                        ensureActive()
-                        StemPackState(model)
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                        StemPackState(note = FP32_REQUIRED)
-                    } catch (_: LinkageError) {
-                        StemPackState(note = "The engine can't start on this device.")
-                    }
-                }.also { task ->
-                    task.invokeOnCompletion { if (task.isCancelled) mutable.value = StemPackState() }
+        val app = context.applicationContext
+        val pack = StemInstall(directory(app))
+        start(app, pack) {
+            pack.recover()
+            when (val model = pack.installed()) {
+                basicDownload -> installFiles(app, pack, null, allowDownload = false)
+                null -> StemPackState(cachedBasic = pack.cachedBasic())
+                basicStemModel -> StemPackState(model)
+                else -> {
+                    // Also check packs imported before the precision guard existed.
+                    model.graphs.forEach { requireFp32(it.file(pack.root)) }
+                    ensureActive()
+                    StemPackState(model)
                 }
             }
         }
@@ -139,67 +121,30 @@ internal object StemPacks {
     }
 
     @Synchronized
-    fun install(context: Context, files: List<Uri>? = null, upgrade: Boolean = false) {
+    fun install(context: Context, files: List<Uri>? = null) {
         if (job?.isCompleted == false || mutable.value.model != null) return
         val app = context.applicationContext
-        val basic = files == null
-        val engine = if (OnnxRuntimePack.isInstalled(app)) 0L else OnnxRuntimePack.downloadBytes
-        networkJob = !upgrade && (basic || engine > 0)
-        if (networkJob && !online) {
+        val needsDownload = (files == null && !mutable.value.cachedBasic) || !OnnxRuntimePack.isInstalled(app)
+        if (needsDownload && !online) {
             note("Leave Local mode to download.")
             return
         }
-        mutable.value = StemPackState(busy = true, note = "Checking files")
+        val pack = StemInstall(directory(app))
+        start(app, pack, needsDownload, files == null) {
+            installFiles(app, pack, files, needsDownload)
+        }
+    }
+
+    private fun start(
+        app: Context, pack: StemInstall, network: Boolean = false, basic: Boolean = true,
+        action: suspend CoroutineScope.() -> StemPackState,
+    ) {
+        networkJob = network
+        mutable.value = mutable.value.copy(busy = true, note = "Checking files")
         job = scope.launch {
-            val stage = staging(app, false)
-            val root = directory(app)
-            val source = if (upgrade) root else staging(app, true)
             var error: String? = null
             try {
-                stage.deleteRecursively()
-                stage.mkdirs()
-                val modelSize = if (basic) basicDownload.size else 0L
-                fun progress(bytes: Long) {
-                    val total = modelSize + engine
-                    if (total > 0) note("Downloading ${bytes * 100 / total}%")
-                }
-                if (upgrade) {
-                    basicDownload.verify(source)
-                } else if (basic) {
-                    source.mkdirs()
-                    var saved = 0L
-                    for (graph in basicDownload.graphs) {
-                        ensureActive()
-                        downloadGraph(graph, graph.file(source)) { progress(saved + it) }
-                        saved += graph.size
-                    }
-                }
-                OnnxRuntimePack.installForModel(app, { progress(modelSize + it) }, networkJob) {
-                    note("Checking model")
-                    LocalOnnxRuntime.prepare(app).getOrThrow()
-                    val model = if (files == null) {
-                        if (stage.usableSpace < basicStemModel.size) {
-                            throw OnnxPackException("Free 160 MB to install Basic.")
-                        }
-                        note("Converting Basic to FP32")
-                        for (graph in basicStemModel.graphs) {
-                            ensureActive()
-                            val target = graph.file(stage)
-                            check(prepareStemGraph(graph.file(source).absolutePath, target.absolutePath))
-                            check(graph.matches(target))
-                            check(inspectStem(app, target) == graph.name)
-                        }
-                        basicStemModel
-                    } else importGraphs(app, files, stage)
-                    File(stage, "manifest").writeText(model.graphs.joinToString("\n") {
-                        "${it.name} ${it.size} ${it.sha256}"
-                    })
-                    ensureActive()
-                    root.deleteRecursively()
-                    check(stage.renameTo(root))
-                    if (basic && !upgrade) source.deleteRecursively()
-                    mutable.value = StemPackState(model)
-                }
+                mutable.value = action()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
@@ -211,18 +156,64 @@ internal object StemPacks {
             } catch (_: LinkageError) {
                 error = "The engine can't start on this device."
             } finally {
-                stage.deleteRecursively()
+                if (mutable.value.busy) mutable.value = StemPackState(note = error, cachedBasic = pack.cachedBasic())
                 VocalStemPackStore.refreshEngine(app)
-                if (mutable.value.busy) mutable.value = StemPackState(note = error)
             }
         }.also { task ->
             task.invokeOnCompletion {
-                if (task.isCancelled && mutable.value.busy) mutable.value = StemPackState()
+                if (task.isCancelled && mutable.value.busy) mutable.value = StemPackState(cachedBasic = pack.cachedBasic())
             }
         }
     }
 
-    private const val FP32_REQUIRED = "Choose an FP32 Spleeter model. FP16 can overflow."
+    private suspend fun installFiles(
+        app: Context, pack: StemInstall, files: List<Uri>?, allowDownload: Boolean,
+    ): StemPackState {
+        val engine = if (OnnxRuntimePack.isInstalled(app)) 0L else OnnxRuntimePack.downloadBytes
+        val source = if (files == null && pack.installed() == basicDownload) pack.root else pack.download
+        val fetch = files == null && source == pack.download && allowDownload
+        val modelSize = if (fetch) basicDownload.size else 0L
+        fun progress(bytes: Long) {
+            val total = modelSize + engine
+            if (total > 0) note("Downloading ${bytes * 100 / total}%")
+        }
+        if (files == null) {
+            if (fetch) {
+                source.mkdirs()
+                val remaining = basicDownload.graphs.sumOf {
+                    it.size - OnnxRuntimePack.resumeAt(it.file(source).length(), it.size)
+                }
+                if (source.usableSpace < remaining + basicStemModel.size) {
+                    throw OnnxPackException("Not enough space for Basic.")
+                }
+                var saved = 0L
+                for (graph in basicDownload.graphs) {
+                    currentCoroutineContext().ensureActive()
+                    downloadGraph(graph, graph.file(source)) { progress(saved + it) }
+                    saved += graph.size
+                }
+            } else {
+                pack.verifyBasic(source)
+            }
+        }
+        lateinit var installed: StemModel
+        OnnxRuntimePack.installForModel(app, { progress(modelSize + it) }, allowDownload) {
+            note("Checking model")
+            LocalOnnxRuntime.prepare(app).getOrThrow()
+            installed = pack.publish { stage ->
+                if (files == null) {
+                    note("Converting Basic to FP32")
+                    convertBasic(source, stage,
+                        convert = { input, output -> prepareStemGraph(input.absolutePath, output.absolutePath) },
+                        inspect = { inspectStem(app, it) },
+                    )
+                } else importGraphs(app, files, stage)
+            }
+        }
+        return StemPackState(installed)
+    }
+
+    private const val FP32_REQUIRED = "Choose an FP32 Spleeter model."
 
     private fun requireFp32(file: File) {
         val half = try {
@@ -259,9 +250,10 @@ internal object StemPacks {
         networkJob = false
         mutable.value = StemPackState(busy = true, removing = true, note = "Removing model")
         job = scope.launch {
-            directory(app).deleteRecursively()
-            staging(app, true).deleteRecursively()
-            staging(app, false).deleteRecursively()
+            val pack = StemInstall(directory(app))
+            pack.recover()
+            pack.root.deleteRecursively()
+            pack.download.deleteRecursively()
             OnnxRuntimePack.removeIfUnused(app)
             VocalStemPackStore.refreshEngine(app)
             mutable.value = StemPackState()

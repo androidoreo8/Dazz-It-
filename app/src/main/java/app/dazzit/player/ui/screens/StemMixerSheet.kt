@@ -64,13 +64,13 @@ private fun ModelPicker(pack: StemPackState, local: Boolean) {
     }
     val engineMissing = !OnnxRuntimePack.isInstalled(context)
     Text("Separate vocals, drums, bass and other sounds on this device.", style = HigType.callout)
-    if (local) Text("Leave Local mode to download.", style = HigType.footnote)
+    if (local && (!pack.cachedBasic || engineMissing)) Text("Leave Local mode to download.", style = HigType.footnote)
     if (engineMissing) {
         val mb = (OnnxRuntimePack.downloadBytes + 99_999) / 100_000
         Text("Both options need a ${mb / 10}.${mb % 10} MB engine download.", style = HigType.footnote)
     }
-    HigButton("Download Basic (79 MB)", { StemPacks.install(context) },
-        Modifier.fillMaxWidth(), enabled = !local)
+    HigButton(if (pack.cachedBasic) "Finish installing Basic" else "Download Basic (79 MB)",
+        { StemPacks.install(context) }, Modifier.fillMaxWidth(), enabled = !local || (pack.cachedBasic && !engineMissing))
     Text("Choose one FP32 Spleeter ONNX file or all four labeled files from a trusted source.", style = HigType.footnote)
     HigButton("Import model", { picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(),
         style = HigButtonStyle.Tinted, enabled = !local || !engineMissing)
