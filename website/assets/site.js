@@ -79,7 +79,8 @@ const FALLBACK_BY_SCREEN = {
 let demoApi = null;
 let currentScreen = "player";
 let currentDeck = "cd";
-let userTookControlAt = 0;
+let readingScreen = "player";
+let tabScrollTarget = null;
 
 function swapFallback(screen) {
   if (!fallbackImg || demoApi) return;
@@ -104,11 +105,6 @@ function syncUI(screen, deck) {
   currentScreen = screen || currentScreen;
   currentDeck = deck || currentDeck;
 
-  chapters.forEach((ch) => {
-    const match = ch.getAttribute("data-screen") === currentScreen;
-    ch.classList.toggle("is-active", match);
-  });
-
   chapterTabs.forEach((tab) => {
     const match = tab.getAttribute("data-screen") === currentScreen;
     tab.setAttribute("aria-selected", String(match));
@@ -120,10 +116,15 @@ function syncUI(screen, deck) {
   });
 }
 
-function setDemoView(screen, deck, fromScroll = false) {
-  if (fromScroll && Date.now() - userTookControlAt < 6500) {
-    return;
-  }
+// The text follows what is being read, the tabs follow what the device shows.
+function setReading(screen) {
+  readingScreen = screen;
+  chapters.forEach((ch) => {
+    ch.classList.toggle("is-active", ch.getAttribute("data-screen") === screen);
+  });
+}
+
+function setDemoView(screen, deck) {
   const targetScreen = screen || currentScreen;
   const targetDeck = deck || currentDeck;
   syncUI(targetScreen, targetDeck);
@@ -148,7 +149,6 @@ if (demoMount) {
     if (deviceHint) deviceHint.classList.add("is-hidden");
   };
   demoMount.addEventListener("pointerdown", () => {
-    userTookControlAt = Date.now();
     hideHint();
   }, { passive: true });
   demoMount.addEventListener("keydown", hideHint, { once: true });
@@ -163,13 +163,14 @@ function showMobileDevice() {
 // Direct chapter tabs
 chapterTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
-    userTookControlAt = Date.now();
     const screen = tab.getAttribute("data-screen");
     const deck = tab.getAttribute("data-deck") || currentDeck;
-    setDemoView(screen, deck, false);
+    setDemoView(screen, deck);
     showMobileDevice();
     const targetChapter = document.getElementById(`chapter-${screen}`);
     if (targetChapter && window.innerWidth >= 960) {
+      setReading(screen);
+      tabScrollTarget = screen;
       targetChapter.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
     }
   });
@@ -178,43 +179,54 @@ chapterTabs.forEach((tab) => {
 // Deck switcher buttons
 deckButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
-    userTookControlAt = Date.now();
     const deck = btn.getAttribute("data-deck");
     setDemoView("player", deck);
     showMobileDevice();
   });
 });
 
-// Scroll-driven chapter sync (desktop sticky layout only; never hijacks scroll)
-if ("IntersectionObserver" in window && chapters.length > 0) {
-  const visibleMap = new Map();
-  const chapterIO = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      visibleMap.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
-    });
-    if (window.innerWidth < 960) return;
-
-    let best = null;
-    let bestRatio = 0;
-    visibleMap.forEach((ratio, el) => {
-      if (ratio > bestRatio) {
-        bestRatio = ratio;
-        best = el;
-      }
-    });
-    if (best && bestRatio > 0.25) {
-      const screen = best.getAttribute("data-screen");
-      const deck = best.getAttribute("data-deck") || currentDeck;
-      if (screen !== currentScreen) {
-        setDemoView(screen, deck, true);
-      }
+// The chapter nearest the middle of the window is the one being read. The device
+// changes only when that chapter changes, so using the demo is never interrupted.
+function nearestChapter() {
+  const middle = window.innerHeight / 2;
+  let best = null;
+  let bestGap = Infinity;
+  chapters.forEach((ch) => {
+    const box = ch.getBoundingClientRect();
+    const gap = Math.max(box.top - middle, middle - box.bottom, 0);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = ch;
     }
-  }, {
-    threshold: [0, 0.25, 0.5, 0.75],
-    rootMargin: "-18% 0px -24% 0px"
   });
+  return best;
+}
 
-  chapters.forEach((ch) => chapterIO.observe(ch));
+if (chapters.length > 0) {
+  let frame = 0;
+  const readPosition = () => {
+    frame = 0;
+    const screen = nearestChapter().getAttribute("data-screen");
+    // A tab click scrolls past other chapters. Wait until it arrives.
+    if (tabScrollTarget) {
+      if (screen === tabScrollTarget) tabScrollTarget = null;
+      return;
+    }
+    if (screen === readingScreen) return;
+    setReading(screen);
+    if (window.innerWidth >= 960) setDemoView(screen, currentDeck);
+  };
+  const queueRead = () => {
+    if (!frame) frame = requestAnimationFrame(readPosition);
+  };
+  const takeOver = () => { tabScrollTarget = null; };
+  window.addEventListener("scroll", queueRead, { passive: true });
+  window.addEventListener("resize", queueRead, { passive: true });
+  window.addEventListener("scrollend", () => { takeOver(); queueRead(); });
+  ["wheel", "touchstart", "keydown"].forEach((type) => {
+    window.addEventListener(type, takeOver, { passive: true });
+  });
+  queueRead();
 }
 
 // Dynamic import of the live interactive demo per contract
@@ -239,7 +251,6 @@ async function loadDemo() {
     switcher.addEventListener("click", (event) => {
       const button = event.target.closest("[data-device-mode]");
       if (!button || button.getAttribute("aria-pressed") === "true") return;
-      userTookControlAt = Date.now();
       switcher.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === button));
       demoApi.setDevice(button.dataset.deviceMode);
     });
