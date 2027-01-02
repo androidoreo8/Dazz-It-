@@ -1,5 +1,9 @@
 # Status
 
+## Online Widdit song sharing for 2.5.0, unreleased
+- 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
+- Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. The new build is not yet tested on the devices.
+
 ## Privacy and safety fixes for 2.5.0, unreleased
 
 - 2027-01-02 Gemini Helium. Hardened the InnerTube login WebView (`https` and `about:blank` only, file/content/database/mixed-content disabled), excluded `last_playback_diagnostics.txt` from backups, trimmed Discord diagnostic logs to status codes/event types, redacted URLs, emails, paths and long tokens from crash logs, stopped Widdit from falling back to email local parts, restricted Widdit release error logs to class/code, enforced the Web Module size cap while reading streamed/chunked bodies, and hardened the leaderboard worker (`Object.hasOwn`, 2 KiB submit cap, optional `MATCH_RATE` limit).

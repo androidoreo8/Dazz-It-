@@ -88,6 +88,8 @@ class WidditSessionController(
 
     private fun sharedId(track: LibraryTrack?): String {
         if (track == null || track.id.startsWith("peer:") || track.isReferenceTone) return ""
+        // A download's own id means nothing on another device.
+        if (track.id.startsWith("dl:")) track.videoId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }?.let { return "yt:$it" }
         val id = track.id
         if ("://" !in id && '?' !in id && '@' !in id && '/' !in id) return id.take(160)
         val tags = listOf(track.title, track.artist, track.album).joinToString("\u0000")

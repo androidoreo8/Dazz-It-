@@ -47,11 +47,12 @@ internal fun DazzitViewModel.publishGuestCommand() {
     }
 }
 
-/** Only local tracks reach the player. Never open an address supplied by another member. */
+/** Tracks are found or built here. Never open an address supplied by another member. */
 data class WidditNext(val track: LibraryTrack, val count: Int)
 
 internal fun DazzitUiState.resolveRequest(item: WidditQueueItem): LibraryTrack? =
-    widditTrack(WidditRoom(trackId = item.id, trackTitle = item.title, trackArtist = item.artist))
+    widditTrack(WidditRoom(trackId = item.id, trackTitle = item.title, trackArtist = item.artist,
+        trackAlbum = item.album, trackDurationMs = item.durationMs))
         ?.takeIf { !it.streamUnavailable && (it.uri != null || it.videoId != null ||
             app.dazzit.player.stream.isCatalogOnlyTrackId(it.id) || it.id.startsWith("byos:") ||
             app.dazzit.player.stream.server.ServerLinks.isServerTrack(it.id)) }

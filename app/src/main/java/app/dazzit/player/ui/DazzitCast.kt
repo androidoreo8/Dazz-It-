@@ -1,6 +1,8 @@
 package app.dazzit.player.ui
 
 import android.net.Uri
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.integrations.widdit.WidditRoom
@@ -17,8 +19,35 @@ internal fun DazzitUiState.widditTrack(room: WidditRoom): LibraryTrack? {
         .filter { allowsPlayback(it) && !it.id.startsWith("peer:") && !it.isReferenceTone }
     fun matchesTags(track: LibraryTrack) = room.trackTitle.isNotBlank() &&
         track.title.equals(room.trackTitle, ignoreCase = true) && track.artist.equals(room.trackArtist, ignoreCase = true)
+    val video = SHARED_YOUTUBE.matchEntire(room.trackId)?.groupValues?.get(1)
+    // The song already playing wins over another copy of the same video in the queue.
+    if (video != null && activeTrack?.videoId == video && activeTrack in candidates) return activeTrack
     return candidates.firstOrNull { it.id == room.trackId && (!it.id.isDeviceUri() || matchesTags(it)) }
+        ?: candidates.firstOrNull { video != null && it.videoId == video }
         ?: candidates.firstOrNull(::matchesTags)
+        ?: sharedStream(room)?.takeIf { allowsPlayback(it) }
+}
+
+private val SHARED_YOUTUBE = Regex("yt:([A-Za-z0-9_-]{11})")
+private val SHARED_CATALOG = Regex("(?:spotify|deezer):[A-Za-z0-9:_-]{1,100}")
+
+/** An online song this device doesn't have yet. Only its checked id is used, never an address from the room. */
+private fun sharedStream(room: WidditRoom): LibraryTrack? {
+    if (room.trackTitle.isBlank()) return null
+    val video = SHARED_YOUTUBE.matchEntire(room.trackId)?.groupValues?.get(1)
+    if (video == null && (room.trackArtist.isBlank() || !SHARED_CATALOG.matches(room.trackId))) return null
+    return LibraryTrack(
+        id = room.trackId,
+        title = room.trackTitle.take(200),
+        artist = room.trackArtist.take(200),
+        album = room.trackAlbum.take(200),
+        codec = LocalCodec.OPUS,
+        format = AudioFormat(48_000, 16, 2),
+        durationMs = room.trackDurationMs.coerceIn(0L, 86_400_000L),
+        bitrateKbps = 0,
+        videoId = video,
+        coverUrl = video?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }.orEmpty(),
+    )
 }
 
 internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
