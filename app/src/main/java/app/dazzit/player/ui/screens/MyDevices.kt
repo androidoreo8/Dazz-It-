@@ -82,7 +82,7 @@ internal object MyDevices {
             vm.uiState.first { it.isStartupReady }
             delay(3000)
             try {
-                vm.profileSync.resume()
+                vm.profileSync.watch()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {

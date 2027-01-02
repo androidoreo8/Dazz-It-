@@ -255,12 +255,12 @@ class BackupActions internal constructor(
         SpeedDial.sync(context, plan.addPins, plan.dropPins, plan.dropPlaylists)
         StanShelfStore.sync(context, plan.addShelf, plan.dropShelf)
         settings.changeLikedTracks(plan.like, plan.unlike)
-        if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true)
+        if (plan.ratings.isNotEmpty()) StarRatingsStore.restore(context, plan.ratings, merge = true, durable = true)
         if (plan.settings.isNotEmpty()) restoreSettings(plan.settings)
         if (plan.history != ListeningStatsData()) stats.restore(plan.history)
     }
 
-    internal suspend fun forgetPlays(extra: ListeningStatsData) = stats.subtract(extra)
+    internal suspend fun forgetPlays(extra: ListeningStatsData, undoId: String) = stats.subtract(extra, undoId)
 
     internal suspend fun applyBackupJson(text: String, selected: Set<BackupSection>): BackupRestoreSummary {
         val bundle = BackupBundleCodec.decode(text).getOrThrow()

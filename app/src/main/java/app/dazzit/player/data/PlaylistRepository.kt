@@ -82,6 +82,7 @@ class PlaylistRepository(private val context: Context) {
                     }
                     tmp.delete()
                 }
+                app.dazzit.player.sync.profileEdited()
             } catch (e: Exception) {
                 runCatching { tmp.delete() }
                 throw e

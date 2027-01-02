@@ -86,6 +86,7 @@ object StanShelfStore {
             .edit().putString(KEY_ARTISTS, arr.toString())
         if (sync) check(edit.commit()) else edit.apply()
         _artists.value = set.toSet()
+        app.dazzit.player.sync.profileEdited()
         loaded = true
     }
 

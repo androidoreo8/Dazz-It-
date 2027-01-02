@@ -614,6 +614,7 @@ class ListeningStatsRepository(private val context: Context) {
 
     private object Keys {
         val STATS_JSON = stringPreferencesKey("stats_json")
+        val PROFILE_UNDO = stringPreferencesKey("profile_undo")
     }
 
     private val json = Json {
@@ -641,6 +642,7 @@ class ListeningStatsRepository(private val context: Context) {
             latest = recordPlayStartInStats(current, track, hourOfDay, dateIso)
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
+        app.dazzit.player.sync.profileEdited()
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, dateIso)
     }
 
@@ -670,10 +672,13 @@ class ListeningStatsRepository(private val context: Context) {
     }
 
     /** Undo of a device sync. Anything played since stays counted. */
-    internal suspend fun subtract(extra: ListeningStatsData) {
+    internal suspend fun subtract(extra: ListeningStatsData, undoId: String) {
         var latest = ListeningStatsData()
         context.listeningStatsDataStore.edit { prefs ->
-            latest = snapshot(prefs).minus(extra)
+            latest = snapshot(prefs)
+            if (prefs[Keys.PROFILE_UNDO] == undoId) return@edit
+            latest = latest.minus(extra)
+            prefs[Keys.PROFILE_UNDO] = undoId
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())

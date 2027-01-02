@@ -2,6 +2,7 @@ package app.dazzit.player.sync
 
 import android.content.Context
 import android.util.AtomicFile
+import app.dazzit.player.data.ListeningStatsData
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
@@ -28,6 +29,7 @@ internal data class ProfileState(
     val undo: ProfileUndo? = null,
     /** Set before the first change is written and cleared after the last one. */
     val pending: ProfilePlan? = null,
+    val subtract: ListeningStatsData? = null,
 )
 
 internal const val EMPTY_PROFILE = """{"changes":{},"formatVersion":1}"""
@@ -43,6 +45,7 @@ internal class ProfileStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Cheap enough to ask at every start. */
+    val exists get() = file.baseFile.exists()
     val interrupted get() = marker.exists()
 
     fun load(): ProfileState {
@@ -59,14 +62,16 @@ internal class ProfileStore(context: Context) {
 
     fun save(state: ProfileState) {
         if (state.pending != null) marker.createNewFile()
+        val bytes = json.encodeToString(state).encodeToByteArray()
         val stream = file.startWrite()
         try {
-            stream.write(json.encodeToString(state).encodeToByteArray())
+            stream.write(bytes)
             file.finishWrite(stream)
         } catch (failure: Throwable) {
             file.failWrite(stream)
             throw failure
         }
+        check(file.readFully().contentEquals(bytes))
         if (state.pending == null) marker.delete()
     }
 }

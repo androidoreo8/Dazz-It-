@@ -5,7 +5,10 @@ import app.dazzit.player.core.BackupSection
 import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.ui.BackupActions
 import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +26,12 @@ private val sections = setOf(
     BackupSection.LISTENING_HISTORY, BackupSection.APP_DATA, BackupSection.SETTINGS, BackupSection.PLAYLISTS,
 )
 
-/** Nothing runs here during playback. What changed is worked out when a sync starts. */
+// Report committed changes only. No journal reads or writes in player callbacks.
+private val edits = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+internal fun profileEdited() {
+    edits.tryEmit(Unit)
+}
 internal class ProfileSync(
     context: Context,
     private val backups: BackupActions,
@@ -54,8 +62,9 @@ internal class ProfileSync(
         val saved = mutable.value ?: store.load()
         mutable.value = saved
         val plan = saved.pending ?: return saved
+        if (saved.subtract != null) backups.forgetPlays(saved.subtract, saved.writer)
         backups.applyProfile(plan)
-        val done = saved.copy(base = facts(), pending = null)
+        val done = saved.copy(base = facts(), pending = null, subtract = null)
         save(done)
         return done
     }
@@ -63,6 +72,7 @@ internal class ProfileSync(
     private suspend fun capture(): ProfileState {
         val saved = current()
         val now = facts()
+        if (now == saved.base) return saved
         val next = syncUpdate(saved.profile, saved.writer, saved.base, now, saved.links)
             ?: throw SyncProblem("This library is too large to sync.")
         val captured = saved.copy(profile = next.profile, links = next.links, base = now)
@@ -84,9 +94,28 @@ internal class ProfileSync(
 
     suspend fun load() = run { current(); Unit }
 
-    /** Called after startup, and only when the marker exists. */
-    suspend fun resume() {
-        if (store.interrupted) load()
+    /** Coalesce bursts of edits. Explicit sync and backup also catch up after process death. */
+    suspend fun watch(): Unit = withContext(Dispatchers.IO) {
+        suspend fun refresh() {
+            try {
+                if (mutable.value == null && !store.exists) return
+                this@ProfileSync.run {
+                    if (current().devices.isNotEmpty()) capture()
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Leave the old baseline intact. A manual sync reports the error.
+            } catch (_: LinkageError) {
+                // Android-only build without bindings.
+            }
+        }
+        if (store.interrupted || store.exists) refresh()
+        edits.collect {
+            if (mutable.value?.devices?.isEmpty() == true) return@collect
+            delay(1500)
+            refresh()
+        }
     }
 
     suspend fun outgoing(): String = run { capture().profile }
@@ -129,8 +158,8 @@ internal class ProfileSync(
             save(saved.copy(
                 writer = newWriter(), profile = undo.profile, links = undo.links, undo = null,
                 pending = undo.plan.copy(history = ListeningStatsData()),
+                subtract = undo.plan.history,
             ))
-            backups.forgetPlays(undo.plan.history)
             current()
             Unit
         }
@@ -142,6 +171,7 @@ internal class ProfileSync(
             val used = saved.devices.values.mapTo(hashSetOf()) { it.name }
             val name = generateSequence(1) { it + 1 }.map { "Device $it" }.first { it !in used }
             save(saved.copy(devices = saved.devices + (device to ProfileDevice(name))))
+            capture()
         }
     }
 

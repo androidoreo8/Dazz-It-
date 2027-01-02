@@ -1287,6 +1287,7 @@ class SettingsRepository(private val context: Context) {
             }
             prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
         }
+        app.dazzit.player.sync.profileEdited()
         return nowLiked
     }
 
@@ -1297,6 +1298,7 @@ class SettingsRepository(private val context: Context) {
             if (!current.addAll(trackIds)) return@edit
             prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString(current.toList())
         }
+        app.dazzit.player.sync.profileEdited()
     }
 
     /** Device sync. Running it twice changes nothing more. */
