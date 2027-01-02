@@ -214,7 +214,8 @@ private fun TvOption(row: WheelRow, active: Boolean) {
     ) {
         row.track?.let { TvCover(it, Modifier.size(60.dp), 128) }
         Column(Modifier.weight(1f)) {
-            Text(tvLabel(row.title), style = HigType.title2, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tvLabel(row.title), style = HigType.title2, color = colors.label,
+                softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (row.subtitle.isNotBlank()) {
                 Text(tvLabel(row.subtitle), style = HigType.title3, color = colors.secondaryLabel,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

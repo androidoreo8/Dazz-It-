@@ -91,9 +91,20 @@ class TvNavigationTest {
         assertEquals(active.size.height.toFloat(), bounds.height, 1f)
         val layouts = mutableListOf<TextLayoutResult>()
         assertTrue(text.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts))
-        assertFalse(layouts.single().didOverflowHeight)
-        assertTrue(text.boundsInRoot.height >= layouts.single().size.height - 1)
-        if (title.length > 100) assertTrue(layouts.single().isLineEllipsized(0))
+        val layout = layouts.single()
+        // Compose counts even a horizontal ellipsis as exceeding maxLines and therefore
+        // didOverflowHeight. Check both the measured line and its visible bounds directly.
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.multiParagraph.height <= layout.size.height)
+        assertTrue(layout.getLineTop(0) >= 0f)
+        assertTrue(layout.getLineBottom(0) <= layout.size.height)
+        assertTrue(text.boundsInRoot.height >= layout.size.height - 1)
+        assertTrue(text.boundsInRoot.top >= bounds.top && text.boundsInRoot.bottom <= bounds.bottom)
+        if (title.length > 100) assertTrue(layout.isLineEllipsized(0))
+        else {
+            assertFalse(layout.isLineEllipsized(0))
+            assertFalse(layout.didOverflowHeight)
+        }
     }
 
     private fun key(view: ComposeView, code: Int, hold: Boolean = false) {

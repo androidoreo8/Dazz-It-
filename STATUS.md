@@ -3,7 +3,7 @@
 ## Android TV on feature/android-tv-3, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Merged the 2.5.0 fixes. TV Home uses artwork, playback and first-run shortcuts. Home keeps four previews per collection and restores the recent shelf while history reloads. Search results show covers. Improved focus, keyboard cancellation, provider sign-in, player seeking, tone controls, album matching and device review. Wired TV pairing requires a private IPv4 address.
-- The earlier build played online music on a 1080p ARMv7 TV. CI on e37a01be reached Library with focus but had only measured the heading. The TV test now flushes pending Compose layout before checking the selected song. Rerun CI and check remote, overscan, sign-in, pairing and playback on the TV. No local builds or device runs.
+- The earlier build played online music on a 1080p ARMv7 TV. Both APKs built on e37a01be. The remote test now measures lazy rows after a page change and checks actual line height separately from horizontal ellipsis. CI rerun pending. Check remote, overscan, sign-in, pairing and playback on the TV. No local builds or device runs.
 
 ## Android TV on feature/android-tv-2, unreleased
 
