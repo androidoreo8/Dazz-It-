@@ -15,6 +15,7 @@ import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.localOnly
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.screens.InnerTubeLoginScreen
 import app.dazzit.player.ui.screens.SpotifyLoginScreen
 import app.dazzit.player.ui.theme.XmbColorTheme
@@ -27,6 +28,7 @@ private fun toggle(name: String, enabled: Boolean, change: (Boolean) -> Unit) =
 @Composable
 internal fun tvSettingsRows(
     page: WheelPage, state: WheelShellState, ui: DazzitUiState, vm: DazzitViewModel,
+    performance: (Boolean) -> Unit,
 ): List<WheelRow> {
     val settings = ui.settings
     return when (page.arg) {
@@ -56,6 +58,7 @@ internal fun tvSettingsRows(
         else -> listOf(
             state.link(TvScreen.THEME), state.link(TvScreen.SOURCES), state.link(TvScreen.OUTPUT),
             state.link(TvScreen.SOUND), state.link(TvScreen.UPDATES),
+            toggle("Performance mode", LocalDeepPerformanceMode.current, performance),
         )
     }
 }

@@ -87,7 +87,8 @@ internal fun TvPlayer(ui: DazzitUiState, vm: DazzitViewModel, page: WheelPage, s
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (ui.showLyrics) TvLyrics(ui, target ?: position.value)
                 else Box(Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)) {
-                    StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(), maxDimPx = 640, coverUrl = track.coverUrl)
+                    StitchTrackArtwork(track.uri, null, Modifier.fillMaxSize(),
+                        maxDimPx = if (LocalDeepPerformanceMode.current) 480 else 640, coverUrl = track.coverUrl)
                     if (canAnimate && settings.trackArtworkVideoEnabled) TvVideo(ui, vm)
                 }
             }

@@ -1,11 +1,15 @@
 package app.dazzit.player.ui.tv
 
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.AlbumDetailRoute
@@ -14,6 +18,8 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.rememberWeakChip
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
@@ -71,6 +77,30 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
         }
     }
     val settings = ui.settings
+    val context = LocalContext.current
+    val weakChip = rememberWeakChip()
+    val lowPower = remember(context, weakChip) {
+        weakChip || Build.SUPPORTED_64_BIT_ABIS.isEmpty() ||
+            context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    }
+    val preferences = remember(context) { context.getSharedPreferences("tv_display", Context.MODE_PRIVATE) }
+    var simple by remember { mutableStateOf(preferences.getBoolean("simple", lowPower)) }
+    val deep = simple || settings.deepPerformanceMode || LocalDeepPerformanceMode.current
+    CompositionLocalProvider(LocalDeepPerformanceMode provides deep) {
+        TvContent(ui, vm, state, host, field, { field = it }) { enabled ->
+            simple = enabled
+            preferences.edit().putBoolean("simple", enabled).apply()
+            if (!enabled && settings.deepPerformanceMode) vm.setDeepPerformanceMode(false)
+        }
+    }
+}
+
+@Composable
+private fun TvContent(
+    ui: DazzitUiState, vm: DazzitViewModel, state: WheelShellState, host: WheelHost,
+    field: WheelText?, edit: (WheelText?) -> Unit, performance: (Boolean) -> Unit,
+) {
+    val settings = ui.settings
     DazzitTheme(
         darkTheme = settings.darkTheme, xmbColorTheme = settings.xmbColorTheme,
         customAccent = settings.customAccent,
@@ -79,7 +109,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Box(Modifier.padding(horizontal = maxWidth * .05f, vertical = maxHeight * .05f)) {
                 val input = field
-                if (input != null) TvKeyboard(input) { field = null }
+                if (input != null) TvKeyboard(input) { edit(null) }
                 else if (ui.nativePrompt) {
                     // Never accept native DSD implicitly on an unattended TV.
                     LaunchedEffect(vm) { vm.confirmNative(false) }
@@ -108,7 +138,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY),
                             tvRow("Search") {
                                 state.push(WheelPage(WheelKind.SEARCH, "Search"))
-                                field = WheelText(state.searchQuery, set = { state.searchQuery = it })
+                                edit(WheelText(state.searchQuery, set = { state.searchQuery = it }))
                             },
                             state.link(TvScreen.RECAP), state.link(TvScreen.RECENT),
                             tvRow("Playlists") {
@@ -116,7 +146,7 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             },
                             state.link(TvScreen.SETTINGS),
                         )
-                        else -> tvSettingsRows(page, state, ui, vm)
+                        else -> tvSettingsRows(page, state, ui, vm, performance)
                     }
                     val options = rows?.takeIf { it.isNotEmpty() }
                         ?: listOf(tvRow("Back", if (rows == null) "Loading" else "Nothing here yet") { state.pop() })
@@ -126,7 +156,8 @@ internal fun TvShell(ui: DazzitUiState, vm: DazzitViewModel, sessionOpen: Int) {
                             TvHeading(page.title)
                             if (track != null) {
                                 StitchTrackArtwork(track.uri, null, Modifier.size(248.dp),
-                                    maxDimPx = 512, coverUrl = track.coverUrl)
+                                    maxDimPx = if (LocalDeepPerformanceMode.current) 320 else 512,
+                                    coverUrl = track.coverUrl)
                                 TvHeading(track.title)
                             }
                         }

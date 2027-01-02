@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.dap.restoreIndex
 import app.dazzit.player.ui.components.stableItemKeys
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.wheel.*
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -155,7 +157,8 @@ private fun TvOption(row: WheelRow, active: Boolean) {
     val motion = LocalDazzitMotion.current
     val scale by animateFloatAsState(
         if (active && motion.enabled) 1.018f else 1f,
-        animationSpec = motion.microSpringSpec(), label = "TV focus",
+        animationSpec = if (LocalDeepPerformanceMode.current || !motion.enabled) snap() else motion.microSpringSpec(),
+        label = "TV focus",
     )
     val shape = ContinuousRoundedShape(HigRadius.group)
     Column(
