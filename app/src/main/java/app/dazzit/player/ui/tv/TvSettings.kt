@@ -3,13 +3,10 @@ package app.dazzit.player.ui.tv
 import android.content.Intent
 import android.provider.Settings
 import android.webkit.WebView
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import app.dazzit.player.BuildConfig
 import app.dazzit.player.core.CheckedUpdateResult
 import app.dazzit.player.core.GitHubReleaseUpdater
@@ -127,8 +124,6 @@ private fun sourceRows(ui: DazzitUiState, vm: DazzitViewModel, state: WheelShell
 
 @Composable
 internal fun TvSignIn(page: WheelPage, state: WheelShellState, vm: DazzitViewModel) {
-    val focus = LocalFocusManager.current
-    LaunchedEffect(page) { focus.moveFocus(FocusDirection.Next) }
     val close: () -> Unit = { if (state.stack.last() === page) state.pop() }
     if (page.arg == TvScreen.MUSIC_LOGIN.name) {
         InnerTubeLoginScreen(
@@ -137,11 +132,9 @@ internal fun TvSignIn(page: WheelPage, state: WheelShellState, vm: DazzitViewMod
                     if (it) vm.refreshYoutubeLikedTracks()
                 }
             },
-            onClose = close,
+            onClose = close, television = true,
         )
-    } else SpotifyLoginScreen(onCompleteSignIn = vm::completeSpotifySignIn, onClose = close)
-    // A provider can redirect indefinitely. Back must always leave sign-in.
-    BackHandler(onBack = close)
+    } else SpotifyLoginScreen(onCompleteSignIn = vm::completeSpotifySignIn, onClose = close, television = true)
 }
 
 @Composable

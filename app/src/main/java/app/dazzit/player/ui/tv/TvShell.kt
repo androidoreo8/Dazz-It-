@@ -226,8 +226,12 @@ internal fun TvSafeArea(content: @Composable () -> Unit) {
 internal fun tvHomeRows(state: WheelShellState, edit: (WheelText) -> Unit) = listOf(
     state.link(TvScreen.PLAYER), state.link(TvScreen.LIBRARY),
     tvRow("Search") {
-        state.push(WheelPage(WheelKind.SEARCH, "Search"))
-        edit(WheelText(state.searchQuery, set = { state.searchQuery = it }))
+        edit(WheelText(state.searchQuery, set = { query ->
+            if (query.isNotBlank()) {
+                state.searchQuery = query
+                state.push(WheelPage(WheelKind.SEARCH, "Search"))
+            }
+        }))
     },
     state.link(TvScreen.RECAP), state.link(TvScreen.RECENT),
     tvRow("Playlists") {
