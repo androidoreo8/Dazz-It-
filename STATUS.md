@@ -1,5 +1,11 @@
 # Status
 
+## Video mode on `feature/video-mode-2`, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Track Artwork Video keeps Off and existing clip-first choices. Music video tries the song's own moving picture or an official match, then a clip and cover. Matching cuts follow playback within a three-second length tolerance. Longer edits run independently. The editable Video action and fullscreen picker share one setting across shells. Landscape artwork fits the screen.
+- Full videos use one muted decoder and bounded memory reads. A guest media refusal or expired link can use the remaining player request, with two total per song. Song audio, cast, shared preset and device sync formats stay unchanged. Local backups retain both choices. Imported looks cannot grant video or data permission.
+- Source and whitespace checks only. Focused tests added but builds, tests and phone checks were explicitly deferred. Verify on armv7 and armv8 with a full video past the first megabyte, slow and metered links, seek, pause, repeat, speed, track changes, screen off, rotation and all shells. The earlier A04 media 403 was on a direct signed URL. Its precise server-side cause is unconfirmed.
+
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
 - Online Dazz Off by GPT-6.3 Astra is merged and hidden. Five shared song-title clues, invite codes, rough skill matching, timed server scoring and reconnect use the existing Widdit sign-in. The button needs a build address and the Firebase config. Server tests, app tests and both phone builds passed in run 53241148526. Nothing is deployed. [Owner setup and phone checks](docs/DAZZ-OFF-SETUP.md).
