@@ -2,6 +2,10 @@
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), the only roadmap since 2027-01-02. P codes below are old names.
 
+## Swipe button spring, unreleased
+
+- 2027-01-02: Every button with swipe actions now follows the finger, stretches slightly and springs back with the release speed. This covers the play, mode and queue buttons, the fullscreen rotate button and every mini player button. A swipe direction set to none gives no movement at all. Swipe actions, commit distances and speeds are unchanged, and swiping the play button right still goes to the next song. Touch feel on a device is still to check.
+
 ## Lyrics tools, unreleased
 
 - Save lyrics keeps the source, timing and sync offset. Replacing your lyrics still needs confirmation. Reject lyrics skips that match for this song, tries another and offers Undo without deleting files or tags. Device checks pending.

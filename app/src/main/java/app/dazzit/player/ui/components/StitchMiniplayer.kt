@@ -204,6 +204,9 @@ fun StitchMiniplayerCard(
         return
     }
     val motion = LocalDazzitMotion.current
+    val density = LocalDensity.current.density
+    val shuffleSwipeMotion = app.dazzit.player.ui.screens.SwipeButtonMotion.rememberSwipeButtonMotion(motion)
+    val playSwipeMotion = app.dazzit.player.ui.screens.SwipeButtonMotion.rememberSwipeButtonMotion(motion)
     val haptic = LocalHapticFeedback.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val isShort = adaptive.isShortWindow
@@ -431,41 +434,32 @@ fun StitchMiniplayerCard(
                     modifier = Modifier
                         .width(actionWidth)
                         .fillMaxHeight()
+                        .then(shuffleSwipeMotion.plate())
                         .applePressScale(0.92f)
                         .dapButton { latestShuffle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestShuffle() })
                         }
-                        .pointerInput(Unit) {
-                            val tracker = VelocityTracker()
-                            var dragX = 0f
-                            detectDragGestures(
-                                onDragStart = {
-                                    tracker.resetTracking()
-                                    dragX = 0f
+                        .then(
+                            shuffleSwipeMotion.input(
+                                mapped = { direction ->
+                                    direction == app.dazzit.player.ui.screens.SwipeDirection.LEFT ||
+                                        direction == app.dazzit.player.ui.screens.SwipeDirection.RIGHT
                                 },
-                                onDragCancel = { dragX = 0f },
-                                onDrag = { change, drag ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    dragX += drag.x
-                                },
-                                onDragEnd = {
-                                    val vx = tracker.calculateVelocity().x
+                                onRelease = { dragX, _, vx, _ ->
                                     when {
-                                        dragX < -24f || vx < -500f -> {
+                                        dragX < -24f / density || vx < -500f / density -> {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             latestPrev()
                                         }
-                                        dragX > 24f || vx > 500f -> {
+                                        dragX > 24f / density || vx > 500f / density -> {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             latestNext()
                                         }
                                     }
-                                    dragX = 0f
                                 },
-                            )
-                        }
+                            ),
+                        )
                         .testTag("miniplayer_shuffle_button"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -484,6 +478,7 @@ fun StitchMiniplayerCard(
                     modifier = Modifier
                         .width(actionWidth)
                         .fillMaxHeight()
+                        .then(playSwipeMotion.plate())
                         .applePressScale(0.92f)
                         .roomTransport()
                         .rateSongOnHold()
@@ -492,36 +487,26 @@ fun StitchMiniplayerCard(
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestToggle() })
                         }
-                        .pointerInput(Unit) {
-                            val tracker = VelocityTracker()
-                            var dragX = 0f
-                            detectDragGestures(
-                                onDragStart = {
-                                    tracker.resetTracking()
-                                    dragX = 0f
+                        .then(
+                            playSwipeMotion.input(
+                                mapped = { direction ->
+                                    direction == app.dazzit.player.ui.screens.SwipeDirection.LEFT ||
+                                        direction == app.dazzit.player.ui.screens.SwipeDirection.RIGHT
                                 },
-                                onDragCancel = { dragX = 0f },
-                                onDrag = { change, drag ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    dragX += drag.x
-                                },
-                                onDragEnd = {
-                                    val vx = tracker.calculateVelocity().x
+                                onRelease = { dragX, _, vx, _ ->
                                     when {
-                                        dragX < -24f || vx < -500f -> {
+                                        dragX < -24f / density || vx < -500f / density -> {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             latestPrev()
                                         }
-                                        dragX > 24f || vx > 500f -> {
+                                        dragX > 24f / density || vx > 500f / density -> {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             latestNext()
                                         }
                                     }
-                                    dragX = 0f
                                 },
-                            )
-                        }
+                            ),
+                        )
                         .testTag("miniplayer_play_button"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -590,6 +575,9 @@ internal fun StitchCompactNavMiniplayer(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val density = LocalDensity.current.density
+    val shuffleSwipeMotion = app.dazzit.player.ui.screens.SwipeButtonMotion.rememberSwipeButtonMotion(motion)
+    val playSwipeMotion = app.dazzit.player.ui.screens.SwipeButtonMotion.rememberSwipeButtonMotion(motion)
     val sharedCtx = LocalSharedPlayerTransition.current
     val latestOpenNowPlaying by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
@@ -752,27 +740,24 @@ internal fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .width(44.dp)
                 .fillMaxHeight()
+                .then(shuffleSwipeMotion.plate())
                 .applePressScale(0.92f)
                 .dapButton { latestShuffle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestShuffle() })
                 }
-                .pointerInput(Unit) {
-                    var dragX = 0f
-                    detectDragGestures(
-                        onDragStart = { dragX = 0f },
-                        onDragCancel = { dragX = 0f },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            dragX += drag.x
+                .then(
+                    shuffleSwipeMotion.input(
+                        mapped = { direction ->
+                            direction == app.dazzit.player.ui.screens.SwipeDirection.LEFT ||
+                                direction == app.dazzit.player.ui.screens.SwipeDirection.RIGHT
                         },
-                        onDragEnd = {
-                            if (dragX < -24f) latestPrev()
-                            else if (dragX > 24f) latestNext()
-                            dragX = 0f
+                        onRelease = { dragX, _, _, _ ->
+                            if (dragX < -24f / density) latestPrev()
+                            else if (dragX > 24f / density) latestNext()
                         },
-                    )
-                }
+                    ),
+                )
                 .testTag("nav_morphed_shuffle_button"),
             contentAlignment = Alignment.Center,
         ) {
@@ -790,6 +775,7 @@ internal fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .width(48.dp)
                 .fillMaxHeight()
+                .then(playSwipeMotion.plate())
                 .applePressScale(0.92f)
                 .roomTransport()
                 .rateSongOnHold()
@@ -798,22 +784,18 @@ internal fun StitchCompactNavMiniplayer(
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })
                 }
-                .pointerInput(Unit) {
-                    var dragX = 0f
-                    detectDragGestures(
-                        onDragStart = { dragX = 0f },
-                        onDragCancel = { dragX = 0f },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            dragX += drag.x
+                .then(
+                    playSwipeMotion.input(
+                        mapped = { direction ->
+                            direction == app.dazzit.player.ui.screens.SwipeDirection.LEFT ||
+                                direction == app.dazzit.player.ui.screens.SwipeDirection.RIGHT
                         },
-                        onDragEnd = {
-                            if (dragX < -24f) latestPrev()
-                            else if (dragX > 24f) latestNext()
-                            dragX = 0f
+                        onRelease = { dragX, _, _, _ ->
+                            if (dragX < -24f / density) latestPrev()
+                            else if (dragX > 24f / density) latestNext()
                         },
-                    )
-                }
+                    ),
+                )
                 .testTag("nav_morphed_play_button"),
             contentAlignment = Alignment.Center,
         ) {

@@ -3,8 +3,6 @@ package app.dazzit.player.ui.screens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -12,7 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,10 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.ui.components.rateSongOnHold
@@ -51,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -207,18 +201,7 @@ internal fun PlayerTransportBar(
             )
             val deepPerf = LocalDeepPerformanceMode.current
             val animateTransport = motion.enabled && !deepPerf
-            var modeDragX by remember { mutableFloatStateOf(0f) }
-            var modeDragY by remember { mutableFloatStateOf(0f) }
-            val modeOffsetX by animateFloatAsState(
-                targetValue = if (animateTransport) transportRubberBand(modeDragX, 26f) else 0f,
-                animationSpec = if (animateTransport) app.dazzit.player.ui.hig.higSnappySpring() else snap(),
-                label = "modeFlickX",
-            )
-            val modeOffsetY by animateFloatAsState(
-                targetValue = if (animateTransport) transportRubberBand(modeDragY, 26f) else 0f,
-                animationSpec = if (animateTransport) app.dazzit.player.ui.hig.higSnappySpring() else snap(),
-                label = "modeFlickY",
-            )
+            val modeSwipe = SwipeButtonMotion.rememberSwipeButtonMotion(motion, deepPerf)
             val modeIcon = when (uiState.playbackMode) {
                 PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
                 PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
@@ -246,12 +229,7 @@ internal fun PlayerTransportBar(
                 modifier = Modifier
                     .size(navBtnSize)
                     .roomTransport(uiState.widditPlayback.followsHost)
-                    .graphicsLayer {
-                        if (animateTransport) {
-                            translationX = modeOffsetX
-                            translationY = modeOffsetY
-                        }
-                    }
+                    .then(modeSwipe.plate())
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .playerButtonPlate(MaterialTheme.colorScheme.onSurface)
@@ -259,39 +237,27 @@ internal fun PlayerTransportBar(
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestTapMode() })
                     }
-                    .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        val slopPx = 10.dp.toPx()
-                        val vertDistPx = 22.dp.toPx()
-                        val horizDistPx = 26.dp.toPx()
-                        val flickVelPx = 420.dp.toPx()
-                        detectDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                modeDragX = 0f
-                                modeDragY = 0f
+                    .then(
+                        modeSwipe.input(
+                            mapped = { direction ->
+                                when (direction) {
+                                    SwipeDirection.UP, SwipeDirection.DOWN -> true
+                                    SwipeDirection.LEFT ->
+                                        settings.modeSwipeLeftAction != ModeSwipeAction.UNASSIGNED
+                                    SwipeDirection.RIGHT ->
+                                        settings.modeSwipeRightAction != ModeSwipeAction.UNASSIGNED
+                                }
                             },
-                            onDragCancel = {
-                                modeDragX = 0f
-                                modeDragY = 0f
-                            },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                modeDragX += drag.x
-                                modeDragY += drag.y
-                            },
-                            onDragEnd = {
-                                val vel = tracker.calculateVelocity()
-                                if (abs(modeDragY) > slopPx && abs(modeDragY) >= abs(modeDragX) &&
-                                    (abs(modeDragY) > vertDistPx || abs(vel.y) > flickVelPx)
+                            onRelease = { dragX, dragY, vx, vy ->
+                                if (abs(dragY) > 10f && abs(dragY) >= abs(dragX) &&
+                                    (abs(dragY) > 22f || abs(vy) > 420f)
                                 ) {
                                     emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                    latestOnCycleMode(if (modeDragY < 0f) 1 else -1)
-                                } else if (abs(modeDragX) > slopPx && abs(modeDragX) > abs(modeDragY) &&
-                                    (abs(modeDragX) > horizDistPx || abs(vel.x) > flickVelPx)
+                                    latestOnCycleMode(if (dragY < 0f) 1 else -1)
+                                } else if (abs(dragX) > 10f && abs(dragX) > abs(dragY) &&
+                                    (abs(dragX) > 26f || abs(vx) > 420f)
                                 ) {
-                                    val action = if (modeDragX < 0f) latestModeSwipeLeft else latestModeSwipeRight
+                                    val action = if (dragX < 0f) latestModeSwipeLeft else latestModeSwipeRight
                                     when (action) {
                                         ModeSwipeAction.UNASSIGNED -> Unit
                                         ModeSwipeAction.PREVIOUS_TRACK -> latestOnSkipPrevious()
@@ -307,11 +273,9 @@ internal fun PlayerTransportBar(
                                         ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
                                     }
                                 }
-                                modeDragX = 0f
-                                modeDragY = 0f
                             },
-                        )
-                    }
+                        ),
+                    )
                     .testTag("mode_flick_button"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -340,13 +304,13 @@ internal fun PlayerTransportBar(
                 PlayerUiStyle.DAZHU_GD -> settings.dazhuVisualizerConfig.interactiveMode
                 else -> false
             }
-            var playDragX by remember { mutableFloatStateOf(0f) }
-            var playDragY by remember { mutableFloatStateOf(0f) }
             val playFocus = LocalPlayFocusRequester.current
+            val playSwipe = SwipeButtonMotion.rememberSwipeButtonMotion(motion, deepPerf)
             Box(
                 modifier = Modifier
                     .size(layout.primary)
                     .roomTransport(locked)
+                    .then(playSwipe.plate())
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
@@ -356,38 +320,27 @@ internal fun PlayerTransportBar(
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestOnTogglePlayPause() })
                     }
-                    .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        val slopPx = 10.dp.toPx()
-                        val flickDistPx = 26.dp.toPx()
-                        val flickVelPx = 420.dp.toPx()
-                        detectDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                playDragX = 0f
-                                playDragY = 0f
+                    .then(
+                        playSwipe.input(
+                            mapped = { direction ->
+                                when (direction) {
+                                    SwipeDirection.LEFT, SwipeDirection.RIGHT -> true
+                                    SwipeDirection.UP ->
+                                        settings.playSwipeUpAction != PlaySwipeAction.UNASSIGNED
+                                    SwipeDirection.DOWN ->
+                                        settings.playSwipeDownAction != PlaySwipeAction.UNASSIGNED
+                                }
                             },
-                            onDragCancel = {
-                                playDragX = 0f
-                                playDragY = 0f
-                            },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                playDragX += drag.x
-                                playDragY += drag.y
-                            },
-                            onDragEnd = {
-                                val vel = tracker.calculateVelocity()
-                                if (abs(playDragX) > slopPx && abs(playDragX) >= abs(playDragY) &&
-                                    (abs(playDragX) > flickDistPx || abs(vel.x) > flickVelPx)
+                            onRelease = { dragX, dragY, vx, vy ->
+                                if (abs(dragX) > 10f && abs(dragX) >= abs(dragY) &&
+                                    (abs(dragX) > 26f || abs(vx) > 420f)
                                 ) {
                                     // Right is forward, like the play button on the mini player.
-                                    if (playDragX > 0f) latestOnSkipNext() else latestOnSkipPrevious()
-                                } else if (abs(playDragY) > slopPx && abs(playDragY) > abs(playDragX) &&
-                                    (abs(playDragY) > flickDistPx || abs(vel.y) > flickVelPx)
+                                    if (dragX > 0f) latestOnSkipNext() else latestOnSkipPrevious()
+                                } else if (abs(dragY) > 10f && abs(dragY) > abs(dragX) &&
+                                    (abs(dragY) > 26f || abs(vy) > 420f)
                                 ) {
-                                    val action = if (playDragY < 0f) latestSwipeUp else latestSwipeDown
+                                    val action = if (dragY < 0f) latestSwipeUp else latestSwipeDown
                                     when (action) {
                                         PlaySwipeAction.UNASSIGNED -> Unit
                                         PlaySwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
@@ -400,11 +353,9 @@ internal fun PlayerTransportBar(
                                         PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
                                     }
                                 }
-                                playDragX = 0f
-                                playDragY = 0f
                             },
-                        )
-                    }
+                        ),
+                    )
                     .testTag("play_flick_button"),
                 contentAlignment = Alignment.Center,
             ) {
