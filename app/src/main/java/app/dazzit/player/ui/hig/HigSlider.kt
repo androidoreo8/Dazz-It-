@@ -102,7 +102,8 @@ fun HigSlider(
         adjusting = false
         onFinished?.invoke()
     }
-    if (adjusting && !app.dazzit.player.dap.usingDapKeys()) {
+    val dapKeys = app.dazzit.player.dap.usingDapKeys()
+    if (adjusting && !dapKeys) {
         androidx.compose.runtime.LaunchedEffect(dial) {
             if (dial.active) dial.handle(Action.BACK, {}, ::finishDial)
         }
@@ -225,7 +226,7 @@ fun HigSlider(
             },
     ) {
         if (adjusting) drawRoundRect(tint.copy(alpha = 0.22f), cornerRadius = CornerRadius(10.dp.toPx()))
-        else if (!rotary && focused && !app.dazzit.player.dap.usingDapKeys()) {
+        else if (!rotary && focused && !dapKeys) {
             drawRoundRect(
                 tint,
                 cornerRadius = CornerRadius(10.dp.toPx()),

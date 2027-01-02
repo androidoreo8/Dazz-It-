@@ -333,7 +333,12 @@ fn unity_sum_alignment_and_seek_across_all_rates() {
             );
             // Vocals was synthesized as 0.4 * input across window joins and resampling.
             let expected = [orig[0] * 0.4, orig[1] * 0.4];
-            let edge_tol = if pos == 0 || pos == frames as u64 - 1 {
+            // At the very last frame the input is zero-padded past EOF, so a non-zero
+            // wave rolls off through the resampling filter; interior and window-edge
+            // samples must stay within 0.005.
+            let edge_tol = if pos == frames as u64 - 1 {
+                0.08
+            } else if pos == 0 {
                 0.02
             } else {
                 0.005
