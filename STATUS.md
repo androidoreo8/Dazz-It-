@@ -1,5 +1,13 @@
 # Status
 
+## Stable 2.5.0
+
+- 2027-01-02: Owner approved the stable release. Candidate `c4c941d8` passed CI run 53286599126 (app tests, Rust checks, ARMv7 and ARM64 builds). This commit changes only this file.
+- Device checks on that build, Lenovo Y700 and Samsung A04: local and online playback, online songs changing in the background (two of three runs passed), online Widdit join, leave and own-song restore, matching settings cards.
+- The one failed background change stopped the queue. YouTube began asking both devices for a verification check soon after. That is the likely cause, not proven. Consider one delayed retry after a passing network fault.
+- Casting was last checked on an earlier 2.5.0 build because the TV was in use. Online Widdit playback was checked on `f06c1b7c`.
+- Later, not in this release: preset rooms, PC pairing, leaderboard signing, cast queue, slow-device scrolling, Widdit file matching, video bar trimming, Android TV.
+
 ## Online Widdit song sharing for 2.5.0, unreleased
 - 2027-01-02: Google sign-in, creating an online room, asking to join and approval all worked between a Lenovo Y700 and a Samsung A04 with two accounts and the new Firestore rules.
 - Found there: an online guest could only play songs already in their own library. Guests now stream the host's online song from its checked YouTube, Spotify or Deezer id, never from an address in the room. Downloaded songs share their video id. Build f06c1b7c passed on both devices with two online songs: the guest joined partway through at the right place, paused within about half a second of the host, resumed, and followed a song change. A guest YouTube refuses stays silent and shows the reason; signing in to YouTube Music on that phone fixed it.
