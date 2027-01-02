@@ -80,6 +80,7 @@ internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState
 internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean, fromRoom: Boolean = false) {
     if (!fromRoom && _uiState.value.transportLocked) return
     transportRevision++
+    if (bufferingAdvance) return stopAndReset()
     pendingDeckLoad?.let { it.resume = !it.resume; return }
     if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
     if (outgoing.get() != null) return toggleSenderPause()
@@ -787,6 +788,7 @@ internal fun DazzitViewModel.pauseForSleepTimer() {
     if (_uiState.value.widditPlayback.onlineGuest) widditController.leaveOrEndRoom()
     if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) return stopDacIt()
     // At a track boundary the old song may still be audible, or the next one may be loading silently.
+    if (bufferingAdvance) return stopAndReset()
     transportRevision++
     cancelMechanicalGate()
     val state = _uiState.value

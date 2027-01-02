@@ -569,6 +569,7 @@ class DazzitViewModel internal constructor(
             mainHandler.post {
                 transportRevision++
                 if (_uiState.value.transportLocked) return@post
+                if (bufferingAdvance) return@post
                 if (setPendingDeckPlayback(true)) return@post
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
                 if (restoreFromRecapForExplicitPlay()) return@post
@@ -585,6 +586,7 @@ class DazzitViewModel internal constructor(
             mainHandler.post {
                 transportRevision++
                 if (_uiState.value.transportLocked) return@post
+                if (bufferingAdvance) return@post stopAndReset()
                 if (setPendingDeckPlayback(false)) return@post
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PAUSE)
                 if (recapPreviewSession != null) {
@@ -628,6 +630,9 @@ class DazzitViewModel internal constructor(
                 } else if (!_uiState.value.widditPlayback.followsHost) onPlayFromSession()
             }
         }
+
+        override fun releasesUsbOnFocusLoss() = !castActive &&
+            _uiState.value.settings.usbPolicy.release == UsbRelease.FOCUS && directUsbId() != null
 
         override fun onFocusLost() {
             mainHandler.post {
@@ -949,6 +954,10 @@ class DazzitViewModel internal constructor(
     }
 
     internal var streamJob: Job? = null
+    internal val bufferingAdvance: Boolean
+        get() = _uiState.value.playbackState is PlaybackState.Buffering &&
+            !castActive && outgoing.get() == null && dacItRx.get() == null &&
+            _uiState.value.activeTrack?.id?.startsWith("peer:") == false
     // Main-thread transport commands invalidate older deck animations, even on the same song.
     internal var transportRevision = 0L
     internal var deckLoad: DeckLoad? = null
@@ -1857,6 +1866,7 @@ class DazzitViewModel internal constructor(
         val shared = takeSharedTrack()
         if (shared != null) {
             val userSkip = manual && failedTrack == null
+            if (!userSkip) bufferOnlineAdvance(shared)
             emitTrackTransition(1, if (userSkip) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE)
             choose(shared, history = true, switching = false, bypassMechanicalGate = bypassMechanicalGate,
                 queueAdvance = true, automatic = true, deckLoad = DeckLoad(shared, deckResume ?: true, shared = true))
@@ -1877,9 +1887,7 @@ class DazzitViewModel internal constructor(
         // Decoder recovery uses manual queue policy to escape repeat-one, without a user retry.
         val userRequested = manual && failedTrack == null
         if (!userRequested && next.origin == Origin.LIBRARY) _uiState.update { it.copy(libraryRun = true) }
-        if (!userRequested && !_uiState.value.localOnly && (effectiveVideoId(next.track) != null ||
-            (next.track.uri == null && app.dazzit.player.stream.isCatalogOnlyTrackId(next.track.id)))
-        ) markQueueStopped()
+        if (!userRequested) bufferOnlineAdvance(next.track)
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
         emitTrackTransition(
             direction = 1,
@@ -1895,12 +1903,22 @@ class DazzitViewModel internal constructor(
             })
     }
 
-    internal fun markQueueStopped() {
+    private fun bufferOnlineAdvance(next: LibraryTrack) {
+        if (_uiState.value.localOnly || castActive || outgoing.get() != null) return
+        if (effectiveVideoId(next) != null || next.id.startsWith("byos:") ||
+            (next.uri == null && app.dazzit.player.stream.isCatalogOnlyTrackId(next.id))
+        ) finishQueueTrack(PlaybackState.Buffering)
+    }
+
+    internal fun markQueueStopped() = finishQueueTrack(PlaybackState.Stopped)
+
+    private fun finishQueueTrack(state: PlaybackState) {
         if (localEngine.mainRoutes == null && !castActive && outgoing.get() == null) clearDirectFacts()
         listening.flush()
         persistPlaybackCheckpoint(force = true)
-        corePlayer.updatePlaybackState(PlaybackState.Stopped)
-        _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+        // Keep the finished song selected until its replacement has its own output facts.
+        corePlayer.updatePlaybackState(state)
+        _uiState.update { it.copy(isPlaying = false, playbackState = state) }
         syncMediaSession(force = true)
     }
 

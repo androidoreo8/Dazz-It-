@@ -81,11 +81,17 @@ internal fun DazzitViewModel.startPreparedTrack(
         ServerBytes(request) { session?.isActive == true && !_uiState.value.localOnly }
             .also { serverBytes = it }
     }
-    smartMemory = smartMemory.recordPlay(track)
-    listening.begin(track)
-    if (_uiState.value.widditPlayback.joined) {
-        widditPlays.prepare(track.id, continuation = deckLoad?.startPositionMs != null || resumeSource != null)
-    } else countPlay(track)
+    val advancing = bufferingAdvance
+    if (advancing && track.uri == null) return markQueueStopped()
+    val continuation = deckLoad?.startPositionMs != null || resumeSource != null
+    fun recordStart() {
+        smartMemory = smartMemory.recordPlay(track)
+        listening.begin(track)
+        if (_uiState.value.widditPlayback.joined) {
+            widditPlays.prepare(track.id, continuation)
+        } else countPlay(track)
+    }
+    if (!advancing) recordStart()
 
     guestStartPending = guestSelection == selectionId
     hostStartPending = _uiState.value.widditPlayback.onlineHost && deckLoad?.startPositionMs == null &&
@@ -122,24 +128,25 @@ internal fun DazzitViewModel.startPreparedTrack(
     }
 
     if (track.uri != null) {
-        val initialPlaybackState = if (shouldGatePlayback) {
-            PlaybackState.Paused(0L)
-        } else {
-            PlaybackState.Playing(0L, track.durationMs)
+        val initialPlaybackState = when {
+            shouldGatePlayback -> PlaybackState.Paused(0L)
+            advancing -> PlaybackState.Buffering
+            else -> PlaybackState.Playing(0L, track.durationMs)
         }
+        val playing = initialPlaybackState is PlaybackState.Playing
         corePlayer.updatePlaybackState(initialPlaybackState)
         _uiState.update {
             it.copy(
-                isPlaying = !shouldGatePlayback,
+                isPlaying = playing,
                 playbackState = initialPlaybackState,
             )
         }
-        if (!shouldGatePlayback) {
+        if (playing) {
             scrobbleManager.onTrackSelected(track, track.durationMs)
         }
         discordClient.onPlaybackChanged(
             track = track,
-            playing = !shouldGatePlayback,
+            playing = playing,
             posMs = 0L,
             durMs = track.durationMs,
         )
@@ -172,6 +179,8 @@ internal fun DazzitViewModel.startPreparedTrack(
         // recheck during progress, including delayed routing and later reroutes.
         var mixerEncoding: Int? = null
         var lastMixerCheck = -400L
+        var awaitingAudio = advancing
+        val selection = selectionId
         localEngine.playUri(
             uri = track.uri,
             trackId = track.id,
@@ -360,7 +369,29 @@ internal fun DazzitViewModel.startPreparedTrack(
                 syncMediaSession(force = true)
             },
             onStreamStats = ::postStreamStats,
-            onPosition = { pos, dur ->
+            onPosition = position@{ pos, dur ->
+                if (awaitingAudio) {
+                    if (pos <= 0L) return@position
+                    awaitingAudio = false
+                    val generation = Thread.currentThread()
+                    mainHandler.post {
+                        if (generation !== localEngine.playbackThread || selection != selectionId ||
+                            _uiState.value.activeTrack?.id != track.id || (!bufferingAdvance && !_uiState.value.isPlaying)
+                        ) return@post
+                        recordStart()
+                        if (bufferingAdvance) {
+                            val started = PlaybackState.Playing(pos, dur)
+                            corePlayer.updatePlaybackState(started)
+                            _uiState.update { it.copy(isPlaying = true, playbackState = started, positionMs = pos) }
+                            scrobbleManager.onTrackSelected(track, dur)
+                            discordClient.onPlaybackChanged(track, playing = true, posMs = pos, durMs = dur)
+                            // Background position throttling can skip this first tick.
+                            syncMediaSession(force = true)
+                        }
+                        onLocalPosition(track, pos, dur)
+                    }
+                    return@position
+                }
                 val encoding = mixerEncoding
                 if (Thread.currentThread() === localEngine.playbackThread && localEngine.mainRoutes != null &&
                     directUsbId() == null && _uiState.value.isPlaying && outgoing.get() == null && !castActive
@@ -500,7 +531,9 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
 internal fun DazzitViewModel.postPlaybackCompletion() {
     val generation = Thread.currentThread()
     mainHandler.post {
-        if (generation !== localEngine.playbackThread || outgoing.get() != null || castActive || !_uiState.value.isPlaying) return@post
+        if (generation !== localEngine.playbackThread || outgoing.get() != null || castActive) return@post
+        if (bufferingAdvance) return@post markQueueStopped()
+        if (!_uiState.value.isPlaying) return@post
         unreadable.reset()
         val refusal = songReader?.refusal()
         if (refusal != null) {
@@ -515,9 +548,10 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
     mainHandler.post {
         val state = _uiState.value
         val track = state.activeTrack ?: return@post
-        if (!failure.appliesTo(localEngine.playbackThread, track.id, state.isPlaying) ||
+        if (!failure.appliesTo(localEngine.playbackThread, track.id, state.isPlaying || bufferingAdvance) ||
             outgoing.get() != null || castActive) return@post
         if (failure.outputLost) {
+            if (bufferingAdvance) return@post markQueueStopped()
             pauseForOutputLoss()
             return@post
         }
@@ -537,8 +571,8 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
                 statusEvent = statusMessage(message),
             )
         }
-        syncMediaSession(force = true)
         if (streamJob?.isActive != true && !recoverSharedTrack(selectionId) && failure.decoder) skipUnreadable(track)
+        syncMediaSession(force = true)
     }
 }
 

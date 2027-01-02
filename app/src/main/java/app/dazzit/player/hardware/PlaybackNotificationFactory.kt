@@ -133,12 +133,12 @@ internal class PlaybackNotificationFactory(private val context: Context) {
                 )
                 .addAction(
                     Notification.Action.Builder(
-                        if (snapshot.isPlaying) {
+                        if (snapshot.isPlaying || snapshot.buffering) {
                             android.R.drawable.ic_media_pause
                         } else {
                             android.R.drawable.ic_media_play
                         },
-                        if (snapshot.isPlaying) "Pause" else "Play",
+                        if (snapshot.isPlaying || snapshot.buffering) "Pause" else "Play",
                         playPausePending,
                     ).build(),
                 )
