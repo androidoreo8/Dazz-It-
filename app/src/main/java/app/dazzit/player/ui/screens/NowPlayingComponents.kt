@@ -1447,12 +1447,6 @@ fun FileInfoSheet(
                     borderColor = badgeTint.copy(alpha = 0.5f),
                     modifier = Modifier.testTag("stream_info_room_badge"),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(badgeTint),
-                    )
                     Icon(
                         imageVector = if (roomBadge.active) Icons.Outlined.SpeakerGroup else Icons.Outlined.PauseCircle,
                         contentDescription = null,

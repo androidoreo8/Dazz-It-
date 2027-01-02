@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.PauseCircle
@@ -20,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -84,12 +82,6 @@ fun FidelityStatusPill(
         modifier = modifier.testTag("fidelity_status_pill"),
         interaction = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(tint)
-        )
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -122,7 +114,7 @@ fun RenegotiationStatusPill(
             modifier = Modifier.size(CompactPillIconSize),
         )
         Text(
-            text = "LOCK ${target.sampleRate / 1000}k/${target.bitDepth}b",
+            text = "LOCK ${target.bitDepth}-bit ${(target.sampleRate / 1000f).toString().removeSuffix(".0")} kHz",
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }

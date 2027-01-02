@@ -608,7 +608,6 @@ internal fun readableBadgeAccent(color: Color, minLuminance: Float = 0.45f): Col
 private fun CodecDetailText(
     detail: String?,
     textColor: Color,
-    dotColor: Color,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 9.5.sp,
     fontWeight: FontWeight = FontWeight.SemiBold,
@@ -618,23 +617,9 @@ private fun CodecDetailText(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(2.5.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        segments.forEachIndexed { index, segment ->
-            if (index > 0) {
-                Box(
-                    modifier = Modifier
-                        .size(2.5.dp)
-                        .clip(CircleShape)
-                        .background(dotColor.copy(alpha = 0.72f)),
-                )
-            }
+        segments.forEach { segment ->
             Text(
                 text = segment,
                 style = MonoSmStyle.copy(
@@ -696,7 +681,6 @@ private fun HiResGoldBadge(
         CodecDetailText(
             detail = spec.secondaryLabel,
             textColor = goldLight,
-            dotColor = goldMid,
             modifier = Modifier.padding(horizontal = 7.dp),
             fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -854,7 +838,6 @@ private fun LosslessAudiophileBadge(
         CodecDetailText(
             detail = spec.secondaryLabel,
             textColor = detailInk,
-            dotColor = accent,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -890,7 +873,6 @@ private fun LossyHairlineBadge(
         CodecDetailText(
             detail = spec.secondaryLabel,
             textColor = detailInk,
-            dotColor = Color.White.copy(alpha = 0.42f),
             fontSize = 9.sp,
             fontWeight = FontWeight.Medium,
         )
