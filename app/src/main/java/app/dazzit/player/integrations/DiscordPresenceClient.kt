@@ -361,7 +361,7 @@ class DiscordPresenceClient(
                 val tokenResp = httpClient.newCall(req).execute()
                 val tokenJsonStr = tokenResp.body?.string().orEmpty()
                 if (!tokenResp.isSuccessful) {
-                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.record("DISCORD_OAUTH_ERR", "HTTP ${tokenResp.code}: ${tokenJsonStr.take(240)}")
+                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.record("DISCORD_OAUTH_ERR", "HTTP ${tokenResp.code}")
                     _status.value = _status.value.copy(
                         connectionState = DiscordConnectionState.ERROR,
                         lastError = "Discord OAuth2 failed (HTTP ${tokenResp.code})",

@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import app.dazzit.player.BuildConfig
 import app.dazzit.player.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -37,6 +38,15 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+internal fun formatSafeErrorForLog(exception: Throwable): String {
+    val className = exception.javaClass.simpleName.ifBlank { "Exception" }
+    return if (exception is FirebaseFirestoreException) {
+        "$className(${exception.code.name})"
+    } else {
+        className
+    }
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
@@ -62,7 +72,11 @@ fun handleFirestoreError(
     }
 
     val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    if (BuildConfig.DEBUG) {
+        Log.e("FirestoreError", "Firestore Error: $jsonString")
+    } else {
+        Log.e("FirestoreError", formatSafeErrorForLog(rootError))
+    }
     return jsonString
 }
 
@@ -160,12 +174,20 @@ fun onWidditGoogleSignInClicked(
                 onAuthError("Unexpected credential type")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            if (BuildConfig.DEBUG) {
+                Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            } else {
+                Log.w("Auth", "Google Sign-In cancelled: ${formatSafeErrorForLog(e)}")
+            }
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
+            if (BuildConfig.DEBUG) {
+                Log.e("Auth", "Google Sign-In failed", e)
+            } else {
+                Log.e("Auth", "Google Sign-In failed: ${formatSafeErrorForLog(e)}")
+            }
             onAuthError(e.localizedMessage ?: "Sign in failed")
         }
     }
@@ -183,7 +205,11 @@ fun signOutWiddit(
                 onBeforeSignOut()
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w("Auth", "Failed to clear credential state: ${e.message}")
+                if (BuildConfig.DEBUG) {
+                    Log.w("Auth", "Failed to clear credential state: ${e.message}")
+                } else {
+                    Log.w("Auth", "Clear credential state failed: ${formatSafeErrorForLog(e)}")
+                }
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()

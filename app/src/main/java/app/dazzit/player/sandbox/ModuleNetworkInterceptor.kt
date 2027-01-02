@@ -3,12 +3,18 @@ package app.dazzit.player.sandbox
 import okhttp3.Dns
 import okhttp3.Headers
 import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import java.io.IOException
 import java.net.InetAddress
 import java.net.UnknownHostException
@@ -174,7 +180,54 @@ class ModuleNetworkInterceptor(
             verdict = AuditVerdict.ALLOWED,
             reason = if (redirectCount > 0) "Completed ($redirectCount redirect hop(s))" else "Direct request allowed",
         )
-        return response
+        val rawBody = response.body ?: return response
+        val limitedBody = CountingLimitResponseBody(rawBody, maxPayloadBytes) { reason ->
+            auditRecorder?.record(policy.moduleId, finalHost, finalPath, 413, AuditVerdict.BLOCKED, reason)
+        }
+        return response.newBuilder().body(limitedBody).build()
+    }
+
+    private class CountingLimitResponseBody(
+        private val delegate: ResponseBody,
+        private val maxBytes: Long,
+        private val onLimitExceeded: (reason: String) -> Unit,
+    ) : ResponseBody() {
+        private val countingSource: BufferedSource = object : ForwardingSource(delegate.source()) {
+            private var totalRead = 0L
+            private var exceeded = false
+
+            private fun failExceeded(): ModuleSecurityException {
+                val reason = "Web Module response exceeded size limit ($maxBytes bytes)"
+                if (!exceeded) {
+                    exceeded = true
+                    onLimitExceeded(reason)
+                }
+                runCatching { delegate.close() }
+                return ModuleSecurityException(
+                    statusCode = 413,
+                    blockCode = SandboxBlockCode.PAYLOAD_TOO_LARGE,
+                    message = reason,
+                )
+            }
+
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                if (exceeded) throw failExceeded()
+                if (byteCount <= 0L) return super.read(sink, byteCount)
+                val remainingWithProbe = maxBytes - totalRead + 1L
+                val toRead = if (remainingWithProbe in 1L until byteCount) remainingWithProbe else byteCount
+                val read = super.read(sink, toRead)
+                if (read > 0L) {
+                    totalRead += read
+                    if (totalRead > maxBytes) throw failExceeded()
+                }
+                return read
+            }
+        }.buffer()
+
+        override fun contentType(): MediaType? = delegate.contentType()
+        override fun contentLength(): Long = delegate.contentLength()
+        override fun source(): BufferedSource = countingSource
+        override fun close() = delegate.close()
     }
 
     private fun stripSensitiveRequestHeaders(request: Request): Request {

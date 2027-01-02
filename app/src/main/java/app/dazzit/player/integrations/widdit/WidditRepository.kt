@@ -24,6 +24,16 @@ import kotlinx.coroutines.tasks.await
  * Always targets the provisioned named Firestore database (`R.string.firestore_database_id`)
  * and delegates authentication exclusively to the UI Credential Manager Google Sign-In layer.
  */
+internal fun resolveWidditDisplayName(
+    customOverride: String,
+    accountDisplayName: String?,
+): String {
+    val custom = customOverride.trim().take(32)
+    if (custom.isNotEmpty()) return custom
+    return accountDisplayName?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
+        ?: "Listener"
+}
+
 class WidditFirestoreRepository(
     private val db: FirebaseFirestore,
 ) {
@@ -42,14 +52,8 @@ class WidditFirestoreRepository(
     @Volatile
     var displayNameOverride: String = ""
 
-    fun currentDisplayName(): String {
-        val custom = displayNameOverride.trim().take(32)
-        if (custom.isNotEmpty()) return custom
-        val user = auth.currentUser
-        return user?.displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(80)
-            ?: user?.email?.substringBefore('@')?.take(40)
-            ?: "Listener"
-    }
+    fun currentDisplayName(): String =
+        resolveWidditDisplayName(displayNameOverride, auth.currentUser?.displayName)
 
     suspend fun createRoom(
         initialTrackId: String = "",

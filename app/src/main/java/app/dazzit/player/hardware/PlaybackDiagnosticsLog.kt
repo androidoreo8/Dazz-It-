@@ -72,6 +72,49 @@ object PlaybackDiagnosticsLog {
         return runCatching { file.readText() }.getOrDefault("Unable to read diagnostic log.")
     }
 
+    private val crashUrlRegex = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""")
+    private val crashEmailRegex = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+    private val crashWindowsPathRegex = Regex("""[A-Za-z]:\\[^\s"'<>]+""")
+    private val crashUnixPathRegex = Regex("""(?<![A-Za-z0-9])/(?:[A-Za-z0-9._@+%-]+/)+[A-Za-z0-9._@+%-]*""")
+    private val crashJwtRegex = Regex("""eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}""")
+    private val crashBearerRegex = Regex("""\bBearer\s+\S+""", RegexOption.IGNORE_CASE)
+    private val crashMixedTokenRegex = Regex("""(?<![.\w])[A-Za-z0-9+/_-]{20,}={0,2}(?![.\w])""")
+    private val stackFrameLineRegex = Regex("""^\s*at\s+[A-Za-z0-9_.$<>-]+\([^)]*\)\s*$""")
+    private val causedMoreLineRegex = Regex("""^\s*\.\.\.\s+\d+\s+more\s*$""")
+    private val exceptionHeaderRegex = Regex("""^(\s*(?:Caused by:\s+|Suppressed:\s+)?[A-Za-z0-9_.$]+):\s*(.*)$""")
+
+    private fun redactMessageSegment(raw: String): String {
+        var s = raw
+        s = crashUrlRegex.replace(s, "[redacted-url]")
+        s = crashEmailRegex.replace(s, "[redacted-email]")
+        s = crashBearerRegex.replace(s, "Bearer [redacted-token]")
+        s = crashJwtRegex.replace(s, "[redacted-token]")
+        s = crashWindowsPathRegex.replace(s, "[redacted-path]")
+        s = crashUnixPathRegex.replace(s, "[redacted-path]")
+        s = crashMixedTokenRegex.replace(s) { match ->
+            val value = match.value
+            val hasNonLetter = value.any { it in '0'..'9' || it == '+' || it == '/' || it == '_' || it == '-' || it == '=' }
+            if (value.length >= 32 || hasNonLetter) "[redacted-token]" else value
+        }
+        return s
+    }
+
+    internal fun redactCrashText(text: String): String =
+        text.lineSequence().joinToString("\n") { line ->
+            if (stackFrameLineRegex.matches(line) || causedMoreLineRegex.matches(line)) {
+                line
+            } else {
+                val header = exceptionHeaderRegex.matchEntire(line)
+                if (header != null) {
+                    val prefix = header.groupValues[1]
+                    val message = header.groupValues[2]
+                    if (message.isEmpty()) "$prefix:" else "$prefix: ${redactMessageSegment(message)}"
+                } else {
+                    redactMessageSegment(line)
+                }
+            }
+        }
+
     fun clear(context: Context) {
         synchronized(lock) {
             runCatching {

@@ -60,9 +60,18 @@ import org.json.JSONObject
 private const val INITIAL_LOGIN_URL = "https://google.com"
 private const val YOUTUBE_MUSIC_HOME_URL = "https://music.youtube.com"
 
-private fun isYoutubeDestination(url: String?): Boolean {
-    val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull().orEmpty()
+internal fun isYoutubeDestination(url: String?): Boolean {
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    val host = uri.host?.lowercase().orEmpty()
     return host == "youtube.com" || host.endsWith(".youtube.com")
+}
+
+internal fun isAllowedLoginNavigationUrl(url: String?): Boolean {
+    val raw = url?.trim() ?: return false
+    if (raw.equals("about:blank", ignoreCase = true)) return true
+    val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return false
+    return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
 }
 
 // Only what the WebView itself would send to the API host. google.com cookies stay with Google.
@@ -321,7 +330,10 @@ fun InnerTubeLoginScreen(
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
-                            databaseEnabled = true
+                            databaseEnabled = false
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             cacheMode = WebSettings.LOAD_DEFAULT
                             userAgentString = settings.userAgentString.replace("; wv", "")
                         }
@@ -338,6 +350,9 @@ fun InnerTubeLoginScreen(
                                 request: WebResourceRequest?,
                             ): Boolean {
                                 val nextUrl = request?.url?.toString()
+                                if (!isAllowedLoginNavigationUrl(nextUrl)) {
+                                    return true
+                                }
                                 if (nextUrl != null) {
                                     currentUrl = nextUrl
                                 }
