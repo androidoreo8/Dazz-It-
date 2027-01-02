@@ -39,9 +39,11 @@ import org.robolectric.shadows.ShadowLooper
 @Config(sdk = [35], qualifiers = "mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StatusPillLayoutTest {
-    @Test fun narrowPhoneWithMotionOff() = checkSlot(width = 320, deepPerformance = false)
-
-    @Test fun smallPlayerInDeepPerformanceMode() = checkSlot(width = 384, deepPerformance = true)
+    // One test: Compose keeps its frame clock between tests, and Robolectric resets the looper under it.
+    @Test fun narrowPhoneAndSmallPlayer() {
+        checkSlot(width = 320, deepPerformance = false)
+        checkSlot(width = 384, deepPerformance = true)
+    }
 
     private fun checkSlot(width: Int, deepPerformance: Boolean) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -99,9 +101,11 @@ class StatusPillLayoutTest {
     private val SemanticsNode.text get() = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
 
     private fun nodes(view: ComposeView, width: Int): List<SemanticsNode> {
-        repeat(2) {
+        // A swap needs a few frames: recompose, then measure and place the new occupant.
+        repeat(8) {
             Snapshot.sendApplyNotifications()
             ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
+            view.requestLayout()
             view.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(512, MeasureSpec.EXACTLY),

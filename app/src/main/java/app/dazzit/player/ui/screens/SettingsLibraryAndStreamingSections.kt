@@ -251,4 +251,7 @@ internal fun LazyListScope.settingsLibraryUiSection(
             }
         }
     }
+    item(key = "content_and_background") {
+        AiMusicFilterSettings()
+    }
 }

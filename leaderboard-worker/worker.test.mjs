@@ -175,3 +175,85 @@ test("a failed skill write still returns both final scores and retries before cl
   await alarm();
   assert.equal(storage.game, undefined);
 });
+
+test("board ignores inherited prototype property names as metric keys", async t => {
+  const { db, DB } = database(t);
+  db.exec(schema);
+  db.exec("INSERT INTO leaderboard_entries (device_id, handle, total_minutes, updated_at) " +
+    "VALUES ('device-01', 'Alpha', 10, 1), ('device-02', 'Beta', 90, 2)");
+  for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    const res = await worker.fetch(new Request(`https://example.org/board?metric=${key}&limit=10`), { DB });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.metric, key.toLowerCase());
+    assert.equal(data.count, 2);
+    assert.equal(data.entries[0].handle, "Beta");
+  }
+});
+
+test("submit caps body size before parsing and rejects non-object JSON", async t => {
+  const { db, DB } = database(t);
+  db.exec(schema);
+  const submit = (body, headers = {}) => worker.fetch(new Request("https://example.org/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body,
+  }), { DB });
+
+  const huge = JSON.stringify({ deviceId: "device-01", handle: "A", pad: "x".repeat(3000) });
+  assert.equal((await submit(huge)).status, 413);
+  assert.equal((await submit('{"deviceId":"device-01"}', { "Content-Length": "9999" })).status, 413);
+  const streamed = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"deviceId":"device-01","pad":"'));
+      controller.enqueue(new TextEncoder().encode("y".repeat(2500)));
+      controller.enqueue(new TextEncoder().encode('"}'));
+      controller.close();
+    },
+  });
+  const streamedRes = await worker.fetch(new Request("https://example.org/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: streamed,
+    duplex: "half",
+  }), { DB });
+  assert.equal(streamedRes.status, 413);
+
+  assert.equal((await submit("null")).status, 400);
+  assert.equal((await submit("[]")).status, 400);
+  assert.equal((await submit("42")).status, 400);
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM leaderboard_entries").get().c, 0);
+
+  const ok = await submit(JSON.stringify({ deviceId: "device-valid-01", handle: "Listener", totalMinutes: 5 }));
+  assert.equal(ok.status, 200);
+  const json = await ok.json();
+  assert.equal(json.ok, true);
+  assert.equal(typeof json.updatedAt, "number");
+});
+
+test("submit enforces MATCH_RATE when configured and fails open when absent", async t => {
+  const { db, DB } = database(t);
+  db.exec(schema);
+  const seenKeys = [];
+  const makeReq = ip => new Request("https://example.org/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+    body: JSON.stringify({ deviceId: "device-rate-01", handle: "Tester", totalMinutes: 1 }),
+  });
+
+  // Fails open without MATCH_RATE.
+  assert.equal((await worker.fetch(makeReq("203.0.113.1"), { DB })).status, 200);
+
+  // Enforces MATCH_RATE per client address when configured.
+  const MATCH_RATE = {
+    async limit({ key }) {
+      seenKeys.push(key);
+      return { success: key !== seenKeys[0] || seenKeys.length === 1 };
+    },
+  };
+  assert.equal((await worker.fetch(makeReq("203.0.113.1"), { DB, MATCH_RATE })).status, 200);
+  assert.equal((await worker.fetch(makeReq("203.0.113.1"), { DB, MATCH_RATE })).status, 429);
+  assert.equal((await worker.fetch(makeReq("203.0.113.2"), { DB, MATCH_RATE })).status, 200);
+  assert.equal(seenKeys[0], seenKeys[1]);
+  assert.notEqual(seenKeys[0], seenKeys[2]);
+});
