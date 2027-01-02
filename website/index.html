@@ -15,6 +15,9 @@
   <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16.png">
   <link rel="apple-touch-icon" sizes="192x192" href="assets/img/icon-192.png">
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="demo/demo.css">
+  <link rel="preload" as="image" href="demo/covers/blue.svg">
+  <link rel="preload" as="image" href="demo/covers/dune.svg">
   <script src="assets/wave.js" defer></script>
   <script type="module" src="assets/site.js"></script>
 </head>
@@ -84,25 +87,28 @@
 
             <div class="story-chapters" id="story">
               <div class="chapter-bar" role="tablist" aria-label="App walkthrough chapters">
-                <button class="chapter-tab" type="button" role="tab" aria-selected="true" aria-controls="chapter-player" data-chapter-tab data-screen="player" data-deck="cd">Decks</button>
+                <button class="chapter-tab" type="button" role="tab" aria-selected="true" aria-controls="chapter-player" data-chapter-tab data-screen="player">Decks</button>
                 <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-lyrics" data-chapter-tab data-screen="lyrics">Lyrics</button>
                 <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-library" data-chapter-tab data-screen="library">Library</button>
                 <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-draw" data-chapter-tab data-screen="draw">Draw</button>
                 <button class="chapter-tab" type="button" role="tab" aria-selected="false" aria-controls="chapter-settings" data-chapter-tab data-screen="settings">Controls</button>
               </div>
 
-              <article class="story-chapter is-active" id="chapter-player" data-chapter data-screen="player" data-deck="cd">
+              <article class="story-chapter is-active" id="chapter-player" data-chapter data-screen="player">
                 <p class="story-index">01</p>
                 <h2 class="chapter-title">Decks you can actually touch</h2>
                 <p class="chapter-lead">Switch straight from clean rolling artwork to hardware-inspired players built for your hands.</p>
                 <div class="deck-switcher" role="group" aria-label="Switch live deck">
-                  <button class="deck-btn" type="button" data-deck="cd" aria-pressed="true">CD</button>
-                  <button class="deck-btn" type="button" data-deck="vinyl" aria-pressed="false">Vinyl</button>
-                  <button class="deck-btn" type="button" data-deck="cassette" aria-pressed="false">Cassette</button>
+                  <button class="deck-btn" type="button" data-deck="cd" aria-pressed="true">CD Tray</button>
+                  <button class="deck-btn" type="button" data-deck="vinyl" aria-pressed="false">Full Platter</button>
+                  <button class="deck-btn" type="button" data-deck="edge" aria-pressed="false">Edge Deck</button>
+                  <button class="deck-btn" type="button" data-deck="cassette" aria-pressed="false">Classic Cassette</button>
+                  <button class="deck-btn" type="button" data-deck="portable" aria-pressed="false">Portable Cassette</button>
+                  <button class="deck-btn" type="button" data-deck="default" aria-pressed="false">Default</button>
                   <button class="deck-btn" type="button" data-deck="reel" aria-pressed="false">Open Reel</button>
                   <button class="deck-btn" type="button" data-deck="dazzle" aria-pressed="false">Dazzle</button>
                 </div>
-                <p class="plain-deck-list">Ten built-in styles: Default with rolling covers, Wheel style, Dazzle, Flowing covers, Classic Cassette, Portable cassette, Open Reel, Vinyl Full Platter, Edge Deck, CD Player and CD Tray.</p>
+                <p class="plain-deck-list">Swipe Play right for the next track or left for the previous one. Find more controls in Settings.</p>
               </article>
 
               <article class="story-chapter" id="chapter-lyrics" data-chapter data-screen="lyrics">
@@ -162,6 +168,11 @@
           </div>
 
           <aside class="showcase-stage" aria-label="Live app preview">
+            <div class="device-switch" role="group" aria-label="Demo device" hidden>
+              <span>Demo</span>
+              <button type="button" data-device-mode="phone" aria-pressed="true">Phone</button>
+              <button type="button" data-device-mode="wheel" aria-pressed="false">Wheel player</button>
+            </div>
             <div class="device-halo" id="device-halo">
               <div class="device-frame">
                 <div class="device-screen">

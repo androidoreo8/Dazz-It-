@@ -1,4 +1,4 @@
-import {decks, machines, dazzle} from './decks.js'
+import {machines, dazzle} from './decks.js'
 
 export const actions=['Lyrics','Queue','Like','Playlist','EQ','Output','Pipeline','Info']
 export const sections=['Appearance','Audio','Playback']
@@ -9,7 +9,7 @@ export const symbols=['player','library','vinyl','person','genres','queue','sett
 export function markup(kit) {
   const {button:b,art,info,playKey,slider,icon,songs,time}=kit
   const k=(name,label)=>b(name,label,name)
-  const chips=Object.entries(decks).map(([id,label])=>b('deck-'+id,label,null,label)).join('')
+
   const cards=songs.map((s,i)=>b('song-'+i,'Play '+s.title+' by '+s.artist,null,art(i)+info(i)+
     `<span class="dd-length"><b>SYNTH</b>　${time(s.duration)}</span>`)).join('')
   const row=(id,label,sub,symbol=id)=>b(id,label,symbol,
@@ -77,7 +77,7 @@ export function markup(kit) {
     <div class="dd-wheel-menu"><header>Dazz It! <small></small></header><div></div>
       ${b('player','Now playing','player','<span data-title></span><span data-artist></span>')}</div>
     <div class="dd-sheet">
-      <div class="dd-stage">${machines(kit)}</div>
+      <div class="dd-stage" data-drag="swap">${machines(kit)}</div>
       <div class="dd-top" data-drag="sheet"><span></span><strong></strong></div>
       <div class="dd-lines" data-drag="lyrics" aria-label="Lyrics"></div>
       <div class="dd-standard">
@@ -99,7 +99,7 @@ export function markup(kit) {
     </div></div>
   </div>
   <div class="dd-hardware" hidden>
-    ${k('return','Back')}${k('toggle','Play')}
+    ${k('return','Back')}${b('toggle','Play','play')}
     <div class="dd-dial" data-drag="dial" role="group" tabindex="0" aria-label="Scroll wheel. Use arrow keys to move and Enter to select">
       ${k('up','Up')}${k('down','Down')}${k('prev','Previous track')}${k('next','Next track')}${k('select','Select')}
     </div>

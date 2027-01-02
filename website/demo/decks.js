@@ -16,8 +16,8 @@ export function machines({button,slider,art,icon,playKey}) {
     ${button('record','Spin record or toggle playback',null,`<span class="dd-grooves">${art(0)}</span>`,'data-drag="record"')}
     <div class="dd-pivot"></div>
     <div class="dd-arm" ${slider('Tonearm, drag to seek or press to lift')} data-drag="arm">
-      <svg viewBox="0 -45 250 90" aria-hidden="true">
-        <path d="M24 45H120C166 45 166 67 206 49L232 45" />
+      <svg viewBox="0 0 250 90" aria-hidden="true">
+        <path d="M0 45H108C160 45 170 69 206 48L225 39" />
       </svg>
       <i class="dd-weight"></i><i class="dd-head"></i><i class="dd-bearing"></i>
     </div>
@@ -61,7 +61,7 @@ export function tapePath(progress) {
 export function dazzle({button,art,playKey,slider,icon}) {
   return `<div class="dd-dazzle">
     ${button('collapse','Minimize player',null,'<i></i>','data-drag="sheet"')}
-    <div class="dd-poster">${art(0)}</div>
+    <div class="dd-poster" data-drag="swap">${art(0)}</div>
     <div class="dd-track"><span class="dd-info"><strong data-title></strong><small data-artist></small></span>
       ${button('like','Like','like')}${button('more','More','more')}</div>
     <div class="dd-thin" data-drag="timeline" ${slider('Track position')}><i></i>

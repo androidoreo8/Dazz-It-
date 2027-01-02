@@ -264,9 +264,13 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     moveSheet()
     wake()
   }
+  let phoneDeck=deck
   function setDevice(mode) {
     if (destroyed) return
+    if (wheel===(mode==='wheel')) return
+    if (!wheel) phoneDeck=deck
     wheel=mode==='wheel'
+    setDeck(wheel?'default':phoneDeck)
     root.classList.toggle('dd-dap',wheel)
     $('.dd-hardware').hidden=!wheel
     cursor=0
@@ -335,6 +339,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       b.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight')
     })
     root.classList.toggle('dd-running',playing)
+    $('.dd-top span').textContent=playing?'Processing':'Idle'
     state()
     wake()
   }
@@ -411,7 +416,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     const wave=$('.dd-waveform > div')
     wave.innerHTML='<i></i>'.repeat(128)
     all('.dd-waveform i').forEach((b,i)=>b.style.height=(8+25*Math.abs(Math.cos(i*.21+index)*Math.sin(2+i*.66+index*.7)) + 6*Math.sin(i*1.27)**2)+'px')
-    wave.nextElementSibling.innerHTML=wave.innerHTML
+    wave.nextElementSibling.replaceChildren(...Array.from(wave.children, bar=>bar.cloneNode()))
     $('[data-duration]').textContent=time(song.duration)
     likes()
     theme()
@@ -462,6 +467,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
       }
     }
     const offset=`translateX(${-p*100}%)`
+    strips[1].style.clipPath=`inset(0 0 0 ${p*100}%)`
     for (const strip of strips) strip.style.transform=offset
     $('.dd-ring').style.setProperty('--progress',p*360+'deg')
     $('.dd-thin i').style.setProperty('--progress',p*100+'%')
@@ -593,6 +599,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     }
     updateDock()
     const showWaves=waves && (screen!=='player'||deck==='default'||wheel)
+    canvas.hidden=!showWaves
     const flowing=showWaves && !reduced.matches
     if (!reduced.matches) phase+=dt*speed*(playing?2.25:.44)
     if (showWaves && (lastWave<0 || flowing && now-lastWave>=(playing?30:65))) {
@@ -630,6 +637,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     updateButtons('[data-act^="group-"]',b=>b.dataset.act==='group-'+i)
     $('[data-page="library"] h2').textContent='6 '+['Tracks','Albums','Artists'][group]
     cards.forEach((c,j)=>{
+      c.style.zIndex=cards.length-j
       const s=songs[j]
       c.querySelector('strong').textContent=[s.title,s.album,s.artist][i]
       c.querySelector('small').textContent=i===2?s.title:s.artist
@@ -1023,6 +1031,8 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;visibility()})
   resizeObserver.observe(root)
   observer.observe(root)
+  updateTransport()
+  $('.dd-top strong').textContent='Synth'
   activate('cards')
   settings(1)
   library(0)

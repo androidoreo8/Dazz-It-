@@ -48,7 +48,7 @@ function applyTrackLight(detail) {
   const nowPlaying = document.getElementById("device-now-playing");
   if (nowPlaying && (detail.title || detail.artist)) {
     const parts = [detail.title, detail.artist].filter(Boolean);
-    nowPlaying.textContent = parts.join(" — ");
+    nowPlaying.textContent = parts.join(" by ");
     nowPlaying.classList.add("is-visible");
   }
 }
@@ -64,7 +64,7 @@ const fallbackImg = document.getElementById("fallback-img");
 const fallbackSource = document.getElementById("fallback-source");
 const chapterTabs = Array.from(document.querySelectorAll("[data-chapter-tab]"));
 const chapters = Array.from(document.querySelectorAll("[data-chapter]"));
-const deckButtons = Array.from(document.querySelectorAll("[data-deck]"));
+const deckButtons = Array.from(document.querySelectorAll(".deck-switcher button[data-deck]"));
 const deviceHint = document.getElementById("device-hint");
 
 const FALLBACK_BY_SCREEN = {
@@ -154,13 +154,20 @@ if (demoMount) {
   demoMount.addEventListener("keydown", hideHint, { once: true });
 }
 
+function showMobileDevice() {
+  if (window.innerWidth < 960) {
+    deviceHalo.closest(".showcase-stage").scrollIntoView({behavior: reducedMotion ? "instant" : "smooth", block: "center"});
+  }
+}
+
 // Direct chapter tabs
 chapterTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
-    userTookControlAt = 0;
+    userTookControlAt = Date.now();
     const screen = tab.getAttribute("data-screen");
     const deck = tab.getAttribute("data-deck") || currentDeck;
     setDemoView(screen, deck, false);
+    showMobileDevice();
     const targetChapter = document.getElementById(`chapter-${screen}`);
     if (targetChapter && window.innerWidth >= 960) {
       targetChapter.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
@@ -173,13 +180,8 @@ deckButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
     userTookControlAt = Date.now();
     const deck = btn.getAttribute("data-deck");
-    syncUI("player", deck);
-    if (demoApi) {
-      if (typeof demoApi.setScreen === "function") demoApi.setScreen("player");
-      if (typeof demoApi.setDeck === "function") demoApi.setDeck(deck);
-    } else {
-      swapFallback("player");
-    }
+    setDemoView("player", deck);
+    showMobileDevice();
   });
 });
 
@@ -230,11 +232,20 @@ async function loadDemo() {
     });
     deviceHalo.classList.add("demo-active");
     if (deviceHint) {
-      deviceHint.textContent = "Live player — tap or swipe inside the frame";
+      deviceHint.textContent = "Tap or swipe to explore";
     }
-    window.addEventListener("pagehide", () => {
-      if (demoApi && typeof demoApi.destroy === "function") demoApi.destroy();
-    }, { once: true });
+    const switcher = document.querySelector(".device-switch");
+    switcher.hidden = false;
+    switcher.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-device-mode]");
+      if (!button || button.getAttribute("aria-pressed") === "true") return;
+      userTookControlAt = Date.now();
+      switcher.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === button));
+      demoApi.setDevice(button.dataset.deviceMode);
+    });
+    window.addEventListener("pagehide", (event) => {
+      if (!event.persisted) demoApi.destroy();
+    });
   } catch {
     // Graceful fallback: keep the real v3.0.0 screenshots visible.
   }
