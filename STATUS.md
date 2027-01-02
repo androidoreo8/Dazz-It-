@@ -1,5 +1,16 @@
 # Status
 
+## Small app issue fixes on `fix/small-issues`, unreleased, not built
+
+- 2027-01-02 Gemini Helium. Fixed six small issues from `next/251` (`ee850b78`), one commit each. No Gradle/Cargo build, test run, push, or device check was performed (CI compiles later).
+- Full-screen player focus (`MainActivity.kt`): blocked background focus entry and cleared existing focus when the player expands even on non-DAP hardware keyboards, so Enter cannot activate the hidden Home button behind it.
+- Library A–Z rail (`LibraryScrollbar.kt`, `LibraryArcViews.kt`): added `computeMaxVisibleRailLetters` so short landscape/DAP heights (e.g. 320 dp short side) and larger font scales show fewer evenly spaced letters down to 1 or 0 instead of crowding or overflowing.
+- Album/artist/playlist long-press menu (`LibraryScreen.kt`, `SpotlightContextMenu.kt`, `DazzitSessionAndVisuals.kt`, `DazzitViewModel.kt`): Edit Tags now opens all editable tracks, Share shares a plain-text summary of the whole collection (up to 50 tracks), and the per-track star rating row and single-song recovery actions are hidden for collections.
+- Stream Info (`NowPlayingComponents.kt`): shows the real Widdit room / DAC It! stream badge (never claiming Bit-Perfect and without inventing an `OutputStatus`) and Sink label when `rust-core/src/fidelity.rs` reports `IDLE`.
+- Faded player controls (`NowPlayingComponents.kt`, `AnalogPlayerChrome.kt`): stopped resetting `controlsVisible`/`textVisible` on track change so faded controls stay hidden.
+- Popover menu contrast (`HigMenu.kt`, `PopupBackdrop.kt`, `HigTokens.kt`): enforced a `0.86f` minimum menu tint alpha across `Daxx`, `Obby`, and `Pixel` via `PopupGlass(menu = true)` without changing sheet/dialog glass opacity.
+- Added JVM unit tests in `ExperienceOverhaulTests.kt`, `SmallIssuesFixTest.kt`, and `PopupAndPlayerPerformanceTest.kt`.
+
 ## Status pills for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Notifications and Cast share one top pill across Daxx, Obby and Pixel. Notifications take priority. Long speaker names leave room for Stop. Output, Widdit, reconnect, mixer and lyrics notices use the same styling. Compact badges share spacing and type. Playback and fidelity wording are unchanged.
