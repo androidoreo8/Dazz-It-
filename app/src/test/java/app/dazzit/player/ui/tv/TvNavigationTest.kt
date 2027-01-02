@@ -74,8 +74,13 @@ class TvNavigationTest {
 
     private fun focused(view: ComposeView, title: String) {
         val all = nodes(view)
-        assertTrue(all.any { it.config.getOrNull(SemanticsProperties.Focused) == true })
-        val active = all.single { it.config.getOrNull(SemanticsProperties.Selected) == true }
+        val visible = all.mapNotNull { it.text }
+        assertTrue("No focus for $title in $visible", all.any { it.config.getOrNull(SemanticsProperties.Focused) == true })
+        val selected = all.filter { it.config.getOrNull(SemanticsProperties.Selected) == true }
+        assertEquals("Expected one selection for $title in $visible", 1, selected.size)
+        val active = selected.single()
+        assertTrue("Expected $title, selected ${active.children.mapNotNull { it.text }} in $visible",
+            active.children.any { it.text == title })
         val text = active.children.first { it.text == title }
         val bounds = active.boundsInRoot
         assertTrue(bounds.left >= 48 && bounds.right <= 912 && bounds.top >= 27 && bounds.bottom <= 513)
@@ -135,6 +140,7 @@ class TvNavigationTest {
         key(view, KeyEvent.KEYCODE_DPAD_DOWN)
         focused(view, "Library")
         key(view, KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(TvScreen.LIBRARY.name, state.stack.last().arg)
         focused(view, "Song 0")
         repeat(12) { key(view, KeyEvent.KEYCODE_DPAD_DOWN) }
         focused(view, long)
