@@ -251,7 +251,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                                     appendProbeLog("Tier B PCM fallback, ${opened.reason}")
                                     _uiState.update {
                                         if (it.activeTrack?.format == usbFormat) {
-                                            it.copy(statusEvent = statusMessage("Direct USB unavailable (${opened.reason}) — Android output"))
+                                            it.copy(statusEvent = statusMessage("Direct USB unavailable (${opened.reason}), using Android output"))
                                         } else it
                                     }
                                 }
@@ -273,7 +273,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                     _uiState.update {
                         it.copy(
                             usbLockedRateHz = facts.actualFormat?.sampleRate,
-                            usbSelectedAltSummary = sink.activeAltSetting?.let { "alt ${it.altSetting}, ${it.bitResolution} bit" },
+                            usbSelectedAltSummary = sink.activeAltSetting?.let { "${it.bitResolution}-bit USB" },
                             outputFacts = facts,
                             outputStatus = corePlayer.currentStatus(),
                         )
