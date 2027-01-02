@@ -28,7 +28,10 @@ data class TagWriteResult(
     val needsPermission: Boolean = false,
     val recoveryPath: String? = null,
     val message: String,
+    val lyricsConflict: Boolean = false,
 )
+
+private val lyricsConflict = TagWriteResult(false, message = "Lyrics already exist", lyricsConflict = true)
 
 /**
  * Pure Kotlin audio container tag writer & LRC sidecar writer.
@@ -40,14 +43,18 @@ object AudioTagWriter {
 
     suspend fun writeLrcSidecar(
         context: Context,
-        audioUri: Uri,
+        audioUri: Uri?,
         lrcText: String,
         trackId: String = audioUri.toString(),
+        replaceExisting: Boolean = true,
     ): TagWriteResult = withContext(Dispatchers.IO) {
         if (lrcText.isBlank()) {
             return@withContext TagWriteResult(succeeded = false, message = "Lyrics text empty")
         }
         val lrcBytes = lrcText.toByteArray(Charsets.UTF_8)
+
+        // Streams have no writable song file. Use the same per-song folder and binding as local fallbacks.
+        if (audioUri == null) return@withContext writeLrcAppFallback(context, "Lyrics", trackId, lrcBytes, replaceExisting)
 
         // 1. Direct file:// sibling .lrc
         if (audioUri.scheme.equals("file", ignoreCase = true)) {
@@ -57,14 +64,16 @@ object AudioTagWriter {
                 val baseName = audioFile.nameWithoutExtension.ifBlank { "lyrics" }
                 val lrcFile = File(parent, "$baseName.lrc")
                 return@withContext try {
-                    writeLocalBytes(lrcFile, lrcBytes)
+                    writeSidecar(lrcFile, lrcBytes, replaceExisting)
                     TagWriteResult(
                         succeeded = true,
                         writtenSidecarUri = Uri.fromFile(lrcFile).toString(),
                         message = "Saved ${lrcFile.name}",
                     )
+                } catch (_: ExistingLyricsException) {
+                    lyricsConflict
                 } catch (e: Exception) {
-                    writeLrcAppFallback(context, baseName, trackId, lrcBytes)
+                    writeLrcAppFallback(context, baseName, trackId, lrcBytes, replaceExisting)
                 }
             }
         }
@@ -93,6 +102,7 @@ object AudioTagWriter {
                                 ?.use { it.moveToFirst() && it.getString(0) == targetName } == true
                         }.getOrDefault(false)
                     }
+                    if (existing != null && !replaceExisting) return@withContext lyricsConflict
                     val target = existing ?: runCatching {
                         DocumentsContract.createDocument(resolver, parentUri, "application/octet-stream", targetName)
                     }.getOrNull()
@@ -118,7 +128,7 @@ object AudioTagWriter {
         }
 
         // 3. Fallback to app-specific external Lyrics directory + customLrcUris binding
-        writeLrcAppFallback(context, baseName, trackId, lrcBytes)
+        writeLrcAppFallback(context, baseName, trackId, lrcBytes, replaceExisting)
     }
 
     // Old bindings still point to their original files until a new save succeeds.
@@ -128,22 +138,35 @@ object AudioTagWriter {
         return "$safeName-$suffix.lrc"
     }
 
+    private fun writeSidecar(file: File, bytes: ByteArray, replaceExisting: Boolean) {
+        if (replaceExisting) return writeLocalBytes(file, bytes)
+        // Create exclusively, even if another writer got here after the menu opened.
+        try {
+            bytes.inputStream().use { Files.copy(it, file.toPath()) }
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            throw ExistingLyricsException()
+        }
+    }
+
     private fun writeLrcAppFallback(
         context: Context,
         baseName: String,
         trackId: String,
         lrcBytes: ByteArray,
+        replaceExisting: Boolean,
     ): TagWriteResult {
         val dir = context.getExternalFilesDir("Lyrics") ?: File(context.filesDir, "lyrics_sidecars")
         if (!dir.exists()) dir.mkdirs()
         val outFile = File(dir, fallbackLyricsName(baseName, trackId))
         return try {
-            writeLocalBytes(outFile, lrcBytes)
+            writeSidecar(outFile, lrcBytes, replaceExisting)
             TagWriteResult(
                 succeeded = true,
                 writtenSidecarUri = Uri.fromFile(outFile).toString(),
                 message = "Saved ${outFile.name} in app Lyrics folder",
             )
+        } catch (_: ExistingLyricsException) {
+            lyricsConflict
         } catch (e: Exception) {
             TagWriteResult(succeeded = false, message = e.message ?: "Failed saving LRC")
         }
@@ -190,6 +213,8 @@ object AudioTagWriter {
                 replaceDocument(context, audioUri, patched, original)
             }
             TagWriteResult(succeeded = true, writtenEmbedded = true, message = "Updated embedded audio tags")
+        } catch (_: ExistingLyricsException) {
+            lyricsConflict
         } catch (failure: RecoveryRequired) {
             scratch.remove(failure.original)
             TagWriteResult(false, recoveryPath = failure.original.path,
@@ -600,7 +625,9 @@ object AudioTagWriter {
         numbering("TPOS", edit.disc, edit.discTotal)
         if (edit.lyrics != null) {
             // The writer targets only English USLT with an empty description.
-            if (existing.count { (id, body) -> id == "USLT" && isDefaultLyric(body) } > 1) {
+            val matching = existing.count { (id, body) -> id == "USLT" && isDefaultLyric(body) }
+            if (matching > 0 && !edit.replaceLyrics) throw ExistingLyricsException()
+            if (matching > 1) {
                 unsafeTags("This song has several matching lyrics")
             }
             if (edit.lyrics.isNotBlank()) added += "USLT" to encodeId3UsltPayload(edit.lyrics)

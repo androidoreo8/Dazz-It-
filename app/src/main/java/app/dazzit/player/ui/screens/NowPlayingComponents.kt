@@ -213,6 +213,8 @@ data class PlayerExtraActions(
     val onOpenPreDazz: () -> Unit = {},
     val onEditTags: (List<LibraryTrack>) -> Unit = {},
     /** Null where nothing may be changed, such as over the lock screen. */
+    val onSaveLyrics: ((LibraryTrack, TrackLyrics, () -> Unit) -> Unit)? = null,
+    val onRejectLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
     val onReplaceOwnLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
     val onKeepOwnLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
 )

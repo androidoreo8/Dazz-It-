@@ -2,6 +2,8 @@ package app.dazzit.player
 
 import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.ui.keepOwnLyrics
+import app.dazzit.player.ui.rejectLyrics
+import app.dazzit.player.ui.saveLyrics
 import app.dazzit.player.ui.replaceOwnLyrics
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.applyStartupMediaVolume
@@ -1155,6 +1157,8 @@ class MainActivity : PlayerActivity() {
                                 navController.navigate(DazzWazzItRoute())
                             },
                             onEditTags = vm.tagEditor::open,
+                            onSaveLyrics = vm::saveLyrics,
+                            onRejectLyrics = vm::rejectLyrics,
                             onReplaceOwnLyrics = vm::replaceOwnLyrics,
                             onKeepOwnLyrics = vm::keepOwnLyrics,
                             onOpenDacIt = {

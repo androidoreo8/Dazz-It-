@@ -82,7 +82,12 @@ internal fun applySongTiming(original: TrackLyrics, selected: TrackLyrics, resul
         }
         if (lines.any { it.wordsEstimated }) append(", words estimated")
     }
-    return selected.copy(lines = lines, isSynced = true, sourceLabel = label, originalTiming = original)
+    val source = if (selected === original || !selected.online) selected
+        else selected.copy(insteadOf = original.insteadOf ?: original.takeUnless { it.online })
+    return source.copy(
+        lines = lines, isSynced = true, sourceLabel = label, originalTiming = original,
+        selectedAlternative = source.takeUnless { it === original },
+    )
 }
 
 internal object SongLyricTiming {

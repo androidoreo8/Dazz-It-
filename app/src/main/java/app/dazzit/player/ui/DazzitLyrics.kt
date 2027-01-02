@@ -8,8 +8,12 @@ import app.dazzit.player.core.alignLinesToTimestamps
 import app.dazzit.player.hardware.AudioTagWriter
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.hardware.LyricsRomanizer
+import app.dazzit.player.hardware.RejectedLyrics
+import app.dazzit.player.hardware.TagEdit
 import app.dazzit.player.hardware.TrackLyrics
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -52,9 +56,39 @@ internal object OwnLyrics {
     }
 }
 
+internal fun DazzitUiState.matchesLyrics(track: LibraryTrack, source: TrackLyrics): Boolean =
+    activeTrack?.id == track.id && activeTrack.uri == track.uri &&
+        activeLyrics?.displayedSource == source
+
 internal fun DazzitUiState.matchesLyricsOffer(track: LibraryTrack, source: TrackLyrics): Boolean =
-    source.insteadOf != null && activeTrack?.id == track.id && activeTrack.uri == track.uri &&
-        (activeLyrics?.originalTiming ?: activeLyrics) == source
+    source.insteadOf != null && matchesLyrics(track, source)
+
+internal data class LyricsRejection(val track: LibraryTrack, val source: TrackLyrics)
+
+internal fun DazzitViewModel.rejectLyrics(track: LibraryTrack, source: TrackLyrics) {
+    if (!_uiState.value.matchesLyrics(track, source) || source.lines.isEmpty()) return
+    lyricsJob?.cancel()
+    val event = StatusEvent("Lyrics rejected", rejectedLyrics = LyricsRejection(track, source))
+    _uiState.update { now ->
+        if (!now.matchesLyrics(track, source)) now
+        else now.copy(activeLyrics = null, isLoadingLyrics = true, statusEvent = event)
+    }
+    if (_uiState.value.statusEvent !== event) return
+    RejectedLyrics.set(getApplication(), track, source, true)
+    if (sameSong(_uiState.value.activeTrack, track)) resolveLyricsForTrack(track, alternatives = source.alternatives)
+}
+
+internal fun DazzitViewModel.undoLyricsRejection(event: StatusEvent) {
+    val (track, source) = event.rejectedLyrics ?: return
+    val now = _uiState.value
+    if (now.statusEvent !== event || !sameSong(now.activeTrack, track)) return
+    lyricsJob?.cancel()
+    RejectedLyrics.set(getApplication(), track, source, false)
+    _uiState.update {
+        if (!sameSong(it.activeTrack, track)) it
+        else it.copy(activeLyrics = source, isLoadingLyrics = false, statusEvent = StatusEvent("Lyrics restored"))
+    }
+}
 
 internal fun DazzitViewModel.keepOwnLyrics(track: LibraryTrack, source: TrackLyrics) {
     if (!_uiState.value.matchesLyricsOffer(track, source)) return
@@ -62,34 +96,49 @@ internal fun DazzitViewModel.keepOwnLyrics(track: LibraryTrack, source: TrackLyr
     resolveLyricsForTrack(track)
 }
 
-/** Saves the lyrics on screen for this song, in the place chosen in Settings. */
+internal fun DazzitViewModel.saveLyrics(track: LibraryTrack, source: TrackLyrics, ask: () -> Unit) {
+    if (!_uiState.value.matchesLyrics(track, source)) return
+    if (source.insteadOf != null) ask() else writeLyrics(track, source, ask)
+}
+
 internal fun DazzitViewModel.replaceOwnLyrics(track: LibraryTrack, source: TrackLyrics) {
+    writeLyrics(track, source, ask = null)
+}
+
+/** Only the existing Replace button can authorize overwriting a file or a tag. */
+private fun DazzitViewModel.writeLyrics(track: LibraryTrack, source: TrackLyrics, ask: (() -> Unit)?) {
     val st = _uiState.value
-    if (!st.matchesLyricsOffer(track, source)) return
-    val uri = track.uri ?: return
-    val embed = st.settings.lyricsSaveDestination == app.dazzit.player.data.LyricsSaveDestination.EMBEDDED_TAG
+    if (!st.matchesLyrics(track, source) || source.saved || source.lines.isEmpty()) return
+    val uri = track.uri
+    val embed = uri != null && st.settings.lyricsSaveDestination == app.dazzit.player.data.LyricsSaveDestination.EMBEDDED_TAG
+    val offset = st.settings.lyricsOffsetMs + st.activeTrackLyricsOffsetMs
+    val replace = ask == null
     viewModelScope.launch {
-        val text = LyricsResolver.formatTrackLyricsAsLrc(source)
-        val result = if (embed) {
-            AudioTagWriter.writeEmbeddedAttributes(getApplication(), uri, lyricsText = text)
+        val text = withContext(Dispatchers.Default) { LyricsResolver.savedLrc(source, offset) }
+        if (!_uiState.value.matchesLyrics(track, source)) return@launch
+        val result = if (embed && uri != null) {
+            AudioTagWriter.writeTags(getApplication(), uri, TagEdit(lyrics = text, replaceLyrics = replace)) {
+                _uiState.value.matchesLyrics(track, source)
+            }
         } else {
-            AudioTagWriter.writeLrcSidecar(getApplication(), uri, text, track.id)
+            AudioTagWriter.writeLrcSidecar(getApplication(), uri, text, track.id, replaceExisting = replace)
+        }
+        if (result.lyricsConflict && ask != null) {
+            if (_uiState.value.matchesLyrics(track, source)) ask()
+            return@launch
         }
         result.writtenSidecarUri?.takeIf { result.succeeded }?.let { saved ->
             customLrcUris[track.id] = Uri.parse(saved)
             settingsStore.saveCustomLrcUri(track.id, saved)
         }
         _uiState.update { now ->
-            val shown = now.activeLyrics
+            if (!now.matchesLyrics(track, source)) return@update now
+            if (!result.succeeded) return@update now.copy(
+                statusEvent = StatusEvent(result.message.ifBlank { "Couldn’t save the lyrics" }),
+            )
             now.copy(
-                statusEvent = StatusEvent(if (result.succeeded) "Lyrics replaced" else result.message.ifBlank { "Couldn’t save the lyrics" }),
-                activeLyrics = if (result.succeeded && sameSong(now.activeTrack, track) && shown != null &&
-                    (shown.originalTiming ?: shown) == source
-                ) {
-                    source.copy(insteadOf = null)
-                } else {
-                    shown
-                },
+                statusEvent = StatusEvent(if (replace) "Lyrics replaced" else "Lyrics saved"),
+                activeLyrics = source.copy(online = false, insteadOf = null, customFile = !embed, alternatives = emptyList()),
             )
         }
     }
@@ -153,6 +202,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
     track: LibraryTrack,
     forceOnlineOnly: Boolean = false,
     promptOnFailure: Boolean = false,
+    alternatives: List<TrackLyrics> = emptyList(),
 ) {
     lyricsJob?.cancel()
     val settings = _uiState.value.settings
@@ -179,6 +229,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
             providers = providers,
             forceOnlineOnly = forceOnlineOnly,
             keepOwn = keepOwn,
+            alternatives = alternatives,
         )
         if (sameSong(_uiState.value.activeTrack, track)) {
             val baseResolved = resolved ?: stLyricsFallback(forceOnlineOnly) ?: run {
@@ -195,6 +246,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
                     )
                     if (!lrc.isNullOrBlank()) {
                         LyricsResolver.parseLyricsText(lrc, "Auto-Lyrics")
+                            ?.takeIf(RejectedLyrics.load(getApplication(), track)::accepts)
                     } else null
                 } else null
             }
@@ -228,7 +280,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
             // The lines are already on screen. Better timing arrives behind them and swaps in quietly:
             // first any timing for plain text, then word timing. A file you chose yourself stays.
             var shown = resolved
-            if (onlineEnabled && overrideUri == null && !keepOwn) while (shown != null) {
+            if (onlineEnabled && resolved?.customFile != true && !(keepOwn && resolved?.online == false)) while (shown != null) {
                 val current: TrackLyrics = shown
                 val timed = LyricsResolver.findBetterTimed(
                     context = getApplication(),

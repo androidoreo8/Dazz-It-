@@ -3,6 +3,7 @@ package app.dazzit.player
 import app.dazzit.player.ui.components.FloatingStatusPill
 import app.dazzit.player.ui.components.TopStatusPill
 import app.dazzit.player.ui.openStreamInYouTube
+import app.dazzit.player.ui.undoLyricsRejection
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,6 +93,24 @@ internal fun BoxScope.MainActivityOverlays(
         pillLower.contains("unverified") ||
         pillLower.contains("permission")
     val issueAction = pillAction(displayPillText, isIssuePill)
+    val rejection = (pillPin?.event ?: uiState.statusEvent)?.takeIf { event ->
+        val song = event.rejectedLyrics?.track
+        song != null && uiState.statusEvent === event &&
+            song.id == uiState.activeTrack?.id && song.uri == uiState.activeTrack.uri
+    }
+    val undoLyrics: (@Composable () -> Unit)? = if (rejection == null) null else {
+        {
+            app.dazzit.player.ui.hig.HigButton(
+                text = "Undo",
+                style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
+                size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                onClick = {
+                    if (vm.statusPillPin.value === pillPin) vm.statusPillPin.value = null
+                    vm.undoLyricsRejection(rejection)
+                },
+            )
+        }
+    }
     TopStatusPill(
         notificationVisible = notificationVisible,
         speakerStatus = speakerStatus,
@@ -114,7 +133,9 @@ internal fun BoxScope.MainActivityOverlays(
                     else app.dazzit.player.ui.components.StatusPillPin.expand(uiState.statusEvent)
                 })
                 .testTag("top_notification_pill"),
+            trailing = undoLyrics,
             expandedActions = {
+                undoLyrics?.invoke()
                 app.dazzit.player.ui.hig.HigButton(
                     text = "Dismiss",
                     style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,

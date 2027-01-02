@@ -60,6 +60,8 @@ internal fun LyricsBottomActionBar(
     val editable = track != null && !track.isReferenceTone
     val scale = LocalDensity.current.fontScale
     val dismiss = { onPanel(null) }
+    val actions = app.dazzit.player.ui.screens.LocalPlayerExtraActions.current
+    var asking by remember(track?.id, track?.uri, offerSource) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().graphicsLayer { alpha = chromeAlpha.value }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
@@ -74,7 +76,9 @@ internal fun LyricsBottomActionBar(
                     .semantics { contentDescription = "Fix missing or garbled tags. Online lyrics lookup skipped." },
             )
         }
-        if (!compactPane) BetterLyricsOffer(track, offerSource)
+        if (track != null && offerSource != null) {
+            BetterLyricsOffer(track, offerSource, !compactPane, asking) { asking = it }
+        }
         BoxWithConstraints(
             Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 .higMaterial(HigMaterial.Thin, ContinuousRoundedShape(HigRadius.menu)),
@@ -150,6 +154,21 @@ internal fun LyricsBottomActionBar(
                                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 style = HigType.caption1, color = colors.onSurfaceVariant)
                         }
+                        if (hasLines && track != null && !track.isReferenceTone && offerSource != null) {
+                            actions.onSaveLyrics?.let { save ->
+                                val saved = offerSource.saved
+                                LyricsTool(if (saved) "Lyrics saved" else "Save lyrics",
+                                    if (saved) Icons.Outlined.Check else Icons.Outlined.Save,
+                                    "lyrics_save_button", dismiss, enabled = !saved) {
+                                    save(track, offerSource) { asking = true }
+                                }
+                            }
+                            actions.onRejectLyrics?.let { reject ->
+                                LyricsTool("Reject lyrics", Icons.Outlined.Block, "lyrics_reject_button", dismiss) {
+                                    reject(track, offerSource)
+                                }
+                            }
+                        }
                         if (hasLines) {
                             LyricsTool(lyricsFollowLabel(isSmartSynced, autoScrollLockedOff),
                                 if (autoScrollLockedOff) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
@@ -187,33 +206,38 @@ internal fun LyricsBottomActionBar(
 
 /** Better timed lyrics stand in for the song's own. Saying nothing keeps both as they are. */
 @Composable
-private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
+private fun BetterLyricsOffer(
+    track: LibraryTrack,
+    lyrics: TrackLyrics,
+    showBanner: Boolean,
+    asking: Boolean,
+    ask: (Boolean) -> Unit,
+) {
     val actions = app.dazzit.player.ui.screens.LocalPlayerExtraActions.current
     val replace = actions.onReplaceOwnLyrics ?: return
     val keep = actions.onKeepOwnLyrics ?: return
-    if (track == null || lyrics?.insteadOf == null) return
-    var asking by remember(track.id, track.uri, lyrics) { mutableStateOf(false) }
-    FloatingStatusPill(
+    if (showBanner && lyrics.insteadOf != null) FloatingStatusPill(
         "Better lyrics found. Replace yours?",
         Modifier.testTag("lyrics_better_found")
-            .higPressable(onClick = { asking = true }, role = Role.Button),
+            .higPressable(onClick = { ask(true) }, role = Role.Button),
     )
     if (asking) {
         val colors = rememberHigColors()
         HigAlertDialog(
-            onDismissRequest = { asking = false },
+            onDismissRequest = { ask(false) },
             title = { Text("Replace your lyrics?", style = HigType.headline, color = colors.label) },
             text = {
                 Text(
-                    "The ones found follow the song more closely.",
+                    if (lyrics.insteadOf != null) "The ones found follow the song more closely."
+                    else "This replaces the lyrics saved for this song.",
                     style = HigType.subheadline, color = colors.secondaryLabel,
                 )
             },
             dismissButton = {
-                HigButton("Keep mine", { asking = false; keep(track, lyrics) }, style = HigButtonStyle.Gray)
+                HigButton("Keep mine", { ask(false); keep(track, lyrics) }, style = HigButtonStyle.Gray)
             },
             confirmButton = {
-                HigButton("Replace", { asking = false; replace(track, lyrics) }, style = HigButtonStyle.Filled)
+                HigButton("Replace", { ask(false); replace(track, lyrics) }, style = HigButtonStyle.Filled)
             },
         )
     }
@@ -229,9 +253,19 @@ private fun DockIcon(icon: ImageVector, label: String, tag: String, action: () -
 
 // Allow long labels to wrap at accessibility font sizes.
 @Composable
-private fun LyricsTool(label: String, icon: ImageVector, tag: String, dismiss: () -> Unit, action: () -> Unit) {
+private fun LyricsTool(
+    label: String, icon: ImageVector, tag: String, dismiss: () -> Unit,
+    action: () -> Unit,
+) = LyricsTool(label, icon, tag, dismiss, true, action)
+
+@Composable
+private fun LyricsTool(
+    label: String, icon: ImageVector, tag: String, dismiss: () -> Unit,
+    enabled: Boolean, action: () -> Unit,
+) {
     Row(Modifier.fillMaxWidth().heightIn(min = HigSpacing.minTouch)
-        .higPressable(onClick = { dismiss(); action() }, role = Role.Button)
+        .graphicsLayer { alpha = if (enabled) 1f else 0.6f }
+        .higPressable(onClick = { dismiss(); action() }, enabled = enabled, role = Role.Button)
         .testTag(tag).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)

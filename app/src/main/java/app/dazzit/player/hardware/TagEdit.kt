@@ -18,6 +18,7 @@ class TagEdit(
     val comment: String? = null,
     val lyrics: String? = null,
     val cover: ByteArray? = null,
+    val replaceLyrics: Boolean = true,
 ) {
     val isEmpty: Boolean
         get() = listOf(
@@ -25,6 +26,9 @@ class TagEdit(
             disc, discTotal, comment, lyrics, cover,
         ).all { it == null }
 }
+
+/** Only a no-replacement lyrics save can raise this, before the original is touched. */
+internal class ExistingLyricsException : IOException()
 
 /** The file can't be edited safely. Nothing has been written to it when this is thrown. */
 internal class TagFormatException(message: String) : IOException(message)
@@ -83,6 +87,7 @@ internal class VorbisComments(
         setNumbering("DISCNUMBER", "DISCTOTAL", "TOTALDISCS", edit.disc, edit.discTotal)
         edit.lyrics?.let { lyrics ->
             val key = if (SYNCED_LINE.containsMatchIn(lyrics)) "SYNCEDLYRICS" else "LYRICS"
+            if (!edit.replaceLyrics && key in fields) throw ExistingLyricsException()
             if (fields[key].orEmpty().size > 1) unsafeTags("This song has several matching lyrics")
             set(key, lyrics)
         }
