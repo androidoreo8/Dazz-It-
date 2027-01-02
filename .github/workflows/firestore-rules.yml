@@ -1,0 +1,41 @@
+name: Firestore rules
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - firestore.rules
+      - firestore-tests/**
+      - .github/workflows/firestore-rules.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: Widdit Firestore rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: firestore-tests/package-lock.json
+
+      - name: Install test dependencies
+        working-directory: firestore-tests
+        run: npm ci
+
+      - name: Run Firestore emulator tests
+        run: ./firestore-tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-dazzit "npm --prefix firestore-tests test"
