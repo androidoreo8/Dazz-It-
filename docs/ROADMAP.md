@@ -53,7 +53,7 @@ Approved or already started, in this order.
 3. Dazz Draw pulls from a friend's device, only when both agree
 4. Converting PCM to DSD while playing. The setting and the core exist, but the output is not connected
 5. The rest of the approved move of audio work into Rust, listed in [RUST-AUDIT.md](RUST-AUDIT.md)
-- **Equalizer page redesign.** Parked. The page feels overwhelming and unintuitive today. Make it inviting and exciting: simple first, with the advanced controls one step away. Keep every existing EQ feature and saved preset.
+6. Equalizer page redesign, parked for now. The page feels overwhelming and unintuitive today. Make it inviting and exciting: simple first, with the advanced controls one step away. Keep every existing EQ feature and saved preset.
 
 ## 6. Maybe
 
