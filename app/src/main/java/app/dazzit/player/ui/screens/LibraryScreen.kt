@@ -70,6 +70,7 @@ import app.dazzit.player.ui.components.LibraryFilterAndSavedViewsSheet
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -111,6 +112,7 @@ import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.shownTrack
 import app.dazzit.player.ui.allowsPlayback
+import app.dazzit.player.ui.hasEditableTags
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSheet
@@ -608,13 +610,37 @@ fun LibraryScreen(
             val pinActions = speedDialActions(
                 context, SpeedDialPin(kind, item.id, item.title, item.subtitle), item.customPlaylistId,
             )
-            // The song actions here act on the first song, so "Remove" would take that song out of the library.
-            val delete = item.customPlaylistId?.takeIf { kind == PinKind.PLAYLIST }?.let { id ->
-                app.dazzit.player.ui.components.SpotlightMenuAction(
-                    "delete_playlist", "Delete playlist", Icons.Outlined.DeleteOutline, true,
-                ) { deletingPlaylistId = id }
+            val realTracks = item.tracks.filter { !it.isReferenceTone && it.id != "empty_playlist_placeholder" }
+            val editableTracks = realTracks.filter { it.hasEditableTags() }
+            // Collection menus must never apply single-song actions (Remove, Edit Tags, Share, or rating) to only the first track.
+            val collectionActions = buildList {
+                if (realTracks.isNotEmpty()) {
+                    add(
+                        app.dazzit.player.ui.components.SpotlightMenuAction(
+                            "share", "Share", Icons.Outlined.Share,
+                        ) { vm.shareCollection(item.title, item.subtitle, realTracks) },
+                    )
+                }
+                if (editableTracks.isNotEmpty()) {
+                    add(
+                        app.dazzit.player.ui.components.SpotlightMenuAction(
+                            "repair_metadata", "Edit Tags", Icons.Outlined.Edit,
+                        ) { extraActions.onEditTags(editableTracks) },
+                    )
+                }
+                item.customPlaylistId?.takeIf { kind == PinKind.PLAYLIST }?.let { id ->
+                    add(
+                        app.dazzit.player.ui.components.SpotlightMenuAction(
+                            "delete_playlist", "Delete playlist", Icons.Outlined.DeleteOutline, true,
+                        ) { deletingPlaylistId = id },
+                    )
+                }
             }
-            menu.copy(actions = pinActions + menu.actions.filterNot { it.id == "remove" } + listOfNotNull(delete))
+            val singleTrackOnly = setOf("remove", "repair_metadata", "share")
+            menu.copy(
+                actions = pinActions + menu.actions.filterNot { it.id in singleTrackOnly } + collectionActions,
+                isCollection = true,
+            )
         }
     }
 
