@@ -1039,18 +1039,10 @@ internal fun QueueFlickButton(
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
-    var dragX by remember { mutableFloatStateOf(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-    val offsetX by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = transportRubberBand(dragX, 26f),
-        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-        label = "queueFlickX",
+    val queueSwipe = SwipeButtonMotion.rememberSwipeButtonMotion(
+        motion, app.dazzit.player.ui.components.LocalDeepPerformanceMode.current,
     )
-    val offsetY by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = transportRubberBand(dragY, 26f),
-        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-        label = "queueFlickY",
-    )
+    val density = LocalDensity.current.density
     val latestUp by rememberUpdatedState(swipeUp)
     val latestDown by rememberUpdatedState(swipeDown)
     val latestLeft by rememberUpdatedState(swipeLeft)
@@ -1092,12 +1084,7 @@ internal fun QueueFlickButton(
     Box(
         modifier = modifier
             .size(size)
-            .graphicsLayer {
-                if (motion.enabled) {
-                    translationX = offsetX
-                    translationY = offsetY
-                }
-            }
+            .then(queueSwipe.plate())
             .applePressScale(0.92f)
             .clip(CircleShape)
             .playerButtonPlate(MaterialTheme.colorScheme.onSurface)
@@ -1105,28 +1092,31 @@ internal fun QueueFlickButton(
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { latestTap() })
             }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { dragX = 0f; dragY = 0f },
-                    onDragCancel = { dragX = 0f; dragY = 0f },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        dragX += drag.x
-                        dragY += drag.y
+            .then(
+                queueSwipe.input(
+                    mapped = { direction ->
+                        when (direction) {
+                            SwipeDirection.UP ->
+                                swipeUp != app.dazzit.player.data.QueueSwipeAction.UNASSIGNED
+                            SwipeDirection.DOWN ->
+                                swipeDown != app.dazzit.player.data.QueueSwipeAction.UNASSIGNED
+                            SwipeDirection.LEFT ->
+                                swipeLeft != app.dazzit.player.data.QueueSwipeAction.UNASSIGNED
+                            SwipeDirection.RIGHT ->
+                                swipeRight != app.dazzit.player.data.QueueSwipeAction.UNASSIGNED
+                        }
                     },
-                    onDragEnd = {
-                        if (abs(dragY) >= abs(dragX) && abs(dragY) > 28f) {
+                    onRelease = { dragX, dragY, _, _ ->
+                        if (abs(dragY) >= abs(dragX) && abs(dragY) > 28f / density) {
                             emitPlayerSfx(PlayerUiSfx.UI_TICK)
                             latestSwipe(if (dragY < 0f) latestUp else latestDown)
-                        } else if (abs(dragX) > abs(dragY) && abs(dragX) > 36f) {
+                        } else if (abs(dragX) > abs(dragY) && abs(dragX) > 36f / density) {
                             emitPlayerSfx(PlayerUiSfx.UI_TICK)
                             latestSwipe(if (dragX < 0f) latestLeft else latestRight)
                         }
-                        dragX = 0f
-                        dragY = 0f
                     },
-                )
-            }
+                ),
+            )
             .testTag("queue_flick_button"),
         contentAlignment = Alignment.Center,
     ) {
