@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.MusicVideo
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.data.UserSettings
@@ -105,25 +106,37 @@ private fun ArtworkButton(icon: ImageVector, name: String, tag: String, modifier
     }
 }
 
+private enum class VideoMode(val label: String) {
+    OFF("Off"), CLIP("Short clip"), MUSIC("Music video")
+}
+
+private val UserSettings.videoMode: VideoMode
+    get() = when {
+        !trackArtworkVideoEnabled -> VideoMode.OFF
+        preferMusicVideo -> VideoMode.MUSIC
+        else -> VideoMode.CLIP
+    }
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun ArtworkVideoPicker(settings: UserSettings, vm: DazzitViewModel, dismiss: () -> Unit) {
-    val mode = when {
-        !settings.trackArtworkVideoEnabled -> 0
-        settings.preferMusicVideo -> 2
-        else -> 1
-    }
+    val mode = settings.videoMode
     HigSheet(onDismissRequest = dismiss, modifier = Modifier.testTag("artwork_video_picker")) {
         val scroll = rememberScrollState()
         HigListSection("Video", modifier = Modifier.dapScroll(scroll).verticalScroll(scroll).padding(vertical = HigSpacing.x2)) {
-            listOf("Off", "Short clip", "Music video").forEachIndexed { index, label ->
+            VideoMode.entries.forEach { choice ->
                 HigMenuItem(
-                    title = label,
-                    checked = mode == index,
-                    showDivider = index < 2,
-                    modifier = Modifier.semantics { selected = mode == index },
+                    title = choice.label,
+                    checked = mode == choice,
+                    showDivider = choice != VideoMode.entries.last(),
+                    modifier = Modifier.testTag("artwork_video_" + choice.name.lowercase())
+                        .semantics { selected = mode == choice },
                     onClick = {
-                        if (mode != index) vm.setArtworkVideo(index != 0, index == 2 || index == 0 && settings.preferMusicVideo)
+                        if (mode != choice) when (choice) {
+                            VideoMode.OFF -> vm.setArtworkVideo(false, settings.preferMusicVideo)
+                            VideoMode.CLIP -> vm.setArtworkVideo(true, false)
+                            VideoMode.MUSIC -> vm.setArtworkVideo(true, true)
+                        }
                         dismiss()
                     },
                 )
@@ -304,7 +317,8 @@ internal fun ArtworkFullscreenHost(
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             ArtworkButton(Icons.Rounded.FullscreenExit, "Exit fullscreen", "artwork_exit",
                                 Modifier.focusRequester(exitFocus).then(rememberRotateSwipe().modifier)) { close() }
-                            ArtworkButton(Icons.Outlined.MusicVideo, "Video mode", "artwork_video_mode") { videoPicker = true }
+                            ArtworkButton(Icons.Outlined.MusicVideo, "Video mode", "artwork_video_mode",
+                                Modifier.semantics { stateDescription = settings.videoMode.label }) { videoPicker = true }
                             ArtworkButton(Icons.Rounded.KeyboardArrowDown, "Minimize player", "artwork_minimize", click = minimize)
                         }
                     }

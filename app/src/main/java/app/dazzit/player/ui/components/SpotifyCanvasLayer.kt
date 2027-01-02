@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -72,7 +73,7 @@ private fun isAllowedCanvasVideoSource(url: String): Boolean {
     if (trimmed.isEmpty()) return false
     val isLocal = trimmed.startsWith("content://", ignoreCase = true) ||
         trimmed.startsWith("file://", ignoreCase = true)
-    return isLocal || ArtworkVideo.isAppleClip(trimmed) || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
+    return isLocal || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
 }
 
 /** The clip for the song that is playing. Players draw it over their own cover. */
@@ -351,6 +352,7 @@ private fun CanvasVideo(
                 alpha = if (shouldRun && phase != CanvasPhase.VISIBLE) 0.001f else animatedAlpha.coerceIn(0f, 1f)
                 if (fadeBottom) compositingStrategy = CompositingStrategy.Offscreen
             }
+            .then(if (forceFit) Modifier.background(Color.Black) else Modifier)
             .then(if (fadeBottom) Modifier.drawWithCache {
                 val mask = Brush.verticalGradient(
                     0.52f to Color.Black,
@@ -483,6 +485,10 @@ private class CanvasDecoder(
         val speed = if (matches) clock.speed() else 1f
         val changed = rate != speed
         val follows = matchRate(mp, speed) && matches
+        if (matches && !follows && picture != null) {
+            fail(ClipFailure.START)
+            return
+        }
         if (follows != following || changed) follow.reset()
         following = follows
         if (mp.isLooping == follows) mp.isLooping = !follows

@@ -40,12 +40,15 @@ internal suspend fun StateFlow<DazzitUiState>.awaitArtworkPlayback(trackId: Stri
     }
 }
 
-private fun DazzitViewModel.mayDownloadArtworkVideo(): Boolean {
-    val settings = _uiState.value.settings
-    return artworkHosts.value.isNotEmpty() && !settings.deepPerformanceMode &&
-        app.dazzit.player.core.AppPowerPolicy.isUiActivelyVisible() &&
-        !_uiState.value.localOnly && settings.trackArtworkVideoEnabled && app.dazzit.player.hardware.videoAllowed(
-        app.dazzit.player.hardware.ArtworkVideo.network(getApplication()),
+private fun DazzitViewModel.mayDownloadArtworkVideo(): Boolean =
+    artworkHosts.value.isNotEmpty() && !_uiState.value.settings.deepPerformanceMode &&
+        app.dazzit.player.core.AppPowerPolicy.isUiActivelyVisible() && videoNetworkAllowed()
+
+private fun DazzitViewModel.videoNetworkAllowed(): Boolean {
+    val state = _uiState.value
+    val settings = state.settings
+    return !state.localOnly && settings.trackArtworkVideoEnabled && app.dazzit.player.hardware.videoAllowed(
+        ArtworkVideo.network(getApplication()),
         onMobile = settings.artworkVideoOnMobileData,
         onMeteredWifi = settings.artworkVideoOnMeteredWifi,
     )
@@ -91,7 +94,7 @@ internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?, explicitS
                                         session.resolve(track.copy(durationMs = duration), awaitProbe)
                                             ?.let { ArtworkClip(ClipSource.STREAM, "", picture = it) }
                                     }
-                                    step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(context, track, awaitProbe)
+                                    step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(context, track, awaitProbe, ::mayDownloadArtworkVideo)
                                     else -> ArtworkVideo.find(context, track, awaitProbe, ::mayDownloadArtworkVideo,
                                         isPlaying = { _uiState.value.isPlaying }) {
                                         canvas?.join()
@@ -113,14 +116,14 @@ internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?, explicitS
                 reported = true
                 previous = null
                 if (attempt == null) return@collectLatest
-                val remote = attempt.clip.picture != null || attempt.clip.url.startsWith("https://")
+                val remote = attempt.clip.picture != null
                 val reason = coroutineScope {
                     val watcher = if (remote) launch(Dispatchers.IO) {
-                        ArtworkVideo.untilBlocked(context, ::mayDownloadArtworkVideo)
+                        ArtworkVideo.untilBlocked(context, ::videoNetworkAllowed)
                         attempt.fail(ClipFailure.BLOCKED)
                     } else null
                     try {
-                        if (remote && !withContext(Dispatchers.IO) { mayDownloadArtworkVideo() }) attempt.fail(ClipFailure.BLOCKED)
+                        if (remote && !withContext(Dispatchers.IO) { videoNetworkAllowed() }) attempt.fail(ClipFailure.BLOCKED)
                         if (!attempt.failure.isCompleted) {
                             _uiState.update {
                                 if (it.activeTrack?.id == track.id && it.settings.trackArtworkVideoEnabled)
