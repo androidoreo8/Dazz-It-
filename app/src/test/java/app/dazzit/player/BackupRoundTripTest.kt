@@ -35,6 +35,7 @@ import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.SpeedDialState
 import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.TrackStatEntry
+import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.isPortableSetting
 import app.dazzit.player.data.mergeBackupPlaylists
 import app.dazzit.player.data.mergeListeningStats
@@ -322,7 +323,7 @@ class BackupRepositoryRoundTripTest {
         val json = PeqProfiles.toJson(preset)
         val savedCode = requireNotNull(
             ListeningPreset.capture(
-                app.dazzit.player.data.UserSettings(),
+                UserSettings(),
                 true,
                 preset,
                 dazzmosphere = RoomPreset(enabled = true, angle = 32f, distance = 1.8f, room = 0.4f),
