@@ -177,6 +177,7 @@ private fun duration(text: String): Long = if (text.matches(Regex("(?:[0-9]+:){1
 
 private fun song(id: String, title: String, artist: String, album: String, ms: Long, art: String, videoType: String = ""): LibraryTrack? {
     if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || title.isBlank()) return null
+    if (videoType.isNotEmpty()) VideoKinds.remember(id, videoType)
     val highResArt = upgradeYouTubeArtworkUrl(art)
     return LibraryTrack(
         id = "yt:$id",
@@ -557,11 +558,8 @@ internal object InnerTubeMedia {
     fun forgetGuest() { guest = null }
 
     /** The player answer for a guest. One refused as a robot is asked again with a new guest ID. */
-    fun guestAnswer(id: String, open: StreamConnection, retry: Boolean = true, fresh: Boolean = false): String {
-        val spec = {
-            val visitor = if (fresh) newGuest(open) else guestId(open)
-            uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", visitor)
-        }
+    fun guestAnswer(id: String, open: StreamConnection, retry: Boolean = true): String {
+        val spec = { uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", guestId(open)) }
         val raw = post(spec(), open)
         if (!retry || playerPlayabilityError(providerResponse(raw), false)?.message?.endsWith("Not a bot") != true) return raw
         guest = null
@@ -600,11 +598,18 @@ internal object InnerTubeMedia {
         }
     }
 
+    // Never publish a video visitor into the song or cast session.
+    fun pictureAnswer(id: String, open: StreamConnection, fresh: Boolean): String {
+        val visitor = guest?.takeIf { !fresh && System.currentTimeMillis() - it.at in 0 until GUEST_MS }?.id
+            ?: newGuest(open)
+        return post(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", visitor), open)
+    }
+
     /** Single guest answer. Refusals are terminal even if the response includes formats. */
     suspend fun pictureUrl(
         id: String,
         awaitProbe: suspend () -> Boolean,
-        post: (String, String) -> String = { video, _ -> guestAnswer(video, ::connect, retry = false) },
+        post: (String, String) -> String = { video, _ -> pictureAnswer(video, ::connect, fresh = false) },
     ): PictureFormats? {
         if (!awaitProbe()) return null
         return try {

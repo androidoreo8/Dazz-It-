@@ -12,6 +12,10 @@ import kotlin.math.abs
 private const val ART_TRACK = "MUSIC_VIDEO_TYPE_ATV"
 private const val OFFICIAL = "MUSIC_VIDEO_TYPE_OMV"
 private val nonSong = Regex("""\b(covers?|reactions?|reacts?|karaoke|teaser|trailer|tutorial|shorts?)\b""", RegexOption.IGNORE_CASE)
+private val officialLabel = Regex("""\bofficial\s+(?:music\s+)?video\b""", RegexOption.IGNORE_CASE)
+private val audioLabel = Regex("""(?:\bofficial\s+audio\b|[\[(]\s*audio\s*[\])])""", RegexOption.IGNORE_CASE)
+private val audioSuffix = Regex("""\s*(?:[\[(]\s*)?(?:official\s+)?audio\s*[\])]?\s*$""", RegexOption.IGNORE_CASE)
+private val videoIdPattern = Regex("[A-Za-z0-9_-]{11}")
 private val suffix = Regex("""\s*(?:official\s+)?(?:music\s+)?video(?:\s+(?:hd|4k))?$""", RegexOption.IGNORE_CASE)
 private val punctuation = Regex("""[^\p{L}\p{N}]+""")
 private fun String.key() = lowercase().replace(punctuation, " ").trim()
@@ -19,22 +23,44 @@ private fun String.artistKey() = key().removeSuffix("vevo").removeSuffix(" topic
 private fun String.songKey(artist: String) =
     plainVideoTitle(this).replace(suffix, "").key().removePrefix("$artist ")
 
+// A provider classification takes precedence over title text on a user upload.
+private fun LibraryTrack.officialUpload(): Boolean = when (musicVideoType) {
+    OFFICIAL -> true
+    "" -> officialLabel.containsMatchIn(title) || artist.endsWith("VEVO", true)
+    else -> false
+}
+
 /** The search result has to name the same recording. Do not fuzzy-match short titles. */
 internal fun chooseMusicVideo(track: LibraryTrack, results: List<LibraryTrack>): LibraryTrack? {
     val artist = track.artist.artistKey()
-    val title = track.title.songKey(artist)
+    val recording = if (audioLabel.containsMatchIn(track.title)) track.title.replace(audioSuffix, "") else track.title
+    val title = recording.songKey(artist)
     if (artist.isBlank() || title.isBlank()) return null
     val duration = track.durationMs
     return results.filter { item ->
-        item.videoId != null && item.videoId != track.videoId && item.musicVideoType != ART_TRACK &&
+        videoIdPattern.matches(item.videoId.orEmpty()) && item.videoId != track.videoId && item.officialUpload() &&
             item.artist.artistKey() == artist && !nonSong.containsMatchIn(item.title) &&
-            sameVersion(track.title, item.title) && item.title.songKey(artist) == title &&
+            sameVersion(recording, item.title) && item.title.songKey(artist) == title &&
             item.durationMs > 45_000L && (duration <= 0 || item.durationMs >= duration - 3_000L)
     }.minWithOrNull(compareBy<LibraryTrack>(
         { !followsSong(it.durationMs, duration) },
-        { it.musicVideoType != OFFICIAL && !it.title.contains("official", true) },
+        { it.musicVideoType != OFFICIAL },
         { abs(it.durationMs - duration) },
     ))
+}
+
+// Audio cache entries are reconstructed without catalog-only fields. Keep only the
+// classification in memory so a just-selected art track does not cost a player request.
+internal object VideoKinds {
+    private val recent = object : LinkedHashMap<String, String>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 256
+    }
+
+    @Synchronized fun remember(id: String, kind: String) {
+        if (kind == ART_TRACK || kind == OFFICIAL) recent[id] = kind
+    }
+
+    @Synchronized fun isArtTrack(id: String) = recent[id] == ART_TRACK
 }
 
 // Neither the link nor the provider response is printable, saved or given to MediaPlayer.
@@ -43,13 +69,14 @@ internal class PictureFormats(val choices: List<PictureFormat>)
 
 internal fun pictureFormats(id: String, raw: String): PictureFormats? {
     val reply = JSONObject(raw)
-    if (playerPlayabilityError(reply, false) != null) return null
+    if (reply.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
     val details = reply.optJSONObject("videoDetails")
     if (details != null) {
         if (details.optString("videoId", id) != id || details.optBoolean("isLiveContent")) return null
         if (details.optString("musicVideoType") == ART_TRACK ||
             details.optString("author").endsWith(" - Topic", true) ||
-            nonSong.containsMatchIn(details.optString("title"))
+            details.optString("shortDescription").startsWith("Provided to YouTube by ", true) ||
+            audioLabel.containsMatchIn(details.optString("title"))
         ) return PictureFormats(emptyList())
     }
     val streams = reply.optJSONObject("streamingData")
@@ -88,7 +115,7 @@ internal class MusicVideoSession(
     private val allowed: () -> Boolean,
     private val openConnection: StreamConnection = ::connect,
     private val answer: (String, Boolean, StreamConnection) -> String = { id, fresh, open ->
-        InnerTubeMedia.guestAnswer(id, open, retry = false, fresh = fresh)
+        InnerTubeMedia.pictureAnswer(id, open, fresh)
     },
 ) {
     private var attempts = 0
@@ -110,14 +137,24 @@ internal class MusicVideoSession(
     suspend fun resolve(track: LibraryTrack, awaitProbe: suspend () -> Boolean): MusicVideoSession? {
         if (done || !awaitProbe()) return null
         if (current != null) return this
-        val own = track.videoId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) &&
-            track.musicVideoType != ART_TRACK && !nonSong.containsMatchIn(track.title) }
+        val own = track.videoId?.takeIf {
+            videoIdPattern.matches(it) && track.musicVideoType != ART_TRACK &&
+                (track.musicVideoType.isNotBlank() || !VideoKinds.isArtTrack(it)) &&
+                !audioLabel.containsMatchIn(track.title)
+        }
         if (own != null) {
             val formats = lookup(own, awaitProbe) ?: return null
             if (formats.choices.isNotEmpty()) return select(own, formats)
         }
         if (track.artist.isBlank() || track.title.isBlank() || !awaitProbe()) return null
-        val id = chooseMusicVideo(track, musicVideoSearch(track.title, track.artist, guarded))?.videoId
+        val results = try {
+            musicVideoSearch(track.title, track.artist, guarded)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return finish()
+        }
+        val id = chooseMusicVideo(track, results)?.videoId
             ?: return finish()
         val formats = lookup(id, awaitProbe) ?: return null
         return if (formats.choices.isEmpty()) finish() else select(id, formats)

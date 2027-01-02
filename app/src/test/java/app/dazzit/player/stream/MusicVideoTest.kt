@@ -21,8 +21,12 @@ class MusicVideoTest {
         val close = video.copy(durationMs = 183_000)
         val plain = song.copy(videoId = "12345678901")
         assertEquals(close, chooseMusicVideo(song, listOf(long, plain, close)))
-        assertEquals(plain, chooseMusicVideo(song, listOf(long, plain)))
+        assertEquals(long, chooseMusicVideo(song, listOf(long, plain)))
+        assertNull(chooseMusicVideo(song, listOf(plain, video.copy(musicVideoType = "MUSIC_VIDEO_TYPE_UGC"))))
+        val official = video.copy(musicVideoType = "")
+        assertEquals(official, chooseMusicVideo(song, listOf(long, official)))
         assertEquals(long, chooseMusicVideo(song, listOf(long)))
+        assertEquals(video, chooseMusicVideo(song.copy(title = "Home (Official Audio)"), listOf(video)))
         assertNull(chooseMusicVideo(song, listOf(video.copy(durationMs = 176_999),
             video.copy(artist = "Artist tribute"), video.copy(title = "Home (Live)"),
             video.copy(title = "Home (Official Cover)"), video.copy(title = "Home reaction"),
@@ -44,6 +48,17 @@ class MusicVideoTest {
         val formats = checkNotNull(pictureFormats("abcdefghijk", answer()))
         assertEquals(134, formats.choices.single().itag)
         assertFalse(formats.choices.single().toString().contains("googlevideo"))
+    }
+
+    @Test fun artTracksAndAudioTitlesAreNotPictures() {
+        for (field in listOf("musicVideoType" to "MUSIC_VIDEO_TYPE_ATV", "author" to "Artist - Topic",
+                "title" to "Home (Official Audio)", "title" to "Home [Audio]")) {
+            val raw = org.json.JSONObject(answer()).put("videoDetails",
+                org.json.JSONObject().put(field.first, field.second)).toString()
+            assertTrue(checkNotNull(pictureFormats("abcdefghijk", raw)).choices.isEmpty())
+        }
+        assertNull(pictureFormats("abcdefghijk", answer().replace("OK", "AGE_RESTRICTED")))
+        assertNull(pictureFormats("abcdefghijk", answer().replace("playabilityStatus", "missing")))
     }
 
     @Test fun sameVideoUsesGuestRangesAndAtMostOneRenewalAcrossReopens() = runBlocking {
