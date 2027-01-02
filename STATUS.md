@@ -11,6 +11,11 @@
 - Both routes prepare the phone's next choice in the last 25 seconds and replace the song directly. DLNA retries with Stop on refusal. Volume keys and sliders show the latest request immediately and then check the speaker.
 - 13 standalone offline JVM tests passed with fakes. Checked the Cast controller against cached Android and Cast SDK APIs with stand-ins for track and source classes. Full build, R8 and live TV checks are pending, including song transitions, late connection, receiver volume and play counts.
 
+## Playlist sync for 2.5.0, unreleased
+
+- 2027-01-02 GPT-6.3 Astra. Sync keeps existing playlist rows when a song is unavailable. YouTube and Spotify collections help match incoming songs without adding those collections to the journal.
+- 12 standalone JVM tests passed with Android and native dependencies isolated. Full build and two-device checks pending.
+
 ## Widdit fix for 2.5.0, unreleased
 
 - 2027-01-02 GPT-6.3 Astra. Offline guests and the host monitor now start and refill at 400 ms of audio, up from 50 ms. Both sides need the update for matching timing. A beta.2 peer can still join but may play about 350 ms ahead of the updated side. DACIt Stream settings and the wire format are unchanged.
