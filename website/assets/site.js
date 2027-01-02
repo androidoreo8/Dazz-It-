@@ -144,9 +144,14 @@ document.addEventListener("dazz:state", (ev) => {
 });
 
 if (demoMount) {
+  const hideHint = () => {
+    if (deviceHint) deviceHint.classList.add("is-hidden");
+  };
   demoMount.addEventListener("pointerdown", () => {
     userTookControlAt = Date.now();
+    hideHint();
   }, { passive: true });
+  demoMount.addEventListener("keydown", hideHint, { once: true });
 }
 
 // Direct chapter tabs
@@ -216,13 +221,6 @@ async function loadDemo() {
   try {
     const mod = await import("../demo/demo.js");
     if (!mod || typeof mod.mountDazzDemo !== "function") return;
-
-    if (!document.querySelector('link[href="demo/demo.css"]')) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = "demo/demo.css";
-      document.head.appendChild(link);
-    }
 
     const compact = window.innerWidth < 640;
     demoApi = mod.mountDazzDemo(demoMount, {

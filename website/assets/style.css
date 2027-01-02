@@ -507,7 +507,7 @@ input {
   flex-direction: column;
   align-items: center;
   width: 100%;
-  max-width: 410px;
+  max-width: min(410px, calc((100vh - var(--nav-h) - 118px) * 390 / 740 + 22px));
 }
 
 .device-halo::before {
@@ -560,6 +560,10 @@ input {
   overflow: hidden;
   background: #0a0a0d;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.demo-active .device-screen {
+  aspect-ratio: 390 / 740;
 }
 
 .demo-mount {
@@ -619,6 +623,13 @@ input {
   font-size: 0.85rem;
   color: var(--ink-soft);
   letter-spacing: -0.01em;
+  transition: opacity var(--t-mid) var(--ease-spring), transform var(--t-mid) var(--ease-spring);
+}
+
+.device-hint.is-hidden {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
 }
 
 .device-now-playing {

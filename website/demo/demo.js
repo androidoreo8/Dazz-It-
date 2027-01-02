@@ -521,7 +521,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
   }
 
   function drawWaves() {
-    const ink=accent(), energy=playing ? 1.08+.1*Math.sin(fraction()*128*Math.PI):.65
+    const ink=accent(), energy=playing ? 1.24+.16*Math.sin(fraction()*128*Math.PI):.44
     ctx.clearRect(0,0,585,600)
     for (let j=0;j<3;j++) {
       const t=phase*(.45-j*.05), offset=j*.86
@@ -570,7 +570,7 @@ export function mountDazzDemo(element,{screen='player',deck='vinyl',compact=fals
     $('.dd-fan').hidden=true
     $('.dd-win').innerHTML=art(picks[best])+info(picks[best])
     $('.dd-picks').innerHTML=picks.map((n,i)=>button('song-'+n,'Play '+songs[n].title,null,art(n),i===best?'class="dd-rare"':'')).join('')
-    drawCards=all('.dd-picks button').map((el,i)=>({el,delay:i*.045,x:0,v:0,target:1,frequency:19,damping:.78}))
+    drawCards=all('.dd-picks button').map((el,i)=>({el,delay:i*.045,x:0,v:0,target:1,frequency:19,damping:.78,snap(x){this.target=this.x=x;this.v=0}}))
     key('pull').innerHTML=icon('draw')+'Draw again'
     key('pull').setAttribute('aria-label','Draw ten cards again')
     wake()
